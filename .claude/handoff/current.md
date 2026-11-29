@@ -7,10 +7,11 @@
 
 ## 一句话状态
 
-Android pad 三问题：①右侧看不全（几天未复现，收口）②卡顿（WebGL 判据
-生效「好了很多」，收口）③布局收窄（收缩补偿闭环，残余瞬态观察中）——
-均已在 main（至 a800cc3a）；**下一项 = hub 同类接口**（git 写面 commit/
-discard 进 hub + files 写/删/列目录，用户此前排定）。
+Android pad 三问题**全部收口**：①右侧看不全（几天未复现）②卡顿（WebGL
+「好了很多」）③布局收窄（补偿 + 占位窗口期 .sbar fixed 贴视口底，
+用户多轮真机验证「没再出来」，观察期视为 OK）——均已在 main（至
+e70f6154）；**下一项 = hub 同类接口**（git 写面 commit/discard 进 hub +
+files 写/删/列目录，用户此前排定）。
 
 ## 本 session 焦点（Android pad 问题链 + 部署模板）
 
@@ -27,10 +28,11 @@ discard 进 hub + files 写/删/列目录，用户此前排定）。
   - **加法方向实锤**（17:29 真机 main=591=650−59）：vh/dvh 都锚定 layout
     viewport，占位时基准自身已缩，减法=双倍扣；加法=钉回原高。「视口单位
     做补偿先确认基准自身是否随目标状态变化」已记入头注释。
-  - 残余瞬态（sb 字段实锤后定案接受，a800cc3a）：占位期间底部 59px
-    （.sbar「已连接」28px + composer 底 31px）暂时出视口，操作后随自愈
-    弹回。规避方案全部更糟（inputmode=none 禁触屏软键盘 / sbar fixed 盖
-    发送钮 / 不钉=整页收窄）。
+  - 残余瞬态的最终修复（e70f6154，用户多轮真机验证通过）：占位窗口期
+    `.sbar` fixed 贴视口底（root class `viewport-shrink-active`）——「已连接」
+    全程可见，自愈回流内底；代价 = composer 底部 28px 短暂被盖（发送钮可能
+    需二次点击）用户接受。此前 sb 字段实锤（a800cc3a）的「接受瞬态」定案
+    因用户反馈困扰度超预期而翻案——教训：用户的「接受」要真机多轮验证才算。
 - **诊断通道**（d12bd3ef + 4bb2f7ec/a986072c/8d2ba200）：layout-geometry-
   diag 七字段（ih/cvh/vv/st/wt/main/sb/avh）+ doc-scroll 监听；sb=「已
   连接」状态栏 rect 实锤了出视口，wt=0/0 排除窗口下压、st=0 排除 reveal
@@ -69,8 +71,8 @@ discard 进 hub + files 写/删/列目录，用户此前排定）。
 - **hub 同类接口**（用户排定的下一项）：git 写面 commit/discard 进 hub +
   files 写/删/列目录——开工前先摸清 hub 域现状（MCP capability 布局、
   git 域只读面、files 域只读面）再提案。
-- 挂账观察：**布局收窄残余瞬态**（用户日常确认困扰度）；诊断通道摘除
-  （等观察期结束）。
+- 挂账观察：**布局收窄**用户持续观察（视为 OK）；诊断通道摘除等观察期
+  完全结束（DiagFab 开关关掉即零测量，保留成本极低）。
 - 挂账保留（上批）：**#11 队列重物化真机清单 6 条**、prompt 队列 v1+v2
   真机验证、渐进披露 + pages/mcp 管理真机清单、#7 wiki（用户「待会再说」）、
   #4 trust、#10 回流编排、#3 checkpoint/settle（用户自测中）。
