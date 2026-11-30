@@ -1,6 +1,12 @@
 /**
  * viewport 收缩补偿（Android pad 布局收窄第三套修法，2026-11-27）。
  *
+ * 2026-11-30 真机证伪 meta 路线后，本条是**唯一主修法**：`interactive-widget=
+ * overlays-content` 在设备上确认生效（诊断 iw 字段）仍拦不住占位收缩（ih/cvh/vv/out
+ * 同步 805→746，OS 窗口层就缩了），已回退，meta 恢复默认 resizes-visual。
+ * 洋红探针实锤「黑色/露白」带子 = 视口外区域被页面根背景填充 → 补偿窗口期把根背景
+ * 染成状态栏同色（v2-primitives.css `.viewport-shrink-active`），黑色孤块消失。
+ *
  * 背景（layout-geometry-diag 两轮 Android pad 真机取证）：PWA standalone 下 IME 随
  * editable 焦点进出瞬时占位 ~59px（不可见、2-3 秒自愈），layout viewport
  * （documentElement.clientHeight / innerHeight）跟着缩 → CSS 的 100vh 基线缩 →

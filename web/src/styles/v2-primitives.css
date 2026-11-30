@@ -1159,6 +1159,14 @@
     inset-inline: 0;
     bottom: 0;
   }
+  /* 占位窗口期视口外区域（可见区底边 746 下方 ~59px）只能被 Canvas 根背景染色
+     （内容进不去）——根背景此时是 themes 的 #000/#f2f2f7，深色下呈现为「状态栏
+     抬高 + 纯黑孤块」（真机用户实锤）。染色成 .sbar 同色（--bg-inspector）后带子
+     与状态栏连成一条，黑色孤块消失（状态栏看起来短暂加高）。!important 压
+     index.html 启动脚本写的 inline backgroundColor；自愈摘 class 即恢复。 */
+  .viewport-shrink-active {
+    background-color: var(--bg-inspector) !important;
+  }
   .tabstrip {
     height: 32px;
     background: var(--bg-tabstrip);

@@ -28,15 +28,21 @@ function activeElementTag(): string {
   return `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""}`;
 }
 
+/** viewport meta 实际生效的 interactive-widget 值（确认 SW 双跳是否拿到新 HTML）。 */
+function interactiveWidgetValue(): string {
+  const content = document.querySelector('meta[name="viewport"]')?.getAttribute("content");
+  const m = content?.match(/interactive-widget=([a-z-]+)/);
+  return m ? m[1] : "none";
+}
+
 /** 一行几何快照（紧凑单行——环形缓冲 24 行约束）。 */
 function snapshotLine(ev: string): string {
   const vv = window.visualViewport;
   const main = document.querySelector("main");
   const m = main?.getBoundingClientRect();
   const sbar = document.querySelector(".sbar")?.getBoundingClientRect();
-  const avh = getComputedStyle(document.documentElement)
-    .getPropertyValue("--app-viewport-height")
-    .trim();
+  const rootStyle = getComputedStyle(document.documentElement);
+  const avh = rootStyle.getPropertyValue("--app-viewport-height").trim();
   return (
     `ev=${ev} ae=${activeElementTag()}` +
     ` ih=${Math.round(window.innerHeight)}` +
@@ -46,7 +52,11 @@ function snapshotLine(ev: string): string {
     ` wt=${Math.round(window.screenY ?? 0)}/${Math.round(document.documentElement.getBoundingClientRect().top)}` +
     ` main=${m ? Math.round(m.height) : "none"}` +
     ` sb=${sbar ? `${Math.round(sbar.top)}/${Math.round(sbar.bottom)}/${Math.round(sbar.height)}` : "none"}` +
-    ` avh=${avh || "unset"}`
+    ` avh=${avh || "unset"}` +
+    ` out=${window.outerWidth}x${window.outerHeight}` +
+    ` bg=${rootStyle.backgroundColor}` +
+    ` iw=${interactiveWidgetValue()}` +
+    ` vk=${(navigator as Navigator & { virtualKeyboard?: unknown }).virtualKeyboard ? "yes" : "no"}`
   );
 }
 
@@ -69,6 +79,9 @@ function signature(): string {
     sbar ? Math.round(sbar.top) : 0,
     sbar ? Math.round(sbar.bottom) : 0,
     document.activeElement?.tagName ?? "null",
+    Math.round(window.outerWidth),
+    Math.round(window.outerHeight),
+    getComputedStyle(document.documentElement).backgroundColor,
   ].join("|");
 }
 

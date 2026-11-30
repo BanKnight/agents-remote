@@ -27,7 +27,10 @@
          回退：Android 外接键盘下 IME 焦点进出仍瞬时占位 ~59px（不可见），resizes-
          content 让 100vh 基线跟着缩 → 整页布局收窄、底部露白数秒。回退后 Android 与
          iOS 同走 visualViewport JS 路径（web/src/lib/keyboard-inset.ts，焦点门闩恰好
-         拦住 ae=body 的瞬时占位），双路径收敛为单路径。 -->
+         拦住 ae=body 的瞬时占位），双路径收敛为单路径。
+         overlays-content 也试过（2026-11-30 真机证伪后回退）：iw 字段确认设备已生效、
+         vk API 可用，但 IME 焦点进出时 ih/cvh/vv/out 仍同步 805→746——OS 窗口层就缩了，
+         页面级 meta 管不住；残余黑带改由收缩补偿窗口期染色处理（v2-primitives.css）。 -->
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
