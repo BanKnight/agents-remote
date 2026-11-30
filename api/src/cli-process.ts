@@ -39,16 +39,26 @@ export async function runCliTool(
   opts: {
     timeoutMs?: number;
     cwd?: string;
+    /**
+     * 逐项叠加在 process.env 上的覆盖；值为 undefined 的条目删除该变量（不继承父进程）——
+     * 与 git-runner 相同的「先合并后过滤 undefined」语义。不传行为不变。
+     */
+    env?: Record<string, string | undefined>;
     makeError: (message: string) => Error;
     onChunk?: (stream: "stdout" | "stderr", chunk: string) => void;
     killProcessGroup?: boolean;
   },
 ): Promise<CliToolResult> {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const env: Record<string, string | undefined> = {
-    ...process.env,
-    DISABLE_TELEMETRY: "1",
-  };
+  // Bun.spawn 显式 env 是全量替换：先合并 process.env 再整体过滤 undefined（undefined =
+  // 删除变量，与 git-runner 同语义——先 merge 后 filter，而非先 filter 跳过覆盖）。
+  const env: Record<string, string> = Object.fromEntries(
+    Object.entries({
+      ...process.env,
+      DISABLE_TELEMETRY: "1",
+      ...opts.env,
+    }).filter((entry): entry is [string, string] => entry[1] !== undefined),
+  );
 
   try {
     const proc = Bun.spawn({

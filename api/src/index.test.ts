@@ -12,6 +12,7 @@ import { ProjectGitDiffService } from "./project-git-diff";
 import { ProjectPagesService } from "./project-pages";
 import { ProjectWikiService } from "./project-wiki";
 import { ProjectService } from "./projects";
+import { ProjectCloneService, projectCloneTaskRegistry } from "./project-clone";
 import { SessionRegistry } from "./session-registry";
 let root: string;
 let runDir: string;
@@ -61,6 +62,15 @@ const createTestHandler = () => {
       projectWikiService,
       projectCanvasService,
       projectService,
+      projectCloneService: new ProjectCloneService({
+        projectsRoot: root,
+        projectService,
+        // fake：直接造目标目录 = 成功（真 git 轨道见 project-clone.test.ts）
+        exec: async ({ name, root: r }) => {
+          await mkdir(join(r, name), { recursive: true });
+          return { exitCode: 0, stderr: "" };
+        },
+      }),
       projectsRoot: root,
       sessionRegistry,
       mcpCapabilitiesStore,
@@ -1486,3 +1496,92 @@ const git = async (projectPath: string, args: string[]) => {
 
   return stdout;
 };
+
+// ── 项目 GitHub clone 导入（POST /api/projects/clone + SSE 进度流） ─────────
+
+test("POST /api/projects/clone → 202 + running；fake exec 完成转 done", async () => {
+  const { handler, auth } = createTestHandler();
+  const response = await handler(
+    new Request("http://localhost/api/projects/clone", {
+      method: "POST",
+      headers: { ...authHeader(auth), "content-type": "application/json" },
+      body: JSON.stringify({ url: "https://github.com/acme/clone-http" }),
+    }),
+    { upgrade: () => false },
+  );
+  expect(response.status).toBe(202);
+  const body = (await response.json()) as { taskId: string; status: string };
+  expect(body.status).toBe("running");
+  for (let i = 0; i < 200; i++) {
+    const task = projectCloneTaskRegistry.get(body.taskId);
+    if (task && task.status !== "running") break;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  expect(projectCloneTaskRegistry.get(body.taskId)?.status).toBe("done");
+  projectCloneTaskRegistry.clear();
+});
+
+test("POST /api/projects/clone 非法 URL → 400", async () => {
+  const { handler, auth } = createTestHandler();
+  const response = await handler(
+    new Request("http://localhost/api/projects/clone", {
+      method: "POST",
+      headers: { ...authHeader(auth), "content-type": "application/json" },
+      body: JSON.stringify({ url: "https://gitlab.com/o/r" }),
+    }),
+    { upgrade: () => false },
+  );
+  expect(response.status).toBe(400);
+  expect((await response.json()).error.code).toBe("PROJECT_CLONE_URL_INVALID");
+});
+
+test("POST /api/projects/clone 目标目录已存在 → 409 冲突", async () => {
+  const { handler, auth } = createTestHandler();
+  await mkdir(join(root, "taken"));
+  const response = await handler(
+    new Request("http://localhost/api/projects/clone", {
+      method: "POST",
+      headers: { ...authHeader(auth), "content-type": "application/json" },
+      body: JSON.stringify({ url: "https://github.com/acme/taken" }),
+    }),
+    { upgrade: () => false },
+  );
+  expect(response.status).toBe(409);
+  expect((await response.json()).error.code).toBe("PROJECT_CONFLICT");
+});
+
+test("GET /api/projects/clone/:taskId/events 未知 taskId → SSE failed 帧（非 404）", async () => {
+  const { handler, auth } = createTestHandler();
+  const response = await handler(
+    new Request("http://localhost/api/projects/clone/nope/events", {
+      headers: authHeader(auth),
+    }),
+    { upgrade: () => false, timeout: () => {} },
+  );
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-type")).toBe("text/event-stream");
+  const text = await response.text();
+  expect(text).toContain("PROJECT_CLONE_TASK_NOT_FOUND");
+});
+
+test("POST /api/projects/clone 无 token → 401（全局 /api 守卫）", async () => {
+  const { handler } = createTestHandler();
+  const response = await handler(
+    new Request("http://localhost/api/projects/clone", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ url: "https://github.com/acme/x" }),
+    }),
+    { upgrade: () => false },
+  );
+  expect(response.status).toBe(401);
+});
+
+test("GET /api/projects/clone/:taskId/events 无 token → 401（SSE 路由同受全局守卫）", async () => {
+  const { handler } = createTestHandler();
+  const response = await handler(new Request("http://localhost/api/projects/clone/nope/events"), {
+    upgrade: () => false,
+    timeout: () => {},
+  });
+  expect(response.status).toBe(401);
+});

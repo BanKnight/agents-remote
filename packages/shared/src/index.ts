@@ -451,6 +451,17 @@ export type CreateProjectResponse = {
   project: Project;
 };
 
+// POST /api/projects/clone：输入 GitHub 公开仓库链接，服务端 git clone 到 PROJECTS_ROOT
+// 一级目录并纳管为项目。立即返 202（异步任务，clone 在后台跑）；完成态走 SSE
+// ProjectCloneTaskFrame（GET /api/projects/clone/:taskId/events）。
+export type CloneProjectRequest = {
+  url: string;
+  /** 目标项目名；缺省取仓库名（服务端归一化为权威）。 */
+  name?: string;
+};
+
+export type CloneProjectResponse = { taskId: string; status: "running" };
+
 export type ProjectDetailResponse = {
   project: Project;
 };
@@ -977,6 +988,24 @@ export type SkillTaskFrame = {
   skill?: InstalledSkill; // done (install)：回读的已装条目
   name?: string; // done (update)：skill 名
   updates?: SkillUpdateStatus[]; // done (check)：更新检测结果（随帧带回，免二次查询）
+  error?: { code: string; message: string }; // failed
+};
+
+// project clone 异步任务的 SSE 进度帧（GET /api/projects/clone/:taskId/events，镜像
+// SkillTaskFrame 契约）。stage 两态粗粒度（cloning→registering），不解析 git stderr 进度行；
+// done 帧必带 project（前端据此 navigate）。taskId 失效（API 重启丢内存/TTL evict）→
+// failed + error.code="PROJECT_CLONE_TASK_NOT_FOUND"，前端干净 reject 不重连。
+/** clone 任务两态粗粒度阶段（cloning→registering），api/web 共用此单源。 */
+export type ProjectCloneStage = "cloning" | "registering";
+export type ProjectCloneTaskFrame = {
+  taskId: string;
+  status: "running" | "done" | "failed";
+  stage?: ProjectCloneStage;
+  /** 归一化后的 GitHub URL（信息性）。 */
+  url?: string;
+  /** 目标项目名（信息性）。 */
+  name?: string;
+  project?: Project; // done 必带
   error?: { code: string; message: string }; // failed
 };
 
@@ -3664,6 +3693,9 @@ export type ApiErrorCode =
   | "PROJECT_CANVAS_INVALID"
   | "PROJECT_CANVAS_REVISION_CONFLICT"
   | "PROJECT_DELETE_FAILED"
+  | "PROJECT_CLONE_URL_INVALID"
+  | "PROJECT_CLONE_FAILED"
+  | "PROJECT_CLONE_BUSY"
   | "SESSION_NOT_FOUND"
   | "SESSION_RUNTIME_MISSING"
   | "SESSION_RUNTIME_ERROR"

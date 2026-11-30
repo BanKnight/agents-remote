@@ -35,6 +35,27 @@ describe("runCliTool — 现有路径（killProcessGroup 默认 false）", () =>
     const result = await runCliTool(["sh", "-c", "exit 7"], { makeError });
     expect(result.exitCode).toBe(7);
   });
+
+  it("env 覆盖项叠加 process.env（string 覆盖 / undefined 删除变量，与 git-runner 同语义）", async () => {
+    // 删除语义用普通变量验证：Bun.spawn 对缺失的 PATH 会补默认值，PATH 不能作删除探针。
+    process.env.CLONE_DEL_VAR = "in-parent";
+    try {
+      const deleted = await runCliTool(["sh", "-c", 'echo "[$CLONE_DEL_VAR]"'], {
+        env: { CLONE_DEL_VAR: undefined },
+        makeError,
+      });
+      expect(deleted.exitCode).toBe(0);
+      expect(deleted.stdout.trim()).toBe("[]");
+    } finally {
+      delete process.env.CLONE_DEL_VAR;
+    }
+    const covered = await runCliTool(["sh", "-c", "echo $CLONE_TEST_VAR"], {
+      env: { CLONE_TEST_VAR: "from-opts" },
+      makeError,
+    });
+    expect(covered.exitCode).toBe(0);
+    expect(covered.stdout.trim()).toBe("from-opts");
+  });
 });
 
 describe("runCliTool — 进程组路径（killProcessGroup: true）", () => {

@@ -103,6 +103,11 @@ import { handleSkillRoutes } from "./skill-market";
 import { handleSkillDisableRoutes } from "./skill-disable";
 import { handleSkillUpdateRoutes } from "./skill-update";
 import { handleSkillTaskEvents } from "./skill-tasks";
+import {
+  handleProjectCloneRoutes,
+  handleProjectCloneTaskEvents,
+  ProjectCloneService,
+} from "./project-clone";
 import { handleMcpRoutes } from "./mcp-management";
 import { handleMcpMarketRoutes } from "./mcp-market";
 import {
@@ -147,6 +152,8 @@ type FetchHandlerOptions = {
   projectGitDiffService?: ProjectGitDiffService;
   projectGitWriteService?: ProjectGitWriteService;
   projectService?: ProjectService;
+  /** 项目 GitHub clone 导入（POST 入口 + SSE 进度流；startApi 装配，测试可注入 fake-exec）。 */
+  projectCloneService?: ProjectCloneService;
   projectsRoot?: string;
   sessionRegistry?: SessionRegistry;
   chatSessionRegistry?: ChatSessionRegistry;
@@ -384,6 +391,21 @@ export const createFetchHandler =
     const taskEventsResponse = await handleSkillTaskEvents(request, url, server);
     if (taskEventsResponse) {
       return withRefresh(taskEventsResponse);
+    }
+
+    // 项目 GitHub clone 导入（202 + taskId + SSE 进度）：POST 入口与 SSE 流都须排在
+    // handleProjects 的 GET catch-all 之前，否则被吞成 400。
+    const projectCloneResponse = await handleProjectCloneRoutes(
+      request,
+      url,
+      options.projectCloneService,
+    );
+    if (projectCloneResponse) {
+      return withRefresh(projectCloneResponse);
+    }
+    const projectCloneTaskResponse = await handleProjectCloneTaskEvents(request, url, server);
+    if (projectCloneTaskResponse) {
+      return withRefresh(projectCloneTaskResponse);
     }
 
     const mcpMarketResponse = await handleMcpMarketRoutes(request, url);
@@ -2918,6 +2940,11 @@ export const startApi = async () => {
     projectStateManager,
     mcpCapabilitiesStore,
   );
+  // 项目 GitHub clone 导入：202 + SSE 进度 + registry 去重（project-clone.ts）。
+  const projectCloneService = new ProjectCloneService({
+    projectsRoot: config.projectsRoot,
+    projectService,
+  });
   const projectFilesService = new ProjectFilesService(config.projectsRoot);
   const projectPagesService = new ProjectPagesService(config.projectsRoot);
   // Gen UI 供给面（M1.a）：HTML 供给 + widgetState 读写 + 回流块组装（经 loader 注入
@@ -3077,6 +3104,7 @@ export const startApi = async () => {
       projectGitDiffService,
       projectGitWriteService,
       projectService,
+      projectCloneService,
       projectsRoot: config.projectsRoot,
       sessionRegistry,
       chatSessionRegistry,

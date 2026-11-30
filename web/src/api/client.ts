@@ -7,6 +7,8 @@ import type {
   AuthMeResponse,
   CloseAgentSessionResponse,
   CloseTerminalSessionResponse,
+  CloneProjectRequest,
+  CloneProjectResponse,
   CreateAgentSessionRequest,
   CreateAgentSessionResponse,
   CreateFolderResponse,
@@ -45,6 +47,8 @@ import type {
   ProjectDetailResponse,
   ProjectFileListResponse,
   ProjectFilePreviewResponse,
+  Project,
+  ProjectCloneTaskFrame,
   ProjectFileSearchResponse,
   ProjectListResponse,
   RenameProjectRequest,
@@ -1982,6 +1986,76 @@ export async function waitForSkillTask(
   });
 }
 
+// ── 项目 GitHub clone 导入（POST 秒回 taskId → SSE 进度，大仓库分钟级）──
+
+/** POST /api/projects/clone：服务端同步校验后立即 202 返回 taskId，clone 在后台执行。 */
+export async function cloneProject(req: CloneProjectRequest): Promise<CloneProjectResponse> {
+  // 第 5 参开服务端 message 透传：clone 的 400/409/429 文案（SSH 拒绝/冲突/BUSY）在服务端
+  // 已按错误类分类好，直通 UI 红框；SSE failed 帧同语义（waitForProjectCloneTask）。
+  return fetchJson(
+    "/api/projects/clone",
+    "api.projectCloneFailed",
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(req),
+    },
+    API_REQUEST_TIMEOUT_MS,
+    true,
+  );
+}
+
+/** 订阅 clone 任务进度帧；返回取消订阅函数（EventSource 自动重连，不在 onerror reject）。 */
+export function subscribeProjectCloneTask(
+  taskId: string,
+  onFrame: (frame: ProjectCloneTaskFrame) => void,
+): () => void {
+  const es = new EventSource(`/api/projects/clone/${encodeURIComponent(taskId)}/events`);
+  es.onmessage = (ev) => {
+    try {
+      onFrame(JSON.parse(ev.data) as ProjectCloneTaskFrame);
+    } catch {
+      // 忽略坏帧（EventSource 自动重连）
+    }
+  };
+  return () => es.close();
+}
+
+/** guard 兜底防永久 pending（> 服务端 300s clone 超时；正常服务端超时会推 failed 帧）。 */
+const PROJECT_CLONE_TASK_GUARD_MS = 330_000;
+
+/**
+ * 等待 clone 任务终态并返回纳管项目。failed 帧优先透传服务端分类后的干净文案
+ * （不是 i18n 键——clone 的失败分类在服务端完成）；done 帧缺 project 视为异常。
+ */
+export async function waitForProjectCloneTask(
+  taskId: string,
+  onFrame?: (frame: ProjectCloneTaskFrame) => void,
+): Promise<Project> {
+  return new Promise<Project>((resolve, reject) => {
+    const unsubscribe = subscribeProjectCloneTask(taskId, (frame) => {
+      onFrame?.(frame);
+      if (frame.status === "done") {
+        clearTimeout(guard);
+        unsubscribe();
+        if (!frame.project) {
+          reject(new Error(resolveTranslation("api.projectCloneFailed")));
+          return;
+        }
+        resolve(frame.project);
+      } else if (frame.status === "failed") {
+        clearTimeout(guard);
+        unsubscribe();
+        reject(new Error(frame.error?.message ?? resolveTranslation("api.projectCloneFailed")));
+      }
+    });
+    const guard = setTimeout(() => {
+      unsubscribe();
+      reject(new Error(resolveTranslation("api.projectCloneFailed")));
+    }, PROJECT_CLONE_TASK_GUARD_MS);
+  });
+}
+
 // ── MCP（外部 server 管理：user scope ~/.claude.json / project scope .mcp.json）──
 // agent 实例由 CLI 原生合并生效，这里只管配置。project scope 走 /api/projects/{name}/mcp。
 
@@ -2087,6 +2161,8 @@ const fetchJson = async <T>(
   failureKey: TranslationKey,
   init?: RequestInit,
   timeoutMs: number = API_REQUEST_TIMEOUT_MS,
+  /** 透传服务端结构化错误的 message（默认丢弃、用本地化文案）。clone 用：失败分类文案在服务端完成。 */
+  passthroughServerMessage = false,
 ): Promise<T> => {
   const response = await fetch(url, {
     ...init,
@@ -2115,15 +2191,25 @@ const fetchJson = async <T>(
 
   if (!response.ok) {
     // 服务端结构化错误（{error:{code,...}}）的 code 透传到 Error 对象，供按码分流；
-    // message 保持本地化文案 + status 不变。非 JSON 体解析失败 → code undefined，行为同旧。
+    // message 保持本地化文案 + status 不变（passthroughServerMessage 时改用服务端原文）。
+    // 非 JSON 体解析失败 → code undefined，行为同旧。
     let code: string | undefined;
+    let serverMessage: string | undefined;
     try {
-      const body = (await response.json()) as { error?: { code?: unknown } };
+      const body = (await response.json()) as { error?: { code?: unknown; message?: unknown } };
       if (typeof body?.error?.code === "string") code = body.error.code;
+      if (passthroughServerMessage && typeof body?.error?.message === "string") {
+        serverMessage = body.error.message;
+      }
     } catch {
       // 非 JSON 响应体（网关错误页等）——无 code，同旧行为。
     }
-    throw new ApiClientError(`${resolveTranslation(failureKey)}: ${response.status}`, code);
+    throw new ApiClientError(
+      passthroughServerMessage && serverMessage
+        ? serverMessage
+        : `${resolveTranslation(failureKey)}: ${response.status}`,
+      code,
+    );
   }
 
   return response.json();
