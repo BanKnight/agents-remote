@@ -21,8 +21,8 @@ import {
 } from "../shell/shell-primitives";
 import {
   LargeTitleHeading,
-  MOBILE_NAV_SCROLLER_BLEED,
   MobileNavBar,
+  MobileNavScrollArea,
   NavActionGroup,
   NavActionButton,
   useHeaderCollapse,
@@ -398,170 +398,168 @@ export function MobileProjectsHome() {
         title={t("nav.projects")}
       />
 
-      {/* 滚动容器穿透导航行 + safe-area 顶带到屏幕物理顶（MOBILE_NAV_SCROLLER_BLEED：
-         内容起点仍在行底零跳变，滚动时内容从状态栏与导航行背后的玻璃下穿过；
-         2026-12-02 三条优化点①）。 */}
-      <div
-        className={`${MOBILE_NAV_SCROLLER_BLEED} min-h-0 flex-1 overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]`}
-        ref={scrollRef}
-      >
-        <LargeTitleHeading>{t("nav.projects")}</LargeTitleHeading>
+      {/* 滚动容器 = glisse ScrollArea（bar 深度 = 导航行 + safe-area）：内容滚到导航行背后
+          由 glisse 的 progressive blur + fade 软化，栏下缘无硬边（2026-12-02 四轮优化点①）。 */}
+      <MobileNavScrollArea ref={scrollRef}>
+        <div className="pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]">
+          <LargeTitleHeading>{t("nav.projects")}</LargeTitleHeading>
 
-        {/* 搜索框（原型 .search）：.psearch 单源（与插件/全局文件页同一搜索框，第十一轮复验
+          {/* 搜索框（原型 .search）：.psearch 单源（与插件/全局文件页同一搜索框，第十一轮复验
            跨页统一）。margin-top 统一 10px（2026-09-29 真机反馈：三页原型页私值 8/12/10 各异，
            切换底部导航时搜索框跳动——跨页一致优先，三页统一 mt-2.5，文件页同为 10px）。
            搜索随大标题一起滚出（iOS 大标题页 hidesSearchBarWhenScrolling 默认行为）。 */}
-        <div className="psearch mx-4 mt-2.5">
-          <ShellIcon className="size-4 flex-none text-ink-2" name="magnifyingglass" />
-          <input
-            aria-label={t("home.searchPlaceholder")}
-            className="w-full bg-transparent text-callout text-ink-1 outline-none placeholder:text-ink-2"
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={t("home.searchPlaceholder")}
-            type="search"
-            value={query}
-          />
-        </div>
-        {!isLoaded && isError ? (
-          // 错误态（批 2 收敛）：overview 失败原永驻骨架（isLoaded success-only 语义）——
-          // 用户只看到无限加载。轮询 refetchInterval 在场，错误自愈后自动回内容，不加重试钮。
-          <div className="mx-4 mt-[18px]">
-            <ResourceStatePanel
-              message={error?.message}
-              title={t("workbench.overviewLoadFailed")}
-              tone="danger"
+          <div className="psearch mx-4 mt-2.5">
+            <ShellIcon className="size-4 flex-none text-ink-2" name="magnifyingglass" />
+            <input
+              aria-label={t("home.searchPlaceholder")}
+              className="w-full bg-transparent text-callout text-ink-1 outline-none placeholder:text-ink-2"
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={t("home.searchPlaceholder")}
+              type="search"
+              value={query}
             />
           </div>
-        ) : null}
-        {!isLoaded && !isError ? (
-          // 首载骨架（§6.12o 容器壳 + 真机反馈 2026-10-10 消化）：mirror 真实两段逐行垫壳
-          // （活动卡 品牌件+名+行尾簇 / 项目卡 30×30 徽章+名副+右徽章）——原 ListRowSkeleton 双条
-          // + 行 px-3 与卡壳 px-3 叠加双重内缩 + 行形不符（右 square 方块 vs 真实徽章条），
-          // 加载完跳变大。
-          <div aria-hidden="true">
-            <div className="mx-4 mt-[18px] rounded-xl border border-sep bg-elevated px-3 py-1">
-              {[0, 1, 2].map((i) => (
-                <div key={i}>
-                  {i > 0 ? <div className="mx-3 border-t border-sep-row" /> : null}
-                  <div className="flex items-center gap-2 py-2">
-                    {/* §4.8 行形垫壳：行首品牌件 16px + 名 + 右尾（点+时间）条 */}
-                    <span className="skeleton-shimmer h-4 w-4 shrink-0 rounded" />
-                    <span className="skeleton-shimmer h-4 w-28 rounded" />
-                    <span className="ml-auto skeleton-shimmer h-3 w-10 shrink-0 rounded" />
+          {!isLoaded && isError ? (
+            // 错误态（批 2 收敛）：overview 失败原永驻骨架（isLoaded success-only 语义）——
+            // 用户只看到无限加载。轮询 refetchInterval 在场，错误自愈后自动回内容，不加重试钮。
+            <div className="mx-4 mt-[18px]">
+              <ResourceStatePanel
+                message={error?.message}
+                title={t("workbench.overviewLoadFailed")}
+                tone="danger"
+              />
+            </div>
+          ) : null}
+          {!isLoaded && !isError ? (
+            // 首载骨架（§6.12o 容器壳 + 真机反馈 2026-10-10 消化）：mirror 真实两段逐行垫壳
+            // （活动卡 品牌件+名+行尾簇 / 项目卡 30×30 徽章+名副+右徽章）——原 ListRowSkeleton 双条
+            // + 行 px-3 与卡壳 px-3 叠加双重内缩 + 行形不符（右 square 方块 vs 真实徽章条），
+            // 加载完跳变大。
+            <div aria-hidden="true">
+              <div className="mx-4 mt-[18px] rounded-xl border border-sep bg-elevated px-3 py-1">
+                {[0, 1, 2].map((i) => (
+                  <div key={i}>
+                    {i > 0 ? <div className="mx-3 border-t border-sep-row" /> : null}
+                    <div className="flex items-center gap-2 py-2">
+                      {/* §4.8 行形垫壳：行首品牌件 16px + 名 + 右尾（点+时间）条 */}
+                      <span className="skeleton-shimmer h-4 w-4 shrink-0 rounded" />
+                      <span className="skeleton-shimmer h-4 w-28 rounded" />
+                      <span className="ml-auto skeleton-shimmer h-3 w-10 shrink-0 rounded" />
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
-            <div className="mx-4 mb-1.5 mt-[18px]">
-              <span className="skeleton-shimmer block h-3 w-16 rounded" />
-            </div>
-            <div className="mx-4 rounded-xl border border-sep bg-elevated px-3 py-0.5">
-              {[0, 1, 2].map((i) => (
-                <div key={i}>
-                  {i > 0 ? <div className="border-t border-sep-row" /> : null}
-                  <div className="flex items-center gap-2.5 py-2.5">
-                    <span className="skeleton-shimmer h-[30px] w-[30px] shrink-0 rounded-sm" />
-                    <span className="min-w-0 flex-1">
-                      <span className="skeleton-shimmer block h-4 w-32 rounded" />
-                      <span className="skeleton-shimmer mt-0.5 block h-3.5 w-40 rounded" />
-                    </span>
-                    <span className="skeleton-shimmer h-4 w-9 shrink-0 rounded-[9px]" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        ) : null}
-        {isLoaded && projectNames.length === 0 ? (
-          <p className="p-6 text-center text-subhead text-ink-2">
-            {t("workbench.globalOverviewEmpty")}
-          </p>
-        ) : null}
-
-        {/* 全局活动段（原型 .sec「全局活动」+ .gcard；统计与底部文字按钮已删，折叠入口
-            收进标题行右侧 chevron） */}
-        {projectNames.length > 0 ? (
-          <>
-            <div className="mx-4 mb-1.5 mt-[18px] flex items-center justify-between">
-              <span className="text-footnote font-semibold text-ink-2">
-                {t("home.globalActivity")}
-              </span>
-              {/* 展开/收起入口（2026-12-02 四轮优化点②）：标题行右侧蓝色 chevron 取代
-                  原底部「查看全部活动 ›」文字按钮，右侧统计删除。搜索中强制展开、不出钮。 */}
-              {activityRows.length > 0 && !searching ? (
-                <CollapseToggle
-                  ariaLabel={
-                    activityExpanded ? t("home.collapseActivity") : t("home.seeAllActivity")
-                  }
-                  expanded={activityExpanded}
-                  onToggle={() => setShowAllActivity((prev) => !prev)}
-                />
-              ) : null}
-            </div>
-            {/* 卡片外层也参与折叠：无审批行且收起时整卡（含边框）完全消失，不留一条空框。
-                有 pending 审批时审批行常驻——action-required 警报不随列表折叠隐藏。 */}
-            <CollapsibleRows expanded={activityExpanded || approvals.length > 0}>
-              <div className="mx-4 rounded-xl border border-sep bg-elevated px-3 py-1">
-                {/* 审批行（原型 02 .ap-row tint-orange，pending=0 隐藏）：入口①（§6.4）。 */}
-                {approvals.length > 0 ? (
-                  <button
-                    // 按压统一（移动端动效批）：行档 0.98（§19 scale 独立属性，transition 显式列出）。
-                    className="ap-row w-full cursor-pointer transition-[scale,background-color] duration-[var(--duration-fast)] active:scale-[0.98]"
-                    onClick={openApprovals}
-                    type="button"
-                  >
-                    <ShellIcon className="h-[15px] w-[14px] flex-none" name="warning-triangle" />
-                    <span className="tx">
-                      {t("approvals.rowLabel", { count: approvals.length })}
-                    </span>
-                  </button>
-                ) : null}
-                <CollapsibleRows expanded={activityExpanded}>
-                  {activityRows.length === 0 ? (
-                    <p className="py-3 text-center text-footnote text-ink-2">
-                      {t("home.noActivity")}
-                    </p>
-                  ) : (
-                    activityRows.map((row, index) => renderActivityRow(row, index))
-                  )}
-                </CollapsibleRows>
+                ))}
               </div>
-            </CollapsibleRows>
-          </>
-        ) : null}
-
-        {/* 项目段（原型 .sec「项目」+ .pj-row 列表）；标题行统计与底部文字按钮删除，
-            展开/收起收进右侧蓝色 chevron（2026-12-02 四轮优化点②）。 */}
-        {projectNames.length > 0 ? (
-          <>
-            <div className="mx-4 mb-1.5 mt-[18px] flex items-center justify-between">
-              <span className="text-footnote font-semibold text-ink-2">{t("nav.projects")}</span>
-              {projectRows.length > 0 && !searching ? (
-                <CollapseToggle
-                  ariaLabel={
-                    projectsExpanded ? t("home.collapseProjects") : t("home.seeAllProjects")
-                  }
-                  expanded={projectsExpanded}
-                  onToggle={() => setShowAllProjects((prev) => !prev)}
-                />
-              ) : null}
+              <div className="mx-4 mb-1.5 mt-[18px]">
+                <span className="skeleton-shimmer block h-3 w-16 rounded" />
+              </div>
+              <div className="mx-4 rounded-xl border border-sep bg-elevated px-3 py-0.5">
+                {[0, 1, 2].map((i) => (
+                  <div key={i}>
+                    {i > 0 ? <div className="border-t border-sep-row" /> : null}
+                    <div className="flex items-center gap-2.5 py-2.5">
+                      <span className="skeleton-shimmer h-[30px] w-[30px] shrink-0 rounded-sm" />
+                      <span className="min-w-0 flex-1">
+                        <span className="skeleton-shimmer block h-4 w-32 rounded" />
+                        <span className="skeleton-shimmer mt-0.5 block h-3.5 w-40 rounded" />
+                      </span>
+                      <span className="skeleton-shimmer h-4 w-9 shrink-0 rounded-[9px]" />
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
-            {/* 行操作失败呈现（onSettled invalidate 后仍以此卡表达失败态；project-setup 同款）。 */}
-            {rowActionError ? (
-              <p className="mx-4 mb-3 rounded-2xl border border-error/30 bg-error/10 px-4 py-3 text-sm text-error">
-                {rowActionError.message}
-              </p>
-            ) : null}
-            {projectRows.length > 0 ? (
-              <CollapsibleRows className="mx-4" expanded={projectsExpanded}>
-                <div className="rounded-xl border border-sep bg-elevated px-3 py-0.5">
-                  {projectRows.map((row, index) => renderProjectRow(row, index))}
+          ) : null}
+          {isLoaded && projectNames.length === 0 ? (
+            <p className="p-6 text-center text-subhead text-ink-2">
+              {t("workbench.globalOverviewEmpty")}
+            </p>
+          ) : null}
+
+          {/* 全局活动段（原型 .sec「全局活动」+ .gcard；统计与底部文字按钮已删，折叠入口
+            收进标题行右侧 chevron） */}
+          {projectNames.length > 0 ? (
+            <>
+              <div className="mx-4 mb-1.5 mt-[18px] flex items-center justify-between">
+                <span className="text-footnote font-semibold text-ink-2">
+                  {t("home.globalActivity")}
+                </span>
+                {/* 展开/收起入口（2026-12-02 四轮优化点②）：标题行右侧蓝色 chevron 取代
+                  原底部「查看全部活动 ›」文字按钮，右侧统计删除。搜索中强制展开、不出钮。 */}
+                {activityRows.length > 0 && !searching ? (
+                  <CollapseToggle
+                    ariaLabel={
+                      activityExpanded ? t("home.collapseActivity") : t("home.seeAllActivity")
+                    }
+                    expanded={activityExpanded}
+                    onToggle={() => setShowAllActivity((prev) => !prev)}
+                  />
+                ) : null}
+              </div>
+              {/* 卡片外层也参与折叠：无审批行且收起时整卡（含边框）完全消失，不留一条空框。
+                有 pending 审批时审批行常驻——action-required 警报不随列表折叠隐藏。 */}
+              <CollapsibleRows expanded={activityExpanded || approvals.length > 0}>
+                <div className="mx-4 rounded-xl border border-sep bg-elevated px-3 py-1">
+                  {/* 审批行（原型 02 .ap-row tint-orange，pending=0 隐藏）：入口①（§6.4）。 */}
+                  {approvals.length > 0 ? (
+                    <button
+                      // 按压统一（移动端动效批）：行档 0.98（§19 scale 独立属性，transition 显式列出）。
+                      className="ap-row w-full cursor-pointer transition-[scale,background-color] duration-[var(--duration-fast)] active:scale-[0.98]"
+                      onClick={openApprovals}
+                      type="button"
+                    >
+                      <ShellIcon className="h-[15px] w-[14px] flex-none" name="warning-triangle" />
+                      <span className="tx">
+                        {t("approvals.rowLabel", { count: approvals.length })}
+                      </span>
+                    </button>
+                  ) : null}
+                  <CollapsibleRows expanded={activityExpanded}>
+                    {activityRows.length === 0 ? (
+                      <p className="py-3 text-center text-footnote text-ink-2">
+                        {t("home.noActivity")}
+                      </p>
+                    ) : (
+                      activityRows.map((row, index) => renderActivityRow(row, index))
+                    )}
+                  </CollapsibleRows>
                 </div>
               </CollapsibleRows>
-            ) : null}
-          </>
-        ) : null}
-      </div>
+            </>
+          ) : null}
+
+          {/* 项目段（原型 .sec「项目」+ .pj-row 列表）；标题行统计与底部文字按钮删除，
+            展开/收起收进右侧蓝色 chevron（2026-12-02 四轮优化点②）。 */}
+          {projectNames.length > 0 ? (
+            <>
+              <div className="mx-4 mb-1.5 mt-[18px] flex items-center justify-between">
+                <span className="text-footnote font-semibold text-ink-2">{t("nav.projects")}</span>
+                {projectRows.length > 0 && !searching ? (
+                  <CollapseToggle
+                    ariaLabel={
+                      projectsExpanded ? t("home.collapseProjects") : t("home.seeAllProjects")
+                    }
+                    expanded={projectsExpanded}
+                    onToggle={() => setShowAllProjects((prev) => !prev)}
+                  />
+                ) : null}
+              </div>
+              {/* 行操作失败呈现（onSettled invalidate 后仍以此卡表达失败态；project-setup 同款）。 */}
+              {rowActionError ? (
+                <p className="mx-4 mb-3 rounded-2xl border border-error/30 bg-error/10 px-4 py-3 text-sm text-error">
+                  {rowActionError.message}
+                </p>
+              ) : null}
+              {projectRows.length > 0 ? (
+                <CollapsibleRows className="mx-4" expanded={projectsExpanded}>
+                  <div className="rounded-xl border border-sep bg-elevated px-3 py-0.5">
+                    {projectRows.map((row, index) => renderProjectRow(row, index))}
+                  </div>
+                </CollapsibleRows>
+              ) : null}
+            </>
+          ) : null}
+        </div>
+      </MobileNavScrollArea>
       {createProjectDialog}
       {/* §3.2 重命名流转：running>0 先影响提醒（关闭全部实例 · 历史保留归属更新），「继续」
           → 03w2 预填输入（RenameDialog 单源；siblings = 其余项目名做重名校验）。 */}

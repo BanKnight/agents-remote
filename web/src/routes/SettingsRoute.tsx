@@ -3,8 +3,8 @@ import { useT } from "../i18n";
 import { shellSurfaceClasses } from "../components/shell/shell-primitives";
 import {
   LargeTitleHeading,
-  MOBILE_NAV_SCROLLER_BLEED,
   MobileNavBar,
+  MobileNavScrollArea,
   useHeaderCollapse,
 } from "../components/shell/mobile-nav-bar";
 import { MobilePrimaryNav } from "../components/shell/mobile-primary-nav";
@@ -75,27 +75,25 @@ export function SettingsRoute() {
           卡片(`--bg-elevated`)浮在其上——底若同用 elevated 档，组块会与底同色「隐形」只剩描边
           （design review P1-1 硬数据：两者同色）。detail 态 Card 同样落在 base 上。
           root 态滚动区 pb 消费实测胶囊高度；detail 态 var=0 无额外 pb。 */}
-      {/* root 态滚动容器穿透导航行 + safe-area 顶带到物理顶（MOBILE_NAV_SCROLLER_BLEED，
-         同 projects；内容起点保持在行底）。detail 态不穿透（导航行无材质，内容不得出现
-         在返回胶囊背后）。 */}
-      <div
-        className={`flex-1 overflow-y-auto bg-surface-base max-lg:!pb-[var(--shell-mobile-bottom-nav-space,0px)] ${isRoot ? MOBILE_NAV_SCROLLER_BLEED : ""}`}
-        ref={scrollRef}
-      >
-        {/* root 态大标题入滚动内容（iOS 大标题收缩形态；详情态无大标题）。 */}
-        {isRoot ? (
-          <LargeTitleHeading className="mx-auto w-full max-w-2xl">
-            {t("settings.title")}
-          </LargeTitleHeading>
-        ) : null}
-        {/* root/detail 态内容都自带 16px 边距（.sect/.sgroup margin，对齐 07 原型；
+      {/* 滚动容器 = glisse ScrollArea（root 态 bar 深度 = 导航行 + safe-area，内容在栏下由
+          glisse 软化，同 projects；detail 态无材质/导航行，underNav=false 走普通滚动）。 */}
+      <MobileNavScrollArea ref={scrollRef} underNav={isRoot}>
+        <div className="min-h-full bg-surface-base max-lg:!pb-[var(--shell-mobile-bottom-nav-space,0px)]">
+          {/* root 态大标题入滚动内容（iOS 大标题收缩形态；详情态无大标题）。 */}
+          {isRoot ? (
+            <LargeTitleHeading className="mx-auto w-full max-w-2xl">
+              {t("settings.title")}
+            </LargeTitleHeading>
+          ) : null}
+          {/* root/detail 态内容都自带 16px 边距（.sect/.sgroup margin，对齐 07 原型；
             v2 二级换代：detail 段同用分组语言，不再补 px）。root 态 -mt-1 补偿首组
             .sect margin-top 14px → 内容顶 = 标题底 + 10px，对齐项目/插件页 mt-2.5 节奏
             （边距统筹 2026-10-11）。 */}
-        <div className={`mx-auto w-full max-w-2xl pb-4 ${isRoot ? "-mt-1" : "pt-3"}`}>
-          <SettingsContent activeSection={activeSection} onNavigate={setActiveSection} />
+          <div className={`mx-auto w-full max-w-2xl pb-4 ${isRoot ? "-mt-1" : "pt-3"}`}>
+            <SettingsContent activeSection={activeSection} onNavigate={setActiveSection} />
+          </div>
         </div>
-      </div>
+      </MobileNavScrollArea>
       {measuredBottomNav}
     </main>
   );

@@ -6,7 +6,7 @@ import { listRootFiles } from "../../api/client";
 import { useIsMobile } from "../../lib/use-is-mobile";
 import { useT } from "../../i18n";
 import { ShellIcon } from "../shell/icons";
-import { MOBILE_NAV_SCROLLER_BLEED } from "../shell/mobile-nav-bar";
+import { MOBILE_NAV_SCROLLER_BAR, MOBILE_NAV_SCROLLER_BLEED } from "../shell/mobile-nav-bar";
 import { countsAsRunning } from "../shell/shell-primitives";
 import {
   workbenchFilesSearchFocusRequestAtom,
@@ -268,9 +268,9 @@ export function GlobalFilesOverview({
           // MOBILE_NAV_SCROLLER_BLEED：滚动器穿透导航行 + safe-area 顶带到物理顶
           // （内容从玻璃材质背后穿过 = iOS 透视感，2026-12-02 三条优化点①；内容起点
           // 仍在行底）。桌面/panel 态不加。
-          scrollerClassName={
-            isMobile && !pageMode ? `px-4 ${MOBILE_NAV_SCROLLER_BLEED}` : undefined
-          }
+          scrollerClassName={isMobile && !pageMode ? MOBILE_NAV_SCROLLER_BLEED : undefined}
+          scrollerContentClassName={isMobile && !pageMode ? "px-4" : undefined}
+          scrollerBar={isMobile && !pageMode ? MOBILE_NAV_SCROLLER_BAR : "0px"}
         />
       </div>
     </div>

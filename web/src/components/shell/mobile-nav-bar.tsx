@@ -1,10 +1,12 @@
-import { Glass } from "glisse";
+import { ScrollArea, Glass } from "glisse";
 import {
+  forwardRef,
   useCallback,
   useEffect,
   useRef,
   useState,
   type ButtonHTMLAttributes,
+  type ComponentPropsWithoutRef,
   type HTMLAttributes,
   type ReactNode,
   type RefObject,
@@ -43,12 +45,38 @@ const NAV_BAR_MATERIAL_AT = 8;
  * 越过导航行（inline 标题淡入 / data-collapsed）。 */
 export type HeaderCollapseState = { material: boolean; title: boolean };
 
-/** L1 页滚动容器穿透顶部玻璃的类串（2026-12-02 三条优化点①）：负外边距让滚动容器
- * 上延「导航行 44px + safe-area 顶带」直到屏幕物理顶——滚动时内容真正从状态栏与导航行
- * 背后的玻璃下穿过（苹果的「能看到模糊内容」前提）；同步 pt 使内容起点仍在导航行底
- * （零跳变）。仅用于有导航材质的 L1 根态；detail 态不穿透。 */
-export const MOBILE_NAV_SCROLLER_BLEED =
-  "-mt-[calc(2.75rem+var(--shell-safe-area-top,0px))] pt-[calc(2.75rem+var(--shell-safe-area-top,0px))]";
+/** 导航栏深度 = 导航行 44px + safe-area 顶带；glisse `ScrollArea` 的 `bar` 深度。 */
+export const MOBILE_NAV_SCROLLER_BAR = "calc(2.75rem + var(--shell-safe-area-top, 0px))";
+
+/** L1 页滚动容器上延到屏幕物理顶的负外边距（2026-12-02 三条优化点①）：内容真正从状态栏
+ * 与导航行背后的玻璃下穿过；内容起点垫到栏深之下由 ScrollArea 的 `bar` 负责（不再手写 pt）。
+ * 仅用于有导航材质的 L1 根态；detail 态不穿透。 */
+export const MOBILE_NAV_SCROLLER_BLEED = "-mt-[calc(2.75rem+var(--shell-safe-area-top,0px))]";
+
+type MobileNavScrollAreaProps = ComponentPropsWithoutRef<"div"> & {
+  /** 内容是否在导航行/材质之下滚动（L1 根态 true；无导航行的桌面复用态 false = bar 0）。 */
+  underNav?: boolean;
+};
+
+/**
+ * L1 大标题页的滚动容器 = glisse `ScrollArea`（skill 规则：内容滚到栏下必须走 ScrollArea，
+ * 不自绘 blur/fade mask）。`bar` = 导航栏深度，内容滚过栏下时由 glisse 软化：WebKit 走
+ * 4 层递减 mask 的 backdrop blur（2/4/6/10px）+ 内容 0.4→1 渐隐，Chromium 走内容侧渐隐 +
+ * SVG 渐进模糊——栏下缘不再是硬边（2026-12-02 用户「过渡还是不自然」）。
+ * `className` 与 ref 仍是滚动视图的（尺寸/滚动监听照旧）。
+ */
+export const MobileNavScrollArea = forwardRef<HTMLDivElement, MobileNavScrollAreaProps>(
+  function MobileNavScrollArea({ className, underNav = true, ...rest }, ref) {
+    return (
+      <ScrollArea
+        bar={underNav ? MOBILE_NAV_SCROLLER_BAR : "0px"}
+        className={cn("min-h-0 flex-1", underNav && MOBILE_NAV_SCROLLER_BLEED, className)}
+        ref={ref}
+        {...rest}
+      />
+    );
+  },
+);
 
 export type MobileNavBack = {
   /** 无障碍名（icon-only 返回的唯一可达性来源）。 */
@@ -100,19 +128,6 @@ export function MobileNavBar({
           materialVisible ? "opacity-100" : "opacity-0"
         }`}
         data-nav-material=""
-      />
-      {/* scroll edge effect（HIG Liquid Glass：内容与栏交界处额外 blur + fade 带）：材质
-          浮现时栏底向下 24px 过渡带——与栏本体同一材质（bg + blur + saturate），再用 mask
-          自上而下渐隐（顶端与栏无缝衔接、底端完全透明），滚动内容在栏下缘逐渐虚化淡出，
-          而非一条硬边（2026-12-02 四轮优化点①「苹果规范是边缘有过渡的」）。上一版的纯色
-          渐变带只淡颜色、模糊在边界仍是 16px→0 的突变，所以仍显清晰——本实现以材质带取代
-          之：模糊强度沿带渐弱 = Apple 的 progressive blur 语义。 */}
-      <div
-        aria-hidden="true"
-        className={`pointer-events-none absolute inset-x-0 top-full h-6 bg-[var(--shell-nav-material-bg)] backdrop-blur-[var(--shell-nav-material-blur)] backdrop-saturate-[var(--shell-nav-material-saturate)] [mask-image:linear-gradient(to_bottom,black,transparent)] transition-opacity duration-200 motion-reduce:transition-none ${
-          materialVisible ? "opacity-100" : "opacity-0"
-        }`}
-        data-nav-edge-fade=""
       />
       <div className="relative flex min-w-0 flex-1 items-center gap-1">
         {back ? <MobileNavBackButton back={back} /> : null}

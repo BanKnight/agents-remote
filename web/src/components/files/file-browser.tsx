@@ -1,4 +1,5 @@
 import type { ProjectFileEntry, ProjectFilePreviewResponse } from "@agents-remote/shared";
+import { ScrollArea } from "glisse";
 import {
   type ReactNode,
   lazy,
@@ -1069,13 +1070,23 @@ export type FilesPanelProps = {
    */
   leading?: ReactNode;
   /**
-   * 追加到列表滚动容器（overflow-y-auto 那层）的 className。移动 /files 用它承担内容
-   * 横向 padding（scrollerClass 传 px-4）：滚动容器盒通铺到屏幕缘后，overlay 滚动条
-   * 贴屏幕右缘（iOS 惯例），内容边距由 padding 承担（2026-12-02 真机反馈「文件列表
-   * 滚动条偏内侧」——此前边距在外层 wrapper padding 上，滚动条被内缩 16px）。
-   * 默认 undefined（桌面消费方零变化，边距仍由外层容器承担）。
+   * 追加到列表滚动容器（ScrollArea 外层，尺寸/内外边距层）的 className。移动 /files 用它
+   * 承担「滚动容器上延到导航行背后」（MOBILE_NAV_SCROLLER_BLEED：负外边距，内容滚到导航
+   * 材质背后由 glisse ScrollArea 软化）。默认 undefined（桌面消费方零变化）。
    */
   scrollerClassName?: string;
+  /**
+   * 追加到滚动内容（ScrollArea 视图内首层）的 className。移动 /files 用它承担内容横向
+   * padding（px-4）：滚动容器盒通铺到屏幕缘后，overlay 滚动条贴屏幕右缘（iOS 惯例），
+   * 内容边距由内容层 padding 承担（2026-12-02 真机反馈「文件列表滚动条偏内侧」——
+   * 此前边距在外层 wrapper padding 上，滚动条被内缩 16px）。
+   */
+  scrollerContentClassName?: string;
+  /**
+   * 滚动容器顶部让位深度（glisse ScrollArea 的 bar）：内容滚到栏下时由 glisse 渐进模糊 +
+   * 渐隐软化。默认 "0px"（无栏，桌面板/检视零软化）。
+   */
+  scrollerBar?: string;
 };
 
 export function FilesPanel({
@@ -1091,6 +1102,8 @@ export function FilesPanel({
   hideCrumbHeader = false,
   leading,
   scrollerClassName,
+  scrollerContentClassName,
+  scrollerBar = "0px",
 }: FilesPanelProps) {
   const { t } = useT();
   const [internalPath, setInternalPath] = useState(initialPath);
@@ -1353,52 +1366,58 @@ export function FilesPanel({
           「内容高落入（净区, 容器高）窗口 → 尾行被遮 + 零滚动量」死角（取代此前
           父容器 pb 截断滚动链的方案，该方案让内容永远到不了胶囊背后 = 玻璃不透视）。
           桌面 / 项目 scope（无 nav，var=0）行为不变。 */}
-      {/* scrollerClassName 经 cn 合并：与 base 同属性类（如 pb-*）冲突时按调用方覆盖
-          （frontend-notes §11/§20 拼接层契约；当前消费方仅传 px-4）。 */}
-      <div className={cn("flex flex-1 min-h-0 flex-col overflow-y-auto pb-3", scrollerClassName)}>
-        {leading}
-        <UploadQueueCard />
-        {/* 03o「..」上一级行（ParentDirRow 单源，与工具区 files 面板同构）：path 非空即渲染
+      {/* 滚动容器 = glisse ScrollArea（skill 规则：内容滚到栏下必须走 ScrollArea）。
+          scrollerClassName 落在外层（尺寸/负外边距），内容 padding 落在视图内首层
+          （滚动条贴缘）；bar 由调用方给（移动 L1 = 导航栏深度，默认 0 无软化）。
+          className 经 cn 合并：与 base 同属性类冲突时按调用方覆盖（frontend-notes §11/§20）。 */}
+      <ScrollArea bar={scrollerBar} className={cn("flex flex-1 min-h-0", scrollerClassName)}>
+        <div className={cn("pb-3", scrollerContentClassName)}>
+          {leading}
+          <UploadQueueCard />
+          {/* 03o「..」上一级行（ParentDirRow 单源，与工具区 files 面板同构）：path 非空即渲染
             （服务端一级子目录 parentPath="" 非空串判定会吞行，故按 path 判）；根层（项目根/
             服务器根）path="" 不渲染。parentPath ?? "" 兜底旧响应缺字段。 */}
-        {files.data && files.data.path !== "" ? (
-          <ParentDirRow onNavigate={goToPath} parentPath={files.data.parentPath ?? ""} />
-        ) : null}
-        <FileEntryList
-          entries={
-            filter?.trim()
-              ? (files.data?.entries ?? []).filter((entry) =>
-                  entry.name.toLowerCase().includes(filter.trim().toLowerCase()),
-                )
-              : (files.data?.entries ?? [])
-          }
-          error={files.error}
-          filesClickable={enablePreview || onOpenFile !== undefined}
-          readOnly={readOnly}
-          onMove={handleMove}
-          isLoading={files.isLoading}
-          renamingName={renamingName}
-          renamingPath={renamingPath}
-          selectedFilePath={selectedFilePath}
-          onCancelRename={() => setRenamingPath(null)}
-          onDelete={handleDelete}
-          onOpenDirectory={(entryPath) => goToPath(joinRootBrowseDirectoryPath(target, entryPath))}
-          onPreviewFile={selectFile}
-          onRenameSubmit={handleRenameSubmit}
-          onRenamingNameChange={setRenamingName}
-          onStartRename={startRename}
-          onCardDragStart={onCardDragStart}
-          fileProjectName={effectiveProjectName}
-          globalCard={globalCard}
-          onUploadClick={readOnly ? undefined : () => fileInputRef.current?.click()}
-        />
-        {/* 移动底部 nav 避让 spacer（见滚动容器注释）：高度 = 注入的 nav 实测高；桌面 /
+          {files.data && files.data.path !== "" ? (
+            <ParentDirRow onNavigate={goToPath} parentPath={files.data.parentPath ?? ""} />
+          ) : null}
+          <FileEntryList
+            entries={
+              filter?.trim()
+                ? (files.data?.entries ?? []).filter((entry) =>
+                    entry.name.toLowerCase().includes(filter.trim().toLowerCase()),
+                  )
+                : (files.data?.entries ?? [])
+            }
+            error={files.error}
+            filesClickable={enablePreview || onOpenFile !== undefined}
+            readOnly={readOnly}
+            onMove={handleMove}
+            isLoading={files.isLoading}
+            renamingName={renamingName}
+            renamingPath={renamingPath}
+            selectedFilePath={selectedFilePath}
+            onCancelRename={() => setRenamingPath(null)}
+            onDelete={handleDelete}
+            onOpenDirectory={(entryPath) =>
+              goToPath(joinRootBrowseDirectoryPath(target, entryPath))
+            }
+            onPreviewFile={selectFile}
+            onRenameSubmit={handleRenameSubmit}
+            onRenamingNameChange={setRenamingName}
+            onStartRename={startRename}
+            onCardDragStart={onCardDragStart}
+            fileProjectName={effectiveProjectName}
+            globalCard={globalCard}
+            onUploadClick={readOnly ? undefined : () => fileInputRef.current?.click()}
+          />
+          {/* 移动底部 nav 避让 spacer（见滚动容器注释）：高度 = 注入的 nav 实测高；桌面 /
             项目 scope（无 nav）var 未定义 → 0px。 */}
-        <div
-          aria-hidden="true"
-          className="max-lg:h-[var(--shell-mobile-bottom-nav-space,0px)] max-lg:shrink-0"
-        />
-      </div>
+          <div
+            aria-hidden="true"
+            className="max-lg:h-[var(--shell-mobile-bottom-nav-space,0px)] max-lg:shrink-0"
+          />
+        </div>
+      </ScrollArea>
     </aside>
   );
 

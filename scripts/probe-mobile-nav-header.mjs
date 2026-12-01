@@ -155,9 +155,17 @@ async function navBarState(page) {
     // 位置型选择器（design review P3-5）。
     const glassLayer = header.querySelector("[data-nav-material]");
     const glassStyle = glassLayer ? getComputedStyle(glassLayer) : null;
-    // scroll edge effect 带（2026-12-02 四轮优化点①：与栏同材质的 mask 渐隐带）。
-    const edgeLayer = header.querySelector("[data-nav-edge-fade]");
-    const edgeStyle = edgeLayer ? getComputedStyle(edgeLayer) : null;
+    // scroll edge effect = glisse ScrollArea（2026-12-02 五轮：内容滚到导航行下必须走
+    // ScrollArea，不自绘 mask；bar 深度 = 导航行 + safe-area，内容在栏下由 glisse 软化）。
+    const area = document.querySelector(".lg-scroll-area[data-bar]");
+    const areaStyle = area ? getComputedStyle(area) : null;
+    const view = area?.querySelector(":scope > .lg-scroll-view");
+    const viewStyle = view ? getComputedStyle(view) : null;
+    const edgeEl = area?.querySelector(":scope > .lg-scroll-edge[data-bar]");
+    const edgeIts = area
+      ? [...area.querySelectorAll(":scope > .lg-scroll-edge[data-bar] > i")]
+      : [];
+    const itsStyle = edgeIts.map((i) => getComputedStyle(i));
     const back = header.querySelector(":scope > div > button");
     const backSvg = back?.querySelector("svg");
     const backGlass = back?.querySelector(".lg-glass");
@@ -198,12 +206,25 @@ async function navBarState(page) {
       glassHasGlassClass:
         !!glassLayer &&
         (glassLayer.classList.contains("lg-glass") || !!glassLayer.querySelector(".lg-glass")),
-      // scroll edge effect：24px 带、与栏同材质（backdrop blur）+ mask 渐隐。
-      edgeH: edgeLayer ? Math.round(edgeLayer.getBoundingClientRect().height) : null,
-      edgeBackdrop: edgeStyle?.backdropFilter ?? edgeStyle?.webkitBackdropFilter ?? null,
-      edgeMask: edgeStyle?.maskImage ?? edgeStyle?.webkitMaskImage ?? null,
-      edgeBg: edgeStyle?.backgroundColor ?? null,
-      edgeOpacity: edgeStyle ? Number(edgeStyle.opacity) : null,
+      // ScrollArea：bar 深度 / 视图垫高 / 4 层渐进模糊 / 软化通道。--lg-edge-top-size 是
+      // 未注册的自定义属性（computed 保留 calc 串），深度用量出来的人用值断言：view
+      // padding-top 与代理滚动条 top 都吃这个深度。
+      hasScrollArea: !!area,
+      edgeH: edgeEl ? Math.round(edgeEl.getBoundingClientRect().height) : null,
+      edgeTopSize: areaStyle?.getPropertyValue("--lg-edge-top-size").trim() ?? null,
+      viewPadTop: viewStyle?.paddingTop ?? null,
+      scrollerInsetTop: (() => {
+        const s = area?.querySelector(":scope > .lg-scroller");
+        return s ? getComputedStyle(s).top : null;
+      })(),
+      edgeTop: areaStyle?.getPropertyValue("--lg-edge-top").trim() ?? null,
+      edgeBlurs: itsStyle.map((st) => st.backdropFilter || st.webkitBackdropFilter || ""),
+      edgeMasks: itsStyle.map((st) => st.maskImage || st.webkitMaskImage || ""),
+      soften: area?.getAttribute("data-soften") ?? null,
+      under: area?.hasAttribute("data-under") ?? false,
+      areaFilter: area?.style.filter ?? "",
+      areaMask: (areaStyle?.maskImage || areaStyle?.webkitMaskImage) ?? "",
+      viewMask: (viewStyle?.maskImage || viewStyle?.webkitMaskImage) ?? "",
       // 材质==胶囊同源校验的胶囊侧取样：.lg-glass 本体 background-color = var(--lg-glass)
       // （glisse dist/styles.css:180-182），直接比较两层的 computed backgroundColor。
       theme: document.documentElement.getAttribute("data-theme"),
@@ -318,6 +339,8 @@ async function ensureScrollable(page) {
   }
 }
 
+// Chromium（本机 WebKit 缺系统依赖起不来；WebKit 分支 = data-soften=backdrop 的 4 层
+// backdrop-filter，只能真机验）。
 const browser = await chromium.launch();
 const ctx = await browser.newContext({
   viewport: { width: 390, height: 844 },
@@ -553,17 +576,30 @@ await page.waitForFunction(
 );
 s = await navBarState(page);
 ok(s.glassOpacity === 1, `小滚 20px 玻璃已浮现（opacity ${s.glassOpacity}；material 阈值 8px）`);
-// scroll edge effect（四轮优化点①「边缘有过渡」）：24px 带、与栏同材质的 backdrop blur、
-// mask 自上而下渐隐——内容在栏下缘逐渐虚化而非硬边。
+// scroll edge effect（五轮：改走 glisse ScrollArea，不再自绘 mask）：bar 深度 = 导航行
+// 44px（探针无 safe-area），滚动视图垫高同值 = 内容从栏底起；栏下内容由 glisse 的
+// 4 层渐进模糊边带软化（WebKit backdrop）或 SVG filter + mask 渐隐（Chromium）。
+ok(s.hasScrollArea, "滚动容器 = glisse ScrollArea（.lg-scroll-area[data-bar] 在场）");
 ok(
-  s.edgeH === 24 && /blur\(/.test(s.edgeBackdrop ?? "") && /linear-gradient/.test(s.edgeMask ?? ""),
-  `scroll edge 渐进模糊带（h=${s.edgeH} / backdrop ${s.edgeBackdrop} / mask ${s.edgeMask}）`,
+  s.viewPadTop === "44px" && s.scrollerInsetTop === "44px",
+  `ScrollArea bar 深度 = 导航行（view padding-top=${s.viewPadTop} / scroller top=${s.scrollerInsetTop} / 声明 ${s.edgeTopSize}）`,
+);
+const blurPx = s.edgeBlurs.map((b) => (b.match(/blur\(([\d.]+)px\)/) ?? [])[1] ?? null);
+ok(
+  s.edgeBlurs.length === 4 &&
+    blurPx.join(",") === "2,4,6,10" &&
+    s.edgeMasks.every((m) => /linear-gradient/.test(m)),
+  `4 层渐进模糊 + mask 渐隐（blur=${blurPx.join("/")} / mask ${s.edgeMasks[0]}）`,
 );
 ok(
-  alphaOf(s.edgeBg) !== null && Math.abs(alphaOf(s.edgeBg) - alphaOf(s.glassBg)) < 0.02,
-  `edge 带与栏同材质底色（edge alpha ${alphaOf(s.edgeBg)} vs bar ${alphaOf(s.glassBg)}）`,
+  s.areaFilter.startsWith("url(") || s.soften === "backdrop",
+  `滚动后软化通道激活（Chromium filter=${s.areaFilter || "—"} / WebKit data-soften=${s.soften}）`,
 );
-ok(s.edgeOpacity === 1, `edge 带随材质同步浮现（opacity ${s.edgeOpacity}）`);
+ok(
+  (s.areaFilter.startsWith("url(") && /linear-gradient/.test(s.areaMask)) ||
+    /linear-gradient/.test(s.viewMask),
+  `软化 mask 就位（area mask=${s.areaMask || "—"} / view mask=${s.viewMask || "—"}）`,
+);
 ok(!s.collapsed, "小滚 20px 尚未切 inline 标题（data-collapsed 缺；title 阈值 44px）");
 await page.evaluate(() => {
   const el = document.querySelector("[data-probe-scroll='1']");

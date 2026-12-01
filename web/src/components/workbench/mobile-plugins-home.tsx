@@ -32,8 +32,8 @@ import { CollapsibleSearchRow } from "../shell/collapsible-search";
 import { LucideIcon } from "../shell/lucide-icon";
 import {
   LargeTitleHeading,
-  MOBILE_NAV_SCROLLER_BLEED,
   MobileNavBar,
+  MobileNavScrollArea,
   useHeaderCollapse,
 } from "../shell/mobile-nav-bar";
 import { useCreateProjectDialog } from "../shell/project-setup";
@@ -253,166 +253,325 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
         </div>
       ) : null}
 
-      {/* 移动分支滚动容器上延穿到导航行背后（优化点①，同 projects）；桌面 mainPage
-          复用态（hideTitle）无导航行，不穿透。 */}
-      <div
-        className={`min-h-0 flex-1 overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))] ${hideTitle ? "" : MOBILE_NAV_SCROLLER_BLEED}`}
-        ref={scrollRef}
-      >
-        {hideTitle ? null : <LargeTitleHeading>{t("plugins.title")}</LargeTitleHeading>}
+      {/* 滚动容器 = glisse ScrollArea（bar 深度 = 导航行 + safe-area，滚动内容在栏下由
+          glisse 软化，同 projects）；桌面 mainPage 复用态（hideTitle）无导航行，underNav=false。 */}
+      <MobileNavScrollArea ref={scrollRef} underNav={!hideTitle}>
+        <div className="pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]">
+          {hideTitle ? null : <LargeTitleHeading>{t("plugins.title")}</LargeTitleHeading>}
 
-        {/* 搜索（v1.6 plugins-tab ①）：移动 = 域行（segc flex:1）+ 右端收缩搜索钮 .obtn.srch
+          {/* 搜索（v1.6 plugins-tab ①）：移动 = 域行（segc flex:1）+ 右端收缩搜索钮 .obtn.srch
             单行，点按展开全宽搜索行（03x 同模式，✕ 收起清词）——独立常驻搜索行退役（样式过
             重）。margin-top 统一 10px（2026-09-29 真机反馈：跨页一致优先统一 mt-2.5）。
             随大标题一起滚出（iOS 大标题页 hidesSearchBarWhenScrolling 默认行为）。 */}
-        {hideTitle ? null : searchOpen ? (
-          /* 展开态 = CollapsibleSearchRow 单源（与全局文件行2 同构同源——此前 psearch+✕ 形态
+          {hideTitle ? null : searchOpen ? (
+            /* 展开态 = CollapsibleSearchRow 单源（与全局文件行2 同构同源——此前 psearch+✕ 形态
               已一致，仅容器 gap/placeholder 色微差，一并收敛）。 */
-          <div className="mx-4 mt-2.5 flex items-center gap-1.5">
-            <CollapsibleSearchRow
-              onChange={setQuery}
-              onClose={() => {
-                setSearchOpen(false);
-                setQuery("");
-              }}
-              placeholder={t("plugins.searchPlaceholder")}
-              value={query}
-            />
-          </div>
-        ) : (
-          <div className="mx-4 mt-2.5 flex items-center gap-1.5">
-            <PluginsScopeSegmented className="min-w-0 flex-1" />
-            <button
-              aria-label={t("plugins.searchPlaceholder")}
-              className="obtn srch cursor-pointer"
-              onClick={() => setSearchOpen(true)}
-              type="button"
-            >
-              <ShellIcon aria-hidden="true" name="magnifyingglass" />
-            </button>
-          </div>
-        )}
-        {scope === "project" && !lastProject ? (
-          /* 空态引导（编号⑥）：从未选项目时本项目段为引导卡 */
-          <div className="flex flex-col items-center gap-2 p-6 text-center">
-            <p className="text-subhead font-semibold text-ink-2">{t("plugins.pickProject")}</p>
-            <p className="text-footnote text-ink-2">{t("plugins.pickProjectHint")}</p>
-          </div>
-        ) : (
-          <>
-            {/* 市场组顶部化（v1.4 批6，编号③）：组头「市场」+「管理源 ›」（仅全局，恒显——
+            <div className="mx-4 mt-2.5 flex items-center gap-1.5">
+              <CollapsibleSearchRow
+                onChange={setQuery}
+                onClose={() => {
+                  setSearchOpen(false);
+                  setQuery("");
+                }}
+                placeholder={t("plugins.searchPlaceholder")}
+                value={query}
+              />
+            </div>
+          ) : (
+            <div className="mx-4 mt-2.5 flex items-center gap-1.5">
+              <PluginsScopeSegmented className="min-w-0 flex-1" />
+              <button
+                aria-label={t("plugins.searchPlaceholder")}
+                className="obtn srch cursor-pointer"
+                onClick={() => setSearchOpen(true)}
+                type="button"
+              >
+                <ShellIcon aria-hidden="true" name="magnifyingglass" />
+              </button>
+            </div>
+          )}
+          {scope === "project" && !lastProject ? (
+            /* 空态引导（编号⑥）：从未选项目时本项目段为引导卡 */
+            <div className="flex flex-col items-center gap-2 p-6 text-center">
+              <p className="text-subhead font-semibold text-ink-2">{t("plugins.pickProject")}</p>
+              <p className="text-footnote text-ink-2">{t("plugins.pickProjectHint")}</p>
+            </div>
+          ) : (
+            <>
+              {/* 市场组顶部化（v1.4 批6，编号③）：组头「市场」+「管理源 ›」（仅全局，恒显——
                 源维护唯一入口，检测状态挂技能组头不在此）→ quick chips（MCP 市场｜技能市场 →
                 /plugins/market 带 tab；带袋形图标 + 无计数 = registry 无总量数据源 §6.12g）。
                 原「检查更新」检测钮退役进 18 市场页（搜索融合后 home 不再承担检测入口）。 */}
-            <div className="psect">
-              <span>{t("plugins.market")}</span>
-              {projectName ? null : (
+              <div className="psect">
+                <span>{t("plugins.market")}</span>
+                {projectName ? null : (
+                  <button
+                    className="r cursor-pointer"
+                    onClick={() => void navigate({ to: "/plugins/sources" })}
+                    type="button"
+                  >
+                    {t("plugins.manageSources")}
+                  </button>
+                )}
+              </div>
+              <div className="quick">
                 <button
-                  className="r cursor-pointer"
-                  onClick={() => void navigate({ to: "/plugins/sources" })}
+                  className="q cursor-pointer"
+                  onClick={() =>
+                    void navigate({ to: "/plugins/market", search: { marketTab: "mcp" } })
+                  }
                   type="button"
                 >
-                  {t("plugins.manageSources")}
+                  <ShellIcon className="size-3.5" name="bag" />
+                  {t("plugins.mcpMarket")}
                 </button>
-              )}
-            </div>
-            <div className="quick">
-              <button
-                className="q cursor-pointer"
-                onClick={() =>
-                  void navigate({ to: "/plugins/market", search: { marketTab: "mcp" } })
-                }
-                type="button"
-              >
-                <ShellIcon className="size-3.5" name="bag" />
-                {t("plugins.mcpMarket")}
-              </button>
-              <button
-                className="q cursor-pointer"
-                onClick={() =>
-                  void navigate({ to: "/plugins/market", search: { marketTab: "skill" } })
-                }
-                type="button"
-              >
-                <ShellIcon className="size-3.5" name="bag" />
-                {t("plugins.skillMarket")}
-              </button>
-            </div>
+                <button
+                  className="q cursor-pointer"
+                  onClick={() =>
+                    void navigate({ to: "/plugins/market", search: { marketTab: "skill" } })
+                  }
+                  type="button"
+                >
+                  <ShellIcon className="size-3.5" name="bag" />
+                  {t("plugins.skillMarket")}
+                </button>
+              </div>
 
-            {/* MCP 服务器组（编号④；＋ 添加 = 14 添加 sheet，scope 随当前段；.r 文字钮 =
+              {/* MCP 服务器组（编号④；＋ 添加 = 14 添加 sheet，scope 随当前段；.r 文字钮 =
                 原型 09 L72 组头形态，与技能组头同体系） */}
-            <div className="psect">
-              {/* 组头计数 pending 传「…」（批 2 伪零收敛）：原加载期渲染「· 0」伪零，
+              <div className="psect">
+                {/* 组头计数 pending 传「…」（批 2 伪零收敛）：原加载期渲染「· 0」伪零，
                   数据到达后跳真实数。i18n 模板 {{n}} 数字/字符串同槽。 */}
-              <span>{t("plugins.mcpGroup", { n: servers.isLoading ? "…" : mcpList.length })}</span>
-              <button
-                className="r cursor-pointer"
-                onClick={() => setAddMcpOpen(true)}
-                type="button"
-              >
-                {t("plugins.add")}
-              </button>
-            </div>
-            {servers.isPending ? (
-              // 首载骨架（§6.12o 容器壳）：仅 isPending 显，防 pending 闪「无 MCP」伪空态。
-              // 真实行是独立 .pcard 卡（margin 0 16px 10px + border sep + r16 + padding
-              // 10px 16px），divide-y 列表骨架会在加载完每行凭空长出卡壳——逐卡垫壳，
-              // 卡内双条 mirror .r1 名 + .d2 副行。
-              Array.from({ length: 2 }, (_, i) => (
-                <div aria-hidden="true" className="pcard" key={i}>
-                  <span className="skeleton-shimmer block h-5 w-40 rounded" />
-                  <span className="skeleton-shimmer mt-1.5 block h-4 w-24 rounded" />
-                </div>
-              ))
-            ) : (
-              <>
-                {mcpList.map((s) =>
-                  projectName ? (
-                    /* project scope MCP 卡暂无详情容器（/plugins/mcp/$ 只承载 global），记档 M6-b。 */
-                    <div className="pcard" key={s.name}>
-                      <div className="r1">
-                        {s.name}
-                        {s.disabled ? (
-                          <span className="upd">{t("plugins.disabledChip")}</span>
-                        ) : null}
+                <span>
+                  {t("plugins.mcpGroup", { n: servers.isLoading ? "…" : mcpList.length })}
+                </span>
+                <button
+                  className="r cursor-pointer"
+                  onClick={() => setAddMcpOpen(true)}
+                  type="button"
+                >
+                  {t("plugins.add")}
+                </button>
+              </div>
+              {servers.isPending ? (
+                // 首载骨架（§6.12o 容器壳）：仅 isPending 显，防 pending 闪「无 MCP」伪空态。
+                // 真实行是独立 .pcard 卡（margin 0 16px 10px + border sep + r16 + padding
+                // 10px 16px），divide-y 列表骨架会在加载完每行凭空长出卡壳——逐卡垫壳，
+                // 卡内双条 mirror .r1 名 + .d2 副行。
+                Array.from({ length: 2 }, (_, i) => (
+                  <div aria-hidden="true" className="pcard" key={i}>
+                    <span className="skeleton-shimmer block h-5 w-40 rounded" />
+                    <span className="skeleton-shimmer mt-1.5 block h-4 w-24 rounded" />
+                  </div>
+                ))
+              ) : (
+                <>
+                  {mcpList.map((s) =>
+                    projectName ? (
+                      /* project scope MCP 卡暂无详情容器（/plugins/mcp/$ 只承载 global），记档 M6-b。 */
+                      <div className="pcard" key={s.name}>
+                        <div className="r1">
+                          {s.name}
+                          {s.disabled ? (
+                            <span className="upd">{t("plugins.disabledChip")}</span>
+                          ) : null}
+                        </div>
+                        <div className="d2">{describeMcpTarget(s)}</div>
                       </div>
-                      <div className="d2">{describeMcpTarget(s)}</div>
-                    </div>
-                  ) : (
-                    /* 可点卡 = button：宽度由 .pcard 内 width:stretch 填满（勿加 w-full——100% 不扣
+                    ) : (
+                      /* 可点卡 = button：宽度由 .pcard 内 width:stretch 填满（勿加 w-full——100% 不扣
                        margin，叠 .pcard 横向 margin 即右侧溢出 32px，M10 第五轮用户真机复验）。 */
+                      <div
+                        className="pcard block cursor-pointer text-left"
+                        key={s.name}
+                        role="button"
+                        tabIndex={0}
+                        onClick={(e) => {
+                          // §4:portal fiber 冒泡守卫（frontend-notes §4）——菜单 sheet/popover
+                          // dismiss click 冒泡到卡会误导航；contains 只接受卡内真实 click。
+                          if (
+                            e.target !== e.currentTarget &&
+                            !e.currentTarget.contains(e.target as Node)
+                          )
+                            return;
+                          if (longPress.guardClick()) return;
+                          void navigate({ to: "/plugins/mcp/$", params: { _splat: s.name } });
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key !== "Enter" && e.key !== " ") return;
+                          void navigate({ to: "/plugins/mcp/$", params: { _splat: s.name } });
+                        }}
+                        onContextMenu={(e) => ctx.openAt(`mcp:${s.name}`, e)}
+                        {...longPress.bind(`mcp:${s.name}`)}
+                      >
+                        <div className="r1">
+                          {s.name}
+                          {s.disabled ? (
+                            <span className="upd off">{t("plugins.disabledChip")}</span>
+                          ) : null}
+                        </div>
+                        <div className="d2">{describeMcpTarget(s)}</div>
+                        <ActionMenu
+                          items={mcpMenuItems(s)}
+                          trigger={
+                            <button
+                              aria-hidden="true"
+                              className="hidden"
+                              tabIndex={-1}
+                              type="button"
+                            />
+                          }
+                          contextMenuPoint={ctx.pointFor(`mcp:${s.name}`)}
+                          onContextMenuClose={ctx.close}
+                        />
+                      </div>
+                    ),
+                  )}
+                  {mcpList.length === 0 ? (
+                    <p className="px-4 py-2 text-[11.5px] text-ink-2">{t("plugins.emptyMcp")}</p>
+                  ) : null}
+                  {!projectName && mcpMarketHits.length > 0
+                    ? mcpMarketHits.map((e) => (
+                        <button
+                          className="mrow cursor-pointer"
+                          key={`market:${e.name}`}
+                          onClick={() => setMcpPending(e)}
+                          type="button"
+                        >
+                          <span className="n">{e.name}</span>
+                          <span className="c">{t("plugins.installFromMarket")}</span>
+                          <span className="ar">›</span>
+                        </button>
+                      ))
+                    : null}
+                </>
+              )}
+
+              {/* 已安装技能组（v1.4 批6 组头：n 个更新 ›（有结果时，点击 → /plugins/updates
+                清单页）+「＋ 添加」→ 18；无更新时检测入口 = 「检查更新」钮（避 GitHub 限速
+                手动触发纪律不变） */}
+              <div className="psect">
+                {/* 组头计数 pending 传「…」（批 2 伪零收敛，同 MCP 组头）。 */}
+                <span>
+                  {t("plugins.skillsGroup", { n: installed.isLoading ? "…" : skillList.length })}
+                </span>
+                {projectName ? null : (
+                  <span className="ml-auto flex items-center gap-3">
+                    {hasUpdateNames.size > 0 ? (
+                      <button
+                        className={`r cursor-pointer${updates.isFetching ? " inline-flex items-center gap-1.5" : ""}`}
+                        onClick={() => void navigate({ to: "/plugins/updates" })}
+                        type="button"
+                        style={{ color: "var(--c-warning-text)" }}
+                      >
+                        {updates.isFetching ? (
+                          <>
+                            {/* 检测中 spinner（§6.18④）：border-current 跟随按钮文字色。 */}
+                            <span
+                              aria-hidden="true"
+                              className="inline-block h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-current/30 border-t-current"
+                            />
+                            {t("skills.checking")}
+                          </>
+                        ) : (
+                          t("plugins.updatesChip", { n: hasUpdateNames.size }) + " ›"
+                        )}
+                      </button>
+                    ) : (
+                      <button
+                        className={`r cursor-pointer${updates.isFetching ? " inline-flex items-center gap-1.5" : ""}`}
+                        disabled={updates.isFetching}
+                        onClick={() => void updates.refetch()}
+                        type="button"
+                      >
+                        {updates.isFetching ? (
+                          <>
+                            <span
+                              aria-hidden="true"
+                              className="inline-block h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-current/30 border-t-current"
+                            />
+                            {t("skills.checking")}
+                          </>
+                        ) : (
+                          t("skills.checkUpdates")
+                        )}
+                      </button>
+                    )}
+                    <button
+                      className="r cursor-pointer"
+                      onClick={() =>
+                        void navigate({ to: "/plugins/market", search: { marketTab: "skill" } })
+                      }
+                      type="button"
+                    >
+                      {t("plugins.add")}
+                    </button>
+                  </span>
+                )}
+              </div>
+              {/* 检测失败可见（2026-11-12）：按钮复位但没有任何结论会让用户以为「检测没反应」
+                ——显式一行错误；「检查更新」钮保持可点即重试入口。 */}
+              {!projectName && updates.error ? (
+                <p className="mx-4 mb-1 break-all rounded-lg bg-error/10 px-3 py-2 text-xs text-error">
+                  {updates.error.message}
+                </p>
+              ) : null}
+              {installed.isPending ? (
+                // 同上（§6.12o 容器壳）：仅 isPending 显骨架，防 pending 闪「暂无技能」伪空态。
+                Array.from({ length: 3 }, (_, i) => (
+                  <div aria-hidden="true" className="pcard" key={i}>
+                    <span className="skeleton-shimmer block h-5 w-40 rounded" />
+                    <span className="skeleton-shimmer mt-1.5 block h-4 w-24 rounded" />
+                  </div>
+                ))
+              ) : (
+                <>
+                  {skillList.map((s) => (
                     <div
                       className="pcard block cursor-pointer text-left"
                       key={s.name}
                       role="button"
                       tabIndex={0}
                       onClick={(e) => {
-                        // §4:portal fiber 冒泡守卫（frontend-notes §4）——菜单 sheet/popover
-                        // dismiss click 冒泡到卡会误导航；contains 只接受卡内真实 click。
                         if (
                           e.target !== e.currentTarget &&
                           !e.currentTarget.contains(e.target as Node)
                         )
                           return;
                         if (longPress.guardClick()) return;
-                        void navigate({ to: "/plugins/mcp/$", params: { _splat: s.name } });
+                        openSkillDetail(s.name);
                       }}
                       onKeyDown={(e) => {
                         if (e.key !== "Enter" && e.key !== " ") return;
-                        void navigate({ to: "/plugins/mcp/$", params: { _splat: s.name } });
+                        openSkillDetail(s.name);
                       }}
-                      onContextMenu={(e) => ctx.openAt(`mcp:${s.name}`, e)}
-                      {...longPress.bind(`mcp:${s.name}`)}
+                      onContextMenu={(e) => ctx.openAt(`skill:${s.name}`, e)}
+                      {...longPress.bind(`skill:${s.name}`)}
                     >
                       <div className="r1">
                         {s.name}
+                        {/* project 技能与全局同名撞名时 updates 缓存会误报——chip 收敛全局段。 */}
+                        {!projectName && hasUpdateNames.has(s.name) ? (
+                          <span className="upd">{t("skills.hasUpdate")}</span>
+                        ) : null}
                         {s.disabled ? (
                           <span className="upd off">{t("plugins.disabledChip")}</span>
                         ) : null}
+                        {/* 来源 chip（2026-10-04 用户拍板「右上角标注来源」）：skills 锁记录
+                          slug，手写（无锁记录）= 本地；中性灰变体——元信息不与「有更新」
+                          蓝 tint 抢注意力。副行 d2 回归纯描述：line-clamp 2 下长描述占满
+                          副行会截掉「描述 · 来源」里的来源段，chip 位始终可见。 */}
+                        <span className="upd off">
+                          {s.source
+                            ? t("plugins.skillSource", { source: s.source })
+                            : t("plugins.skillLocal")}
+                        </span>
                       </div>
-                      <div className="d2">{describeMcpTarget(s)}</div>
+                      {/* 副行 = 纯描述（frontmatter；来源已挪右上角 chip）。path 不上列表
+                       （原型语义；长路径串换行即用户反馈的观感差异，字段保留给调试/深度页）。 */}
+                      {s.description ? <div className="d2">{s.description}</div> : null}
                       <ActionMenu
-                        items={mcpMenuItems(s)}
+                        items={skillMenuItems(s)}
                         trigger={
                           <button
                             aria-hidden="true"
@@ -421,187 +580,34 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
                             type="button"
                           />
                         }
-                        contextMenuPoint={ctx.pointFor(`mcp:${s.name}`)}
+                        contextMenuPoint={ctx.pointFor(`skill:${s.name}`)}
                         onContextMenuClose={ctx.close}
                       />
                     </div>
-                  ),
-                )}
-                {mcpList.length === 0 ? (
-                  <p className="px-4 py-2 text-[11.5px] text-ink-2">{t("plugins.emptyMcp")}</p>
-                ) : null}
-                {!projectName && mcpMarketHits.length > 0
-                  ? mcpMarketHits.map((e) => (
-                      <button
-                        className="mrow cursor-pointer"
-                        key={`market:${e.name}`}
-                        onClick={() => setMcpPending(e)}
-                        type="button"
-                      >
-                        <span className="n">{e.name}</span>
-                        <span className="c">{t("plugins.installFromMarket")}</span>
-                        <span className="ar">›</span>
-                      </button>
-                    ))
-                  : null}
-              </>
-            )}
-
-            {/* 已安装技能组（v1.4 批6 组头：n 个更新 ›（有结果时，点击 → /plugins/updates
-                清单页）+「＋ 添加」→ 18；无更新时检测入口 = 「检查更新」钮（避 GitHub 限速
-                手动触发纪律不变） */}
-            <div className="psect">
-              {/* 组头计数 pending 传「…」（批 2 伪零收敛，同 MCP 组头）。 */}
-              <span>
-                {t("plugins.skillsGroup", { n: installed.isLoading ? "…" : skillList.length })}
-              </span>
-              {projectName ? null : (
-                <span className="ml-auto flex items-center gap-3">
-                  {hasUpdateNames.size > 0 ? (
-                    <button
-                      className={`r cursor-pointer${updates.isFetching ? " inline-flex items-center gap-1.5" : ""}`}
-                      onClick={() => void navigate({ to: "/plugins/updates" })}
-                      type="button"
-                      style={{ color: "var(--c-warning-text)" }}
-                    >
-                      {updates.isFetching ? (
-                        <>
-                          {/* 检测中 spinner（§6.18④）：border-current 跟随按钮文字色。 */}
-                          <span
-                            aria-hidden="true"
-                            className="inline-block h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-current/30 border-t-current"
-                          />
-                          {t("skills.checking")}
-                        </>
-                      ) : (
-                        t("plugins.updatesChip", { n: hasUpdateNames.size }) + " ›"
-                      )}
-                    </button>
-                  ) : (
-                    <button
-                      className={`r cursor-pointer${updates.isFetching ? " inline-flex items-center gap-1.5" : ""}`}
-                      disabled={updates.isFetching}
-                      onClick={() => void updates.refetch()}
-                      type="button"
-                    >
-                      {updates.isFetching ? (
-                        <>
-                          <span
-                            aria-hidden="true"
-                            className="inline-block h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-current/30 border-t-current"
-                          />
-                          {t("skills.checking")}
-                        </>
-                      ) : (
-                        t("skills.checkUpdates")
-                      )}
-                    </button>
-                  )}
-                  <button
-                    className="r cursor-pointer"
-                    onClick={() =>
-                      void navigate({ to: "/plugins/market", search: { marketTab: "skill" } })
-                    }
-                    type="button"
-                  >
-                    {t("plugins.add")}
-                  </button>
-                </span>
+                  ))}
+                  {skillList.length === 0 ? (
+                    <p className="px-4 py-2 text-[11.5px] text-ink-2">{t("plugins.emptySkills")}</p>
+                  ) : null}
+                  {!projectName && skillMarketHits.length > 0
+                    ? skillMarketHits.map((e) => (
+                        <button
+                          className="mrow cursor-pointer"
+                          key={`market:${e.id}`}
+                          onClick={() => setSkillPending(e)}
+                          type="button"
+                        >
+                          <span className="n">{e.name}</span>
+                          <span className="c">{t("plugins.installFromMarket")}</span>
+                          <span className="ar">›</span>
+                        </button>
+                      ))
+                    : null}
+                </>
               )}
-            </div>
-            {/* 检测失败可见（2026-11-12）：按钮复位但没有任何结论会让用户以为「检测没反应」
-                ——显式一行错误；「检查更新」钮保持可点即重试入口。 */}
-            {!projectName && updates.error ? (
-              <p className="mx-4 mb-1 break-all rounded-lg bg-error/10 px-3 py-2 text-xs text-error">
-                {updates.error.message}
-              </p>
-            ) : null}
-            {installed.isPending ? (
-              // 同上（§6.12o 容器壳）：仅 isPending 显骨架，防 pending 闪「暂无技能」伪空态。
-              Array.from({ length: 3 }, (_, i) => (
-                <div aria-hidden="true" className="pcard" key={i}>
-                  <span className="skeleton-shimmer block h-5 w-40 rounded" />
-                  <span className="skeleton-shimmer mt-1.5 block h-4 w-24 rounded" />
-                </div>
-              ))
-            ) : (
-              <>
-                {skillList.map((s) => (
-                  <div
-                    className="pcard block cursor-pointer text-left"
-                    key={s.name}
-                    role="button"
-                    tabIndex={0}
-                    onClick={(e) => {
-                      if (
-                        e.target !== e.currentTarget &&
-                        !e.currentTarget.contains(e.target as Node)
-                      )
-                        return;
-                      if (longPress.guardClick()) return;
-                      openSkillDetail(s.name);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key !== "Enter" && e.key !== " ") return;
-                      openSkillDetail(s.name);
-                    }}
-                    onContextMenu={(e) => ctx.openAt(`skill:${s.name}`, e)}
-                    {...longPress.bind(`skill:${s.name}`)}
-                  >
-                    <div className="r1">
-                      {s.name}
-                      {/* project 技能与全局同名撞名时 updates 缓存会误报——chip 收敛全局段。 */}
-                      {!projectName && hasUpdateNames.has(s.name) ? (
-                        <span className="upd">{t("skills.hasUpdate")}</span>
-                      ) : null}
-                      {s.disabled ? (
-                        <span className="upd off">{t("plugins.disabledChip")}</span>
-                      ) : null}
-                      {/* 来源 chip（2026-10-04 用户拍板「右上角标注来源」）：skills 锁记录
-                          slug，手写（无锁记录）= 本地；中性灰变体——元信息不与「有更新」
-                          蓝 tint 抢注意力。副行 d2 回归纯描述：line-clamp 2 下长描述占满
-                          副行会截掉「描述 · 来源」里的来源段，chip 位始终可见。 */}
-                      <span className="upd off">
-                        {s.source
-                          ? t("plugins.skillSource", { source: s.source })
-                          : t("plugins.skillLocal")}
-                      </span>
-                    </div>
-                    {/* 副行 = 纯描述（frontmatter；来源已挪右上角 chip）。path 不上列表
-                       （原型语义；长路径串换行即用户反馈的观感差异，字段保留给调试/深度页）。 */}
-                    {s.description ? <div className="d2">{s.description}</div> : null}
-                    <ActionMenu
-                      items={skillMenuItems(s)}
-                      trigger={
-                        <button aria-hidden="true" className="hidden" tabIndex={-1} type="button" />
-                      }
-                      contextMenuPoint={ctx.pointFor(`skill:${s.name}`)}
-                      onContextMenuClose={ctx.close}
-                    />
-                  </div>
-                ))}
-                {skillList.length === 0 ? (
-                  <p className="px-4 py-2 text-[11.5px] text-ink-2">{t("plugins.emptySkills")}</p>
-                ) : null}
-                {!projectName && skillMarketHits.length > 0
-                  ? skillMarketHits.map((e) => (
-                      <button
-                        className="mrow cursor-pointer"
-                        key={`market:${e.id}`}
-                        onClick={() => setSkillPending(e)}
-                        type="button"
-                      >
-                        <span className="n">{e.name}</span>
-                        <span className="c">{t("plugins.installFromMarket")}</span>
-                        <span className="ar">›</span>
-                      </button>
-                    ))
-                  : null}
-              </>
-            )}
-          </>
-        )}
-      </div>
+            </>
+          )}
+        </div>
+      </MobileNavScrollArea>
 
       {/* 03l 切换器随 segc 抽取移入 PluginsScopeSegmented（sheet 仅移动形态挂载）。 */}
       <MobileAddMcpSheet
