@@ -1,6 +1,6 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useAtom } from "jotai";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { useT } from "../../i18n";
 import { RenameDialog } from "../files/rename-dialog";
@@ -14,7 +14,6 @@ import {
 } from "../shell/project-row-actions";
 import { ShellIcon } from "../shell/icons";
 import {
-  countsAsRunning,
   InstanceRowTrail,
   isSettledView,
   sessionMarker,
@@ -31,7 +30,11 @@ import {
 import { useCreateProjectDialog } from "../shell/project-setup";
 import { useLongPressActions, useRowContextMenu } from "../ui/action-menu";
 import { relativeTime } from "./history-list";
-import { buildProjectRows, useGlobalInstanceCandidates } from "./instance-area";
+import {
+  buildProjectRows,
+  useGlobalInstanceCandidates,
+  type ProjectOverviewRow,
+} from "./instance-area";
 import { usePinnedSessions } from "../../hooks/pinned-sessions";
 import { useApprovals } from "../../hooks/use-approvals";
 import { MobileApprovalSheet } from "./mobile-sheets";
@@ -43,11 +46,6 @@ import {
   type GlobalInstanceCandidate,
 } from "../../routes/workbench-model";
 
-/** 全局活动卡默认展示的活动行数（see-all 展开余量）。 */
-const ACTIVITY_PREVIEW_COUNT = 3;
-/** 项目列表默认展示的项目行数（see-all 形制与活动列表同款；两列表语义独立不共用常量）。 */
-const PROJECT_PREVIEW_COUNT = 3;
-
 type ActivityRow = {
   candidate: GlobalInstanceCandidate;
   pinned: boolean;
@@ -56,11 +54,72 @@ type ActivityRow = {
 };
 
 /**
+ * 段标题行折叠钮（2026-12-02 四轮优化点②）：蓝色 chevron-right——向下旋转 90° = 展开中，
+ * 向右 = 折叠中（iOS DisclosureGroup 语义）；取代原卡片底部「查看全部 ›」文字按钮。
+ * 视觉 32px，::after 扩到 44px 命中区（frontend-notes §31 命中区 ⊇ 视觉）；列表非空即渲染
+ * （折叠态整卡收起、一行不留——用户确认「折叠是完全折叠」）。
+ */
+function CollapseToggle({
+  ariaLabel,
+  expanded,
+  onToggle,
+}: {
+  ariaLabel: string;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      aria-expanded={expanded}
+      aria-label={ariaLabel}
+      className="relative -mr-1.5 flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-primary transition-colors duration-[var(--duration-fast)] after:absolute after:-inset-1.5 after:rounded-full after:content-[''] active:bg-primary/10"
+      data-list-collapse=""
+      onClick={onToggle}
+      type="button"
+    >
+      <ShellIcon
+        className={`size-[18px] transition-[rotate] duration-200 motion-reduce:transition-none ${
+          expanded ? "rotate-90" : ""
+        }`}
+        name="chevron-right"
+      />
+    </button>
+  );
+}
+
+/**
+ * 列表展开动画容器（2026-12-02 四轮优化点②）：grid-template-rows 0fr↔1fr 纯 CSS 过渡
+ * （可插值轨道，同族 frontend-notes §18），整卡行高由 0 平滑展开/收起；内层承担 overflow
+ * 裁剪（grid 子项默认 min-height:auto，须 min-h-0）。reduced-motion 下瞬切。
+ */
+function CollapsibleRows({
+  expanded,
+  children,
+  className = "",
+}: {
+  expanded: boolean;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div
+      className={`grid transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none ${
+        expanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
+      } ${className}`}
+      data-collapsible-rows=""
+    >
+      <div className="min-h-0 overflow-hidden">{children}</div>
+    </div>
+  );
+}
+
+/**
  * 移动端 [项目] Tab 主页（redesign-v2.md M3，对标 `02-tab-projects.html`）。
  *
  * 结构（原型自上而下）：Large title 行（`项目` 30px/800 + ➕ 新建 + ⚙ 设置——D21：设置自底
  * nav 移到项目页 ⚙ push）→ 搜索框（客户端过滤项目名与实例名）→ 全局活动卡（审批行 [M5 接
- * D8 服务端聚合，pending=0 隐藏] + 活动行 [D14：副行用现有 subtitle] + see-all 展开）→
+ * D8 服务端聚合，pending=0 隐藏] + 活动行 [D14：副行用现有 subtitle]；段标题行 chevron
+ * 控制整卡完全折叠/展开）→
  * 项目行列表（folder 徽章 + 实例数/最近活动副行 + ● n/m 进行中 tchip；**长按/右键 → 行操作
  * 菜单** project-row-menu：打开 / 重命名… / 删除…，spec §3.2 三段流转——重命名 running>0 先
  * 影响提醒再预填输入、删除 = getProject 补磁盘路径后贴底 sheet 二次确认，随勾选升级销毁）。
@@ -84,7 +143,7 @@ export function MobileProjectsHome() {
   // 44px 才切 inline 标题。
   const scrollRef = useRef<HTMLDivElement>(null);
   const { material: materialVisible, title: titleVisible } = useHeaderCollapse(scrollRef);
-  // see-all 展开态持久化（用户拍板 2026-11-05：会话/项目两列表都要收起 + 都要记忆）。
+  // 列表展开态持久化（用户拍板 2026-11-05：会话/项目两列表都要收起 + 都要记忆）。
   const [showAllActivity, setShowAllActivity] = useAtom(projectsHomeActivityExpandedAtom);
   const [showAllProjects, setShowAllProjects] = useAtom(projectsHomeProjectsExpandedAtom);
   // M5-b 审批中心：ap-row 入口（原型 02 .ap-row，pending=0 隐藏）+ 11 sheet。?approvals=1
@@ -158,11 +217,6 @@ export function MobileProjectsHome() {
     return [...active, ...settledRows].sort((a, b) => Number(b.pinned) - Number(a.pinned));
   }, [candidates, pinned, query]);
 
-  const runningCount = useMemo(
-    () => candidates.filter((c) => countsAsRunning(c.type, c.status)).length,
-    [candidates],
-  );
-
   // 项目行 = buildProjectRows 单源（项目名搜索过滤 + 每项目聚合，与桌面 side 项目行同函数）。
   const projectRows = useMemo(
     () => buildProjectRows(candidates, projectNames, query),
@@ -193,12 +247,133 @@ export function MobileProjectsHome() {
     });
   };
 
-  const visibleActivity = showAllActivity
-    ? activityRows
-    : activityRows.slice(0, ACTIVITY_PREVIEW_COUNT);
-  const visibleProjects = showAllProjects
-    ? projectRows
-    : projectRows.slice(0, PROJECT_PREVIEW_COUNT);
+  // 列表展开/收起（2026-12-02 四轮优化点②）：入口从卡片底部文字按钮收进段标题行右侧
+  // 蓝色 chevron（向下 = 展开中 / 向右 = 折叠中），标题行统计删除；状态沿用持久化 atom。
+  // 折叠 = 完全折叠（用户确认 2026-12-02「折叠是完全折叠」）：折叠态整卡收起、一行不留。
+  // 搜索命中 / 空态无折叠意义，强制展开（否则输入关键词后结果不可见）。
+  const searching = query.trim() !== "";
+  const activityExpanded = showAllActivity || searching || activityRows.length === 0;
+  const projectsExpanded = showAllProjects || searching || projectRows.length === 0;
+  const renderActivityRow = (row: ActivityRow, index: number) => (
+    <div key={row.candidate.ref.sessionId}>
+      {index > 0 ? <div className="mx-3 border-t border-sep-row" /> : null}
+      <button
+        // 按压统一（移动端动效批）：行档 0.98（§19 scale 独立属性，transition 显式列出）。
+        className="flex w-full cursor-pointer flex-col items-stretch gap-0 text-left transition-[scale,background-color] duration-[var(--duration-fast)] active:scale-[0.98]"
+        onClick={() => focusInstance(row.candidate)}
+        type="button"
+      >
+        <span className="flex items-center gap-2 py-2">
+          {/* 行形 = §4.8 统一槽位：品牌件/类型标 + 名 + 行尾簇（置顶 pin + 状态
+              圆点 + 时间）——行首裸状态点退役，紫底「置顶」文字徽章退役（pin
+              图标单源 InstanceRowTrail）。 */}
+          {sessionMarker(row.candidate.type, "xs", row.candidate.provider)}
+          <span
+            className={`min-w-0 flex-1 truncate text-subhead font-semibold ${
+              row.settled ? "text-ink-3" : "text-ink-1"
+            }`}
+          >
+            {row.candidate.displayName}
+          </span>
+          {/* 已了结命中：行形态同构降饱和 + 无状态点，行尾「N 天前了结」弱标
+              （与桌面已了结折叠组同一单源形态，session-attention.md §3.3）。 */}
+          <InstanceRowTrail
+            dotClassName={row.settled ? undefined : statusToV2DotClass(row.candidate.status)}
+            pinned={row.pinned}
+            time={
+              row.settled
+                ? t("workbench.settledAgo", {
+                    time: relativeTime(row.candidate.settledAt ?? "", t),
+                  })
+                : relativeTime(row.candidate.updatedAt ?? row.candidate.createdAt ?? "", t)
+            }
+            timeClassName={`flex-none text-caption ${row.settled ? "text-ink-3" : "text-ink-2"}`}
+          />
+        </span>
+        {/* 副行（D14：现有 subtitle=lastCommand/lastAssistantMessage + 项目 chip；
+            缩进 24px = 行首品牌件 16px + gap 8，对齐名字起点） */}
+        {row.candidate.subtitle ? (
+          <span
+            className={`mb-2 -mt-1 flex items-center gap-1.5 pl-[24px] pr-1 text-caption ${
+              row.settled ? "text-ink-3" : "text-ink-2"
+            }`}
+          >
+            <span className="min-w-0 flex-1 truncate">{row.candidate.subtitle}</span>
+            <span className="flex-none rounded-[9px] bg-elevated2 px-2 py-0.5 text-micro font-semibold text-ink-2">
+              {row.candidate.ref.projectName}
+            </span>
+          </span>
+        ) : null}
+      </button>
+    </div>
+  );
+
+  const renderProjectRow = (row: ProjectOverviewRow, index: number) => (
+    <div key={row.name}>
+      {index > 0 ? <div className="border-t border-sep-row" /> : null}
+      <button
+        // 按压统一（移动端动效批）：行档 0.98（§19 scale 独立属性，transition 显式列出）。
+        className={`flex w-full cursor-pointer items-center gap-2.5 py-2.5 text-left transition-[scale,background-color] duration-[var(--duration-fast)] active:scale-[0.98] ${
+          rowCtx.pointFor(row.name) ? PROJECT_ROW_TRIGGER_RING : ""
+        }`}
+        onClick={() => {
+          // 长按后的合成 click 抑制（useLongPressActions 契约：onClick 首行 guardClick）。
+          if (longPress.guardClick()) return;
+          openProject(row.name);
+        }}
+        onContextMenu={(e) => rowCtx.openAt(row.name, e)}
+        type="button"
+        {...longPress.bind(row.name)}
+      >
+        <span
+          className={`flex h-[30px] w-[30px] flex-none items-center justify-center rounded-sm ${
+            row.instances.length > 0 ? "bg-tint-blue" : "bg-fill-search"
+          }`}
+        >
+          <ShellIcon
+            className={`size-[17px] ${row.instances.length > 0 ? "text-primary" : "text-ink-2"}`}
+            name="project"
+          />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-body font-semibold text-ink-1">{row.name}</span>
+          <span className="mt-0.5 block truncate pr-2 text-caption text-ink-2">
+            {row.instances.length > 0
+              ? t("home.instanceRecent", {
+                  count: row.instances.length,
+                  name: row.latest?.displayName ?? "",
+                  time: relativeTime(row.latest?.updatedAt ?? row.latest?.createdAt ?? "", t),
+                })
+              : t("home.idle")}
+          </span>
+        </span>
+        {row.running > 0 ? (
+          <span className="ml-auto flex-none rounded-[9px] bg-tint-green px-2 py-0.5 text-micro font-semibold text-success-text">
+            ● {row.running}/{row.instances.length}
+          </span>
+        ) : row.instances.length > 0 ? (
+          // 0 working 也显示 x/y（用户拍板 2026-10-15）：灰 x/y 保持总数可见。
+          <span className="ml-auto flex-none rounded-[9px] bg-fill-search px-2 py-0.5 text-micro font-semibold text-ink-2">
+            ● 0/{row.instances.length}
+          </span>
+        ) : (
+          // 0 实例：— 优于 0/0（用户反馈 2026-10-15）。
+          <span className="ml-auto flex-none rounded-[9px] bg-fill-search px-2 py-0.5 text-micro font-semibold text-ink-2">
+            —
+          </span>
+        )}
+      </button>
+      {/* §3.2 行操作菜单（锚定浮卡单源，长按/右键同构桌面）：anchor 受控于 rowCtx，
+          点外部收起回调 rowCtx.close；「打开」= 行点击等效导航。 */}
+      <ProjectRowMenu
+        anchor={rowCtx.pointFor(row.name)}
+        onClose={rowCtx.close}
+        onDelete={() => flow.startDelete(row)}
+        onOpen={() => openProject(row.name)}
+        onRename={() => flow.startRename(row)}
+      />
+    </div>
+  );
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -303,124 +478,73 @@ export function MobileProjectsHome() {
           </p>
         ) : null}
 
-        {/* 全局活动段（原型 .sec「全局活动」+「● N 进行中」+ .gcard） */}
+        {/* 全局活动段（原型 .sec「全局活动」+ .gcard；统计与底部文字按钮已删，折叠入口
+            收进标题行右侧 chevron） */}
         {projectNames.length > 0 ? (
           <>
             <div className="mx-4 mb-1.5 mt-[18px] flex items-center justify-between">
               <span className="text-footnote font-semibold text-ink-2">
                 {t("home.globalActivity")}
               </span>
-              {/* x/y = working/总实例（用户拍板 2026-10-15）：分子分母同显消除「0 = 没实例」
-                  误读，working>0 绿、=0 灰；无实例不显示（0/0 无信息量，用户反馈同日）。 */}
-              {candidates.length > 0 ? (
-                <span
-                  className={
-                    runningCount > 0
-                      ? "text-footnote font-semibold text-success-text"
-                      : "text-footnote text-ink-2"
+              {/* 展开/收起入口（2026-12-02 四轮优化点②）：标题行右侧蓝色 chevron 取代
+                  原底部「查看全部活动 ›」文字按钮，右侧统计删除。搜索中强制展开、不出钮。 */}
+              {activityRows.length > 0 && !searching ? (
+                <CollapseToggle
+                  ariaLabel={
+                    activityExpanded ? t("home.collapseActivity") : t("home.seeAllActivity")
                   }
-                >
-                  ● {t("home.nRunning", { active: runningCount, total: candidates.length })}
-                </span>
+                  expanded={activityExpanded}
+                  onToggle={() => setShowAllActivity((prev) => !prev)}
+                />
               ) : null}
             </div>
-            <div className="mx-4 rounded-xl border border-sep bg-elevated px-3 py-1">
-              {/* 审批行（原型 02 .ap-row tint-orange，pending=0 隐藏）：入口①（§6.4）。 */}
-              {approvals.length > 0 ? (
-                <button
-                  // 按压统一（移动端动效批）：行档 0.98（§19 scale 独立属性，transition 显式列出）。
-                  className="ap-row w-full cursor-pointer transition-[scale,background-color] duration-[var(--duration-fast)] active:scale-[0.98]"
-                  onClick={openApprovals}
-                  type="button"
-                >
-                  <ShellIcon className="h-[15px] w-[14px] flex-none" name="warning-triangle" />
-                  <span className="tx">{t("approvals.rowLabel", { count: approvals.length })}</span>
-                </button>
-              ) : null}
-              {activityRows.length === 0 ? (
-                <p className="py-3 text-center text-footnote text-ink-2">{t("home.noActivity")}</p>
-              ) : (
-                visibleActivity.map((row, index) => (
-                  <div key={row.candidate.ref.sessionId}>
-                    {index > 0 ? <div className="mx-3 border-t border-sep-row" /> : null}
-                    <button
-                      // 按压统一（移动端动效批）：行档 0.98（§19 scale 独立属性，transition 显式列出）。
-                      className="flex w-full cursor-pointer flex-col items-stretch gap-0 text-left transition-[scale,background-color] duration-[var(--duration-fast)] active:scale-[0.98]"
-                      onClick={() => focusInstance(row.candidate)}
-                      type="button"
-                    >
-                      <span className="flex items-center gap-2 py-2">
-                        {/* 行形 = §4.8 统一槽位：品牌件/类型标 + 名 + 行尾簇（置顶 pin + 状态
-                            圆点 + 时间）——行首裸状态点退役，紫底「置顶」文字徽章退役（pin
-                            图标单源 InstanceRowTrail）。 */}
-                        {sessionMarker(row.candidate.type, "xs", row.candidate.provider)}
-                        <span
-                          className={`min-w-0 flex-1 truncate text-subhead font-semibold ${
-                            row.settled ? "text-ink-3" : "text-ink-1"
-                          }`}
-                        >
-                          {row.candidate.displayName}
-                        </span>
-                        {/* 已了结命中：行形态同构降饱和 + 无状态点，行尾「N 天前了结」弱标
-                            （与桌面已了结折叠组同一单源形态，session-attention.md §3.3）。 */}
-                        <InstanceRowTrail
-                          dotClassName={
-                            row.settled ? undefined : statusToV2DotClass(row.candidate.status)
-                          }
-                          pinned={row.pinned}
-                          time={
-                            row.settled
-                              ? t("workbench.settledAgo", {
-                                  time: relativeTime(row.candidate.settledAt ?? "", t),
-                                })
-                              : relativeTime(
-                                  row.candidate.updatedAt ?? row.candidate.createdAt ?? "",
-                                  t,
-                                )
-                          }
-                          timeClassName={`flex-none text-caption ${
-                            row.settled ? "text-ink-3" : "text-ink-2"
-                          }`}
-                        />
-                      </span>
-                      {/* 副行（D14：现有 subtitle=lastCommand/lastAssistantMessage + 项目 chip；
-                          缩进 24px = 行首品牌件 16px + gap 8，对齐名字起点） */}
-                      {row.candidate.subtitle ? (
-                        <span
-                          className={`mb-2 -mt-1 flex items-center gap-1.5 pl-[24px] pr-1 text-caption ${
-                            row.settled ? "text-ink-3" : "text-ink-2"
-                          }`}
-                        >
-                          <span className="min-w-0 flex-1 truncate">{row.candidate.subtitle}</span>
-                          <span className="flex-none rounded-[9px] bg-elevated2 px-2 py-0.5 text-micro font-semibold text-ink-2">
-                            {row.candidate.ref.projectName}
-                          </span>
-                        </span>
-                      ) : null}
-                    </button>
-                  </div>
-                ))
-              )}
-              {activityRows.length > ACTIVITY_PREVIEW_COUNT ? (
-                <button
-                  className="w-full cursor-pointer py-2.5 text-center text-footnote text-primary"
-                  onClick={() => setShowAllActivity((prev) => !prev)}
-                  type="button"
-                >
-                  {showAllActivity ? t("home.collapseActivity") : `${t("home.seeAllActivity")} ›`}
-                </button>
-              ) : null}
-            </div>
+            {/* 卡片外层也参与折叠：无审批行且收起时整卡（含边框）完全消失，不留一条空框。
+                有 pending 审批时审批行常驻——action-required 警报不随列表折叠隐藏。 */}
+            <CollapsibleRows expanded={activityExpanded || approvals.length > 0}>
+              <div className="mx-4 rounded-xl border border-sep bg-elevated px-3 py-1">
+                {/* 审批行（原型 02 .ap-row tint-orange，pending=0 隐藏）：入口①（§6.4）。 */}
+                {approvals.length > 0 ? (
+                  <button
+                    // 按压统一（移动端动效批）：行档 0.98（§19 scale 独立属性，transition 显式列出）。
+                    className="ap-row w-full cursor-pointer transition-[scale,background-color] duration-[var(--duration-fast)] active:scale-[0.98]"
+                    onClick={openApprovals}
+                    type="button"
+                  >
+                    <ShellIcon className="h-[15px] w-[14px] flex-none" name="warning-triangle" />
+                    <span className="tx">
+                      {t("approvals.rowLabel", { count: approvals.length })}
+                    </span>
+                  </button>
+                ) : null}
+                <CollapsibleRows expanded={activityExpanded}>
+                  {activityRows.length === 0 ? (
+                    <p className="py-3 text-center text-footnote text-ink-2">
+                      {t("home.noActivity")}
+                    </p>
+                  ) : (
+                    activityRows.map((row, index) => renderActivityRow(row, index))
+                  )}
+                </CollapsibleRows>
+              </div>
+            </CollapsibleRows>
           </>
         ) : null}
 
-        {/* 项目段（原型 .sec「项目 · N」+ .pj-row 列表） */}
+        {/* 项目段（原型 .sec「项目」+ .pj-row 列表）；标题行统计与底部文字按钮删除，
+            展开/收起收进右侧蓝色 chevron（2026-12-02 四轮优化点②）。 */}
         {projectNames.length > 0 ? (
           <>
-            <div className="mx-4 mb-1.5 mt-[18px]">
-              <span className="text-footnote font-semibold text-ink-2">
-                {t("home.projectsTitle", { count: projectRows.length })}
-              </span>
+            <div className="mx-4 mb-1.5 mt-[18px] flex items-center justify-between">
+              <span className="text-footnote font-semibold text-ink-2">{t("nav.projects")}</span>
+              {projectRows.length > 0 && !searching ? (
+                <CollapseToggle
+                  ariaLabel={
+                    projectsExpanded ? t("home.collapseProjects") : t("home.seeAllProjects")
+                  }
+                  expanded={projectsExpanded}
+                  onToggle={() => setShowAllProjects((prev) => !prev)}
+                />
+              ) : null}
             </div>
             {/* 行操作失败呈现（onSettled invalidate 后仍以此卡表达失败态；project-setup 同款）。 */}
             {rowActionError ? (
@@ -428,90 +552,13 @@ export function MobileProjectsHome() {
                 {rowActionError.message}
               </p>
             ) : null}
-            <div className="mx-4 rounded-xl border border-sep bg-elevated px-3 py-0.5">
-              {visibleProjects.map((row, index) => (
-                <div key={row.name}>
-                  {index > 0 ? <div className="border-t border-sep-row" /> : null}
-                  <button
-                    // 按压统一（移动端动效批）：行档 0.98（§19 scale 独立属性，transition 显式列出）。
-                    className={`flex w-full cursor-pointer items-center gap-2.5 py-2.5 text-left transition-[scale,background-color] duration-[var(--duration-fast)] active:scale-[0.98] ${
-                      rowCtx.pointFor(row.name) ? PROJECT_ROW_TRIGGER_RING : ""
-                    }`}
-                    onClick={() => {
-                      // 长按后的合成 click 抑制（useLongPressActions 契约：onClick 首行 guardClick）。
-                      if (longPress.guardClick()) return;
-                      openProject(row.name);
-                    }}
-                    onContextMenu={(e) => rowCtx.openAt(row.name, e)}
-                    type="button"
-                    {...longPress.bind(row.name)}
-                  >
-                    <span
-                      className={`flex h-[30px] w-[30px] flex-none items-center justify-center rounded-sm ${
-                        row.instances.length > 0 ? "bg-tint-blue" : "bg-fill-search"
-                      }`}
-                    >
-                      <ShellIcon
-                        className={`size-[17px] ${
-                          row.instances.length > 0 ? "text-primary" : "text-ink-2"
-                        }`}
-                        name="project"
-                      />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-body font-semibold text-ink-1">
-                        {row.name}
-                      </span>
-                      <span className="mt-0.5 block truncate pr-2 text-caption text-ink-2">
-                        {row.instances.length > 0
-                          ? t("home.instanceRecent", {
-                              count: row.instances.length,
-                              name: row.latest?.displayName ?? "",
-                              time: relativeTime(
-                                row.latest?.updatedAt ?? row.latest?.createdAt ?? "",
-                                t,
-                              ),
-                            })
-                          : t("home.idle")}
-                      </span>
-                    </span>
-                    {row.running > 0 ? (
-                      <span className="ml-auto flex-none rounded-[9px] bg-tint-green px-2 py-0.5 text-micro font-semibold text-success-text">
-                        ● {row.running}/{row.instances.length}
-                      </span>
-                    ) : row.instances.length > 0 ? (
-                      // 0 working 也显示 x/y（用户拍板 2026-10-15）：灰 x/y 保持总数可见。
-                      <span className="ml-auto flex-none rounded-[9px] bg-fill-search px-2 py-0.5 text-micro font-semibold text-ink-2">
-                        ● 0/{row.instances.length}
-                      </span>
-                    ) : (
-                      // 0 实例：— 优于 0/0（用户反馈 2026-10-15）。
-                      <span className="ml-auto flex-none rounded-[9px] bg-fill-search px-2 py-0.5 text-micro font-semibold text-ink-2">
-                        —
-                      </span>
-                    )}
-                  </button>
-                  {/* §3.2 行操作菜单（锚定浮卡单源，长按/右键同构桌面）：anchor 受控于 rowCtx，
-                      点外部收起回调 rowCtx.close；「打开」= 行点击等效导航。 */}
-                  <ProjectRowMenu
-                    anchor={rowCtx.pointFor(row.name)}
-                    onClose={rowCtx.close}
-                    onDelete={() => flow.startDelete(row)}
-                    onOpen={() => openProject(row.name)}
-                    onRename={() => flow.startRename(row)}
-                  />
+            {projectRows.length > 0 ? (
+              <CollapsibleRows className="mx-4" expanded={projectsExpanded}>
+                <div className="rounded-xl border border-sep bg-elevated px-3 py-0.5">
+                  {projectRows.map((row, index) => renderProjectRow(row, index))}
                 </div>
-              ))}
-              {projectRows.length > PROJECT_PREVIEW_COUNT ? (
-                <button
-                  className="w-full cursor-pointer py-2.5 text-center text-footnote text-primary"
-                  onClick={() => setShowAllProjects((prev) => !prev)}
-                  type="button"
-                >
-                  {showAllProjects ? t("home.collapseProjects") : `${t("home.seeAllProjects")} ›`}
-                </button>
-              ) : null}
-            </div>
+              </CollapsibleRows>
+            ) : null}
           </>
         ) : null}
       </div>

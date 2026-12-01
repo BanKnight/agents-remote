@@ -15,6 +15,7 @@ const TO_LUCIDE = {
   canvas: "shapes", // 画布卡（M2.2 canvas-doc 四工具 ToolHead/全屏头，几何形状组）
   check: "check",
   "chevron-left": "chevron-left", // 10m2 推入态返回（mac-files-global-preview mback）
+  "chevron-right": "chevron-right", // 项目页段标题折叠钮（2026-12-02 四轮优化点②；展开时 rotate-90 = 向下）
   clock: "clock",
   close: "x",
   "doc-text": "file-text", // 插件菜单「查看详情」（SF doc.text 带文本线文档；批 14 菜单统一样式）

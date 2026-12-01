@@ -37,7 +37,7 @@ function json(body) {
   return { status: 200, contentType: "application/json", body: JSON.stringify(body) };
 }
 
-// 12 个候选分属 8 个项目：活动/项目列表超 preview(3) → see-all 按钮在场，
+// 12 个候选分属 8 个项目：活动/项目列表超 preview(3) → 段标题行折叠 chevron 在场，
 // 展开活动后内容必超一屏（收缩断言前提）。
 const CANDIDATES = Array.from({ length: 12 }, (_, i) => ({
   id: `agent_${i + 1}`,
@@ -155,6 +155,9 @@ async function navBarState(page) {
     // 位置型选择器（design review P3-5）。
     const glassLayer = header.querySelector("[data-nav-material]");
     const glassStyle = glassLayer ? getComputedStyle(glassLayer) : null;
+    // scroll edge effect 带（2026-12-02 四轮优化点①：与栏同材质的 mask 渐隐带）。
+    const edgeLayer = header.querySelector("[data-nav-edge-fade]");
+    const edgeStyle = edgeLayer ? getComputedStyle(edgeLayer) : null;
     const back = header.querySelector(":scope > div > button");
     const backSvg = back?.querySelector("svg");
     const backGlass = back?.querySelector(".lg-glass");
@@ -195,6 +198,12 @@ async function navBarState(page) {
       glassHasGlassClass:
         !!glassLayer &&
         (glassLayer.classList.contains("lg-glass") || !!glassLayer.querySelector(".lg-glass")),
+      // scroll edge effect：24px 带、与栏同材质（backdrop blur）+ mask 渐隐。
+      edgeH: edgeLayer ? Math.round(edgeLayer.getBoundingClientRect().height) : null,
+      edgeBackdrop: edgeStyle?.backdropFilter ?? edgeStyle?.webkitBackdropFilter ?? null,
+      edgeMask: edgeStyle?.maskImage ?? edgeStyle?.webkitMaskImage ?? null,
+      edgeBg: edgeStyle?.backgroundColor ?? null,
+      edgeOpacity: edgeStyle ? Number(edgeStyle.opacity) : null,
       // 材质==胶囊同源校验的胶囊侧取样：.lg-glass 本体 background-color = var(--lg-glass)
       // （glisse dist/styles.css:180-182），直接比较两层的 computed backgroundColor。
       theme: document.documentElement.getAttribute("data-theme"),
@@ -225,7 +234,55 @@ async function navBarState(page) {
   });
 }
 
-/** 确保 L1 页可滚：mock 内容默认 preview 折叠，点「查看全部活动」展开后必超一屏。 */
+/**
+ * 段标题行折叠态（2026-12-02 四轮优化点②）：两个段（全局活动 / 项目）的 chevron 折叠钮
+ * 与各自 CollapsibleRows 容器状态。按钮以 aria-label 定位（视觉仅图标，文案退为可访问名）。
+ * 折叠 = 完全折叠（用户确认）：DOM 序 wraps[0] 活动卡外层 / wraps[1] 活动行 / wraps[2] 项目卡。
+ */
+async function collapseState(page) {
+  return page.evaluate(() => {
+    // 按 data-list-collapse 锚点取（展开后 aria-label 会从「查看全部」翻成「收起」，
+    // 文本/label 定位不稳）；DOM 序 = 全局活动段在前、项目段在后。
+    const btns = [...document.querySelectorAll("button[data-list-collapse]")];
+    const read = (i) => {
+      const btn = btns[i];
+      if (!btn) return null;
+      // rotate 落在 ShellIcon 的 span 上（Tailwind v4 rotate-* 是独立 `rotate` 属性，
+      // frontend-notes §19），svg 只是 size-full 子元素——必须读 data-shell-icon 容器。
+      const icon = btn.querySelector("[data-shell-icon]") ?? btn.querySelector("svg");
+      const r = btn.getBoundingClientRect();
+      const cs = getComputedStyle(btn);
+      return {
+        label: btn.getAttribute("aria-label"),
+        expanded: btn.getAttribute("aria-expanded"),
+        color: cs.color,
+        rotate: icon ? getComputedStyle(icon).rotate : null,
+        w: Math.round(r.width),
+        h: Math.round(r.height),
+      };
+    };
+    const wraps = [...document.querySelectorAll("[data-collapsible-rows]")].map((el) => ({
+      rows: getComputedStyle(el).gridTemplateRows,
+      h: Math.round(el.getBoundingClientRect().height),
+      transition: getComputedStyle(el).transitionProperty,
+      duration: getComputedStyle(el).transitionDuration,
+    }));
+    return {
+      activity: read(0),
+      projects: read(1),
+      wraps,
+      // 原底部文字按钮必须绝迹（用户要求删除）。
+      legacySeeAll: [...document.querySelectorAll("button")].some((b) =>
+        (b.textContent ?? "").includes("查看全部"),
+      ),
+    };
+  });
+}
+
+/**
+ * 确保 L1 页可滚：两段列表默认完全折叠（一行不留），需把**两个**段都展开才超一屏
+ * （只展活动段高度 392px 级，不够）。点击后等所有折叠容器展开到位再返回。
+ */
 async function ensureScrollable(page) {
   const before = await page.evaluate(() => {
     const large = [...document.querySelectorAll("h1")].find((h) =>
@@ -239,8 +296,25 @@ async function ensureScrollable(page) {
     return false;
   });
   if (!before) {
-    await page.getByRole("button", { name: "查看全部活动 ›" }).click();
-    await page.waitForTimeout(300);
+    const toggles = page.locator("button[data-list-collapse]");
+    const count = await toggles.count();
+    let clicked = false;
+    for (let i = 0; i < count; i += 1) {
+      const toggle = toggles.nth(i);
+      if ((await toggle.getAttribute("aria-expanded")) === "false") {
+        await toggle.click();
+        clicked = true;
+      }
+    }
+    if (clicked) {
+      await page.waitForFunction(
+        () => {
+          const wraps = [...document.querySelectorAll("[data-collapsible-rows]")];
+          return wraps.length > 0 && wraps.every((el) => el.getBoundingClientRect().height > 0);
+        },
+        { timeout: 5000 },
+      );
+    }
   }
 }
 
@@ -277,6 +351,102 @@ ok(
   `玻璃组 2 按钮 40×40 视觉 + aria-label（got ${s.actionBtnW}×${s.actionBtnH} ${JSON.stringify(s.actionBtnLabels)}；2026-12-02 胶囊尺寸对齐批）`,
 );
 ok(s.glassPillInHeader, "导航行内 .lg-glass 玻璃胶囊在场");
+
+// ── Part 1b: 项目页两段列表折叠（2026-12-02 四轮优化点②）────────────────────
+let c = await collapseState(page);
+ok(c.activity !== null && c.projects !== null, "两段标题行折叠 chevron 在场（aria-label 定位）");
+ok(
+  c.activity.expanded === "false" && c.projects.expanded === "false",
+  `初始两段均折叠（aria-expanded ${c.activity.expanded}/${c.projects.expanded}）`,
+);
+const isBlue = (color) => {
+  const [r, g, b] = (color.match(/\d+/g) ?? []).map(Number);
+  return b > r + 20 && b > g;
+};
+ok(
+  isBlue(c.activity.color) && isBlue(c.projects.color),
+  `折叠钮为主色蓝（activity ${c.activity.color} / projects ${c.projects.color}）`,
+);
+ok(
+  c.activity.w === 32 && c.activity.h === 32,
+  `折叠钮视觉 32×32（::after 扩 44 命中区；got ${c.activity.w}×${c.activity.h}）`,
+);
+ok(
+  (c.activity.rotate === "none" || c.activity.rotate === "0deg") &&
+    (c.projects.rotate === "none" || c.projects.rotate === "0deg"),
+  `折叠态 chevron 向右（rotate ${c.activity.rotate}）`,
+);
+ok(
+  c.wraps.length === 3 && c.wraps[0].h === 0 && c.wraps[0].rows === "0px",
+  `折叠态整卡完全收起（一行不留：外套高度 ${c.wraps[0]?.h} / rows ${c.wraps[0]?.rows}）`,
+);
+ok(!c.legacySeeAll, "原卡片底部「查看全部 X ›」文字按钮已删除");
+// 段标题行仅剩标题文案：右侧统计（「● N 进行中」/「项目 · N」计数）已删除。
+const headerTexts = await page.evaluate(() => {
+  const pick = (label) => {
+    const btn = document.querySelector(`button[aria-label="${label}"]`);
+    return btn?.parentElement?.textContent?.trim() ?? null;
+  };
+  return { activity: pick("查看全部活动"), projects: pick("查看全部项目") };
+});
+ok(
+  headerTexts.activity === "全局活动" && headerTexts.projects === "项目",
+  `段标题行统计已删除（活动「${headerTexts.activity}」/ 项目「${headerTexts.projects}」）`,
+);
+
+// 展开动画：点击 → aria-expanded 翻转 + chevron rotate 90°（向下 = 展开中）+ 溢出行
+// grid 轨道 0fr→1fr 过渡（300ms ease-out）。等终态而不写死 sleep——headless Chromium
+// 帧调度有 ~300ms 级延迟（类已打上、过渡要等下一帧起跑），固定等待会假挂。
+await page.locator("button[data-list-collapse]").first().click();
+await page.waitForFunction(
+  () => {
+    const btn = document.querySelector("button[data-list-collapse]");
+    const el = document.querySelector("[data-collapsible-rows]");
+    const icon = btn?.querySelector("[data-shell-icon]");
+    const raw = icon ? getComputedStyle(icon).rotate : "none";
+    const rot = raw === "none" ? 0 : Number.parseFloat(raw);
+    return (
+      btn?.getAttribute("aria-expanded") === "true" &&
+      el !== null &&
+      el.getBoundingClientRect().height > 0 &&
+      rot >= 90
+    );
+  },
+  { timeout: 5000 },
+);
+c = await collapseState(page);
+ok(c.activity.expanded === "true", `展开后 aria-expanded=true（got ${c.activity.expanded}）`);
+ok(c.activity.rotate === "90deg", `展开后 chevron 向下（rotate ${c.activity.rotate}）`);
+ok(
+  c.wraps[0].h > 0 && c.wraps[0].rows !== "0px",
+  `展开后整卡可见（h=${c.wraps[0]?.h} / rows ${c.wraps[0]?.rows}）`,
+);
+ok(
+  c.wraps[0].transition.includes("grid-template-rows") && c.wraps[0].duration.startsWith("0.3"),
+  `展开动画契约 = grid-template-rows 300ms（${c.wraps[0].transition} / ${c.wraps[0].duration}）`,
+);
+await page.locator("button[data-list-collapse]").first().click();
+await page.waitForFunction(
+  () => {
+    const btn = document.querySelector("button[data-list-collapse]");
+    const el = document.querySelector("[data-collapsible-rows]");
+    const icon = btn?.querySelector("[data-shell-icon]");
+    const raw = icon ? getComputedStyle(icon).rotate : "none";
+    const rot = raw === "none" ? 0 : Number.parseFloat(raw);
+    return (
+      btn?.getAttribute("aria-expanded") === "false" &&
+      el !== null &&
+      el.getBoundingClientRect().height === 0 &&
+      rot === 0
+    );
+  },
+  { timeout: 5000 },
+);
+c = await collapseState(page);
+ok(
+  c.activity.expanded === "false" && c.wraps[0].h === 0,
+  `再点收起回 0 高（aria-expanded ${c.activity.expanded} / h ${c.wraps[0]?.h}）`,
+);
 // 材质层玻璃同源 + rim 防护（P4）：显式钉浅色主题后，材质 bg 必须 = glisse 浅色
 // --lg-glass 值且与胶囊 .lg-glass 的 computed 背景**完全相同**（同源硬校验，design
 // review P3-8：二选一断言不校验主题对应、不比胶囊会放过主题错配/失去同源）；材质层
@@ -383,6 +553,17 @@ await page.waitForFunction(
 );
 s = await navBarState(page);
 ok(s.glassOpacity === 1, `小滚 20px 玻璃已浮现（opacity ${s.glassOpacity}；material 阈值 8px）`);
+// scroll edge effect（四轮优化点①「边缘有过渡」）：24px 带、与栏同材质的 backdrop blur、
+// mask 自上而下渐隐——内容在栏下缘逐渐虚化而非硬边。
+ok(
+  s.edgeH === 24 && /blur\(/.test(s.edgeBackdrop ?? "") && /linear-gradient/.test(s.edgeMask ?? ""),
+  `scroll edge 渐进模糊带（h=${s.edgeH} / backdrop ${s.edgeBackdrop} / mask ${s.edgeMask}）`,
+);
+ok(
+  alphaOf(s.edgeBg) !== null && Math.abs(alphaOf(s.edgeBg) - alphaOf(s.glassBg)) < 0.02,
+  `edge 带与栏同材质底色（edge alpha ${alphaOf(s.edgeBg)} vs bar ${alphaOf(s.glassBg)}）`,
+);
+ok(s.edgeOpacity === 1, `edge 带随材质同步浮现（opacity ${s.edgeOpacity}）`);
 ok(!s.collapsed, "小滚 20px 尚未切 inline 标题（data-collapsed 缺；title 阈值 44px）");
 await page.evaluate(() => {
   const el = document.querySelector("[data-probe-scroll='1']");

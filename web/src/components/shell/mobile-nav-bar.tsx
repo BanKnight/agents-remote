@@ -101,12 +101,15 @@ export function MobileNavBar({
         }`}
         data-nav-material=""
       />
-      {/* scroll edge effect（HIG Liquid Glass：内容与栏交界处额外渐隐/模糊带）：材质浮现时
-          栏底再向下 16px 材质色→透明渐变，滚动内容在栏下缘柔和淡出而非硬切（2026-12-02
-          三条优化点②「苹果可以模糊看到下面的内容」的质感来源）。 */}
+      {/* scroll edge effect（HIG Liquid Glass：内容与栏交界处额外 blur + fade 带）：材质
+          浮现时栏底向下 24px 过渡带——与栏本体同一材质（bg + blur + saturate），再用 mask
+          自上而下渐隐（顶端与栏无缝衔接、底端完全透明），滚动内容在栏下缘逐渐虚化淡出，
+          而非一条硬边（2026-12-02 四轮优化点①「苹果规范是边缘有过渡的」）。上一版的纯色
+          渐变带只淡颜色、模糊在边界仍是 16px→0 的突变，所以仍显清晰——本实现以材质带取代
+          之：模糊强度沿带渐弱 = Apple 的 progressive blur 语义。 */}
       <div
         aria-hidden="true"
-        className={`pointer-events-none absolute inset-x-0 top-full h-4 bg-gradient-to-b from-[var(--shell-nav-material-bg)] to-transparent transition-opacity duration-200 motion-reduce:transition-none ${
+        className={`pointer-events-none absolute inset-x-0 top-full h-6 bg-[var(--shell-nav-material-bg)] backdrop-blur-[var(--shell-nav-material-blur)] backdrop-saturate-[var(--shell-nav-material-saturate)] [mask-image:linear-gradient(to_bottom,black,transparent)] transition-opacity duration-200 motion-reduce:transition-none ${
           materialVisible ? "opacity-100" : "opacity-0"
         }`}
         data-nav-edge-fade=""

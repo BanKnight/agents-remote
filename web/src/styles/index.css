@@ -45,8 +45,8 @@
      toolbar」取值（curated guide §Color on glass：toolbar / tab bar 比 sidebar 更透），
      fill ≈ 0.43 / blur 16 / saturate 1.5。glisse Glass 组件本体不用（通栏 rim 呈可见
      边框，只用于胶囊）；混合保 glisse 同源、深浅自动跟随。scroll edge effect（栏底
-     16px 渐隐带）由 mobile-nav-bar.tsx 绘制。消费点：mobile-nav-bar.tsx 背景层。
-     见 redesign-v2 §6.22 / design_spec §7.6。 */
+     24px 渐进模糊带：同配方材质 + mask 自上而下渐隐）由 mobile-nav-bar.tsx 绘制。
+     消费点：mobile-nav-bar.tsx 背景层。见 redesign-v2 §6.22 / design_spec §7.6。 */
   --shell-nav-material-bg: color-mix(in oklab, var(--lg-glass) 72%, transparent);
   --shell-nav-material-blur: 16px;
   --shell-nav-material-saturate: 1.5;

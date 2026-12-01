@@ -105,13 +105,12 @@ try {
       .locator("xpath=ancestor::button[1]")
       .locator("span.dot");
 
-  await page.getByText("Probe working").first().waitFor({ state: "visible", timeout: 15000 });
-
-  // 活动卡默认 preview 3 行(ACTIVITY_PREVIEW_COUNT),排序尾部行折叠——先展开全部。
+  // 活动卡默认完全折叠（2026-12-02「折叠是完全折叠」：一行不留）——先点段标题行蓝色
+  // chevron 展开，行才可见（折叠态行仍挂 DOM 但被 0 高容器裁掉，visibility 等待会挂）。
   const seeAll = page.getByRole("button", { name: /查看全部活动|See all activity/ });
-  if (await seeAll.isVisible().catch(() => false)) {
-    await seeAll.click();
-  }
+  await seeAll.waitFor({ state: "visible", timeout: 15000 });
+  await seeAll.click();
+  await page.getByText("Probe working").first().waitFor({ state: "visible", timeout: 15000 });
 
   // ── 1 dot 5 态 class ──
   const expectClass = {
@@ -178,26 +177,29 @@ try {
     order.join(" | "),
   );
 
-  // ── 4 计数 x/y(turn 在飞/总实例;2026-10-15 拍板 x/y,8d2d98e 起 agent 分子 = turn
-  //    在飞 working+blocked——blocked 是 turn 内等审批的暂停而非结束):working + blocked
-  //    + terminal running 各计 1 → 3/6(6 = 5 agent + 1 terminal);done/error/idle 只进
-  //    分母。文案 key home.nRunning:「{{active}}/{{total}} 进行中」。 ──
+  // ── 4 项目行 chip x/y(turn 在飞/总实例;2026-10-15 拍板 x/y,8d2d98e 起 agent 分子 =
+  //    turn 在飞 working+blocked——blocked 是 turn 内等审批的暂停而非结束):working +
+  //    blocked + terminal running 各计 1 → 3/6(6 = 5 agent + 1 terminal);done/error/idle
+  //    只进分母。段标题行「● N 进行中」统计已随 2026-12-02 四轮优化点②删除,计数语义
+  //    现由项目行 chip(● x/y)承载——项目列表默认完全折叠,先点 chevron 展开。 ──
+  await page.getByRole("button", { name: /查看全部项目|See all projects/ }).click();
   await page.waitForFunction(
-    () =>
-      document.body.textContent?.includes("进行中") ||
-      document.body.textContent?.includes("running"),
+    () => {
+      const wraps = [...document.querySelectorAll("[data-collapsible-rows]")];
+      return wraps[2]?.getBoundingClientRect().height > 0;
+    },
     { timeout: 5000 },
   );
   const countText = await page.evaluate(() => {
-    const el = [...document.querySelectorAll("span,div,p")].find((e) => {
-      const t = e.textContent ?? "";
-      return (t.includes("进行中") || t.includes("running")) && t.length < 40;
+    const el = [...document.querySelectorAll("span")].find((e) => {
+      const t = (e.textContent ?? "").trim();
+      return /^●\s*\d+\/\d+$/.test(t);
     });
     return el?.textContent ?? "";
   });
   check(
-    "4 计数 x/y = 3/6(working+blocked+terminal running 进分子,余者只进分母)",
-    /(^|[^0-9])3\/6\s*(进行中|running)/.test(countText),
+    "4 项目行 chip x/y = 3/6(working+blocked+terminal running 进分子,余者只进分母)",
+    /●\s*3\/6/.test(countText),
     countText.trim(),
   );
 
