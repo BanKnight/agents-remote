@@ -29,7 +29,14 @@
   color-scheme: dark;
   color: var(--ink-1);
   --shell-safe-area-top: env(safe-area-inset-top, 0px);
+  /* 通用环境映射（当前无消费点：底部浮动层走 --shell-floating-bottom-inset，贴底全屏层
+     直接用 env()；保留供未来贴底元素使用）。 */
   --shell-safe-area-bottom: env(safe-area-inset-bottom, 0px);
+  /* 底部浮动层固定底距（tokens.json space.floatingBottomInset）：iOS 26 浮动 tab bar /
+     输入区距屏幕物理底固定 21pt、不参与 safe-area 布局（home indicator ~13pt 落在其下方
+     留白内，再叠加 env 即双重避让——同 frontend-notes §1 单层避让铁律）。消费点：
+     mobile-primary-nav、各 session composer、SessionInputDrawer。见 redesign-v2 §6.21。 */
+  --shell-floating-bottom-inset: 21px;
   /* viewport 收缩补偿（2026-11-27 Android pad IME 瞬时占位）：--viewport-shrink 仅在
      「同宽缩高」占位瞬态由 viewport-shrink.ts 写入（差值），常态未定义 → var fallback
      0px = 100dvh 原样，两平台常态逐字节不变（第二套 px 钉死方案因 iPhone clientHeight

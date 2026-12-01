@@ -381,3 +381,13 @@
 **标准做法**：① preview 中间件语义对齐 static-web：末段含扩展名且 dist 无此文件 → 真 404（`web/vite.config.ts` `previewBadAsset404` 挂 `configurePreviewServer`，先于 vite 内部中间件；`/api`、`/p/` 代理前缀放行；`relative` 判越界防 traversal）——**404 后 install 失败 → 旧 SW 保持 → dist 稳定后刷新自愈**，这是自愈语义的关键；② 验证矩阵：坏 asset 404 空 body / 真 asset 200 正确 content-type / SPA 路由 200 text/html / 代理前缀穿透；③ **Playwright 结构性盲区**：每次全新 context（无持久 SW、无旧 precache），测不出「发版窗口 + 旧 SW 客户端」路径——该路径只能靠语义对齐生产（static-web 先例）防御，不能靠探针兜底；④ 重装 PWA 后的冷启动黑屏变长是 install 后遗症（3.4MB precache 走 tunnel 从零下载，install 未完成期间页面无 SW 控制、全资源走网络），install 完成后恢复——用户实证（2026-11-08）：重装后连续几次冷启动恒 ~5 秒黑屏（≈首帧依赖 ~1.2MB 走网络的耗时），之后自愈恢复正常，非代码回归。
 
 **来源**：commit `476d7a0`（previewBadAsset404）；用户重装实证；api/src/static-web.ts L44/L124-126 参照。
+
+## 36. iOS 26 浮动 tab bar 的底距是固定值，不是「safe-area + 间隙」（浮动层不叠加 env）
+
+**现象**：移动端底部浮动玻璃胶囊（glisse TabBar）真机位置比 iOS 原生 App 的浮动 tab bar 高约半个胶囊；用户明确对比锚点是苹果原生 app。
+
+**机制**：原实现 = `absolute bottom-0` + `pb = calc(8px + env(safe-area-inset-bottom))`，真机 env≈34 → **42px**，即「整段 safe-area 垫在胶囊下再加 8px」。iOS 26 浮动 tab bar 的规则是**浮动层距屏幕物理底固定 ≈21pt、不参与 safe-area 布局**——home indicator 本身只占 ~13pt，落在胶囊下方留白内；只要底距 > 13pt 就不可能压到指示条，再叠加 `env()` 就是**双重避让**（与 §1「同一方向 dvh/env 二选一」同源）。两个独立复刻印证：FabBar（faithful recreation）`.padding(.bottom, 21)` + `.ignoresSafeArea(.container, edges: .bottom)`；codefronts CSS 复刻 `bottom: 22px`（Apple HIG 只写「floats above content」，不公开数值）。
+
+**标准做法**：① 浮动层底距用固定 token `space.floatingBottomInset = 21px`（tokens.json）→ `--shell-floating-bottom-inset`（index.css `:root`），**不叠加 env**；② 需要落在 nav 之上的元素（composer / 输入抽屉）用 `max(固定底距, calc(var(--shell-mobile-bottom-nav-space,0px) + 间隙))`——nav 测高已含其自身底距，不要再加 env 抵消项（旧 `--composer-gap` 公式因此退役）；③ 贴底通栏 / 全屏层 / 内容尾部留白（`max(env, 0.75rem)`）仍必须用 `env()`，不在本条范围；④ 无 safe-area 设备（iPhone SE / 横屏 / Android）env=0 时固定 21px 仍成立——原生在这些形态同样是固定边距，不会贴到 0。
+
+**来源**：2026-12-01 真机反馈（用户对比苹果原生，多轮纠偏后要求查规范）；redesign-v2 §6.21；FabBar / codefronts；`scripts/probe-v2-m11-mobile-nav.mjs`（胶囊底距 21px + composer 21px 断言）。

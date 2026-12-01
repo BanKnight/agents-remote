@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from "react";
+import type { ReactNode } from "react";
 import { Link, type LinkProps } from "@tanstack/react-router";
 
 import { useT } from "../../i18n";
@@ -110,62 +110,6 @@ export function ShellNavigationStaticItem({
         meta={meta}
       />
     </div>
-  );
-}
-
-type ShellMobileBottomNavigationProps = {
-  ariaLabel: string;
-  children: ReactNode;
-  columns: 3 | 4 | 5;
-  ref?: Ref<HTMLElement>;
-};
-
-export function ShellMobileBottomNavigation({
-  ariaLabel,
-  children,
-  columns,
-  ref,
-}: ShellMobileBottomNavigationProps) {
-  const colsClass = columns === 5 ? "grid-cols-5" : columns === 4 ? "grid-cols-4" : "grid-cols-3";
-  // 通栏形态（第十轮对齐原型 .tabbar，components.css 单源；v2-primitives.css .tabbar 同值）：
-  // bg-elevated + border-top sep，grid 均分 = space-around；底部 8px 内容间隙 + safe-area
-  // 单点消费 home indicator（frontend-notes §1，原型静态稿 24px 为 mock 假设值）。
-  return (
-    <nav
-      ref={ref}
-      className="absolute inset-x-0 bottom-0 z-20 border-t border-sep bg-elevated lg:hidden"
-      aria-label={ariaLabel}
-    >
-      <div
-        className={`mx-auto grid w-full px-1 pt-2.5 pb-[calc(8px+var(--shell-safe-area-bottom,0px))] ${colsClass}`}
-      >
-        {children}
-      </div>
-    </nav>
-  );
-}
-
-type ShellMobileNavItemContentProps = {
-  active?: boolean;
-  interactive?: boolean;
-  label: ReactNode;
-  marker: ReactNode;
-};
-
-export function ShellMobileNavItemContent({
-  active = false,
-  interactive = false,
-  label,
-  marker,
-}: ShellMobileNavItemContentProps) {
-  return (
-    <NavItemContent
-      active={active}
-      interactive={interactive}
-      label={label}
-      marker={marker}
-      orientation="vertical"
-    />
   );
 }
 

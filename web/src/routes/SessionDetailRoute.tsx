@@ -1271,7 +1271,7 @@ function SessionInputDrawer({
 
   return (
     <section
-      className={`min-w-0 px-3 py-2 sm:px-4 sm:py-2.5 max-lg:pb-[calc(0.5rem+max(env(safe-area-inset-bottom,0px),var(--shell-mobile-bottom-nav-space,0px)))] ${shellSurfaceClasses.runtimeComposer}`}
+      className={`min-w-0 px-3 py-2 sm:px-4 sm:py-2.5 max-lg:pb-[max(var(--shell-floating-bottom-inset),calc(var(--shell-mobile-bottom-nav-space,0px)+0.25rem))] ${shellSurfaceClasses.runtimeComposer}`}
     >
       {/* 宽度对齐 agent composer：内容组限宽 max-w-2xl（672px）居中（agent 同款
           mx-auto w-full max-w-2xl），中栏很宽时不再横跨全宽（真机反馈 2026-10-14

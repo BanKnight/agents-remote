@@ -2146,3 +2146,27 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 **dev 演练（test 项目，spawn 前冻结排队 + respawn api）**：#1 排队 2 条恢复 = **PASS**（JSONL 实证 B/C 以原 uuid 重发进 CLI 并完成回复，盘面保留待下次 spawn 剪枝）；#2 held 冻结恢复 = **PASS**（恢复为冻结态、JSONL 计 0 = 未自动执行、discard 清盘）。脚本两个「FAIL」均定性为断言子串误报（queue_held 广播帧内含条目 content「…只回复 H-DONE」命中检测谓词）——**JSONL 第一手数据为准**（§22 证据纪律）。#3 CLI kill / #4 effort 切换 respawn 与 #1 共用同一 spawn 尾钩，不单独演练，交真机清单。
 
 **真机验证清单（交用户）**：①working 中排队 2 条 → 重启 api → 打开会话 → chip 重现、逐条执行；②排队中停止（冻结）→ 重启 → 冻结条目重现（不自动执行）→ 恢复/放弃各验一次；③恢复重发进行中点停止 → 未发尾部转冻结；④会话删除无 queue 残留（`/run/user/1000/agents-remote/queues/`）；⑤模型/effort 切换 respawn 后队列存活；⑥日常发版窗口自然验证。
+
+### §6.21 移动端一级导航引入 glisse TabBar（iOS 26 Liquid Glass，2026-12-01）
+
+**背景**：PWA 无法使用 iOS 系统原生控件，用户希望移动端呈现 iOS 质感。选定开源库 [glisse](https://github.com/0kzh/glisse)（React + TS、零依赖、MIT、iOS 26 Liquid Glass 的 web 实现），**第一步只替换移动端一级底部导航**（项目 / 文件 / 插件三 Tab），后续按需扩大面。
+
+**供应链**：npm latest **1.0.1（2026-11-30 发布，<7 天）**——用户 2026-12-01 明确拍板「用最新的版本」，`supply-chain.md` 7 天规则按显式指令豁免；**exact 锁定**（repo v1.0.2 tag 未推 npm，升级须显式决策）。
+
+**集成形态**（对外契约不变，调用方零改动）：
+- `MobilePrimaryNav` 外层 `<nav>`（absolute / `lg:hidden` / ref / aria-label）原样保留，内层 = 浮起侧距 + safe-area 底部 padding 的胶囊容器 + `<TabBar>`。
+- `items` 三 Tab 带 `href`（link 模式 → role=navigation + `aria-current="page"`）；`value` 由 pathname 三段判定派生（projects/files/plugins 前缀规则沿用）；`link` 传 wrapper 把 `href` 转成 TanStack `to`（SPA 导航 + 保留 `<a>` 语义）。
+- ref 测高契约不变（`useMeasuredBottomNav` → `--shell-mobile-bottom-nav-space`）：glisse 选中态/按压动画均为 transform 类，不触发 ResizeObserver，测高不受干扰。
+- glisse 主题选择器为 `[data-theme]` / `prefers-color-scheme`，与本仓 data-theme 机制零桥接成本。
+
+**设计体系关系**：移动端一级导航的视觉形态由 glisse 主导 = **`.tabbar` 通栏形态（border-t + 通栏底色）在移动端退役**，改为**浮动玻璃胶囊**（frost blur + rim 高光 + 选中滑动 + 按压 lens）；桌面 footnav / Sidebar 不受影响（`lg:hidden`）。设计包 HTML 原型保持静态参考，实现以本条为准。
+
+**已知折扣**：
+- **背景折射仅 Chromium**：glisse 的 `refractsBackdrop` 用 UA 判定（`/Chrom(?:e|ium)\//`），iPhone Safari/PWA（WebKit）无弯折折射；rim 高光（SVG）、frost blur（`-webkit-backdrop-filter`）、spring 选中滑动、lift lens 交互全引擎可用。
+- bundle（2026-12-01 实测）：glisse JS + 内联样式（`?inline` 字符串，sideEffects 所致）整包落懒 chunk `settings-dialog-*.js`（该 chunk 220KB min / gzip 58KB，glisse 占大头），**不在首屏 entry**；代价 = 该懒 chunk 变大（shell 移动链路实际会加载）+ PWA precache 一次性 +~220KB，网络传输 gzip 58KB 一次性。可接受。
+
+**文件页滚动链随批修复（2026-12-01 真机反馈「文件 Tab 玻璃不透视」）**：glisse 胶囊悬浮后，项目/插件 L1 页滚动容器全高延伸到屏底，滚动时内容可从玻璃背后经过（透视 = iOS 质感）；文件页却是 v1.6 治本形态（frontend-notes §28：父容器 `max-lg:pb-[nav-space]` 在 nav 顶截断滚动链），内容永远进不了胶囊背后 → 玻璃背后纯背景，观感「不镂空」。修复 = **滚动链恢复全高 + nav 避让改由滚动内容末尾 spacer 承担**（`file-browser.tsx` FilesPanel 滚动容器末尾 `max-lg:h-[var(--shell-mobile-bottom-nav-space,0px)]` spacer；`global-files-overview.tsx` 撤父容器 pb 截断）。spacer 计入 `scrollHeight`：任何内容高都产生滚动量（§28 的零滚量死角不复发），滚到底尾行停在胶囊之上，滚动中内容可透视玻璃——透视与无死角两全。守卫：probe-v2-m11 Part 6（全高 / 可滚动 / 内容进胶囊区 / 尾行不遮挡 4 断言）。**遗留挂账**：项目/插件 L1 页滚动容器仍是「全高 + 容器自身 pb」形态（无 spacer），内容高恰落入 (净区, 容器高) 窗口时理论上仍有 §28 死角，待统一治理批次推广 spacer 方案。
+
+**底部浮动底距规范统一（2026-12-01 真机反馈「胶囊位置比 iOS 原生高约半个胶囊」）**：原实现 = `absolute bottom-0` + `pb = calc(8px + env(safe-area-inset-bottom))`，真机 env≈34 → **42px**，即「整段 safe-area 垫在胶囊下再加 8px」。iOS 26 浮动 tab bar 的规则是**浮动层距屏幕物理底固定 ≈21pt、不参与 safe-area 布局**（home indicator ~13pt 落在胶囊下方留白内）；依据 = FabBar（faithful recreation）`.padding(.bottom, 21)` + `.ignoresSafeArea(.container, edges: .bottom)`、codefronts CSS 复刻 `bottom: 22px`（两个独立来源一致；Apple 未公开具体数值）。42 − 21 = 21px ≈ 用户感知的半个胶囊。**设计原则**：浮动层底距已大于 home indicator 占位时不再叠加 `env()`（双层避让 = 错；同 frontend-notes §1「同一方向 dvh/env 二选一」铁律）。贴底通栏/全屏层仍必须叠加 `env()`。**token**：`space.floatingBottomInset = 21px`（tokens.json）→ `--shell-floating-bottom-inset`（index.css `:root`），单点可调。**消费点统一**：① `mobile-primary-nav` pb = var；② 四个 session composer（Claude / Codex / Acp / Chat）pb = `max(var(--shell-floating-bottom-inset), calc(var(--shell-mobile-bottom-nav-space,0px) + 0.25rem))`——有 nav 时落 nav 顶上方 4px（nav 测高已含其自身底距，不再叠加 env），无 nav 时 21px；③ `SessionInputDrawer`（终端输入抽屉）同式；④ 旧 `--composer-gap`（env 抵消项）退役。**边界（刻意不统一）**：底部模态 sheet `.msheet`（`bottom: 10px + env`）语义为「贴底弹层避让」、markdown 内容尾部留白 `max(env, 0.75rem)`、全屏层（AuthGate / file preview）的 `env()` 均保留——它们不是浮动导航/输入区的对齐口径。
+
+**真机验证清单（交用户，PWA 双跳后）**：①玻璃质感（frost + rim）深浅两态；②Tab 切换 spring 滑动 + 按压 lift；③胶囊底距与 iOS 原生浮动 tab bar 一致（约 21px）、滚动避让空间随之收敛；④project scope 会话现场与桌面端无 tab bar；⑤折射缺席可接受（WebKit 已知折扣）；⑥文件页滚动时列表内容从玻璃胶囊背后经过（透视与项目/插件页一致）、滚到底最后一条完整可见不被遮挡；⑦聚焦态 composer 距屏幕底同口径（21px），键盘弹起后卡片与键盘间距正常。

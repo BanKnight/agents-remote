@@ -1331,9 +1331,12 @@ export function FilesPanel({
       {/* 批 11 真同构 2c：容器 px-3 移除——两侧 .frow 贴边统一 = 行自身 16px（v2-primitives
           单源；此前全局侧 12+16=28px vs 工具侧 16px，用户实测「贴边间距不同」）。
           [data-desktop-inspector] 桌面密度分档（7px 14px）保留不动（2026-09-29 真机拍板）。 */}
-      {/* v1.6 真机反馈：max-lg pb 让位已上移 GlobalFilesOverview 容器（nav 上方截断滚动链，
-          消「内容高落入（净区, 容器高）窗口 → 尾行被 nav 遮 + 零滚动量」死角），自身恢复
-          pb-3 尾部余量——桌面 / 项目 scope（无 nav，var=0）行为不变。 */}
+      {/* nav 避让 = 内容内 spacer（max-lg），滚动容器自身保持全高：内容可以滚到浮动玻璃
+          胶囊背后（glass 透视 = iOS 质感，与项目/插件 L1 页一致），而 spacer 计入
+          scrollHeight——任何内容高都产生滚动量，滚到底时尾行停在胶囊之上，不再有
+          「内容高落入（净区, 容器高）窗口 → 尾行被遮 + 零滚动量」死角（取代此前
+          父容器 pb 截断滚动链的方案，该方案让内容永远到不了胶囊背后 = 玻璃不透视）。
+          桌面 / 项目 scope（无 nav，var=0）行为不变。 */}
       <div className="flex flex-1 min-h-0 flex-col overflow-y-auto pb-3">
         <UploadQueueCard />
         {/* 03o「..」上一级行（ParentDirRow 单源，与工具区 files 面板同构）：path 非空即渲染
@@ -1369,6 +1372,12 @@ export function FilesPanel({
           fileProjectName={effectiveProjectName}
           globalCard={globalCard}
           onUploadClick={readOnly ? undefined : () => fileInputRef.current?.click()}
+        />
+        {/* 移动底部 nav 避让 spacer（见滚动容器注释）：高度 = 注入的 nav 实测高；桌面 /
+            项目 scope（无 nav）var 未定义 → 0px。 */}
+        <div
+          aria-hidden="true"
+          className="max-lg:h-[var(--shell-mobile-bottom-nav-space,0px)] max-lg:shrink-0"
         />
       </div>
     </aside>

@@ -75,3 +75,7 @@ settle 批（学习点②）v1 的「已了结」会话在本地筛选（移动�
 2. **外部 MCP server 管理**（`mcp-management`：list/add/remove/update/disable/enable，user/project 两 scope）——归 admin 域扩展；agent 帮用户装/管第三方 server 是真实场景，现在只能用户在插件页手动。变更敏感 → 全挂审批。
 3. **files 写/删**（`project-files`：saveFile/deleteFile；listFiles 也没进 hub，hub 只有 read_file）——对有 shell 的 provider 边际价值低，对无 shell provider 有价值。低优先候选。
 4. **明确不做**：checkpoint/settle/pin（会话生命周期 UI 语义）、审批卡 respond（审批是人的通道）、全局 settings/provider profiles（含密钥）、push（系统内部）。
+
+## 2026-12-01 iOS 顶部导航质感（用户提出，待当前 glisse 底部导航收口后提案）
+
+用户观察：iOS 下顶部同样有自己的系统风格——返回按钮（‹ 背字 + 手势返回）、胶囊体按钮（导航栏内的玻璃 pill 按钮组）等。与底部 glisse TabBar 同一诉求：PWA 拿不到 iOS 原生控件，但要呈现 iOS 质感。下一步优化 = 移动端顶部导航（工作台行 1 的 ‹ 项目 返回、右端图标按钮组、大标题行等）对齐 iOS 风格。待拍板：复用 glisse（其有 Glass/Button 组件面）还是自绘；范围（全部顶部行 vs 先工作台行 1）；导航栏滚动收缩（large title → inline）是否要。**前置：等底部 TabBar 收口提交后再提案**（design-docs-before-code：先写设计文档再动）。

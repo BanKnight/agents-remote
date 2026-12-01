@@ -1,16 +1,17 @@
-// M11 移动底部导航探针（v1.5 批 2 换代：三 Tab + tabbar 覆盖域收窄，spec 铁律 4/§3.3）。
+// M11 移动底部导航探针（§6.21 glisse TabBar 换代：三 Tab + 浮动玻璃胶囊，spec 铁律 4/§3.3）。
 //
 // v1.5 原型规则（tabbar 仅覆盖 L1 三 Tab 页 + 设置等全局页；workspace*.html 会话现场、
 // tool-git-*/wiki-reader L3 深层、workspace-session-history 均无 tabbar）对照断言
 // （DOM 几何硬数据，禁截图）：
 //   Part 1 全局一级页（/projects）：nav 存在 3 tab（项目/文件/插件，无工作台项）+
-//     通栏几何（宽=vw、bg-elevated、无浮岛圆角/阴影）+ 图标 24px + label 11px。
+//     glisse 玻璃胶囊悬浮形态（.lg-tab-bar 在场、宽 < vw、胶囊圆角、居中、无通栏描边）+
+//     选中态（aria-current=page + data-selected）+ 图标 26px + label 10px + 测高注入非零。
 //   Part 2 project scope（/projects/proj1）：nav 不存在（会话现场 = 全屏 push 层，
 //     spec §3.3——旧实现此处恒显，v1.5 起摘除）。
-//   Part 3 聚焦态（自动聚焦 session）：nav 不存在 + composer 卡片底贴视口底
-//     （无 nav 固定 --composer-gap: 0.5rem，真机复验反馈⑥——旧公式负值贴底已修）。
+//   Part 3 聚焦态（自动聚焦 session）：nav 不存在 + composer 底部间距收敛
+//     --shell-floating-bottom-inset（21px，redesign-v2 §6.21 浮动层固定底距）。
 //   Part 4 L3 深度页（git/history）：nav 不存在（project scope 深层无 tabbar）。
-//   Part 5 设置页（/settings）：nav 存在（回归，设置属全局 tabbar 域）。
+//   Part 5 设置页（/settings）：nav 存在 + data-selected 跟随路由（回归 + glisse 选中态）。
 //
 // 全 mock API（无真实数据创建/删除）；密码自读不进 agent 上下文、不打印值。
 // 用法：bun scripts/probe-v2-m11-mobile-nav.mjs
@@ -108,29 +109,51 @@ async function login(page) {
   await page.waitForTimeout(1500);
 }
 
-/** nav 几何与形态（通栏校准断言共用）。 */
+/**
+ * nav 几何与形态（胶囊悬浮校准断言共用，§6.21）。
+ * glisse 空闲时会把 bar 克隆一份预演 lift 动画（rehearse understudy，播完自删）——几何/
+ * 计数断言一律锚定本体 bar（nav 的直接子 `.lg-tab-bar`，克隆嵌套在其内部），计数读
+ * `:scope > .lg-tab-bar > .lg-tab-labels:not(.lg-tab-lensed) a`（本体 labels，排除克隆与
+ * lensed/tint 副本），避免撞上瞬态克隆假 fail。
+ */
 async function navGeo(page) {
   return page.evaluate(() => {
     const nav = document.querySelector('nav[aria-label="移动端主导航"]');
     if (!nav) return null;
     const rect = nav.getBoundingClientRect();
-    const inner = nav.firstElementChild?.getBoundingClientRect();
+    const bar = nav.querySelector(":scope > .lg-tab-bar");
+    const barRect = bar?.getBoundingClientRect();
     const style = getComputedStyle(nav);
-    const active = nav.querySelector(".text-primary");
-    const icon = nav.querySelector("svg");
-    const label = active?.querySelector("span.block.truncate");
+    const labels = bar?.querySelector(":scope > .lg-tab-labels:not(.lg-tab-lensed)");
+    const tabs = labels ? [...labels.querySelectorAll("a.lg-tab")] : [];
+    const current = tabs.find((a) => a.getAttribute("aria-current") === "page") ?? null;
+    const selected = tabs.filter((a) => a.hasAttribute("data-selected"));
+    const icon = labels?.querySelector(".lg-tab-icon svg");
+    const label = selected[0]?.querySelector(".lg-tab-label");
+    const spaceEl = document.querySelector('[style*="--shell-mobile-bottom-nav-space"]');
+    const space = spaceEl
+      ? Number.parseFloat(spaceEl.style.getPropertyValue("--shell-mobile-bottom-nav-space") || "0")
+      : 0;
     return {
       exists: true,
       width: Math.round(rect.width),
       vw: window.innerWidth,
-      bottom: Math.round(rect.bottom),
-      innerH: Math.round(inner?.height ?? 0),
-      bg: style.backgroundColor,
-      radius: style.borderRadius,
+      barLeft: barRect ? Math.round(barRect.left) : null,
+      barRight: barRect ? Math.round(barRect.right) : null,
+      barWidth: barRect ? Math.round(barRect.width) : null,
+      barTop: barRect ? Math.round(barRect.top) : null,
+      barBottom: barRect ? Math.round(barRect.bottom) : null,
+      vh: window.innerHeight,
+      navPb: style.paddingBottom,
+      radius: barRect ? getComputedStyle(bar).borderRadius : null,
       hasBorderTop: style.borderTopWidth,
-      activeText: active?.textContent ?? null,
+      currentText: current?.textContent ?? null,
+      tabCount: tabs.length,
+      tabTexts: tabs.map((a) => a.textContent),
+      selectedCount: selected.length,
       iconW: icon ? Math.round(icon.getBoundingClientRect().width) : null,
       labelFs: label ? getComputedStyle(label).fontSize : null,
+      navSpace: space,
     };
   });
 }
@@ -154,18 +177,44 @@ await page.waitForSelector('nav[aria-label="移动端主导航"]', { timeout: 10
 await page.waitForTimeout(400);
 let g = await navGeo(page);
 ok(g !== null, "nav 存在");
-ok(g.width === g.vw, `通栏全宽（${g.width} = vw ${g.vw}）`);
-ok(g.radius === "0px", `无浮岛圆角（radius ${g.radius}）`);
-ok(g.hasBorderTop !== "0px", `顶部描边（border-top ${g.hasBorderTop}）`);
-ok(g.iconW === 24, `图标 24px（got ${g.iconW}）`);
-ok(g.labelFs === "11px", `active label 11px（got ${g.labelFs}）`);
-ok((await page.locator('nav[aria-label="移动端主导航"] a').count()) === 3, "3 tab（v1.5 三 Tab）");
+ok(g.tabCount === 3, `glisse 本体 bar 在场 + 3 tab（count ${g.tabCount}，本体 labels 内）`);
 ok(
-  (await page.locator('nav[aria-label="移动端主导航"] a').allTextContents()).every(
-    (s) => !s.includes("工作台"),
-  ),
+  g.tabTexts.every((s) => !s.includes("工作台")),
   "无「工作台」项（铁律 4 退役）",
 );
+ok(g.barWidth !== null && g.barWidth < g.vw, `胶囊悬浮（胶囊宽 ${g.barWidth} < vw ${g.vw}）`);
+ok(
+  g.barLeft !== null && Math.abs(g.barLeft - (g.vw - g.barRight)) <= 2,
+  `胶囊居中（左 ${g.barLeft} / 右距 ${g.vw - g.barRight}）`,
+);
+ok(g.radius !== null && g.radius !== "0px", `胶囊圆角（radius ${g.radius}）`);
+ok(g.hasBorderTop === "0px", `无通栏描边（border-top ${g.hasBorderTop}，玻璃 rim 由 glisse 绘制）`);
+ok(
+  g.currentText !== null && g.currentText.includes("项目"),
+  `aria-current=page 落在项目 tab（got ${g.currentText}）`,
+);
+ok(g.selectedCount === 1, `data-selected 唯一（count ${g.selectedCount}）`);
+ok(g.iconW === 26, `图标 26px（glisse .lg-tab-icon 规格，got ${g.iconW}）`);
+ok(g.labelFs === "10px", `label 10px（glisse data-icons 规格，got ${g.labelFs}）`);
+ok(g.navSpace > 0, `测高注入非零（--shell-mobile-bottom-nav-space = ${g.navSpace}px）`);
+// 浮动层固定底距（redesign-v2 §6.21）：胶囊底 = 视口底 − 21px（不叠加 safe-area；
+// Playwright 下 env=0，真机同值）。
+ok(
+  g.barBottom !== null && Math.abs(g.vh - g.barBottom - 21) <= 1,
+  `胶囊底距视口底 21px（got ${g.barBottom === null ? "null" : g.vh - g.barBottom}，pb ${g.navPb}）`,
+);
+
+// ── Part 1b: 路由切换 → 选中态跟随（goto /files 后 data-selected 迁移）─────────
+console.log("Part 1b: 路由切换（/files）选中态跟随");
+await page.goto(`${ORIGIN}/files`);
+await page.waitForSelector('nav[aria-label="移动端主导航"]', { timeout: 10000 });
+await page.waitForTimeout(400);
+g = await navGeo(page);
+ok(
+  g.currentText !== null && g.currentText.includes("文件"),
+  `aria-current=page 迁移到文件 tab（got ${g.currentText}）`,
+);
+ok(g.selectedCount === 1, `data-selected 迁移后仍唯一（count ${g.selectedCount}）`);
 
 // ── Part 2: project scope = 会话现场，无 tab bar（v1.5 §3.3 全屏 push 层）──────
 console.log("Part 2: project scope（/projects/proj1 会话现场无 nav）");
@@ -177,8 +226,8 @@ await page.waitForTimeout(400);
 g = await navGeo(page);
 ok(g === null, "project scope 无 nav（会话现场全屏，v1.5 §3.3）");
 
-// ── Part 3: 聚焦态 composer 贴底（无 nav 固定 --composer-gap: 0.5rem，反馈⑥）─────
-console.log("Part 3: 聚焦态（?session=agent_a）composer 贴底");
+// ── Part 3: 聚焦态 composer 底部间距（无 nav → 固定底距 21px，§6.21）─────────────
+console.log("Part 3: 聚焦态（?session=agent_a）composer 底部间距");
 await page.goto(`${ORIGIN}/projects/proj1?session=agent_a`);
 await page.waitForTimeout(1200);
 g = await navGeo(page);
@@ -196,14 +245,13 @@ const composerGeo = await page.evaluate(() => {
   };
 });
 if (composerGeo.cardBottom !== null) {
-  // pb 语义（frontend-notes §1 单层避让）：pb = env + gap。真机复验反馈⑥（2026-10-06）：
-  // 无 nav（navH=0）时旧公式 0.25rem − env 为负 → composer 几乎贴底（≈4px）；改为固定
-  // --composer-gap: 0.5rem → pb = env + 8px（Playwright 下 env=0 → 8px 纯间隙）。卡片底 =
-  // 视口底 − pb（外层 bottom-0，padding 在盒内）。
+  // pb 语义（redesign-v2 §6.21）：pb = max(--shell-floating-bottom-inset, nav-space + 4px)。
+  // 聚焦态无 nav（navH=0）→ 取固定底距 21px（与 tab bar 胶囊同口径）；有 nav 时落 nav 顶
+  // 上方 4px。卡片底 = 视口底 − pb（外层 bottom-0，padding 在盒内）。
   const pbNum = Number.parseFloat(composerGeo.pb) || 0;
   ok(
-    Math.abs(pbNum - 8) <= 1,
-    `composer pb 收敛纯间隙 8px（实际 ${composerGeo.pb}，无 nav 固定 0.5rem gap）`,
+    Math.abs(pbNum - 21) <= 1,
+    `composer 底部间距收敛 21px（实际 ${composerGeo.pb}，--shell-floating-bottom-inset）`,
   );
   ok(
     Math.abs(composerGeo.cardBottom + pbNum - composerGeo.vh) <= 2,
@@ -226,6 +274,66 @@ await page.goto(`${ORIGIN}/settings`);
 await page.waitForSelector('nav[aria-label="移动端主导航"]', { timeout: 10000 });
 g = await navGeo(page);
 ok(g !== null, "设置页 nav 存在（回归）");
+ok(
+  g.currentText === null && g.selectedCount === 0,
+  `设置页无选中态（value=null 语义，count ${g.selectedCount}——设置非 Tab 目的地）`,
+);
+
+// ── Part 6: 文件页滚动链全高（玻璃胶囊透视 + spacer 避让，v1.6.2 用户反馈）────
+// 文件页此前在 nav 上方截断滚动链（容器 pb），内容永远进不了胶囊背后 → 玻璃无内容
+// 可透视，与项目/插件 L1 页观感不一致。修复 = 滚动容器全高 + 内容末尾 spacer（计入
+// scrollHeight：任何内容高都产生滚动量，尾行滚到底仍停在胶囊上方——死角不复发）。
+console.log("Part 6: 文件页滚动链全高（胶囊透视 + spacer 避让）");
+await page.goto(`${ORIGIN}/files`);
+await page.waitForSelector('nav[aria-label="移动端主导航"]', { timeout: 10000 });
+await page.waitForTimeout(400);
+const glass = await page.evaluate(() => {
+  const nav = document.querySelector('nav[aria-label="移动端主导航"]');
+  const bar = nav?.querySelector(":scope > .lg-tab-bar");
+  const sc = document.querySelector("main div.overflow-y-auto");
+  if (!bar || !sc) return null;
+  const br = bar.getBoundingClientRect();
+  const sr = sc.getBoundingClientRect();
+  // mock 列表内容少，注入长列表才能触发滚动（仅本页内存 DOM，mock 探针无副作用）。
+  // 注入点必须在 spacer（末尾避让块）之前——真实列表内容同序（FileEntryList 在前）。
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < 40; i++) {
+    const d = document.createElement("div");
+    d.className = "frow";
+    frag.appendChild(d);
+  }
+  sc.insertBefore(frag, sc.lastElementChild);
+  const scrollable = sc.scrollHeight > sc.clientHeight;
+  // 滚到中途：内容行出现在胶囊背后（玻璃可透视 = iOS 质感，与项目/插件页一致）
+  sc.scrollTop = Math.floor((sc.scrollHeight - sc.clientHeight) / 2);
+  const midRows = [...sc.querySelectorAll(".frow")].map((e) => e.getBoundingClientRect());
+  const entering = midRows.filter((r) => r.top < br.bottom && r.bottom > br.top).length;
+  // 滚到底：尾行底 ≤ 胶囊顶（spacer 避让生效，尾行不被胶囊遮挡）
+  sc.scrollTop = sc.scrollHeight;
+  const botRows = [...sc.querySelectorAll(".frow")].map((e) => e.getBoundingClientRect());
+  const maxBottom = botRows.length ? Math.max(...botRows.map((r) => r.bottom)) : null;
+  return {
+    containerBottom: Math.round(sr.bottom),
+    vh: window.innerHeight,
+    barTop: Math.round(br.top),
+    scrollable,
+    entering,
+    maxBottom: maxBottom === null ? null : Math.round(maxBottom),
+  };
+});
+ok(
+  glass !== null && Math.abs(glass.containerBottom - glass.vh) <= 1,
+  `文件页滚动容器全高（bottom ${glass?.containerBottom} ≈ vh ${glass?.vh}，不再 nav 顶截断）`,
+);
+ok(glass !== null && glass.scrollable, "长列表可滚动（spacer 计入 scrollHeight，无零滚量死角）");
+ok(
+  glass !== null && glass.entering > 0,
+  `滚动中内容可进入胶囊背后（玻璃透视，${glass?.entering} 行覆盖胶囊区间）`,
+);
+ok(
+  glass !== null && glass.maxBottom !== null && glass.maxBottom <= glass.barTop + 1,
+  `滚到底尾行完整在胶囊上方（bottom ${glass?.maxBottom} ≤ 胶囊顶 ${glass?.barTop}）`,
+);
 
 await browser.close();
 console.log(`\n${passCount} pass, ${failCount} fail`);
