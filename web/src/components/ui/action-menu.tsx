@@ -73,6 +73,14 @@ type ActionMenuProps = {
   contextMenuPoint?: { x: number; y: number } | null;
   onContextMenuClose?: () => void;
   /**
+   * 移动端容器形态（桌面恒为锚定 popover，不受此 prop 影响）：
+   * - "sheet"（默认）= 底部 action sheet（Radix Dialog，全宽行 + 取消项）；
+   * - "anchored" = 锚定下拉（与桌面同一 DropdownMenu 分支：出现在触发按钮下方、玻璃
+   *   材质 + spring zoom 展开动画）。用于导航栏右上角 ⋯ 类按钮（iOS 惯例：菜单紧随
+   *   触发点、右上角展开，2026-12-02 三条优化点③）；行内长按/卡片菜单仍用 sheet。
+   */
+  mobilePlacement?: "sheet" | "anchored";
+  /**
    * 半受控开合（可选）：传 `open` 即完全受控（快捷键 ⌘N 程序化打开创建菜单），不传为
    * 非受控（trigger 自管）。onOpenChange 在两端形态（Dialog/DropdownMenu）统一回调。
    */
@@ -96,6 +104,7 @@ export function ActionMenu({
   cancelLabel,
   contextMenuPoint = null,
   onContextMenuClose,
+  mobilePlacement = "sheet",
   open: openProp,
   onOpenChange,
 }: ActionMenuProps) {
@@ -107,7 +116,7 @@ export function ActionMenu({
     onOpenChange?.(next);
   };
 
-  if (isMobile) {
+  if (isMobile && mobilePlacement === "sheet") {
     // contextMenuPoint 非空 = 行 onContextMenu（移动长按）触发：受控开 sheet（onOpenChange
     // false 时经 ctx.close 清 point 回非受控）。触屏无坐标 popover，长按语义 = 开 sheet。
     return (

@@ -3,6 +3,7 @@ import { useT } from "../i18n";
 import { shellSurfaceClasses } from "../components/shell/shell-primitives";
 import {
   LargeTitleHeading,
+  MOBILE_NAV_SCROLLER_BLEED,
   MobileNavBar,
   useHeaderCollapse,
 } from "../components/shell/mobile-nav-bar";
@@ -74,10 +75,11 @@ export function SettingsRoute() {
           卡片(`--bg-elevated`)浮在其上——底若同用 elevated 档，组块会与底同色「隐形」只剩描边
           （design review P1-1 硬数据：两者同色）。detail 态 Card 同样落在 base 上。
           root 态滚动区 pb 消费实测胶囊高度；detail 态 var=0 无额外 pb。 */}
-      {/* root 态滚动容器上延 44px 穿到导航行背后（优化点①，同 projects；内容起点由 pt-11
-         保持在行底）。detail 态不穿透（导航行无材质，内容不得出现在返回胶囊背后）。 */}
+      {/* root 态滚动容器穿透导航行 + safe-area 顶带到物理顶（MOBILE_NAV_SCROLLER_BLEED，
+         同 projects；内容起点保持在行底）。detail 态不穿透（导航行无材质，内容不得出现
+         在返回胶囊背后）。 */}
       <div
-        className={`flex-1 overflow-y-auto bg-surface-base max-lg:!pb-[var(--shell-mobile-bottom-nav-space,0px)] ${isRoot ? "-mt-11 pt-11" : ""}`}
+        className={`flex-1 overflow-y-auto bg-surface-base max-lg:!pb-[var(--shell-mobile-bottom-nav-space,0px)] ${isRoot ? MOBILE_NAV_SCROLLER_BLEED : ""}`}
         ref={scrollRef}
       >
         {/* root 态大标题入滚动内容（iOS 大标题收缩形态；详情态无大标题）。 */}

@@ -43,6 +43,13 @@ const NAV_BAR_MATERIAL_AT = 8;
  * 越过导航行（inline 标题淡入 / data-collapsed）。 */
 export type HeaderCollapseState = { material: boolean; title: boolean };
 
+/** L1 页滚动容器穿透顶部玻璃的类串（2026-12-02 三条优化点①）：负外边距让滚动容器
+ * 上延「导航行 44px + safe-area 顶带」直到屏幕物理顶——滚动时内容真正从状态栏与导航行
+ * 背后的玻璃下穿过（苹果的「能看到模糊内容」前提）；同步 pt 使内容起点仍在导航行底
+ * （零跳变）。仅用于有导航材质的 L1 根态；detail 态不穿透。 */
+export const MOBILE_NAV_SCROLLER_BLEED =
+  "-mt-[calc(2.75rem+var(--shell-safe-area-top,0px))] pt-[calc(2.75rem+var(--shell-safe-area-top,0px))]";
+
 export type MobileNavBack = {
   /** 无障碍名（icon-only 返回的唯一可达性来源）。 */
   ariaLabel: string;
@@ -94,6 +101,16 @@ export function MobileNavBar({
         }`}
         data-nav-material=""
       />
+      {/* scroll edge effect（HIG Liquid Glass：内容与栏交界处额外渐隐/模糊带）：材质浮现时
+          栏底再向下 16px 材质色→透明渐变，滚动内容在栏下缘柔和淡出而非硬切（2026-12-02
+          三条优化点②「苹果可以模糊看到下面的内容」的质感来源）。 */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-x-0 top-full h-4 bg-gradient-to-b from-[var(--shell-nav-material-bg)] to-transparent transition-opacity duration-200 motion-reduce:transition-none ${
+          materialVisible ? "opacity-100" : "opacity-0"
+        }`}
+        data-nav-edge-fade=""
+      />
       <div className="relative flex min-w-0 flex-1 items-center gap-1">
         {back ? <MobileNavBackButton back={back} /> : null}
         {children ?? (
@@ -134,7 +151,10 @@ function MobileNavBackButton({ back }: { back: MobileNavBack }) {
       onClick={back.onClick}
       type="button"
     >
-      <Glass className="flex h-10 items-center rounded-full px-1.5" variant="regular">
+      <Glass
+        className="flex size-10 shrink-0 items-center justify-center rounded-full"
+        variant="regular"
+      >
         <ShellIcon className="size-5 shrink-0" name="chevron-left" />
       </Glass>
     </button>

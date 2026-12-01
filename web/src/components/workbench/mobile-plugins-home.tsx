@@ -30,7 +30,12 @@ import {
 import { ShellIcon } from "../shell/icons";
 import { CollapsibleSearchRow } from "../shell/collapsible-search";
 import { LucideIcon } from "../shell/lucide-icon";
-import { LargeTitleHeading, MobileNavBar, useHeaderCollapse } from "../shell/mobile-nav-bar";
+import {
+  LargeTitleHeading,
+  MOBILE_NAV_SCROLLER_BLEED,
+  MobileNavBar,
+  useHeaderCollapse,
+} from "../shell/mobile-nav-bar";
 import { useCreateProjectDialog } from "../shell/project-setup";
 import { useConfirm } from "../shell/confirm-dialog";
 import { ActionMenu, useLongPressActions, useRowContextMenu } from "../ui/action-menu";
@@ -251,7 +256,7 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
       {/* 移动分支滚动容器上延穿到导航行背后（优化点①，同 projects）；桌面 mainPage
           复用态（hideTitle）无导航行，不穿透。 */}
       <div
-        className={`min-h-0 flex-1 overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))] ${hideTitle ? "" : "-mt-11 pt-11"}`}
+        className={`min-h-0 flex-1 overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))] ${hideTitle ? "" : MOBILE_NAV_SCROLLER_BLEED}`}
         ref={scrollRef}
       >
         {hideTitle ? null : <LargeTitleHeading>{t("plugins.title")}</LargeTitleHeading>}

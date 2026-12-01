@@ -207,6 +207,7 @@ async function navBarState(page) {
       backColor: back ? getComputedStyle(back).color : null,
       backHasSvg: !!backSvg,
       backGlassH: backGlassRect ? Math.round(backGlassRect.height) : null,
+      backGlassW: backGlassRect ? Math.round(backGlassRect.width) : null,
       titleText: title?.textContent ?? null,
       titleOpacity: titleStyle?.opacity ?? null,
       titleCenterX: title
@@ -282,19 +283,32 @@ ok(s.glassPillInHeader, "导航行内 .lg-glass 玻璃胶囊在场");
 // 自身与后代都禁 .lg-glass（通栏 rim = 可见边框回归，P3-7）。
 await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
 await page.waitForTimeout(120);
+// 材质底色 = glisse --lg-glass × navMaterialFill(0.72) 混合（color-mix → oklab 字符串）。
+// 断言 alpha 落 0.4–0.48 且**低于**胶囊的 0.6：内容能透出来（2026-12-02 三条优化点②
+// 「太糊」修复 = 薄档 toolbar），同时保留 glisse 同源色相。
+const alphaOf = (bg) => {
+  if (!bg) return null;
+  // oklab/color() 用斜杠分隔（color-mix 结果）；rgba() 用逗号分隔（glisse 变量直出）。
+  const slash = /\/\s*([\d.]+)\s*\)/.exec(bg);
+  if (slash) return Number(slash[1]);
+  const comma = /rgba?\([^)]*,\s*([\d.]+)\s*\)/.exec(bg);
+  return comma ? Number(comma[1]) : null;
+};
 s = await navBarState(page);
+const lightAlpha = alphaOf(s.glassBg);
 ok(
-  s.glassBg === "rgba(255, 255, 255, 0.6)" && s.glassBg === s.pillBg,
-  `浅色材质 = glisse 玻璃且与胶囊同源（material ${s.glassBg} vs pill ${s.pillBg}，theme=${s.theme}）`,
+  lightAlpha !== null && lightAlpha >= 0.4 && lightAlpha <= 0.48 && lightAlpha < alphaOf(s.pillBg),
+  `浅色材质 = glisse 同源薄档（alpha ${lightAlpha} ∈ [0.4,0.48] 且 < 胶囊 ${alphaOf(s.pillBg)}；内容可辨）`,
 );
 ok(!s.glassHasGlassClass, "材质层（自身与后代）无 .lg-glass（rim 回归防护）");
 // 深色态：data-theme=dark 后材质与胶囊同步切到 glisse 深色值（两态同为一片玻璃）。
 await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
 await page.waitForTimeout(120);
 const darkS = await navBarState(page);
+const darkAlpha = alphaOf(darkS.glassBg);
 ok(
-  darkS.glassBg === "rgba(40, 40, 40, 0.62)" && darkS.glassBg === darkS.pillBg,
-  `深色材质 = glisse 深色玻璃且与胶囊同源（material ${darkS.glassBg} vs pill ${darkS.pillBg}，theme=${darkS.theme}）`,
+  darkAlpha !== null && darkAlpha >= 0.4 && darkAlpha <= 0.5 && darkAlpha < alphaOf(darkS.pillBg),
+  `深色材质 = glisse 深色薄档（alpha ${darkAlpha} ∈ [0.4,0.5] 且 < 胶囊 ${alphaOf(darkS.pillBg)}，theme=${darkS.theme}）`,
 );
 await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
 await page.waitForTimeout(120);
@@ -448,8 +462,8 @@ ok(
   `detail 返回 icon-only（仅 chevron、无文字、ink-title 正常色；got color ${s?.backColor}；2026-12-02 优化点②）`,
 );
 ok(
-  s?.backGlassH === 40,
-  `返回玻璃胶囊 40px（got ${s?.backGlassH}；2026-12-02 胶囊化 + 尺寸对齐批）`,
+  s?.backGlassH === 40 && s?.backGlassW === 40,
+  `返回玻璃胶囊 40×40 圆形（got ${s?.backGlassW}×${s?.backGlassH}；2026-12-02 三条优化点①：icon-only 胶囊应为正圆）`,
 );
 ok(
   s.titleText === "语言" &&
@@ -532,6 +546,43 @@ ok(
 ok(
   (menuGlass?.backdrop ?? "").includes("blur(16px)"),
   `浮层 backdrop blur 16px 生效（got ${menuGlass?.backdrop}；优化点④）`,
+);
+await page.keyboard.press("Escape");
+await page.waitForTimeout(200);
+
+// 条目 3（2026-12-02 三条优化点③）：右上角 ⋯ = 锚定菜单——出现在触发按钮右下方
+// （右缘对齐、下距 sideOffset 4px 级），玻璃材质 + spring zoom 展开动画（不再是底部 sheet）。
+await page.getByRole("button", { name: "更多操作" }).click();
+await page.waitForSelector('[data-slot="dropdown-menu-content"]', { timeout: 5000 });
+await page.waitForTimeout(300);
+const moreMenu = await page.evaluate(() => {
+  const content = document.querySelector('[data-slot="dropdown-menu-content"]');
+  const trigger = document.querySelector('button[aria-label="更多操作"]');
+  if (!content || !trigger) return null;
+  const c = content.getBoundingClientRect();
+  const t = trigger.getBoundingClientRect();
+  const cs = getComputedStyle(content);
+  return {
+    rightGap: Math.round(t.right - c.right),
+    topGap: Math.round(c.top - t.bottom),
+    bg: cs.backgroundColor,
+    className: content.className,
+    inSheet: !!content.closest('[role="dialog"]'),
+  };
+});
+ok(
+  moreMenu !== null && Math.abs(moreMenu.rightGap) <= 8 && !moreMenu.inSheet,
+  `⋯ 菜单锚定在右上角（右缘对齐 Δ${moreMenu?.rightGap}px、非底部 sheet；优化点③）`,
+);
+ok(
+  moreMenu !== null && moreMenu.topGap >= 0 && moreMenu.topGap <= 12,
+  `⋯ 菜单紧随触发器下方展开（下距 ${moreMenu?.topGap}px ∈ [0,12]；优化点③）`,
+);
+ok(
+  (moreMenu?.className ?? "").includes("zoom-in") &&
+    alphaOf(moreMenu?.bg) !== null &&
+    alphaOf(moreMenu?.bg) >= 0.55,
+  `⋯ 菜单玻璃材质 + zoom 展开动画（bg alpha ${alphaOf(moreMenu?.bg)}、含 zoom-in；优化点③）`,
 );
 await page.keyboard.press("Escape");
 await page.waitForTimeout(200);

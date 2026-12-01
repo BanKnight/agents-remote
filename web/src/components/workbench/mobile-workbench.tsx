@@ -1507,6 +1507,7 @@ function MobileProjectWorkbench({
             <ActionMenu
               align="end"
               cancelLabel={t("cancel")}
+              mobilePlacement="anchored"
               items={[
                 // v1.6 批 v6.3（workspace-more-menu 三区）：导航区（历史/信息 ›）→ 动作区
                 //（置顶 ✓ keepOpen / 重命名… / 自动重试 ✓ keepOpen）→ 销毁区（关闭… 红）。

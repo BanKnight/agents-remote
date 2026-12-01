@@ -37,14 +37,17 @@
      留白内，再叠加 env 即双重避让——同 frontend-notes §1 单层避让铁律）。消费点：
      mobile-primary-nav、各 session composer、SessionInputDrawer。见 redesign-v2 §6.21。 */
   --shell-floating-bottom-inset: 21px;
-  /* 移动导航条材质（tokens.json component.navMaterial*）：L1 大标题页大标题滚过导航行后
-     浮现的通栏材质 = 玻璃面与胶囊按钮同一配方（2026-12-02 真机反馈「吸顶标题栏的背景也是
-     玻璃材质」）——bg 直接引用 glisse 的 --lg-glass（root 级变量，:where([data-theme]) +
-     prefers-color-scheme 三断点与我们主题机制同构，深浅自动跟随胶囊）；glisse Glass 组件
-     本体不用（rim / edge hairline / 投影在通栏长条上呈可见边框，只用于胶囊）。blur 16px
-     对齐 glisse regular（--lg-blur），saturate 1.5 = glisse 默认（--lg-saturate）。
-     消费点：mobile-nav-bar.tsx 背景层。见 redesign-v2 §6.22 / design_spec §7.6。 */
-  --shell-nav-material-bg: var(--lg-glass);
+  /* 移动导航条材质（tokens.json component.navMaterial*）：L1 大标题页内容滚进导航行背后
+     即浮现的通栏玻璃（内容穿透到屏幕物理顶，见各页滚动容器注释）。bg = glisse
+     --lg-glass 与透明混合 navMaterialFill（0.72）——2026-12-02 三条优化点②：整片 60% 白
+     把底下内容压成色块（用户「太糊」，苹果是能看出模糊内容的），按 HIG Liquid Glass
+     regular（blur 20–40 / fill 60–80）与 clear（blur 8–16 / fill 20–40）之间的「薄档
+     toolbar」取值（curated guide §Color on glass：toolbar / tab bar 比 sidebar 更透），
+     fill ≈ 0.43 / blur 16 / saturate 1.5。glisse Glass 组件本体不用（通栏 rim 呈可见
+     边框，只用于胶囊）；混合保 glisse 同源、深浅自动跟随。scroll edge effect（栏底
+     16px 渐隐带）由 mobile-nav-bar.tsx 绘制。消费点：mobile-nav-bar.tsx 背景层。
+     见 redesign-v2 §6.22 / design_spec §7.6。 */
+  --shell-nav-material-bg: color-mix(in oklab, var(--lg-glass) 72%, transparent);
   --shell-nav-material-blur: 16px;
   --shell-nav-material-saturate: 1.5;
   /* 浮层玻璃材质（tokens.json component.overlayMaterial*）：锚定/小型浮层（dropdown /

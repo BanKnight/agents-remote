@@ -22,6 +22,7 @@ import {
 } from "../shell/shell-primitives";
 import {
   LargeTitleHeading,
+  MOBILE_NAV_SCROLLER_BLEED,
   MobileNavBar,
   NavActionGroup,
   NavActionButton,
@@ -222,10 +223,11 @@ export function MobileProjectsHome() {
         title={t("nav.projects")}
       />
 
-      {/* 滚动容器上延 44px 穿到导航行背后（`-mt-11 pt-11`：内容起点仍在行底，滚动时内容
-          从玻璃材质背后穿过 = iOS 透视感；2026-12-02 优化点①）。 */}
+      {/* 滚动容器穿透导航行 + safe-area 顶带到屏幕物理顶（MOBILE_NAV_SCROLLER_BLEED：
+         内容起点仍在行底零跳变，滚动时内容从状态栏与导航行背后的玻璃下穿过；
+         2026-12-02 三条优化点①）。 */}
       <div
-        className="-mt-11 min-h-0 flex-1 overflow-y-auto pt-11 pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]"
+        className={`${MOBILE_NAV_SCROLLER_BLEED} min-h-0 flex-1 overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]`}
         ref={scrollRef}
       >
         <LargeTitleHeading>{t("nav.projects")}</LargeTitleHeading>
