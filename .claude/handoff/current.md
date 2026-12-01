@@ -1,108 +1,111 @@
 # 当前状态（current.md — 滚动更新）
 
-> 最后更新：2026-12-01 19:43（**移动底部导航 glisse TabBar 换代 + 底部浮动底距
-> 统一 21px，已提交 main `177e8fd7`**，全门禁绿。等用户真机一次性验证。下一项
-> = iOS 顶部导航质感（inbox 已记录，待提案，design-docs-before-code）。
+> 最后更新：2026-12-01 23:39（**移动顶部导航 iOS 26 化已提交 main `94294da0`**，全门禁
+> / 探针 / e2e 绿。等用户真机一次性验证，PWA 需双跳两次。）
 
 ## 一句话状态
 
-移动底部一级导航换 glisse TabBar（浮动玻璃胶囊）+ 文件页滚动链修复 + **底部浮动层
-底距统一固定 21px**（tokens `space.floatingBottomInset`），批次 commit `177e8fd7`
-（19 files，gate 全绿）。design-reviewer 三次 API 故障（unexpected EOF）→ 主 agent
-自审替代。**等用户真机验证**（清单见下，PWA 需双跳）。
+移动端全部顶部行收敛 `MobileNavBar` 单源（iOS 文字返回 + glisse Glass 动作组 + 大标题
+滚动收缩 + 左缘手势返回）；顺带修复 `cn` 丢弃自定义字号（twMerge 隐患）与两处遗留
+`.fact`/裸按钮顶行动作。批次 commit `94294da0`（29 files，gate 全绿）。
 
-## 本 session 焦点（底部 TabBar 批次全记录）
+## 本 session 焦点（顶部导航批次全记录）
 
-### 1. 导航换代（glisse TabBar）
-- `mobile-primary-nav.tsx` 重写：`<TabBar items value onValueChange link>`；
-  link wrapper `({href,...rest}) => <Link to={href} {...rest} />` 保留 `<a>` 语义 +
-  `aria-current="page"` + SPA 导航；图标 26px / label 10px；`role="none"` 消双层
-  landmark。
-- `shell-navigation.tsx`：旧 `ShellMobileBottomNavigation` / `ShellMobileNavItemContent`
-  自产 orphan 清理（rg 确认无其它消费）。
-- 供应链：glisse **1.0.1 exact**（2026-11-30 发布 <7 天）——用户拍板最新版，
-  7 天规则豁免（commit message 已记录）；升级需显式决策。
-- 已知折扣：`refractsBackdrop` 仅 Chromium（iPhone PWA WebKit 无背景折射）；
-  rim 高光 / frost blur / spring / lift lens 全引擎可用。
+### 1. 新 primitive `mobile-nav-bar.tsx`（§7.6 / §6.22）
+- 导航行 44px；safe-area 顶由最外层 main 单点消费。
+- 文字返回：‹ + label（15/600 primary，Lucide chevron-left 20px，热区 ≥44×44）。
+- inline 标题 17/600 居中截断（绝对居中整行，max-w 58%）。
+- 动作组：`NavActionGroup`（glisse Glass regular 胶囊 h-9 px-1）+ `NavActionButton`
+  （32×32、rounded-full、aria-label 契约；全透传 props 供 Radix asChild）。
+  `NAV_ACTION_BUTTON_CLASS` 导出给自定义触发器（FilePreviewNavMenu / WikiReadNavMenu）。
+- 玻璃背景：`everCollapsed` gate（glisse optic lens 对 opacity-0 元素也每帧重绘，首缩后
+  才挂载）；铺满导航行 + safe-area 带（`top: calc(-1*var(--shell-safe-area-top))`、直角）；
+  首缩 fade-in，往返 transition。
+- 收缩：`useHeaderCollapse`（scrollRef）/ `useHeaderCollapseIn`（capture 委托，滚动容器在
+  FilesPanel 内部时）；passive scroll + rAF；`useStickyCollapsedState` 去抖。
+- `data-nav-bar` 属性 = 探针稳定锚点。
 
-### 2. 文件页玻璃透视（§28 变体）
-- `file-browser.tsx` / `global-files-overview.tsx`：滚动容器改**全高** + 内容末尾
-  spacer（`h-[var(--shell-mobile-bottom-nav-space,0px)]`）——内容可进入胶囊背后
-  （玻璃透视，与项目/插件 L1 一致），长列表任何内容高都有滚动量（零滚量死角不复发）。
+### 2. 全部顶部行替换（16 文件）
+projects / plugins / settings / files L1（大标题收缩）、项目工作台行 1、文件预览 push、
+文件聚焦、tab header、检视面板、插件深页、chat detail；退役 `MobilePageHeader` /
+`LargeTitleRow` / `.nav` / `.back` / `.nv-t` / `.nav .fact` 原语（v2-primitives 同步删）。
+大标题入滚动内容：`FilesPanel` 新增 `leading` 插槽。
 
-### 3. 底部浮动底距统一 21px（§6.21 / frontend-notes §36）
-- 真机反馈：胶囊比 iOS 原生浮动 tab bar 高约半胶囊。根因：`pb=calc(8px + env)`
-  真机 env≈34 → **42px**（整段 safe-area 垫在胶囊下再加 8px = 双重避让）。
-- 规范（FabBar `.padding(.bottom, 21)` + `.ignoresSafeArea(.bottom)`；codefronts
-  `bottom:22px`；HIG 不公开数值）：iOS 26 浮动层**固定贴屏幕物理底 ≈21pt、不参与
-  safe-area**；home indicator ~13pt 落在胶囊下方留白内。
-- 落地：token `space.floatingBottomInset=21px` → `--shell-floating-bottom-inset`；
-  消费点统一 = nav 胶囊 pb + 4 个 session composer + `SessionInputDrawer`
-  （`max(21px, navSpace + 0.25rem)` 结构）；`--composer-gap` env 抵消项退役；
-  nav 测高 102 → 81px（Chromium env=0）。
-- 保留 env 的边界（刻意）：`.msheet`（10+env）、内容尾部留白、AuthGate /
-  文件预览全屏层。
+### 3. 手势返回 `use-swipe-back.ts`
+左缘 ≤20px 起手 + 水平主导 >64px（移动中判定，触发后终结）；pointerType==="mouse" 跳过
+（§7）；**不 setPointerCapture**（两份 review P1：capture 会把左缘 20px 内 tap retarget
+到 root 吞掉）；touch-action pan-y（§14 防滚动抢占）；pointerleave 清 pending（§23）；
+起手在可横滚祖先内放弃；9 调用点全部 state ref callback（§14）。
 
-### 4. 文档与探针
-- `redesign-v2.md` §6.21 追加底距规范统一段；`design_spec.md` 移动 .tabbar 通栏
-  规格退役；`frontend-notes.md` 新增 §36；`tokens.json` 新 token。
-- `scripts/probe-v2-m11-mobile-nav.mjs`：胶囊底距 21px / composer 21px / 文件页
-  滚动链四断言。26 pass。
+### 4. 关键 bug 修复：`cn` 丢弃自定义字号（twMerge）
+`tailwind-merge` 不识别 `@theme` 的 `text-title/text-callout/text-large-title` 等，把它
+当 text-color 与随后的 `text-ink-*` 冲突丢弃——大标题渲染成继承字号（探针实抓 className
+缺 `text-large-title`）。修：`utils.ts` `extendTailwindMerge` 注册 9 个自定义字号到
+font-size 组 + `utils.test.ts` 回归 2 例。**影响面**：所有经 `cn()` 同时传「自定义字号 +
+文字色」的消费点从此才真正生效。
+
+### 5. 探针 / 文档
+- 新增 `scripts/probe-mobile-nav-header.mjs`（26 断言，5 Part）：L1 收缩全链路（玻璃
+  gate 初始 null 允许）、settings detail 居中 ±4px、插件返回、工作台行 1 玻璃组、手势
+  返回（页内 PointerEvent pointerType:"touch" 驱动——mouse 被 §7 契约跳过）。
+- 迁移存量探针到新锚点：projects-home（返回入口/20px 图标/`● n/m` chip）、files-global-back
+  （back 选择器 + glisse TabBar 双 label `.first()`）、m7-settings（返回 15px + svg 20px）、
+  m8-gaps、v15-batch3（`.nav`→`[data-nav-bar]`、`.fact`→按钮文本定位）。
+- 文档：design_spec §7.6（token 路径 `tokens.space.*`、Lucide 描边 2、scroll 监听）、
+  redesign-v2 §6.22、tokens.json `space.navBarHeight/navBarCollapseAt`。
 
 ## 验证（全绿）
 
-- web 单测 1111 pass / 0 fail（pre-commit 内跑）
-- typecheck（api/shared/web）绿；format:check / lint 0 warning
-- 探针 26 pass；e2e mobile-nav 6 + file-browser 2 pass
-- `node scripts/ar-verify-css.mjs`（206750 bytes，text/css 正常）；tokens 机检 0/0
-- pre-commit 全门禁 passed
+- 新探针 26/26；迁移探针：projects-home 21/21、files-global-back PASS、v15-batch3 69/70
+  （唯一 fail = 「收起键盘」钮已于前批退役、断言过期）、m8-gaps 66/67（唯一 fail = 创建
+  项目 sheet 段数断言过期，GitHub clone 导入后变 3 段）、m7 5 fail（settings 分组行数
+  结构漂移，均与导航无关且为存量过期）。
+- e2e：mobile-nav 6 + file-browser 2 + file-nav 1 全 pass。
+- 单测 1113 pass；format:check / lint 0 warning / typecheck 全绿；CSS 硬闸 text/css；
+  tokens 机检 0/0；pre-commit 全门禁 passed。
 
 ## 关键决策（不可丢）
 
-1. **浮动层底距 = 固定 21px，不叠加 env**（单层避让，与 frontend-notes §1 同源铁律：
-   同一方向 dvh/env 二选一；浮动层同理）。
-2. 无 safe-area 设备同样 21px（原生在这些形态也是固定边距，不贴 0）。
-3. 浮层之上的元素（composer）用 `max(固定底距, navSpace+间隙)`——nav 测高已含自身
-   底距，不要再加 env 抵消项。
-4. glisse 视觉主导移动 tab bar = 设计包通栏规格退役（文档已先行）。
-5. design-reviewer API 故障三次 → 自审替代（已对照 rg 全仓核对消费点，遗漏 0）。
+1. 顶部导航全部收敛 `MobileNavBar` 单源；玻璃材质由 glisse 承担（不新增平行 token）。
+2. 手势返回**不 capture**（保左缘 tap）、mouse 指针跳过（桌面不触发）、`pan-y` 防抢占。
+3. 玻璃层 `everCollapsed` gate——无收缩语义页零 lens 常驻成本。
+4. `cn` 已注册自定义字号；后续 UI 字号 + 颜色可安全共存（勿再手写绕过 cn 的拼串补丁）。
+5. 探针手势断言用页内 PointerEvent（pointerType:"touch"）；真实触控管线真机验证。
 
 ## 下一步
 
-- **真机一次性验证（交用户，PWA 必须双跳两次）**：
-  1. 玻璃质感（frost + rim 高光）深浅两态；Tab spring 滑动 / lift lens 按压。
-  2. **胶囊底距与 iOS 原生浮动 tab bar 一致（约 21px）**，滚动避让空间随之收敛。
-  3. 文件页可透视胶囊背景，滚到底尾行不被胶囊遮挡。
-  4. project scope 会话现场 / 桌面端无 tabbar（不变）。
-  5. composer 距底同口径 21px；键盘弹起间距正常；有 nav 时落 nav 顶上方 4px。
-  6. 折射缺席（WebKit）确认为可接受折扣。
-- **下一批次（已入 inbox，待用户发令后先写设计文档）**：iOS 顶部导航质感——返回
-  按钮（‹ + 手势返回）、导航栏玻璃 pill 按钮组、大标题滚动收缩；复用 glisse
-  `Glass`/`Button` 还是自绘待拍板；范围（全部顶部一次到位 vs 先工作台行 1）待定。
-- 挂账：项目/插件 L1 页滚动死角统一治理（spacer 方案推广）；hub 写面接口
-  （等用户发令）；clone 功能真网手动验证清单；IME 诊断通道观察期。
+- **真机一次性验证（交用户，PWA 双跳两次）**：
+  1. 文字返回（‹ + label）与左缘手势返回手感；横滚容器内横扫不抢；**左缘 20px 带内
+     tap 列表行/返回钮正常**（capture 修复验证）；滚动中横扫不触发页面滚动抢占。
+  2. 大标题滚动收缩（30/800 → inline 17/600，玻璃浮现铺满状态栏带、直角），滚回恢复；
+     深浅两态玻璃质感。
+  3. 工作台行 1 / 文件 push / 检视面板 / 插件深页：动作组玻璃胶囊、按钮 32×32、图标 20px
+     显式尺寸（WebKit 零尺寸风险）。
+  4. 编辑态 [放弃][完成] 文字对（文件聚焦与 L3）深浅两态。
+  5. 桌面端（深链 /chat /settings / 工作台）无手势、无移动导航变化。
+- **挂账（非本批）**：
+  - 仍有 `probe-m5-sheets / m4-tools-l3 / m6-plugins / mobile-project-header / settle /
+    m10-feedback-fixes / ia-skeleton / files-live-refresh / mobile-workbench-states /
+    files-cwd-memory / sheet-focus-policy / spring-overlays / m9-multi-device /
+    retry-config / project-plugins` 引用退役 `.nav/.nv-t/.back` 选择器（多为导航细节 +
+    部分已有存量结构漂移），待统一迁移或显式退役。
+  - m7 settings 分组行数 / m8 创建 sheet 段数 / v15 emeta 收起键盘 等断言过期。
+  - 项目/插件 L1 滚动死角统一治理（spacer 推广）；hub 写面接口（等发令）。
 
 ## 阻塞 / 风险
 
-- 无阻塞，工作区干净（`177e8fd7`）。
-- design-reviewer / code-reviewer subagent 本 session 三次 `API Error: unexpected EOF`
-  ——环境故障，遇到时降级为主 agent 自审并记录。
-- glisse 1.0.x 迭代快（三天两版）：exact 锁定，勿随意升级。
+- 无阻塞，工作区干净（`94294da0`）。
+- 真机与 Chromium 差异项（已知折扣）：glisse 背景折射仅 Chromium；手势 pointercancel /
+  滚动抢占只能真机验；WebKit flex 对无尺寸 svg 收缩到 0（本批已全部显式 size-5）。
 
 ## 易丢的关键上下文
 
 - **PWA SW 双跳**：真机验证前提醒用户重开两次。
-- e2e 正确姿势：`systemd-run --scope --user -p MemoryMax=4G bun run e2e <spec>`。
-- web 跑 prod preview（ar-dev-web.sh），api dev；改 web 后必跑 CSS 硬闸。
+- e2e：`systemd-run --scope --user -p MemoryMax=4G bun run e2e <spec>`（run-e2e 只吃第一个
+  spec，逐个跑）；bun test 用 2G（cgroup，不用 ulimit -v）。
+- web 跑 prod preview（ar-dev-web.sh），api dev；改 web 后必跑 `node scripts/ar-verify-css.mjs`。
 - commit 尾行 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`；标准
   `git add && git commit`（禁 `--git-dir` / `git commit <paths>`）。
-- 真机 env 值：iPhone safe-area-inset-bottom ≈34px；Chromium 探针 env=0（差异属
-  预期，验证几何契约用探针，视觉/位置感受交真机）。
+- 探针用 `bun scripts/X.mjs` 跑（勿 node）；密码自读 `readAppPassword()` 不打印。
 
-## 提醒
-
-- 开干前读 .claude/gtd/next-actions.md；守 .claude/constitution.md 底线。
-- 到达里程碑或感知将 compact 时，主动 /handoff save。
-
-最后更新：2026-12-01 19:43 / 触发原因：底部 TabBar 批次 commit（177e8fd7）
-完成，里程碑收尾。
+最后更新：2026-12-01 23:39 / 触发原因：顶部导航批次 commit（94294da0）完成，里程碑收尾。

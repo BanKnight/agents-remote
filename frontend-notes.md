@@ -391,3 +391,13 @@
 **标准做法**：① 浮动层底距用固定 token `space.floatingBottomInset = 21px`（tokens.json）→ `--shell-floating-bottom-inset`（index.css `:root`），**不叠加 env**；② 需要落在 nav 之上的元素（composer / 输入抽屉）用 `max(固定底距, calc(var(--shell-mobile-bottom-nav-space,0px) + 间隙))`——nav 测高已含其自身底距，不要再加 env 抵消项（旧 `--composer-gap` 公式因此退役）；③ 贴底通栏 / 全屏层 / 内容尾部留白（`max(env, 0.75rem)`）仍必须用 `env()`，不在本条范围；④ 无 safe-area 设备（iPhone SE / 横屏 / Android）env=0 时固定 21px 仍成立——原生在这些形态同样是固定边距，不会贴到 0。
 
 **来源**：2026-12-01 真机反馈（用户对比苹果原生，多轮纠偏后要求查规范）；redesign-v2 §6.21；FabBar / codefronts；`scripts/probe-v2-m11-mobile-nav.mjs`（胶囊底距 21px + composer 21px 断言）。
+
+## 37. tailwind-merge 不识别 `@theme` 自定义字号：`cn()` 会静默丢掉 `text-title/text-large-title`
+
+**现象**（2026-12-01 顶部导航批次探针实抓）：`LargeTitleHeading` 用 `cn("text-large-title … text-ink-title")` 渲染出的 h1 className 里**没有 `text-large-title`**，大标题退化成继承字号（探针断言 class 在场失败）；`cn("text-subhead font-semibold text-primary")` 同样丢 `text-subhead`。
+
+**机制**：`tailwind-merge` 只认识内建字号表（xs/sm/base/…），`@theme` 里自定义的 `--text-title` / `--text-large-title` 等不在表内，`text-{未知值}` 被归入 **text-color 组**；与随后的真实文字色（`text-ink-*` / `text-primary`）同组冲突 → 后者胜、字号类被丢。纯字符串拼接（不经过 cn）不受影响，所以问题只在「字号 + 颜色同时经 cn」的组件上静默潜伏。
+
+**标准做法**：`web/src/lib/utils.ts` 用 `extendTailwindMerge({ extend: { classGroups: { "font-size": [{ text: ["large-title","title","body","callout","subhead","footnote","caption","micro","chip"] }] } } })` 注册全部自定义字号到 font-size 组；`utils.test.ts` 回归断言「字号与颜色共存 + 同组覆盖语义不变」。**新增 `--text-*` token 时同步加进该白名单**。判定：className 传了字号但 computed fontSize 是继承值 → 先查该调用是否走 `cn()`。
+
+**来源**：commit `94294da0`；探针 `probe-mobile-nav-header.mjs` 实抓（h1 className 缺类）；与 §11/§20/§34 同族「封装/合并层悄悄吞掉调用方意图」。
