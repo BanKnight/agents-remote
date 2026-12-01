@@ -155,7 +155,7 @@ export function SkillUpdatesView() {
           </p>
         ) : null}
         {updates.isFetching && !updates.data ? (
-          <p className="flex items-center gap-1.5 px-4 py-2 text-chip text-ink-2">
+          <p className="flex items-center gap-1.5 px-4 py-2 text-caption text-ink-2">
             <span
               aria-hidden="true"
               className="inline-block h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-current/30 border-t-current"
@@ -178,7 +178,7 @@ export function SkillUpdatesView() {
             </div>
           </>
         ) : renderItems.length === 0 ? (
-          <p className="px-4 py-2 text-chip text-ink-2">{t("plugins.updatesEmpty")}</p>
+          <p className="px-4 py-2 text-caption text-ink-2">{t("plugins.updatesEmpty")}</p>
         ) : (
           <>
             <div className="psect">

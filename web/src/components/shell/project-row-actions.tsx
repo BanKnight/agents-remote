@@ -157,7 +157,7 @@ export function ProjectRenameImpactDialog({
         <div
           className={`rounded-2xl p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
         >
-          <DialogTitle className="text-callout font-bold text-on-surface">
+          <DialogTitle className="text-title font-bold text-on-surface">
             {t("projects.renameTitle", { name: projectName })}
           </DialogTitle>
           <div className="mt-1.5 space-y-2 text-caption leading-relaxed text-on-surface-muted">
@@ -312,7 +312,7 @@ export function ProjectDeleteDialog({
           className={`rounded-2xl p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
         >
           <div className="mb-3 flex items-center justify-between">
-            <DialogTitle className="text-callout font-bold text-on-surface">
+            <DialogTitle className="text-title font-bold text-on-surface">
               {t("projects.deleteTitle", { name: projectName })}
             </DialogTitle>
             {closeButton}

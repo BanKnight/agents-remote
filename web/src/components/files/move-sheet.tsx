@@ -136,7 +136,7 @@ export function MoveSheet({
             />
           </div>
           {nameConflict ? (
-            <div className="mt-1 text-micro text-error">{t("files.nameExists")}</div>
+            <div className="mt-1 text-footnote text-error">{t("files.nameExists")}</div>
           ) : null}
         </div>
       ) : (
@@ -189,7 +189,7 @@ export function MoveSheet({
         <div
           className={`rounded-2xl p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
         >
-          <DialogTitle className="text-callout font-semibold text-on-surface">
+          <DialogTitle className="text-title font-semibold text-on-surface">
             {t("files.moveTitle", { name: entryName })}
           </DialogTitle>
           {body}

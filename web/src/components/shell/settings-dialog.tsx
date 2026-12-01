@@ -1839,7 +1839,7 @@ function PiPresetDialog({
     <Dialog onOpenChange={(o) => !o && onClose()} open>
       <DialogContent>
         <div className="flex max-h-[85vh] flex-col gap-4 overflow-hidden rounded-2xl border border-sep bg-elevated p-5 shadow-2xl shadow-black/40">
-          <DialogTitle className="text-callout font-semibold text-ink-1">{title}</DialogTitle>
+          <DialogTitle className="text-title font-semibold text-ink-1">{title}</DialogTitle>
           <DialogDescription className="sr-only">{title}</DialogDescription>
           <div className="-mr-1 flex min-h-0 flex-1 flex-col overflow-y-auto pr-1">{form}</div>
         </div>
@@ -2231,7 +2231,7 @@ function PresetDialog({
     <Dialog onOpenChange={(o) => !o && onClose()} open>
       <DialogContent>
         <div className="flex max-h-[85vh] flex-col gap-4 overflow-hidden rounded-2xl border border-sep bg-elevated p-5 shadow-2xl shadow-black/40">
-          <DialogTitle className="text-callout font-semibold text-ink-1">{title}</DialogTitle>
+          <DialogTitle className="text-title font-semibold text-ink-1">{title}</DialogTitle>
           <DialogDescription className="sr-only">{title}</DialogDescription>
           <div className="-mr-1 flex min-h-0 flex-1 flex-col overflow-y-auto pr-1">{form}</div>
         </div>
@@ -2283,7 +2283,7 @@ function ModelsListDialog({
       <DialogContent>
         <div className="flex max-h-[85vh] flex-col gap-4 overflow-hidden rounded-2xl border border-sep bg-elevated p-5 shadow-2xl shadow-black/40">
           <div className="flex shrink-0 items-center gap-2">
-            <DialogTitle className="min-w-0 flex-1 truncate text-callout font-semibold text-ink-1">
+            <DialogTitle className="min-w-0 flex-1 truncate text-title font-semibold text-ink-1">
               {t("settings.modelsDialogTitle", { count: models.length })}
             </DialogTitle>
             <button

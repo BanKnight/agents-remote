@@ -1163,7 +1163,7 @@ function FilesPushPreview({
           <ShellIcon className="size-[15px]" name="chevron-left" />
           {t("nav.globalFiles")}
         </button>
-        <h1 className="ml-[34px] min-w-0 flex-1 truncate font-mono text-title font-bold text-ink-1">
+        <h1 className="ml-[34px] min-w-0 flex-1 truncate font-mono text-sm font-bold text-ink-1">
           {fileName}
         </h1>
         {/* v1.6：pencil 退役，「编辑」= 点正文任意处进入（FilePreviewPane 内）——mhead 右端

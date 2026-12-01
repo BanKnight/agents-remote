@@ -173,7 +173,7 @@ export function PagesRootDialog({
         <div
           className={`rounded-2xl p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
         >
-          <h2 className="text-callout font-semibold text-on-surface">{title}</h2>
+          <h2 className="text-title font-semibold text-on-surface">{title}</h2>
           <div className="mt-3">{formBody}</div>
           <div className="mt-5 flex justify-end gap-3">
             <ActionButton disabled={submitting} onClick={requestClose} tone="muted">

@@ -56,7 +56,7 @@ export function RenameDialog({
         <div
           className={`rounded-2xl p-5 text-center shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
         >
-          <DialogTitle className="text-callout font-bold text-on-surface">
+          <DialogTitle className="text-title font-bold text-on-surface">
             {t("files.rename")}
           </DialogTitle>
           <p className="mt-1 text-caption leading-5 text-on-surface-muted">
@@ -75,7 +75,7 @@ export function RenameDialog({
               value={value}
             />
           </div>
-          <div className="mt-1 min-h-4 text-left text-micro">
+          <div className="mt-1 min-h-4 text-left text-footnote">
             {conflict ? (
               <span className="text-error">{t("files.nameExists")}</span>
             ) : canSubmit ? (

@@ -413,7 +413,7 @@ export function QuickKeysEditor({
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent>
         <div className="flex max-h-[85vh] flex-col overflow-hidden rounded-2xl border border-sep bg-elevated p-5 shadow-2xl shadow-black/40">
-          <DialogTitle className="shrink-0 text-callout font-semibold text-ink-1">
+          <DialogTitle className="shrink-0 text-title font-semibold text-ink-1">
             {t("session.quickKeysCustomize")}
           </DialogTitle>
           <DialogDescription className="sr-only">

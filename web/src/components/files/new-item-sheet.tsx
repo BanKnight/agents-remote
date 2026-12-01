@@ -119,7 +119,7 @@ export function NewItemSheet({
         />
       </div>
       {nameConflict || serverConflict ? (
-        <div className="mt-1.5 text-micro text-error" role="alert">
+        <div className="mt-1.5 text-footnote text-error" role="alert">
           {t("files.nameExists")}
         </div>
       ) : null}
@@ -153,7 +153,7 @@ export function NewItemSheet({
         <div
           className={`rounded-2xl p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
         >
-          <DialogTitle className="text-callout font-semibold text-on-surface">
+          <DialogTitle className="text-title font-semibold text-on-surface">
             {t("files.newItemTitle")}
           </DialogTitle>
           {body}

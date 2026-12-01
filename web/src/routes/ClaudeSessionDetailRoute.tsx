@@ -2110,7 +2110,7 @@ function ApprovalTray({
             </span>
           </button>
           <button
-            className="-mx-1 -my-1 shrink-0 cursor-pointer px-1 py-1 text-chip font-semibold text-warning-text disabled:cursor-default disabled:opacity-50"
+            className="-mx-1 -my-1 shrink-0 cursor-pointer px-1 py-1 text-footnote font-semibold text-warning-text disabled:cursor-default disabled:opacity-50"
             disabled={allowAllSent}
             onClick={allowAll}
             type="button"

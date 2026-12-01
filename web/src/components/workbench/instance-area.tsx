@@ -1931,7 +1931,7 @@ function AutoRetryEditorDialog({
         <div
           className={`rounded-2xl p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
         >
-          <h2 className="text-callout font-semibold text-on-surface">
+          <h2 className="text-title font-semibold text-on-surface">
             {t("session.autoRetry.label")}
           </h2>
           <p className="mt-0.5 text-caption font-semibold text-on-surface-soft">

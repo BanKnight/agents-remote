@@ -161,7 +161,7 @@ export function CommitSheet({
             {t("git.identityMissing")}
           </div>
         ) : (
-          <div className="mt-1.5 text-micro text-error" role="alert">
+          <div className="mt-1.5 text-footnote text-error" role="alert">
             {commitMutation.error.message}
           </div>
         )
@@ -196,7 +196,7 @@ export function CommitSheet({
         <div
           className={`rounded-2xl p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
         >
-          <DialogTitle className="text-callout font-semibold text-on-surface">
+          <DialogTitle className="text-title font-semibold text-on-surface">
             {t("git.commitTitle", { branch })}
           </DialogTitle>
           {body}

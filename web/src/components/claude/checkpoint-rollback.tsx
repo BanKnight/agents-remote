@@ -162,7 +162,7 @@ function CheckpointRollbackPanel({
         <div
           className={`rounded-2xl p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
         >
-          <DialogTitle className="text-callout font-semibold text-on-surface">{title}</DialogTitle>
+          <DialogTitle className="text-title font-semibold text-on-surface">{title}</DialogTitle>
           <div className="mt-3">{body}</div>
         </div>
       </DialogContent>

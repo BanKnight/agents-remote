@@ -58,7 +58,7 @@ export function DiscardDialog({
         <div
           className={`rounded-2xl p-5 text-center shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
         >
-          <DialogTitle className="text-callout font-bold text-on-surface">
+          <DialogTitle className="text-title font-bold text-on-surface">
             {t("git.discardTitle")}
           </DialogTitle>
           {untracked ? (
@@ -79,7 +79,7 @@ export function DiscardDialog({
                 {t("git.noChanges")}
               </div>
             ) : (
-              <div className="mt-1.5 text-micro text-error" role="alert">
+              <div className="mt-1.5 text-footnote text-error" role="alert">
                 {discardMutation.error.message}
               </div>
             )
