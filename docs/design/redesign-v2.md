@@ -2222,4 +2222,8 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 
 **glisse 替换面结论**：开关（自绘 track/knob 已是 iOS 形态）、RenderModeToggle（实底卡内 24px 紧凑段）、搜索框（实底 elevated 行）**不换**——玻璃材质在实底卡片上无依托（glisse 技能原则「Glass needs something behind it」）；TabBar / ScrollArea / 菜单玻璃（`--lg-glass`）已覆盖该用的位置。
 
-**剩余字号债（design-reviewer 审查记档，待设计裁决后逐面收口，不机械批改）**：a) 模态标题 15 处钉在 callout（语义应为 title 17/600，+1px 需真机确认）；b) 错误文案跨 5 档（应定下限 footnote 13）；c) 输入控件 5 档散写（触屏表单 ≥16 防 iOS 聚焦缩放、紧凑搜索 footnote 下限）；d) 主操作按钮 4 档（主钮 subhead 起、紧凑态 footnote 下限）；e) text-sm 102 处；f) markdown h1 text-lg / h3 text-sm 同文件混档；g) WorkbenchRoute FilesPushPreview h1 mono 17/700（spec §7.6 该位应是 mono 14）。AskUserQuestionCard 内联卡问题/选项行已随本批修到 caption 12（描述留 micro）。
+**剩余字号债（design-reviewer 审查记档，待设计裁决后逐面收口，不机械批改）**：a) 模态标题 15 处 callout→title（HIG modal/alert 标题 = Headline 17，权重不变）；b) 错误文案统一 footnote 下限（rename/new-item/move/commit/discard 五处 + plugins/工具面板四处）；c) 可交互文本脱离 chip/micro：ApprovalTray「全部允许」、RenderModeToggle 段（= .segc 原语 13px 同档，顺带修复 mini 比常态还大的倒挂）、插件页空态/状态行 chip→caption；d) FilesPushPreview h1 mono 14（spec §7.6）；e) AutoRetry「编辑」小钮保留 micro（原型 .ebtn 钉 11px/700 单源）。AskUserQuestionCard 内联卡问题/选项行 caption 12（描述留 micro）。**b)–d) 已随收尾批落地（`d79fb4dc`）；a) 同批落地；e) 保留。**
+
+**边距与光学对齐审查（同收尾批，`scripts/probe-optical-alignment.mjs` 13 断言）**：L1 四页（项目/文件/插件/设置）内容边距一致 16px（margin（mx-4）或 padding（scrollerContentClassName px-4）两种承担方式皆合规，tokens.screenEdge HTML 档 16-20px）、大标题文字与内容同边距、跨页搜索框统一（左 16 / 上距 10px）、段标题与折叠 chevron 铅垂居中、chevron 在命中圆内居中、项目行 30×30 徽标与行内容块（两行整体）居中、行尾 badge 贴卡内衬——**实测全合规，无需修正**。project-row 副行 `pl-[24px]` 注释「行首品牌件 16px+gap8」是活动行语境（品牌件 16px），项目行（30px 徽标 + gap 10）无此结构，不适用。
+
+**仍留债（待设计裁决）**：输入控件 5 档散写（触屏表单 ≥16 防 iOS 聚焦缩放、紧凑搜索 footnote 下限）；主操作按钮 4 档（主钮 subhead 起、紧凑态 footnote 下限）；text-sm 102 处（桌面密集区与移动共用，两端取舍需逐面裁决）；markdown h1 text-lg / h3 text-sm 同文件混档。

@@ -1,7 +1,7 @@
 # 当前状态（current.md — 滚动更新）
 
-> 最后更新：2026-12-02 07:17（**HIG 字阶/圆角五批收敛 + design-review 审查修复已提交推送**
-> `e5de0408` → `c9e1295a` 共 6 个 commit。全门禁绿、相关探针绿。等用户真机验证字号观感。）
+> 最后更新：2026-12-02 07:45（**HIG 审查全部维度落地**：字阶/圆角/错误文案/模态标题定档 +
+> 边距与光学对齐审查合规。`e5de0408` → `d79fb4dc` 共 7 个 commit 已推送。全门禁绿、探针绿。）
 
 ## 一句话状态
 
@@ -45,18 +45,22 @@ text-base→callout）、**圆角档收敛 + menu 14px 补 token**、chip 11.5 �
 3. **glisse 替换面结论**：自绘开关 / RenderModeToggle / 搜索框**不换玻璃**——实底卡片上玻璃无依托
    （glisse 技能原则「Glass needs something behind it」）；TabBar / ScrollArea / 菜单 `--lg-glass`
    已覆盖该用的位置。
-4. 剩余字号债（redesign-v2 §6.23）：模态标题 callout→title（+1px 需真机）、错误文案定档、输入控件
-   /按钮档位裁决、text-sm 102 处、markdown h1/h3 混档、FilesPushPreview mono 档（spec §7.6 应
-   mono 14）。
+4. 剩余字号债（redesign-v2 §6.23）：~~模态标题~~（已修）、~~错误文案~~（已修）、~~FilesPushPreview
+   mono~~（已修）——`d79fb4dc` 收尾批落地；仍留：输入控件档位（触屏表单 ≥16 防聚焦缩放）、主操作
+   按钮档位、text-sm 102 处、markdown h1/h3 混档。
+5. **边距/光学对齐已审查且实测全合规**（`d79fb4dc` 新增 probe-optical-alignment 13 断言）：L1 四页
+   边距一致 16px、搜索框跨页统一、段标题/chevron/行徽标/badge 居中零偏差。
 
 ## 进度 / 下一步
 
-- **已推送**：`56f0629c..c9e1295a`（6 commits）。
+- **已推送**：`56f0629c..d79fb4dc`（7 commits，含 handoff 快照 `48fef0bd`）。
 - **待办：真机一次性验证（交用户，PWA 双跳两次）**：
   1. 会话详情等密集区的小字（badge / 时间戳 / 工具卡元数据）从 8.8–10.4px 升到 11px 后是否仍够
      紧凑、无换行破版（可见放大，真机才见真实观感）。
   2. AskUser 提问卡内联形态：问题/选项 12px 可读性。
   3. 菜单浮卡圆角 14px 不变（类名换了，确认无视觉回归）。
+  4. `d79fb4dc` 收尾批：模态标题 17px（+1px）、错误文案 13px、RenderModeToggle 段 13px、
+     ApprovalTray 按钮 13px、FilesPushPreview 文件名 mono 14px、插件空态 12px。
 - **挂账**：redesign-v2 §6.23 剩余字号债 7 项（需用户对档位拍板后逐面收口）；9px 徽章 pill 化裁决；
   MobileSheet/Dialog 玻璃化（按需）；存量探针引退役 `.nav/.nv-t/.back` 选择器的一批。
 
@@ -78,7 +82,7 @@ text-base→callout）、**圆角档收敛 + menu 14px 补 token**、chip 11.5 �
   commit`（禁 `--git-dir` / `git commit <paths>`）。
 - 探针用 `bun scripts/X.mjs` 跑（勿 node）；密码自读 `readAppPassword()` 不打印。
 
-最后更新：2026-12-02 07:17 / 触发原因：HIG 排版五批收敛 + design review 修复收尾。
+最后更新：2026-12-02 07:45 / 触发原因：HIG 审查全维度收尾（`d79fb4dc` 修复批 + 边距光学审查）。
 
 ## 提醒
 - 开干前读 .claude/gtd/next-actions.md；守 .claude/constitution.md 底线。
