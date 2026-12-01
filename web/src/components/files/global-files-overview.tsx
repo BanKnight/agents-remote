@@ -152,7 +152,7 @@ export function GlobalFilesOverview({
 
   // 移动一级页：地址栏（FileCrumb）+ 搜索钮行。与大标题同处滚动内容，排在标题**之后**
   // （iOS Files 节奏：标题在上、地址栏/搜索在下；2026-12-02 真机反馈「地址栏比标题高」——
-  // 此前本行在导航行下方、大标题在滚动容器内，顺序颠倒）。
+  // 此前本行在导航行下方、大标题在滚动内容内，顺序颠倒）。
   const mobileHeaderRow =
     isMobile && !pageMode ? (
       <div className="mt-2.5 flex items-center gap-1.5">
@@ -206,7 +206,13 @@ export function GlobalFilesOverview({
       {/* 移动档无上内距：滚动容器顶 = 导航行底（44px），大标题自带 pt-1——与项目/插件 L1
           同构；曾有 pt-2.5 造成 44–54px 不可滚的 10px 带（design review P2-1）。地址栏行的
           间距由 mobileHeaderRow 的 mt-2.5 承担。 */}
-      <div className="flex min-h-0 flex-1 flex-col px-4 lg:gap-3 lg:px-5 lg:pt-3">
+      {/* 移动档无横向 padding：滚动容器（FilesPanel 列表 scroller）盒通铺到屏幕缘，overlay
+          滚动条贴屏幕右缘（iOS 惯例；2026-12-02 真机反馈「滚动条偏内侧」——此前 16px 边距
+          放在容器 padding 上，滚动条被内缩）。内容边距由滚动内容**单点**承担：FilesPanel
+          scrollerClassName px-4（大标题传 px-0、地址栏行无 px，均随滚动内容吃到同一内距——
+          design review P2，勿在标题/地址栏再补 px-4 会叠成 32px）。桌面档 px-5 不动
+          （左栏 250px 内无 overlay 滚动条贴缘诉求）。 */}
+      <div className="flex min-h-0 flex-1 flex-col lg:gap-3 lg:px-5 lg:pt-3">
         {isMobile && !pageMode ? null : (
           <div className="psearch shrink-0">
             <ShellIcon
@@ -246,20 +252,19 @@ export function GlobalFilesOverview({
               ? { overview: globalOverview ?? {}, pending: !isLoaded }
               : undefined
           }
-          // v1.6 移动：地址栏上移本容器（FileCrumb + 收缩搜索钮同行），FilesPanel 内部
-          // 地址栏行隐藏防双 crumb（桌面零变化）。
+          // v1.6 移动：地址栏行（FileCrumb + 收缩搜索钮）经 leading 排在大标题之后进滚动
+          // 内容，FilesPanel 内部地址栏行隐藏防双 crumb（桌面零变化）。
           hideCrumbHeader={isMobile && !pageMode ? true : undefined}
-          // 大标题（leading）在上、地址栏/搜索行在下，同处滚动内容（iOS Files 节奏）。
+          // 滚动内容顶部插槽：大标题（调用方 leading）在上、地址栏/搜索行在下（iOS Files 节奏）。
           leading={
-            mobileHeaderRow ? (
-              <>
-                {leading}
-                {mobileHeaderRow}
-              </>
-            ) : (
-              leading
-            )
+            <>
+              {leading}
+              {mobileHeaderRow}
+            </>
           }
+          // 移动档滚动容器盒通铺到屏幕缘（滚动条贴缘，见上方 wrapper 注释），内容边距
+          // 16px 由滚动内容侧承担。
+          scrollerClassName={isMobile && !pageMode ? "px-4" : undefined}
         />
       </div>
     </div>

@@ -996,7 +996,12 @@
        ghead mt 8 = 首行中心 25 ≠ tabstrip 中心 16；② 组头热区由 28px 容器式收为 20px（原型
        dicon 20px 即行高）后，6 + 20/2 = 16 仍 = tabstrip 中心。右栏 .glabel2 中心 15.8 已齐。
        配套：首行 ghead margin-top 由调用点 mt-0 覆写。 */
-    padding: 6px 10px 8px;
+    /* 横向 padding 提为变量单源：栏内滚动容器（项目列表 / #side-instance-panel /
+       HistoryList / ChatOverview）用 mx-[calc(...)*-1] 出血贴栏缘（overlay 滚动条贴
+       border，2026-12-02 真机反馈「滚动条偏内侧」）+ px-[var(--side-pad-x)] 补偿——内容
+       缩进与行组件自带 padding 逐像素不变。 */
+    --side-pad-x: 10px;
+    padding: 6px var(--side-pad-x) 8px;
     position: relative;
   } /* 宽度页自定：Mac 250 / iPad 260 */
   .srow2 {

@@ -19,14 +19,16 @@ import { ShellIcon } from "./icons";
  *
  * 全部移动端顶部行收敛于此：
  * - 导航行 44px（tokens.space.navBarHeight）；safe-area 顶由最外层 main 单点消费。
- * - 返回 = 玻璃胶囊返回（‹ + label 装进 glisse Glass 36px 胶囊，15/600 主色，
- *   Lucide chevron-left 20px，热区 ≥44×44）。
+ * - 返回 = 玻璃胶囊返回（‹ + label 装进 glisse Glass 40px 胶囊，15/600 主色，
+ *   Lucide chevron-left 20px，外层热区 ≥44×44）。
  * - 标题 = 17/600 居中截断；L3 技术名由调用方传 mono 样式。
- * - 动作组 = 1–3 个图标按钮共享一块 glisse Glass 胶囊（32×32、aria-label 契约）；
- *   actions 由调用方装配（<NavActionGroup> 包玻璃组，特殊形态直接传节点）。
+ * - 动作组 = 1–3 个图标按钮共享一块 glisse Glass 胶囊（按钮 40×40 视觉、伪元素扩到
+ *   44×44 热区（HIG 触控目标下限，2026-12-02 真机反馈「胶囊体大小符合苹果标准」），
+ *   aria-label 契约）；actions 由调用方装配（<NavActionGroup> 包玻璃组，特殊形态直接传节点）。
  * - 材质 = 默认透明；L1 大标题页滚过阈值后材质浮现（collapsed），无大标题页保持透明。
- *   导航条材质走语义 token 自绘（bg-elevated/65 + blur + saturate，无 rim/描边）——
- *   glisse Glass 的 rim 在通栏长条上会呈可见边框（2026-12-02 真机反馈），只在胶囊上用。
+ *   通栏材质 = 玻璃面与胶囊同一配方（bg 引用 glisse --lg-glass + blur 16px + saturate
+ *   1.5，见 index.css --shell-nav-material-*）；不用 glisse Glass 组件本体——其 rim /
+ *   edge hairline / 投影在通栏长条上呈可见边框（2026-12-02 真机反馈），只用于胶囊。
  */
 
 /** 大标题收缩阈值 = 导航行高（tokens.space.navBarCollapseAt）；与 token 同步。 */
@@ -72,11 +74,11 @@ export function MobileNavBar({
       data-nav-bar=""
     >
       {/* 导航条材质：仅大标题页滚动收缩后浮现（无大标题页滚动区在导航行之下，透明即可）。
-          自绘语义材质（bg / blur / saturate 走 tokens.json component.navMaterial* → :root
-          变量），无 rim/描边/投影——glisse Glass 的 rim + edge hairline 在通栏长条上呈可见
-          边框（2026-12-02 真机反馈「多出一条带边框的长条背景」），故背景不复用 Glass；
-          胶囊按钮的 rim 是质感来源，仍在用。常驻挂载、opacity 过渡（首缩/往返同路径，
-          无挂载时序分支）。 */}
+          玻璃面与胶囊同一配方：bg 引用 glisse --lg-glass（root 级变量、深浅随胶囊同源切
+          换），blur/saturate 走 tokens.json component.navMaterial* → :root 变量（blur 16px
+          对齐 glisse regular）。不用 Glass 组件本体——rim + edge hairline + 投影在通栏
+          长条上呈可见边框（2026-12-02 真机反馈「多出一条带边框的长条背景」）；胶囊按钮的
+          rim 是质感来源，仍在用。常驻挂载、opacity 过渡（首缩/往返同路径，无挂载时序分支）。 */}
       <div
         aria-hidden="true"
         className={`pointer-events-none absolute inset-x-0 bottom-0 top-[calc(-1*var(--shell-safe-area-top,0px))] bg-[var(--shell-nav-material-bg)] backdrop-blur-[var(--shell-nav-material-blur)] backdrop-saturate-[var(--shell-nav-material-saturate)] transition-opacity duration-200 motion-reduce:transition-none ${
@@ -110,8 +112,8 @@ export function MobileNavBar({
   );
 }
 
-/** 玻璃胶囊返回：‹ + label（label 省略 = icon-only）装进 36px 胶囊，15/600 主色；
- * 外层按钮 44px 热区（视觉高 36px 与右侧动作组一致），≥44×44 命中。
+/** 玻璃胶囊返回：‹ + label（label 省略 = icon-only）装进 40px 胶囊，15/600 主色；
+ * 外层按钮 44px 热区（视觉高 40px 与右侧动作组一致），≥44×44 命中。
  * 注：glisse `Glass` 渲染 `<div>`，作为 `<button>` 子元素在 HTML 内容模型上不严格合规
  * （button 只允许 phrasing content）；浏览器实际渲染 / 点击 / 可访问性均正常（探针 + 真机
  * 实证）。为保留单层玻璃（自绘则失去 rim/折射质感）接受此偏差，design review P3-6 记档。 */
@@ -124,7 +126,7 @@ function MobileNavBackButton({ back }: { back: MobileNavBack }) {
       type="button"
     >
       <Glass
-        className={`flex h-9 items-center gap-0.5 rounded-full pl-1.5 ${back.label ? "pr-3" : "pr-1.5"}`}
+        className={`flex h-10 items-center gap-0.5 rounded-full pl-1.5 ${back.label ? "pr-3" : "pr-1.5"}`}
         variant="regular"
       >
         <ShellIcon className="size-5 shrink-0" name="chevron-left" />
@@ -136,12 +138,13 @@ function MobileNavBackButton({ back }: { back: MobileNavBack }) {
 
 /**
  * 动作玻璃组：一组图标按钮共享一块 glisse Glass 胶囊（iOS 26 toolbar group）。
- * 组内按钮 32×32；玻璃底由容器承担，按钮只做按压反馈（不叠第二层玻璃）。
+ * 组内按钮 40×40（伪元素扩至 44×44 热区，见 NAV_ACTION_BUTTON_CLASS）；玻璃底由容器
+ * 承担，按钮只做按压反馈（不叠第二层玻璃）。
  */
 export function NavActionGroup({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
   return (
     <Glass
-      className={cn("flex h-9 shrink-0 items-center gap-0.5 rounded-full px-1", className)}
+      className={cn("flex h-10 shrink-0 items-center gap-0.5 rounded-full px-0.5", className)}
       variant="regular"
       {...rest}
     />
@@ -149,11 +152,14 @@ export function NavActionGroup({ className, ...rest }: HTMLAttributes<HTMLDivEle
 }
 
 /**
- * 玻璃组内按钮形制（32×32、rounded-full、press 反馈）。导出供「trigger 是自定义组件」的
- * 消费点（FilePreviewNavMenu 的 triggerClassName）传入，保持组内视觉单源。
+ * 玻璃组内按钮形制（40×40 视觉、rounded-full、press 反馈；::after 向四周扩 2px =
+ * 44×44 命中区，HIG 触控目标下限——热区超出胶囊/导航行边缘的点击仍落在按钮上，
+ * `.lg-glass` 本体无 overflow 裁剪、header 无裁剪层，伪元素扩区可生效（frontend-notes
+ * §31 命中区量度契约）。导出供「trigger 是自定义组件」的消费点（FilePreviewNavMenu 的
+ * triggerClassName）传入，保持组内视觉单源。
  */
 export const NAV_ACTION_BUTTON_CLASS =
-  "flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-ink-1 transition active:bg-on-surface/10";
+  "relative flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-ink-1 transition after:absolute after:-inset-0.5 after:rounded-full after:content-[''] active:bg-on-surface/10";
 
 /** 玻璃组内图标按钮（32×32、图标 20px）；props 全透传（Radix asChild 触发器可直接放组内，
  * frontend-notes §5 契约），调用方必须给 aria-label。 */

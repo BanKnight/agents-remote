@@ -186,6 +186,22 @@ async function navBarState(page) {
       glassBorderW: glassStyle?.borderTopWidth ?? null,
       glassShadow: glassStyle?.boxShadow ?? null,
       glassBackdrop: glassStyle?.backdropFilter ?? glassStyle?.webkitBackdropFilter ?? null,
+      // 材质底色 = glisse --lg-glass 同源（2026-12-02 真机反馈「吸顶标题栏背景也是玻璃」）；
+      // 浅色主题 = rgb(255 255 255 / 0.6)（glisse dist/styles.css :root 默认）。
+      glassBg: glassStyle?.backgroundColor ?? null,
+      // P4 rim 回归防护：材质层自身与后代都不得是 .lg-glass——通栏长条上 Glass 的
+      // rim/edge hairline 呈可见边框（2026-12-02 真机反馈），Glass 只允许在胶囊。
+      // design review P3：只查后代防不住「材质层自身改成 .lg-glass」的 rim 回归，须含自身。
+      glassHasGlassClass:
+        !!glassLayer &&
+        (glassLayer.classList.contains("lg-glass") || !!glassLayer.querySelector(".lg-glass")),
+      // 材质==胶囊同源校验的胶囊侧取样：.lg-glass 本体 background-color = var(--lg-glass)
+      // （glisse dist/styles.css:180-182），直接比较两层的 computed backgroundColor。
+      theme: document.documentElement.getAttribute("data-theme"),
+      pillBg: (() => {
+        const pill = header.querySelector(".lg-glass");
+        return pill ? getComputedStyle(pill).backgroundColor : null;
+      })(),
       backText: backLabel?.trim() ?? null,
       backHasSvg: !!backSvg,
       backGlassH: backGlassRect ? Math.round(backGlassRect.height) : null,
@@ -252,12 +268,67 @@ ok(s.titleOpacity === "0", `收缩前 inline 标题隐藏（opacity ${s.titleOpa
 ok(s.largeTitleExists, "大标题 h1（text-large-title）在场");
 ok(
   s.actionBtnCount === 2 &&
-    s.actionBtnW === 32 &&
-    s.actionBtnH === 32 &&
+    s.actionBtnW === 40 &&
+    s.actionBtnH === 40 &&
     s.actionBtnLabels.every(Boolean),
-  `玻璃组 2 按钮 32×32 + aria-label（got ${s.actionBtnW}×${s.actionBtnH} ${JSON.stringify(s.actionBtnLabels)}）`,
+  `玻璃组 2 按钮 40×40 视觉 + aria-label（got ${s.actionBtnW}×${s.actionBtnH} ${JSON.stringify(s.actionBtnLabels)}；2026-12-02 胶囊尺寸对齐批）`,
 );
 ok(s.glassPillInHeader, "导航行内 .lg-glass 玻璃胶囊在场");
+// 材质层玻璃同源 + rim 防护（P4）：显式钉浅色主题后，材质 bg 必须 = glisse 浅色
+// --lg-glass 值且与胶囊 .lg-glass 的 computed 背景**完全相同**（同源硬校验，design
+// review P3-8：二选一断言不校验主题对应、不比胶囊会放过主题错配/失去同源）；材质层
+// 自身与后代都禁 .lg-glass（通栏 rim = 可见边框回归，P3-7）。
+await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
+await page.waitForTimeout(120);
+s = await navBarState(page);
+ok(
+  s.glassBg === "rgba(255, 255, 255, 0.6)" && s.glassBg === s.pillBg,
+  `浅色材质 = glisse 玻璃且与胶囊同源（material ${s.glassBg} vs pill ${s.pillBg}，theme=${s.theme}）`,
+);
+ok(!s.glassHasGlassClass, "材质层（自身与后代）无 .lg-glass（rim 回归防护）");
+// 深色态：data-theme=dark 后材质与胶囊同步切到 glisse 深色值（两态同为一片玻璃）。
+await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+await page.waitForTimeout(120);
+const darkS = await navBarState(page);
+ok(
+  darkS.glassBg === "rgba(40, 40, 40, 0.62)" && darkS.glassBg === darkS.pillBg,
+  `深色材质 = glisse 深色玻璃且与胶囊同源（material ${darkS.glassBg} vs pill ${darkS.pillBg}，theme=${darkS.theme}）`,
+);
+await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
+await page.waitForTimeout(120);
+
+// 动作按钮热区 = 视觉 40 + ::after 环 2px = 44×44（HIG 触控目标下限；frontend-notes §31
+// 命中区按实际量度验收——elementFromPoint 四边中点外 1px 命中自身**或同组相邻按钮**：
+// 组内 gap 2px < 环扩 2px×2，相邻热区在缝上重叠，命中邻居 = 热区连续覆盖，同样有效）。
+const hitTargets = await page.evaluate(() => {
+  const header = document.querySelector("header.relative.z-30");
+  const buttons = [...(header?.querySelectorAll("button") ?? [])].filter(
+    (b) => !b.textContent?.includes("‹") && b.getAttribute("aria-label") !== "返回",
+  );
+  return buttons.slice(0, 2).map((btn) => {
+    const r = btn.getBoundingClientRect();
+    const midY = r.top + r.height / 2;
+    const midX = r.left + r.width / 2;
+    const probe = (x, y) => {
+      const hit = document.elementFromPoint(x, y)?.closest("button");
+      return !!hit && (hit === btn || hit.closest(".lg-glass") === btn.closest(".lg-glass"));
+    };
+    return {
+      label: btn.getAttribute("aria-label"),
+      w: Math.round(r.width),
+      h: Math.round(r.height),
+      left: probe(r.left - 1, midY),
+      right: probe(r.right + 1, midY),
+      top: probe(midX, r.top - 1),
+      bottom: probe(midX, r.bottom + 1),
+    };
+  });
+});
+ok(
+  hitTargets.length === 2 &&
+    hitTargets.every((t) => t.w === 40 && t.h === 40 && t.left && t.right && t.top && t.bottom),
+  `动作按钮 44×44 有效热区（40 视觉 + after 环 2px，四边外 1px 命中自身或同组按钮：${JSON.stringify(hitTargets)}）`,
+);
 
 await ensureScrollable(page);
 s = await navBarState(page);
@@ -304,8 +375,8 @@ ok(
   `材质无边框/无 rim/无投影（border ${s.glassBorderW}, shadow ${s.glassShadow}；2026-12-02 真机反馈回归防护）`,
 );
 ok(
-  (s.glassBackdrop ?? "").includes("blur"),
-  `材质 blur 生效（backdrop-filter ${s.glassBackdrop}）`,
+  (s.glassBackdrop ?? "").includes("blur") && (s.glassBackdrop ?? "").includes("16px"),
+  `材质 blur 16px 生效（backdrop-filter ${s.glassBackdrop}；对齐 glisse regular --lg-blur）`,
 );
 ok(s.titleOpacity !== "0", `inline 标题淡入（opacity ${s.titleOpacity}，200ms 过渡后非 0）`);
 // 滚回恢复。
@@ -347,7 +418,10 @@ ok(
   s !== null && s.backText === "设置" && s.backHasSvg,
   `detail 文字返回（chevron + label「${s?.backText}」）`,
 );
-ok(s?.backGlassH === 36, `返回玻璃胶囊 36px（got ${s?.backGlassH}；2026-12-02 胶囊化）`);
+ok(
+  s?.backGlassH === 40,
+  `返回玻璃胶囊 40px（got ${s?.backGlassH}；2026-12-02 胶囊化 + 尺寸对齐批）`,
+);
 ok(
   s.titleText === "语言" &&
     s.titleCenterX !== null &&
@@ -463,13 +537,18 @@ const filesOrder = await page.evaluate(() => {
     scroller = scroller.parentElement;
   }
   const header = document.querySelector("header[data-nav-bar]");
+  // 滚动容器右缘 = 视口宽（overlay 滚动条画在滚动盒 border-box 右缘 → 通铺 = 滚动条贴
+  // 屏幕缘；2026-12-02 真机反馈「文件列表滚动条偏内侧」的几何代理断言）。
+  const vw = document.documentElement.clientWidth;
   return {
     h1Bottom: Math.round(h1Rect.bottom),
     searchTop: Math.round(searchRect.top),
     h1Left: Math.round(h1Rect.left),
     crumbLeft: Math.round(crumbRect.left),
     scrollerTop: scroller ? Math.round(scroller.getBoundingClientRect().top) : null,
+    scrollerRight: scroller ? Math.round(scroller.getBoundingClientRect().right) : null,
     navBottom: header ? Math.round(header.getBoundingClientRect().bottom) : null,
+    vw,
   };
 });
 ok(filesOrder !== null, "文件页大标题 / 地址栏 / 搜索钮在场");
@@ -479,7 +558,11 @@ ok(
 );
 ok(
   filesOrder !== null && filesOrder.h1Left === 16 && filesOrder.crumbLeft === 16,
-  `大标题与地址栏同在容器 16px 边距（h1 ${filesOrder?.h1Left} / crumb ${filesOrder?.crumbLeft}）`,
+  `大标题与地址栏同在容器 16px 边距（h1 ${filesOrder?.h1Left} / crumb ${filesOrder?.crumbLeft}；滚动容器通铺后由内容侧承担）`,
+);
+ok(
+  filesOrder !== null && filesOrder.scrollerRight === filesOrder.vw,
+  `滚动容器右缘 = 视口宽（滚动条贴屏幕缘；got ${filesOrder?.scrollerRight} vs ${filesOrder?.vw}；2026-12-02 滚动条结构修正）`,
 );
 ok(
   filesOrder !== null && filesOrder.scrollerTop === filesOrder.navBottom,

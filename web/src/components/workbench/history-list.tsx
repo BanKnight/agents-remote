@@ -338,7 +338,13 @@ export function HistoryList({ focusId, projectName }: HistoryListProps) {
     /* 根 flex-1：作为左栏历史态 wrapper 的 flex item 占满剩余高（workbench-side 挂载点）。 */
     <div className="flex min-h-0 flex-1 flex-col">
       {/* 05c .hlist：筛选段 + 搜索 + 分组列表 + 底部三态同入滚动区（原型结构）。 */}
-      <div className="min-h-0 flex-1 overflow-y-auto" onScroll={handleScroll} ref={scrollRef}>
+      {/* 出血贴栏缘 + padding 补偿（滚动条贴侧栏 border，2026-12-02 真机反馈；--side-pad-x
+          单源在 .side 规则；fallback 0px 防跨语境复用归 0 副作用，见 ChatOverview 同款）。 */}
+      <div
+        className="mx-[calc(var(--side-pad-x,0px)*-1)] min-h-0 flex-1 overflow-y-auto px-[var(--side-pad-x,0px)]"
+        onScroll={handleScroll}
+        ref={scrollRef}
+      >
         {/* 三段计数筛选（05c :59 / 04g :59 seg4 mini fseg 规格 + 段内嵌 em.n 计数；counts
             服务端聚合，切段不重拉不闪）。桌面分段 = .seg4 单源（r10，与 scope 段同 rail 同形）；
             移动 03n 用 .segc（r8）——两端容器各自原型形态。 */}

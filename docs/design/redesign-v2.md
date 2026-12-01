@@ -2180,12 +2180,12 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 **现状收敛（改造前 → 后）**：5 种顶栏形态（工作台行 1 `.nav`、L1 `LargeTitleRow`、4 套手写 `h-11` 页头、`PluginNav`、检视面板 `.nav`）→ **1 个 primitive**（`MobileNavBar` + `LargeTitleHeading`）：44px 行、统一玻璃胶囊返回（Lucide chevron-left + label）、1–3 个动作共享玻璃胶囊、导航条材质按滚动浮现。返回图标 3 套实现 / 高度 3 套（44 / 36 / ~49）/ padding 两套（12 / 16）一并收敛。
 
 **形态决策**：
-- 动作组 = `Glass`（regular）胶囊容器 + 组内原生图标按钮（32×32）——不用 glisse `Button` 逐个玻璃（双玻璃叠加浑浊），也不用 `Toolbar`（macOS 语义）；Radix 菜单触发器可直接作为组内子元素，`asChild` 契约不变。
-- 返回 = 玻璃胶囊（‹ + label 装进 36px `Glass` regular 胶囊，15/600 主色，外层按钮 44px 热区；2026-12-02 真机拍板后由纯文字改胶囊，全移动端返回一致）。
-- 材质浮现：L1 大标题页滚过 44px 后导航条材质浮现（语义 token 自绘：`bg-elevated` × 65% + blur 24px + saturate 1.5，无 rim / 描边 / 投影）+ inline 标题淡入；无大标题页滚动区在导航行之下、保持透明。
+- 动作组 = `Glass`（regular）胶囊容器 + 组内原生图标按钮（40×40 视觉、::after 环扩 44×44 热区——二轮反馈后由 32×32 升级）——不用 glisse `Button` 逐个玻璃（双玻璃叠加浑浊），也不用 `Toolbar`（macOS 语义）；Radix 菜单触发器可直接作为组内子元素，`asChild` 契约不变。
+- 返回 = 玻璃胶囊（‹ + label 装进 40px `Glass` regular 胶囊，15/600 主色，外层按钮 44px 热区；2026-12-02 真机拍板后由纯文字改胶囊、二轮反馈 36→40px，全移动端返回一致）。
+- 材质浮现：L1 大标题页滚过 44px 后导航条材质浮现（= 胶囊同源玻璃面：bg 引用 glisse `--lg-glass` + blur 16px + saturate 1.5，无 rim / 描边 / 投影——二轮反馈后由 bg-elevated 自绘改玻璃同源）+ inline 标题淡入；无大标题页滚动区在导航行之下、保持透明。
 - 手势返回：左缘 ≤20px 起手、水平位移 >64px 且水平主导 → `history.back()`；可横滚祖先内不接管（防与 diff/代码横滚冲突）；真机专项验证。
 
-**规格与 token**：`design_spec.md` §7.6（结构/返回/标题/动作组/材质/收缩/手势）；`tokens.json` 新增 `space.navBarHeight = 44px`、`space.navBarCollapseAt = 44px`、`component.navMaterialOpacity/Blur/Saturate`（材质 recipe，物化 `:root --shell-nav-material-*`）；胶囊玻璃由 glisse 承担（`[data-theme]` 同源），导航条通栏材质走语义 token 双态一致。
+**规格与 token**：`design_spec.md` §7.6（结构/返回/标题/动作组/材质/收缩/手势）；`tokens.json` 新增 `space.navBarHeight = 44px`、`space.navBarCollapseAt = 44px`、`component.navMaterialBlur = 16px` / `navMaterialSaturate = 1.5`（材质 recipe，物化 `:root --shell-nav-material-*`；bg 直接引用 glisse `--lg-glass` 不设 token，`navMaterialOpacity` 二轮反馈后退役）；胶囊玻璃由 glisse 承担（`[data-theme]` 同源），导航条通栏材质与之同一片玻璃、双态一致。
 
 **已知折扣**：背景折射仅 Chromium（同 §6.21）；WebKit 的 frost / rim / 按压物理均可用。bundle 不新增（glisse 已在）；`Toolbar` / `Button` 未额外引入（树摇保留）。
 
@@ -2195,3 +2195,8 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 1. **导航条材质去 rim**：`Glass` regular 在通栏长条上沿四边画 rim + edge hairline + 投影，用户反馈「多出一个长条形背景，还是带边框的」。→ 导航条背景改为语义 token 自绘：`bg-elevated/65 backdrop-blur-xl backdrop-saturate-150`，无描边/无 rim/无投影；`everCollapsed` lens gate 随 `Glass` 一起退役（CSS 层常驻，仅 opacity 过渡）。胶囊按钮（动作组 / 返回）仍用 glisse `Glass`——小尺寸胶囊的 rim 是质感来源，非通栏问题。
 2. **文件页次序**：大标题经 `FilesPanel.leading` 进滚动内容，而地址栏 + 搜索钮行留在导航行下方 → 「地址栏比标题高」。→ 地址栏/搜索行也移入滚动内容、排在大标题之后（iOS Files 节奏）；`hideCrumbHeader` 仍隐藏 FilesPanel 内部地址栏行防双 crumb。
 3. **返回胶囊化**：用户拍板工作台行 1 / 检视面板左上角返回改成胶囊体 → `MobileNavBackButton` 单源改「外层 44px 热区按钮 + 内层 glisse `Glass` 36px 胶囊（‹ + label）」，全移动端返回一致；15/600 primary 排版与 20px 图标契约不变。
+
+**2026-12-02 二轮真机反馈（三条，材质玻璃同源 / 胶囊尺寸 / 滚动条结构）**：
+1. **材质玻璃同源**：用户反馈「吸顶标题栏的背景也是一个玻璃材质才对」。→ 材质底色由 `bg-elevated` 自绘改为**直接引用 glisse `--lg-glass`**（胶囊按钮同一片玻璃配方；glisse 的 `:where([data-theme])` + `prefers-color-scheme` 三断点与我们的主题机制同构，深浅自动跟随）；blur 24px → 16px（对齐 glisse regular `--lg-blur`），saturate 1.5 = glisse 默认。`Glass` 组件本体仍只用于胶囊（通栏 rim = 可见边框，上轮结论不变）；`navMaterialOpacity` token 退役，`navMaterialBlur` 改 16px。glisse lens/refit 与 rAF 循环仍与材质层无关（`--lg-glass` 是纯 CSS 变量，`useRefraction` 只在 `Glass` 组件挂载时跑，胶囊外零运行时）。
+2. **胶囊尺寸对齐苹果标准**：HIG 硬标准 = 触控目标 ≥44×44pt（Apple 不发布胶囊视觉尺寸；iOS 26 视觉 = Liquid Glass circles）。→ 返回胶囊 / 动作组胶囊 36px → **40px**；动作按钮 32×32 → **40×40 视觉**，`::after` 环扩 2px = **44×44 命中区**（此前 32×32 热区低于 HIG 下限，硬伤修复；`.lg-glass` 本体无 overflow 裁剪、header 无裁剪层，伪元素扩区生效，探针按 elementFromPoint 四边采样验收，frontend-notes §31 命中区量度契约）。组内 `px-1` → `px-0.5`（40px 按钮在 40px 胶囊内的水平呼吸）。
+3. **滚动条结构修正**：overlay 滚动条画在滚动盒 border-box 右缘，**外层容器 padding 才会内缩它**（容器自身 padding 不会）。此前 /files 16px 边距放在外层 wrapper `px-4` → 滚动条内缩 16px。→ 移动 /files：wrapper 去 `px-4`，16px 内距由 `FilesPanel` 新 prop `scrollerClassName="px-4"` **单点**承担（大标题传 `px-0`、地址栏行无 px，随滚动内容吃同一内距）；桌面侧栏 `.side`：横向 padding 提为 `--side-pad-x` 单源，栏内 4 个滚动容器（项目列表 / `#side-instance-panel` / `HistoryList` / `ChatOverview`；`ChatOverview` 原 `p-3` 横向 12px 并入补偿列）`mx-[calc(var(--side-pad-x,0px)*-1)]` 出血贴栏缘 + `px-[var(--side-pad-x,0px)]` 补偿——内容缩进逐像素不变，滚动条贴 border。**跨语境注意**：`ChatOverview` 同时在移动 `/projects?mode=chat`（`MobileChatOverview`）复用，无 `.side` 语境时 `--side-pad-x` 未定义——消费类必须带 `,0px` fallback（fallback 0 → margin 0 / padding 12 = 原 `p-3` 行为；design review P1 实测，2026-12-02）；`HistoryList` 经核查仅侧栏消费。

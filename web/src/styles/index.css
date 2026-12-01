@@ -38,11 +38,14 @@
      mobile-primary-nav、各 session composer、SessionInputDrawer。见 redesign-v2 §6.21。 */
   --shell-floating-bottom-inset: 21px;
   /* 移动导航条材质（tokens.json component.navMaterial*）：L1 大标题页大标题滚过导航行后
-     浮现的通栏材质 = 语义 token 自绘（无 rim / 描边 / 投影——glisse Glass 的 rim 只用于
-     胶囊按钮，2026-12-02 真机反馈；见 redesign-v2 §6.22 / design_spec §7.6）。消费点：
-     mobile-nav-bar.tsx 背景层。 */
-  --shell-nav-material-bg: color-mix(in oklab, var(--bg-elevated) 65%, transparent);
-  --shell-nav-material-blur: 24px;
+     浮现的通栏材质 = 玻璃面与胶囊按钮同一配方（2026-12-02 真机反馈「吸顶标题栏的背景也是
+     玻璃材质」）——bg 直接引用 glisse 的 --lg-glass（root 级变量，:where([data-theme]) +
+     prefers-color-scheme 三断点与我们主题机制同构，深浅自动跟随胶囊）；glisse Glass 组件
+     本体不用（rim / edge hairline / 投影在通栏长条上呈可见边框，只用于胶囊）。blur 16px
+     对齐 glisse regular（--lg-blur），saturate 1.5 = glisse 默认（--lg-saturate）。
+     消费点：mobile-nav-bar.tsx 背景层。见 redesign-v2 §6.22 / design_spec §7.6。 */
+  --shell-nav-material-bg: var(--lg-glass);
+  --shell-nav-material-blur: 16px;
   --shell-nav-material-saturate: 1.5;
   /* viewport 收缩补偿（2026-11-27 Android pad IME 瞬时占位）：--viewport-shrink 仅在
      「同宽缩高」占位瞬态由 viewport-shrink.ts 写入（差值），常态未定义 → var fallback

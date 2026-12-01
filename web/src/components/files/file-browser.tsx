@@ -14,6 +14,7 @@ import { MarkdownString } from "../markdown/MarkdownString";
 import { MarkdownLinkContext } from "../markdown/markdown-components";
 import { resolveRelativeFilePath } from "./relative-md-link";
 import { useT } from "../../i18n";
+import { cn } from "../../lib/utils";
 import { PANEL_POLL_MS } from "../../lib/query-client";
 import { useMobileExitClose } from "../../lib/use-mobile-exit-close";
 import {
@@ -1067,6 +1068,14 @@ export type FilesPanelProps = {
    * 内部首位，随内容滚走。默认 undefined（桌面左栏/inspection 零变化）。
    */
   leading?: ReactNode;
+  /**
+   * 追加到列表滚动容器（overflow-y-auto 那层）的 className。移动 /files 用它承担内容
+   * 横向 padding（scrollerClass 传 px-4）：滚动容器盒通铺到屏幕缘后，overlay 滚动条
+   * 贴屏幕右缘（iOS 惯例），内容边距由 padding 承担（2026-12-02 真机反馈「文件列表
+   * 滚动条偏内侧」——此前边距在外层 wrapper padding 上，滚动条被内缩 16px）。
+   * 默认 undefined（桌面消费方零变化，边距仍由外层容器承担）。
+   */
+  scrollerClassName?: string;
 };
 
 export function FilesPanel({
@@ -1081,6 +1090,7 @@ export function FilesPanel({
   filter,
   hideCrumbHeader = false,
   leading,
+  scrollerClassName,
 }: FilesPanelProps) {
   const { t } = useT();
   const [internalPath, setInternalPath] = useState(initialPath);
@@ -1343,7 +1353,9 @@ export function FilesPanel({
           「内容高落入（净区, 容器高）窗口 → 尾行被遮 + 零滚动量」死角（取代此前
           父容器 pb 截断滚动链的方案，该方案让内容永远到不了胶囊背后 = 玻璃不透视）。
           桌面 / 项目 scope（无 nav，var=0）行为不变。 */}
-      <div className="flex flex-1 min-h-0 flex-col overflow-y-auto pb-3">
+      {/* scrollerClassName 经 cn 合并：与 base 同属性类（如 pb-*）冲突时按调用方覆盖
+          （frontend-notes §11/§20 拼接层契约；当前消费方仅传 px-4）。 */}
+      <div className={cn("flex flex-1 min-h-0 flex-col overflow-y-auto pb-3", scrollerClassName)}>
         {leading}
         <UploadQueueCard />
         {/* 03o「..」上一级行（ParentDirRow 单源，与工具区 files 面板同构）：path 非空即渲染

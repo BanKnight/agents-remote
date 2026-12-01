@@ -550,14 +550,14 @@ function MobileFocusHeader({
         <NavActionGroup role="group">
           {trailingExtra}
           <NavActionButton aria-label={t("session.instanceInfo.title")} onClick={onInfo}>
-            <ShellIcon className="size-4" name="info" />
+            <ShellIcon className="size-5" name="info" />
           </NavActionButton>
           <NavActionButton
             aria-label={t("session.close")}
             className="hover:text-error"
             onClick={onClose}
           >
-            <ShellIcon className="size-4" name="close" />
+            <ShellIcon className="size-5" name="close" />
           </NavActionButton>
         </NavActionGroup>
       }
@@ -1993,7 +1993,9 @@ function MobileFilesOverview() {
         title={t("nav.files")}
       />
       <div className="flex min-h-0 flex-1 flex-col">
-        {/* 容器已 px-4：标题去掉自带 px-4，与地址栏/文件行左缘对齐。 */}
+        {/* 滚动容器已通铺屏幕缘（滚动条贴缘）：内容边距由 scrollerClass px-4 统一承担，
+            标题去自带 px-4 对齐 16px 盒缘（与地址栏/文件行左缘一致；2026-12-02 滚动条
+            结构修正，见 GlobalFilesOverview 注释）。 */}
         <GlobalFilesOverview
           currentPath={globalFilesPath}
           leading={<LargeTitleHeading className="px-0">{t("nav.files")}</LargeTitleHeading>}

@@ -509,7 +509,9 @@ export function WorkbenchSide({
       </div>
       {/* 上限高度 + 内部滚动（2026-10-16 项目过多挤压会话区）：项目少时零差异，
           项目多时列表自身滚，下方会话区（flex-1）保底可用。 */}
-      <div className="max-h-[40%] shrink-0 overflow-y-auto">
+      {/* 滚动器出血贴栏缘（滚动条贴 border，2026-12-02 真机反馈「滚动条偏内侧」）+
+          padding 补偿（行缩进不变）；--side-pad-x 单源在 .side 规则。 */}
+      <div className="mx-[calc(var(--side-pad-x,0px)*-1)] max-h-[40%] shrink-0 overflow-y-auto px-[var(--side-pad-x,0px)]">
         {projectRows.map((row) => {
           const selected = isProject && scope.key === row.name;
           return (
@@ -627,8 +629,11 @@ export function WorkbenchSide({
       ) : null}
       {/* ── 实例区（flex-col：HistoryList 分支列表自身滚，行列表分支容器 overflow 兜底滚——
           纯 overflow 容器 + HistoryList h-full 恒溢出组头高，§8 同族断链 review 修复） ── */}
+      {/* 出血贴栏缘 + padding 补偿（同项目列表）：兜底滚时滚动条贴 border；内部 history /
+          chat 自滚层各自再出血（见各自组件）——嵌套出血数学上互恰（外层 content box 宽度
+          不变，内层 -mx 恰好补回外层 px），非滚子元素（组头/空态/错误条）位置不变。 */}
       <div
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+        className="mx-[calc(var(--side-pad-x,0px)*-1)] flex min-h-0 flex-1 flex-col overflow-y-auto px-[var(--side-pad-x,0px)]"
         id="side-instance-panel"
         role="tabpanel"
       >

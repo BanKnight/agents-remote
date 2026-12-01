@@ -346,7 +346,12 @@ export function ChatOverview() {
           </button>
         )}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+      {/* 出血贴栏缘 + 横向补偿（滚动条贴侧栏 border，2026-12-02 真机反馈；--side-pad-x
+          单源在 .side 规则）：原 p-3 的横向 12px 并入补偿列 = pad-x + 12（内容缩进不变），
+          纵向 12px 保持。本组件跨语境复用——移动 /projects?mode=chat 的 MobileChatOverview
+          无 .side 语境（变量未定义），fallback 0px → margin 0 / padding 12 = 原 p-3 行为，
+          滚动条本就贴屏幕缘（design review P1，2026-12-02）。 */}
+      <div className="mx-[calc(var(--side-pad-x,0px)*-1)] min-h-0 flex-1 overflow-y-auto py-3 px-[calc(var(--side-pad-x,0px)+12px)]">
         {selecting ? (
           <div className="shrink-0 px-2 pb-1 text-xs font-semibold text-on-surface-muted">
             {t("chat.selectedCount", { count: selected.size })}
