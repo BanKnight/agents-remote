@@ -162,7 +162,7 @@ function CheckpointRollbackPanel({
         <div
           className={`rounded-2xl p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
         >
-          <DialogTitle className="text-base font-semibold text-on-surface">{title}</DialogTitle>
+          <DialogTitle className="text-callout font-semibold text-on-surface">{title}</DialogTitle>
           <div className="mt-3">{body}</div>
         </div>
       </DialogContent>
@@ -245,11 +245,13 @@ function CheckpointRollbackBody({
       <div className="flex flex-col gap-3 text-sm text-on-surface">
         <p>{t("workbench.checkpoint.rollbackDone", { ordinal: target.ordinal })}</p>
         {result?.backupRef ? (
-          <p className="text-xs text-on-surface-muted">{t("workbench.checkpoint.backupNote")}</p>
+          <p className="text-caption text-on-surface-muted">
+            {t("workbench.checkpoint.backupNote")}
+          </p>
         ) : null}
         {(result?.warnings ?? []).includes("conversation_rollback_failed") ? (
           <p
-            className={`rounded-xl px-3 py-2 text-xs text-error-text ${shellSurfaceClasses.danger}`}
+            className={`rounded-xl px-3 py-2 text-caption text-error-text ${shellSurfaceClasses.danger}`}
             role="alert"
           >
             {t("workbench.checkpoint.conversationRollbackFailed")}
@@ -257,7 +259,7 @@ function CheckpointRollbackBody({
         ) : null}
         {busyAffected > 0 ? (
           <p
-            className={`rounded-xl px-3 py-2 text-xs text-warning-text ${shellSurfaceClasses.warning}`}
+            className={`rounded-xl px-3 py-2 text-caption text-warning-text ${shellSurfaceClasses.warning}`}
             role="status"
           >
             {t("workbench.checkpoint.busySessionsAffected", { count: busyAffected })}
@@ -295,7 +297,7 @@ function CheckpointRollbackBody({
   return (
     <div className="flex flex-col gap-3 text-sm text-on-surface">
       {summary ? (
-        <p className="text-xs text-on-surface-muted">
+        <p className="text-caption text-on-surface-muted">
           {t("workbench.checkpoint.statsLine", {
             deletions: summary.deletions,
             files: summary.filesChanged,
@@ -306,14 +308,14 @@ function CheckpointRollbackBody({
 
       {running ? (
         <p
-          className={`rounded-xl px-3 py-2 text-xs text-warning-text ${shellSurfaceClasses.warning}`}
+          className={`rounded-xl px-3 py-2 text-caption text-warning-text ${shellSurfaceClasses.warning}`}
           role="status"
         >
           {t("workbench.checkpoint.busyWarning")}
         </p>
       ) : otherRunning > 0 ? (
         <p
-          className={`rounded-xl px-3 py-2 text-xs text-warning-text ${shellSurfaceClasses.warning}`}
+          className={`rounded-xl px-3 py-2 text-caption text-warning-text ${shellSurfaceClasses.warning}`}
           role="status"
         >
           {t("workbench.checkpoint.otherSessionsRunning", { count: otherRunning })}
@@ -322,14 +324,14 @@ function CheckpointRollbackBody({
 
       <div className={`max-h-[45vh] overflow-y-auto rounded-xl ${shellSurfaceClasses.inset}`}>
         {diffQuery.isLoading ? (
-          <p className="px-3 py-2 text-xs text-on-surface-muted">{t("git.loadingDiff")}</p>
+          <p className="px-3 py-2 text-caption text-on-surface-muted">{t("git.loadingDiff")}</p>
         ) : diffQuery.error ? (
-          <p className="px-3 py-2 text-xs text-on-surface-muted">
+          <p className="px-3 py-2 text-caption text-on-surface-muted">
             {t("workbench.checkpoint.diffLoadFailed")}
           </p>
         ) : diff ? (
           diff.files.length === 0 && !diff.truncated ? (
-            <p className="px-3 py-2 text-xs text-on-surface-muted">
+            <p className="px-3 py-2 text-caption text-on-surface-muted">
               {t("workbench.checkpoint.noChanges")}
             </p>
           ) : (
@@ -347,7 +349,7 @@ function CheckpointRollbackBody({
                 </div>
               ))}
               {diff.truncated ? (
-                <p className="px-3 py-2 text-xs text-on-surface-muted">
+                <p className="px-3 py-2 text-caption text-on-surface-muted">
                   {t("workbench.checkpoint.diffTruncated")}
                 </p>
               ) : null}
@@ -381,7 +383,7 @@ function CheckpointRollbackBody({
           <span className="flex flex-col">
             {t("workbench.checkpoint.restoreConversation")}
             {canConversationRollback ? null : (
-              <span className="text-xs text-on-surface-muted">
+              <span className="text-caption text-on-surface-muted">
                 {t("workbench.checkpoint.conversationUnavailable")}
               </span>
             )}
@@ -391,7 +393,7 @@ function CheckpointRollbackBody({
 
       {rollback.error ? (
         <p
-          className={`rounded-xl px-3 py-2 text-xs text-error-text ${shellSurfaceClasses.danger}`}
+          className={`rounded-xl px-3 py-2 text-caption text-error-text ${shellSurfaceClasses.danger}`}
           role="alert"
         >
           {rollbackErrorText(rollback.error)}

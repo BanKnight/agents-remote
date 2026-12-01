@@ -170,7 +170,7 @@ export const INSTANCE_SKELETON_ROW_COUNT = 3;
  * 卡片总览加载骨架：自适应网格（与真实卡片网格同构，共享 INSTANCE_GRID_STYLE）。每张占位卡
  * 模拟 InstanceCard 结构（设计 §7）：raised surface + rounded-lg + p-3 + flex items-start gap-3——
  * 左侧 marker 占位（h-9 w-9 rounded-md，对齐 IconMarker lg 36px）+ 右侧内容栈 3 行，行高对齐真实
- * line-height 行盒（title text-sm h-5=20px / subtitle text-xs h-4=16px / meta text-xs h-4=16px，
+ * line-height 行盒（title text-sm h-5=20px / subtitle text-caption h-4=16px / meta text-caption h-4=16px，
  * gap-1 对齐真实 flex-col gap-1）+ 右上 actions 占位（absolute right-2 top-2 h-7 w-7，对齐 InstanceCard
  * 折叠触发器）。骨架条用 line-height 而非 font-size——加载完内容栈总高与真实一致（行盒 20+16+16=52，
  * 实测 InstanceCard contentSum=52），消除卡片高度跳变。skeleton-shimmer 与 ProjectCardSkeleton 一致。
@@ -744,7 +744,7 @@ function HtmlRenderPanel({ id }: { id: string }) {
   const html = contents[id];
   if (!html) {
     return (
-      <div className="flex min-h-0 flex-1 items-center justify-center text-xs text-on-surface-muted">
+      <div className="flex min-h-0 flex-1 items-center justify-center text-caption text-on-surface-muted">
         {t("workbench.renderTabEmpty")}
       </div>
     );
@@ -776,7 +776,9 @@ function AgentPanelRouter({ panelRef }: { panelRef: SessionPanelRef }) {
         // role="status"（design review P2-2）：切换反馈对读屏可感知。
         <div className="flex shrink-0 items-center gap-1.5 px-3 py-1.5" role="status">
           <span className="inline-block h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-assistant/40 border-t-assistant" />
-          <span className="text-xs text-on-surface-soft">{t("session.modeSwitch.pending")}</span>
+          <span className="text-caption text-on-surface-soft">
+            {t("session.modeSwitch.pending")}
+          </span>
         </div>
       ) : null}
       <AgentPanelRouterInner panelRef={panelRef} />
@@ -1901,7 +1903,7 @@ function AutoRetryEditorSheet({
       open
       title={t("session.autoRetry.label")}
     >
-      <p className="mt-0.5 text-xs font-semibold text-on-surface-soft">
+      <p className="mt-0.5 text-caption font-semibold text-on-surface-soft">
         {t("session.autoRetry.scopeSubtitle")}
       </p>
       <div className="mt-2.5 border-t border-sep-row" />
@@ -1929,10 +1931,10 @@ function AutoRetryEditorDialog({
         <div
           className={`rounded-2xl p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
         >
-          <h2 className="text-base font-semibold text-on-surface">
+          <h2 className="text-callout font-semibold text-on-surface">
             {t("session.autoRetry.label")}
           </h2>
-          <p className="mt-0.5 text-xs font-semibold text-on-surface-soft">
+          <p className="mt-0.5 text-caption font-semibold text-on-surface-soft">
             {t("session.autoRetry.scopeSubtitle")}
           </p>
           <div className="mt-2.5 border-t border-sep-row" />
@@ -2540,7 +2542,7 @@ function PlaceholderPanel({ focusId }: { focusId: string }) {
   return (
     <div className="flex h-full items-center justify-center p-6">
       <div
-        className={`rounded-2xl px-4 py-3 font-mono text-xs text-on-surface-muted ${shellSurfaceClasses.inset}`}
+        className={`rounded-2xl px-4 py-3 font-mono text-caption text-on-surface-muted ${shellSurfaceClasses.inset}`}
       >
         {focusId}
       </div>
@@ -2599,7 +2601,7 @@ function SessionTabStripActions({
     {
       label: t("session.instanceInfo.title"),
       icon: <ShellIcon className="size-[17px]" name="info" />,
-      trailing: <span className="text-xs text-ink-3">›</span>,
+      trailing: <span className="text-caption text-ink-3">›</span>,
       onSelect: openInfo,
     },
     // 置顶行 = 恒「置顶」文案 + ✓ 态标注（v1.6 workspace-more-menu 动作区原型语义）；无类型
@@ -3542,7 +3544,7 @@ function DragGhost({
     <div
       ref={ghostRef}
       aria-label={t("workbench.dragging")}
-      className="pointer-events-none fixed flex items-center gap-1.5 rounded-lg border border-primary/40 bg-surface-raised/90 px-3 py-2 text-xs font-medium text-on-surface shadow-lg backdrop-blur"
+      className="pointer-events-none fixed flex items-center gap-1.5 rounded-lg border border-primary/40 bg-surface-raised/90 px-3 py-2 text-caption font-medium text-on-surface shadow-lg backdrop-blur"
       style={{
         left: 0,
         top: 0,

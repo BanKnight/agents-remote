@@ -512,7 +512,7 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
               {/* 检测失败可见（2026-11-12）：按钮复位但没有任何结论会让用户以为「检测没反应」
                 ——显式一行错误；「检查更新」钮保持可点即重试入口。 */}
               {!projectName && updates.error ? (
-                <p className="mx-4 mb-1 break-all rounded-lg bg-error/10 px-3 py-2 text-xs text-error">
+                <p className="mx-4 mb-1 break-all rounded-lg bg-error/10 px-3 py-2 text-caption text-error">
                   {updates.error.message}
                 </p>
               ) : null}

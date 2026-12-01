@@ -129,7 +129,7 @@ export function ProjectRowMenu({
 
 /**
  * 重命名影响提醒（有活跃实例时先弹；「继续」→ flow 打开 RenameDialog 预填输入）。
- * 字号刻意与既有 RenameDialog 同档漂移（原型 .am 12.5/.af 16 vs text-xs/sm）——设计 review
+ * 字号刻意与既有 RenameDialog 同档漂移（原型 .am 12.5/.af 16 vs text-caption/sm）——设计 review
  * P3 记档：两端一起改才不破单源，随 RenameDialog 收口统一。
  */
 export function ProjectRenameImpactDialog({
@@ -157,10 +157,10 @@ export function ProjectRenameImpactDialog({
         <div
           className={`rounded-2xl p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
         >
-          <DialogTitle className="text-base font-bold text-on-surface">
+          <DialogTitle className="text-callout font-bold text-on-surface">
             {t("projects.renameTitle", { name: projectName })}
           </DialogTitle>
-          <div className="mt-1.5 space-y-2 text-xs leading-relaxed text-on-surface-muted">
+          <div className="mt-1.5 space-y-2 text-caption leading-relaxed text-on-surface-muted">
             <p>
               {t("projects.renameImpactClose", {
                 running: runningCount,
@@ -312,7 +312,7 @@ export function ProjectDeleteDialog({
           className={`rounded-2xl p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
         >
           <div className="mb-3 flex items-center justify-between">
-            <DialogTitle className="text-base font-bold text-on-surface">
+            <DialogTitle className="text-callout font-bold text-on-surface">
               {t("projects.deleteTitle", { name: projectName })}
             </DialogTitle>
             {closeButton}

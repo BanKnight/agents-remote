@@ -575,7 +575,7 @@ type MobileFocusTabButtonProps = {
 function MobileFocusTabButton({ active, label, onClick }: MobileFocusTabButtonProps) {
   return (
     <button
-      className={`shrink-0 cursor-pointer rounded-md px-2.5 py-1.5 text-xs font-semibold transition ${active ? "bg-primary/10 text-primary" : "text-on-surface-muted hover:bg-on-surface/5 hover:text-on-surface active:bg-on-surface/10"}`}
+      className={`shrink-0 cursor-pointer rounded-md px-2.5 py-1.5 text-caption font-semibold transition ${active ? "bg-primary/10 text-primary" : "text-on-surface-muted hover:bg-on-surface/5 hover:text-on-surface active:bg-on-surface/10"}`}
       onClick={onClick}
       type="button"
     >
@@ -1517,7 +1517,7 @@ function MobileProjectWorkbench({
                 {
                   label: t("workbench.menuHistory"),
                   icon: <ShellIcon name="clock.arrow.circlepath" />,
-                  trailing: <span className="text-xs text-ink-3">›</span>,
+                  trailing: <span className="text-caption text-ink-3">›</span>,
                   onSelect: () => setHistorySheetOpen(true),
                 },
                 ...(effectiveFocusId && focusRef?.kind === "session"
@@ -1525,7 +1525,7 @@ function MobileProjectWorkbench({
                       {
                         label: t("session.instanceInfo.title"),
                         icon: <ShellIcon name="info" />,
-                        trailing: <span className="text-xs text-ink-3">›</span>,
+                        trailing: <span className="text-caption text-ink-3">›</span>,
                         onSelect: focusInfo.openInfo,
                       },
                       ...(a.pin
@@ -1850,7 +1850,7 @@ function EmptyProjectState({
         <div className="empty-big mx-auto mb-5 flex size-16 items-center justify-center rounded-xl bg-elevated2">
           <ShellIcon className="h-10 w-10 text-ink-3" name="terminal" />
         </div>
-        <h2 className="mb-2 text-base font-semibold text-ink-1">{t("workbench.emptyTitle")}</h2>
+        <h2 className="mb-2 text-callout font-semibold text-ink-1">{t("workbench.emptyTitle")}</h2>
         <p className="mb-[22px] text-footnote text-ink-2">{t("workbench.emptyDesc")}</p>
         <button
           className="empty-cta mx-auto block h-10 w-[200px] cursor-pointer rounded-full bg-primary text-sm font-semibold text-on-primary transition active:opacity-80 disabled:cursor-default disabled:opacity-60"

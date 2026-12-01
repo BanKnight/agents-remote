@@ -702,7 +702,7 @@ function NotificationsSection() {
               <span className={settingsHintClasses}>{t("settings.notifications.deniedHint")}</span>
             ) : null}
             {actionError ? (
-              <span className="mt-0.5 block text-xs text-error">{actionError}</span>
+              <span className="mt-0.5 block text-caption text-error">{actionError}</span>
             ) : null}
           </span>
           <span
@@ -1087,7 +1087,7 @@ function AcpRuntimeContent({
         {/* apiKey 输入行（v2 输入形态：elevated2 内嵌 + sep-strong 描边 + r10）。 */}
         <div className="setrow h-auto flex-col items-stretch gap-1.5 py-2.5">
           <span className="text-footnote text-ink-2">{t("settings.apiKey")}</span>
-          <p className="text-xs leading-5 text-ink-2">{t("settings.apiKeyHint")}</p>
+          <p className="text-caption leading-5 text-ink-2">{t("settings.apiKeyHint")}</p>
           <input
             aria-label={t("settings.apiKey")}
             autoComplete="off"
@@ -1102,7 +1102,7 @@ function AcpRuntimeContent({
         {/* baseUrl 输入行 */}
         <div className="setrow h-auto flex-col items-stretch gap-1.5 py-2.5">
           <span className="text-footnote text-ink-2">{t("settings.baseUrl")}</span>
-          <p className="text-xs leading-5 text-ink-2">{t("settings.acpBaseUrlHint")}</p>
+          <p className="text-caption leading-5 text-ink-2">{t("settings.acpBaseUrlHint")}</p>
           <input
             aria-label={t("settings.baseUrl")}
             autoComplete="off"
@@ -1199,7 +1199,7 @@ function CodexRuntimeSection({
         {/* apiKey 输入行（v2 输入形态：elevated2 内嵌 + sep-strong 描边 + r10）。 */}
         <div className="setrow h-auto flex-col items-stretch gap-1.5 py-2.5">
           <span className="text-footnote text-ink-2">{t("settings.apiKey")}</span>
-          <p className="text-xs leading-5 text-ink-2">{t("settings.codexApiKeyHint")}</p>
+          <p className="text-caption leading-5 text-ink-2">{t("settings.codexApiKeyHint")}</p>
           <input
             aria-label={t("settings.apiKey")}
             autoComplete="off"
@@ -1214,7 +1214,7 @@ function CodexRuntimeSection({
         {/* baseUrl 输入行 */}
         <div className="setrow h-auto flex-col items-stretch gap-1.5 py-2.5">
           <span className="text-footnote text-ink-2">{t("settings.baseUrl")}</span>
-          <p className="text-xs leading-5 text-ink-2">{t("settings.codexBaseUrlHint")}</p>
+          <p className="text-caption leading-5 text-ink-2">{t("settings.codexBaseUrlHint")}</p>
           <input
             aria-label={t("settings.baseUrl")}
             autoComplete="off"
@@ -1363,7 +1363,7 @@ function PiRuntimeContent({
               </button>
             ) : null}
           </div>
-          <p className="text-xs leading-5 text-ink-2">{t("settings.firecrawlKeyHint")}</p>
+          <p className="text-caption leading-5 text-ink-2">{t("settings.firecrawlKeyHint")}</p>
           <input
             aria-label={t("settings.firecrawlKey")}
             autoComplete="off"
@@ -1519,7 +1519,7 @@ function PiPresetRow({
     >
       <span className="min-w-0 flex-1">
         <span className="block truncate">{preset.label}</span>
-        <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs text-ink-2">
+        <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-caption text-ink-2">
           <span>
             {preset.provider} / {preset.model}
           </span>
@@ -1753,7 +1753,7 @@ function PiPresetDialog({
         </Field>
         {activeAuthType === "oauth" ? (
           <Field label={t("settings.apiKey")}>
-            <div className="rounded-[10px] border border-sep bg-elevated2 px-3 py-2 text-xs leading-5 text-ink-2">
+            <div className="rounded-[10px] border border-sep bg-elevated2 px-3 py-2 text-caption leading-5 text-ink-2">
               {t("settings.piAuthOauthHint")}
             </div>
           </Field>
@@ -1839,7 +1839,7 @@ function PiPresetDialog({
     <Dialog onOpenChange={(o) => !o && onClose()} open>
       <DialogContent>
         <div className="flex max-h-[85vh] flex-col gap-4 overflow-hidden rounded-[20px] border border-sep bg-elevated p-5 shadow-2xl shadow-black/40">
-          <DialogTitle className="text-base font-semibold text-ink-1">{title}</DialogTitle>
+          <DialogTitle className="text-callout font-semibold text-ink-1">{title}</DialogTitle>
           <DialogDescription className="sr-only">{title}</DialogDescription>
           <div className="-mr-1 flex min-h-0 flex-1 flex-col overflow-y-auto pr-1">{form}</div>
         </div>
@@ -1964,7 +1964,7 @@ function PresetRow({
     >
       <span className="min-w-0 flex-1">
         <span className="block truncate">{preset.label}</span>
-        <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs text-ink-2">
+        <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-caption text-ink-2">
           {preset.baseUrl ? <span>{preset.baseUrl}</span> : null}
           {preset.apiKeyMasked ? <span>{preset.apiKeyMasked}</span> : null}
         </span>
@@ -2141,10 +2141,10 @@ function PresetDialog({
         {/* 模型映射（4-tier）：tier 行保持 flex 布局，ModelTierSelect 逻辑零改动只换皮。 */}
         <div className="flex flex-col gap-2">
           <p className="text-footnote text-ink-2">{t("settings.modelMapping")}</p>
-          <p className="text-xs leading-5 text-ink-2">{t("settings.modelMappingHint")}</p>
+          <p className="text-caption leading-5 text-ink-2">{t("settings.modelMappingHint")}</p>
           {TIERS.map((tier) => (
             <div className="flex items-center gap-2" key={tier}>
-              <span className="w-16 shrink-0 text-xs text-ink-2">{t(TIER_LABEL[tier])}</span>
+              <span className="w-16 shrink-0 text-caption text-ink-2">{t(TIER_LABEL[tier])}</span>
               <ModelTierSelect
                 models={models}
                 loading={modelsLoading}
@@ -2231,7 +2231,7 @@ function PresetDialog({
     <Dialog onOpenChange={(o) => !o && onClose()} open>
       <DialogContent>
         <div className="flex max-h-[85vh] flex-col gap-4 overflow-hidden rounded-[20px] border border-sep bg-elevated p-5 shadow-2xl shadow-black/40">
-          <DialogTitle className="text-base font-semibold text-ink-1">{title}</DialogTitle>
+          <DialogTitle className="text-callout font-semibold text-ink-1">{title}</DialogTitle>
           <DialogDescription className="sr-only">{title}</DialogDescription>
           <div className="-mr-1 flex min-h-0 flex-1 flex-col overflow-y-auto pr-1">{form}</div>
         </div>
@@ -2259,7 +2259,7 @@ function ModelsListDialog({
     <div className="max-h-[50vh] min-h-0 overflow-y-auto">
       {models.map((m, index) => (
         <div
-          className="break-words border-b border-sep-row py-1.5 font-mono text-xs text-ink-1 last:border-b-0"
+          className="break-words border-b border-sep-row py-1.5 font-mono text-caption text-ink-1 last:border-b-0"
           key={`${m}-${index}`}
         >
           {m}
@@ -2283,7 +2283,7 @@ function ModelsListDialog({
       <DialogContent>
         <div className="flex max-h-[85vh] flex-col gap-4 overflow-hidden rounded-[20px] border border-sep bg-elevated p-5 shadow-2xl shadow-black/40">
           <div className="flex shrink-0 items-center gap-2">
-            <DialogTitle className="min-w-0 flex-1 truncate text-base font-semibold text-ink-1">
+            <DialogTitle className="min-w-0 flex-1 truncate text-callout font-semibold text-ink-1">
               {t("settings.modelsDialogTitle", { count: models.length })}
             </DialogTitle>
             <button
@@ -2313,7 +2313,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   return (
     <div className="flex flex-col gap-1.5">
       <p className="text-footnote text-ink-2">{label}</p>
-      {hint && <p className="text-xs leading-5 text-ink-2">{hint}</p>}
+      {hint && <p className="text-caption leading-5 text-ink-2">{hint}</p>}
       {children}
     </div>
   );

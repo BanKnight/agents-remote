@@ -361,7 +361,7 @@ export function DiffContent({ diff, filePath }: { diff: string; filePath: string
   return (
     <div
       ref={scrollRef}
-      className="min-h-0 flex-1 overflow-auto font-mono text-xs leading-5 sm:text-sm"
+      className="min-h-0 flex-1 overflow-auto font-mono text-caption leading-5 sm:text-sm"
     >
       {hunkCount >= 2 ? (
         <div

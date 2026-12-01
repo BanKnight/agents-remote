@@ -418,7 +418,7 @@ export function ContextUsageIndicator({
               <div className="flex items-center gap-2">
                 <ContextUsageRing pct={pct} />
                 <span className="text-sm font-semibold tabular-nums text-ink-1">{pctLabel}</span>
-                <span className="ml-auto text-xs tabular-nums text-ink-2">
+                <span className="ml-auto text-caption tabular-nums text-ink-2">
                   {formatContextTokens(usage.contextTokens)} /{" "}
                   {formatContextTokens(usage.contextWindow)}
                 </span>

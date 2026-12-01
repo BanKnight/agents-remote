@@ -697,7 +697,9 @@ export function AttachmentChipRow({
                 title={t("claude.attach.retryUpload")}
                 type="button"
               >
-                <span className="truncate text-xs font-medium text-on-surface-soft">{a.name}</span>
+                <span className="truncate text-caption font-medium text-on-surface-soft">
+                  {a.name}
+                </span>
                 <span className="truncate text-micro text-error-text">{statusLine ?? a.path}</span>
                 <LucideIcon
                   className="pointer-events-none absolute bottom-1 right-1 size-3.5 text-on-surface-muted"
@@ -706,7 +708,9 @@ export function AttachmentChipRow({
               </button>
             ) : (
               <div className="relative flex w-36 flex-col gap-0.5 rounded-lg bg-surface-inset px-2 py-1.5">
-                <span className="truncate text-xs font-medium text-on-surface-soft">{a.name}</span>
+                <span className="truncate text-caption font-medium text-on-surface-soft">
+                  {a.name}
+                </span>
                 <span className="truncate text-micro text-on-surface-muted">
                   {statusLine ?? a.path}
                 </span>

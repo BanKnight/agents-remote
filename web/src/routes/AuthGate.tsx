@@ -227,10 +227,12 @@ function InstallPromptBanner({ onDismiss, onInstall }: InstallPromptBannerProps)
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-sm font-semibold">{t("auth.installTitle")}</p>
-          <p className="mt-1 text-xs leading-5 text-on-surface-muted">{t("auth.installDesc")}</p>
+          <p className="mt-1 text-caption leading-5 text-on-surface-muted">
+            {t("auth.installDesc")}
+          </p>
         </div>
         <button
-          className="shrink-0 rounded-lg px-2 py-1 text-xs font-semibold text-on-surface-muted transition hover:bg-surface hover:text-on-surface-soft"
+          className="shrink-0 rounded-lg px-2 py-1 text-caption font-semibold text-on-surface-muted transition hover:bg-surface hover:text-on-surface-soft"
           type="button"
           onClick={onDismiss}
         >
@@ -238,7 +240,7 @@ function InstallPromptBanner({ onDismiss, onInstall }: InstallPromptBannerProps)
         </button>
       </div>
       <button
-        className="mt-3 w-full rounded-xl bg-primary px-3 py-2 text-xs font-bold text-on-primary transition hover:bg-primary/90"
+        className="mt-3 w-full rounded-xl bg-primary px-3 py-2 text-caption font-bold text-on-primary transition hover:bg-primary/90"
         type="button"
         onClick={onInstall}
       >

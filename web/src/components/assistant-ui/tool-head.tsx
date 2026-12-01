@@ -191,7 +191,7 @@ export function ToolHead({
       {detail ? (
         <span
           className={cn(
-            "min-w-0 truncate text-xs font-medium text-on-surface-soft",
+            "min-w-0 truncate text-caption font-medium text-on-surface-soft",
             detailClassName,
           )}
         >

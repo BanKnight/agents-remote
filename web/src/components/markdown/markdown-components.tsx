@@ -113,7 +113,7 @@ export const MARKDOWN_COMPONENTS: Components = {
   },
   table: ({ children }) => (
     <div className="my-2 overflow-x-auto rounded-lg border border-neutral-line/50">
-      <table className="w-full border-collapse text-xs">{children}</table>
+      <table className="w-full border-collapse text-caption">{children}</table>
     </div>
   ),
   th: ({ children }) => (

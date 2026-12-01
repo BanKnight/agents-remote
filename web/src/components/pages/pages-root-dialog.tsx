@@ -20,8 +20,8 @@ type PagesRootDialogProps = {
 
 const inputClassName =
   "mt-1.5 w-full rounded-lg border border-neutral-line bg-surface-inset px-3 py-2 text-sm text-on-surface placeholder:text-on-surface-muted/60 focus:border-primary focus:outline-none";
-const labelClassName = "block text-xs font-semibold text-on-surface-muted";
-const helpClassName = "mt-1 text-xs leading-5 text-on-surface-muted/80";
+const labelClassName = "block text-caption font-semibold text-on-surface-muted";
+const helpClassName = "mt-1 text-caption leading-5 text-on-surface-muted/80";
 
 /**
  * pages 单个根的新增/编辑表单（Dialog）。desktop 居中卡片 / mobile 底部 sheet（与 prompt-dialog
@@ -121,7 +121,7 @@ export function PagesRootDialog({
           />
         </div>
       </div>
-      {error ? <p className="text-xs leading-5 text-error">{error}</p> : null}
+      {error ? <p className="text-caption leading-5 text-error">{error}</p> : null}
     </div>
   );
 
@@ -173,7 +173,7 @@ export function PagesRootDialog({
         <div
           className={`rounded-2xl p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
         >
-          <h2 className="text-base font-semibold text-on-surface">{title}</h2>
+          <h2 className="text-callout font-semibold text-on-surface">{title}</h2>
           <div className="mt-3">{formBody}</div>
           <div className="mt-5 flex justify-end gap-3">
             <ActionButton disabled={submitting} onClick={requestClose} tone="muted">

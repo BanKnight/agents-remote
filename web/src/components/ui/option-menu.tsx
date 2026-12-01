@@ -162,7 +162,7 @@ export function OptionMenu({
               <span className="flex min-w-0 flex-col">
                 <span>{item.label}</span>
                 {item.description ? (
-                  <span className="text-xs font-normal text-on-surface-muted">
+                  <span className="text-caption font-normal text-on-surface-muted">
                     {item.description}
                   </span>
                 ) : null}
@@ -213,7 +213,7 @@ export function OptionMenu({
             <span className="flex min-w-0 flex-col">
               <span>{item.label}</span>
               {item.description ? (
-                <span className="text-xs font-normal text-on-surface-muted">
+                <span className="text-caption font-normal text-on-surface-muted">
                   {item.description}
                 </span>
               ) : null}

@@ -196,7 +196,7 @@ export function CommitSheet({
         <div
           className={`rounded-2xl p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
         >
-          <DialogTitle className="text-base font-semibold text-on-surface">
+          <DialogTitle className="text-callout font-semibold text-on-surface">
             {t("git.commitTitle", { branch })}
           </DialogTitle>
           {body}

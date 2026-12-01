@@ -561,7 +561,7 @@ export function FileSaveButton({
       type="button"
       disabled={!isDirty || isPending}
       onClick={onSave}
-      className={`flex h-7 shrink-0 items-center rounded-md px-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+      className={`flex h-7 shrink-0 items-center rounded-md px-2 text-caption font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
         isPending
           ? "text-on-surface-muted"
           : savedFlash
@@ -832,7 +832,7 @@ export function CodeEditorFallback() {
   // 画布与 CodeEditor 根同款（bg-codeblock 全幅）——lazy 加载就位瞬间零跳变。
   return (
     <div className="flex flex-1 items-center justify-center bg-codeblock">
-      <span className="text-xs font-semibold text-on-surface-muted">
+      <span className="text-caption font-semibold text-on-surface-muted">
         {t("files.loadingEditor")}
       </span>
     </div>
@@ -1486,7 +1486,7 @@ export function FilesPanel({
           {!enablePreview ? null : (
             <div className="hidden shrink-0 items-center gap-2 lg:flex">
               {mkdir.error instanceof Error ? (
-                <p className="text-xs text-error hidden sm:block">{mkdir.error.message}</p>
+                <p className="text-caption text-error hidden sm:block">{mkdir.error.message}</p>
               ) : null}
               <input
                 ref={fileInputRef}
@@ -1501,7 +1501,7 @@ export function FilesPanel({
               {readOnly ? null : showFolderInput ? (
                 <div className="flex items-center gap-1.5">
                   <input
-                    className="h-8 w-28 rounded-xl border border-neutral-line/60 bg-surface-inset/70 px-2.5 text-xs font-semibold text-on-surface placeholder:text-on-surface-muted focus:border-primary/40 focus:outline-none"
+                    className="h-8 w-28 rounded-xl border border-neutral-line/60 bg-surface-inset/70 px-2.5 text-caption font-semibold text-on-surface placeholder:text-on-surface-muted focus:border-primary/40 focus:outline-none"
                     type="text"
                     placeholder={t("files.newFolder")}
                     value={folderNameInput}
@@ -1521,7 +1521,7 @@ export function FilesPanel({
                     tone="accent"
                     onClick={handleMkdir}
                   >
-                    <span className="px-0.5 text-xs font-bold">
+                    <span className="px-0.5 text-caption font-bold">
                       {mkdir.isPending ? "..." : "✓"}
                     </span>
                   </ActionButton>
@@ -1564,7 +1564,7 @@ export function FilesPanel({
           </div>
         ) : null}
         {mkdir.error instanceof Error ? (
-          <p className="text-xs text-error sm:hidden px-3 pt-2">{mkdir.error.message}</p>
+          <p className="text-caption text-error sm:hidden px-3 pt-2">{mkdir.error.message}</p>
         ) : null}
         {browserPanel}
         {enablePreview ? (

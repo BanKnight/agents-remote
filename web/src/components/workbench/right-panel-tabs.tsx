@@ -129,7 +129,7 @@ export function RightPanelTabs({
       <div className="flex h-full min-h-0 flex-col">
         {/* 空态同样暴露折叠入口（PanelHeader 退役后 clps 是唯一收起钮）。 */}
         <InspectorHeading onCollapse={onCollapse} />
-        <div className="flex min-h-0 flex-1 items-center justify-center p-4 text-center text-xs text-on-surface-muted">
+        <div className="flex min-h-0 flex-1 items-center justify-center p-4 text-center text-caption text-on-surface-muted">
           {t("workbench.rightPanelEmpty")}
         </div>
       </div>

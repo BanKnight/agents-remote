@@ -26,7 +26,7 @@ const shellHeaderClasses: Record<ShellLayoutVariant, string> = {
 
 const shellHeaderTitleClasses: Record<ShellLayoutVariant, string> = {
   home: "mt-1 truncate text-xl font-semibold tracking-tight sm:text-3xl",
-  project: "mt-0 truncate text-base font-semibold tracking-tight sm:mt-1 sm:text-2xl",
+  project: "mt-0 truncate text-callout font-semibold tracking-tight sm:mt-1 sm:text-2xl",
 };
 
 type ShellLayoutProps = {
@@ -176,7 +176,7 @@ export function ShellHeaderSurface({
   const headerContent = (
     <>
       <div className={variant === "project" ? "flex min-w-0 flex-col-reverse sm:block" : "min-w-0"}>
-        <p className="truncate text-xs leading-5 text-on-surface-muted">{eyebrow}</p>
+        <p className="truncate text-caption leading-5 text-on-surface-muted">{eyebrow}</p>
         <h1 className={shellHeaderTitleClasses[variant]}>{title}</h1>
       </div>
       {actions ? <div className="shrink-0">{actions}</div> : null}

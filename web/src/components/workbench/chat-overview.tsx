@@ -353,7 +353,7 @@ export function ChatOverview() {
           滚动条本就贴屏幕缘（design review P1，2026-12-02）。 */}
       <div className="mx-[calc(var(--side-pad-x,0px)*-1)] min-h-0 flex-1 overflow-y-auto py-3 px-[calc(var(--side-pad-x,0px)+12px)]">
         {selecting ? (
-          <div className="shrink-0 px-2 pb-1 text-xs font-semibold text-on-surface-muted">
+          <div className="shrink-0 px-2 pb-1 text-caption font-semibold text-on-surface-muted">
             {t("chat.selectedCount", { count: selected.size })}
           </div>
         ) : null}
@@ -437,7 +437,7 @@ function ArchivedGroup({
   const { t } = useT();
   return (
     <details className="mt-2">
-      <summary className="flex cursor-pointer select-none list-none items-center gap-2 px-1 py-1.5 text-xs font-semibold text-on-surface-muted hover:text-on-surface">
+      <summary className="flex cursor-pointer select-none list-none items-center gap-2 px-1 py-1.5 text-caption font-semibold text-on-surface-muted hover:text-on-surface">
         {t("chat.archivedGroup", { count })}
         <span className="ml-auto flex items-center gap-1">
           <button
@@ -454,7 +454,7 @@ function ArchivedGroup({
         </span>
       </summary>
       {sessions.length === 0 ? (
-        <div className="px-2 py-2 text-xs text-on-surface-muted">{emptyText}</div>
+        <div className="px-2 py-2 text-caption text-on-surface-muted">{emptyText}</div>
       ) : (
         <ListGroup ariaLabel={t("chat.archivedAria")}>
           {sessions.map((session) => (
@@ -586,7 +586,7 @@ function ChatRow({
           </span>
         ) : undefined
       }
-      meta={<span className="text-xs text-on-surface-muted">{meta}</span>}
+      meta={<span className="text-caption text-on-surface-muted">{meta}</span>}
       onClick={(e) => {
         // §4:portal fiber 冒泡守卫——ActionMenu portal（sheet/popover）dismiss 的 click 冒泡
         // 到行（DOM target 在 body）会误触发 onOpen 导航，contains 判断只接受行内真实 click。

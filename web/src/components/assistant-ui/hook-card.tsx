@@ -32,7 +32,7 @@ export function HookCard({ custom }: { custom?: Record<string, unknown> }) {
     outcome == null ? "running" : outcome === "success" ? "completed" : "error";
 
   const header = (
-    <div className="flex items-center gap-1.5 text-xs min-w-0">
+    <div className="flex items-center gap-1.5 text-caption min-w-0">
       <ToolHead
         icon="hook"
         status={status}
@@ -48,12 +48,12 @@ export function HookCard({ custom }: { custom?: Record<string, unknown> }) {
     output || stderr ? (
       <div className="space-y-2">
         {output ? (
-          <pre className="max-h-48 overflow-x-auto whitespace-pre-wrap break-all text-xs text-on-surface-soft">
+          <pre className="max-h-48 overflow-x-auto whitespace-pre-wrap break-all text-caption text-on-surface-soft">
             {output}
           </pre>
         ) : null}
         {stderr ? (
-          <pre className="max-h-32 overflow-x-auto whitespace-pre-wrap break-all text-xs text-error/80">
+          <pre className="max-h-32 overflow-x-auto whitespace-pre-wrap break-all text-caption text-error/80">
             {stderr}
           </pre>
         ) : null}

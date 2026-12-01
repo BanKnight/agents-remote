@@ -560,7 +560,7 @@ export function WorkbenchSide({
       </div>
       {/* 行操作失败呈现（侧栏窄幅紧凑版；下次 start 时 hook 内 reset）。 */}
       {rowActionError ? (
-        <p className="mx-3 mt-2 rounded-xl border border-error/30 bg-error/10 px-3 py-2 text-xs text-error">
+        <p className="mx-3 mt-2 rounded-xl border border-error/30 bg-error/10 px-3 py-2 text-caption text-error">
           {rowActionError.message}
         </p>
       ) : null}

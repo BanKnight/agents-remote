@@ -20,4 +20,4 @@ export const settingsTextButtonClasses =
   "cursor-pointer rounded-[10px] px-3 py-1.5 text-footnote text-ink-2 transition-[scale,background-color] hover:bg-ink-1/5 active:scale-[0.98]";
 
 /** 行内副文本（12px ink-2）——值行/开关行/输入行的 hint 与 sgroup 脚注共用档。 */
-export const settingsHintClasses = "mt-0.5 block text-xs leading-5 text-ink-2";
+export const settingsHintClasses = "mt-0.5 block text-caption leading-5 text-ink-2";

@@ -149,7 +149,7 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
             <input
               aria-label={t("pages.addressBar")}
               autoFocus
-              className="min-w-0 flex-1 rounded-md border border-neutral-line/60 bg-surface-raised/60 px-2 py-1 font-mono text-xs text-on-surface outline-none focus:border-primary/60"
+              className="min-w-0 flex-1 rounded-md border border-neutral-line/60 bg-surface-raised/60 px-2 py-1 font-mono text-caption text-on-surface outline-none focus:border-primary/60"
               onBlur={() => setEditing(false)}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
@@ -167,7 +167,7 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
             // 只读地址（cursor-text 提示可点进编辑）；title = 完整地址（truncate 后
             // 悬停可读全文）。
             <button
-              className="min-w-0 flex-1 cursor-text truncate text-left font-mono text-xs text-on-surface-soft transition hover:text-on-surface"
+              className="min-w-0 flex-1 cursor-text truncate text-left font-mono text-caption text-on-surface-soft transition hover:text-on-surface"
               onClick={() => {
                 setDraft(addressBarUrl);
                 setEditing(true);

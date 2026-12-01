@@ -79,9 +79,9 @@ type IconMarkerProps = {
 
 const markerSizeClasses: Record<NonNullable<IconMarkerProps["size"]>, string> = {
   sm: "h-7 w-7 rounded-sm text-micro",
-  md: "h-10 w-10 rounded-lg text-xs",
+  md: "h-10 w-10 rounded-lg text-caption",
   // card 头像式：36px，rounded-md 在 @theme inline 覆写下 = 10px = DESIGN md 档（与 md marker 的 rounded-lg 14px 区分）
-  lg: "h-9 w-9 rounded-md text-xs",
+  lg: "h-9 w-9 rounded-md text-caption",
 };
 
 export function IconMarker({ children, size = "md", tone = "default" }: IconMarkerProps) {
@@ -120,7 +120,7 @@ export function NavItemContent({
       : "flex items-center gap-2.5 px-2 py-1.5 text-left";
   // vertical（底部 tab 通栏）label 校准原型 .lb：11px / on 态 600；horizontal 保持既有档。
   const labelClass =
-    orientation === "vertical" ? "text-micro font-semibold" : "text-xs font-bold sm:text-sm";
+    orientation === "vertical" ? "text-micro font-semibold" : "text-caption font-bold sm:text-sm";
   const stateClass =
     orientation === "vertical"
       ? active
@@ -150,7 +150,9 @@ export function NavItemContent({
       <span className="min-w-0 flex-1">
         <span className={`block truncate ${labelClass}`}>{label}</span>
         {description ? (
-          <span className="mt-0.5 block truncate text-xs text-on-surface-muted">{description}</span>
+          <span className="mt-0.5 block truncate text-caption text-on-surface-muted">
+            {description}
+          </span>
         ) : null}
       </span>
       {meta}
@@ -309,7 +311,7 @@ type ActionButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 type ActionButtonClassOptions = {
   className?: string;
   /** 行内紧凑场景（总览顶部 header 的新建按钮）：不放大移动端触摸目标，恒定 px-3 py-1.5
-   * text-xs，与 header 行高（py-1.5）一致不撑爆。默认 false（dialog/表单按钮移动端撑到
+   * text-caption，与 header 行高（py-1.5）一致不撑爆。默认 false（dialog/表单按钮移动端撑到
    * min-h-11 触摸友好）。 */
   compact?: boolean;
   tone?: ShellTone;
@@ -320,7 +322,7 @@ export function actionButtonClasses({
   compact = false,
   tone = "default",
 }: ActionButtonClassOptions = {}) {
-  // 桌面紧凑（px-3 py-1.5 text-xs）；默认移动端撑到触摸最小目标 min-h-11（44px）+ px-4 +
+  // 桌面紧凑（px-3 py-1.5 text-caption）；默认移动端撑到触摸最小目标 min-h-11（44px）+ px-4 +
   // text-sm——dialog/表单按钮（确认/取消/保存）移动端放大是可用性改善。compact=true 用于
   // 总览 header 行内按钮（新建项目/新建实例），不放大以与 header 行高一致。
   const mobile = compact ? "" : "max-sm:min-h-11 max-sm:px-4 max-sm:text-sm";
@@ -334,7 +336,7 @@ export function actionButtonClasses({
     // twMerge 后传覆盖 cva base 的同款 arbitrary——两处必须同步,否则收窄失效)。
     // press 同款 scale 反馈 + aria-haspopup 豁免(弹层 trigger 锚点稳定,design
     // review P2:全站按压力度语言统一,此前 ActionButton 只有底色反馈)。
-    `inline-flex h-auto cursor-pointer items-center justify-center rounded-xl border px-3 py-1.5 text-xs font-bold transition-[scale,background-color,box-shadow] active:bg-on-surface/10 active:not-aria-[haspopup]:scale-[0.97] ${mobile} ${buttonToneClasses[tone]}`,
+    `inline-flex h-auto cursor-pointer items-center justify-center rounded-xl border px-3 py-1.5 text-caption font-bold transition-[scale,background-color,box-shadow] active:bg-on-surface/10 active:not-aria-[haspopup]:scale-[0.97] ${mobile} ${buttonToneClasses[tone]}`,
     className,
   );
 }
@@ -619,7 +621,7 @@ export function ListRow({
           {subtitle ? (
             <span
               className={`mt-0.5 block truncate text-on-surface-muted ${
-                size === "sm" ? "text-micro" : "text-xs"
+                size === "sm" ? "text-micro" : "text-caption"
               }`}
               title={typeof subtitle === "string" ? subtitle : undefined}
             >
@@ -771,7 +773,7 @@ export function LoadingBlock({ label, className }: { label: string; className?: 
         />
         <span aria-hidden="true" className="relative inline-flex h-3 w-3 rounded-full bg-primary" />
       </span>
-      <span className="text-xs font-semibold text-on-surface-muted">{label}</span>
+      <span className="text-caption font-semibold text-on-surface-muted">{label}</span>
     </div>
   );
 }

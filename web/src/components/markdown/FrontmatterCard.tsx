@@ -18,7 +18,7 @@ export function FrontmatterCard({
       {entries.map(([key, value]) => (
         <div key={key} className="flex flex-col gap-0.5">
           <dt className="font-mono text-micro text-on-surface-muted">{key}</dt>
-          <dd className="break-words text-xs text-on-surface">{value}</dd>
+          <dd className="break-words text-caption text-on-surface">{value}</dd>
         </div>
       ))}
     </dl>

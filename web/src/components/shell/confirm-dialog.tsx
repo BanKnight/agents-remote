@@ -118,7 +118,7 @@ function ConfirmDialog({
         <div
           className={`rounded-2xl p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
         >
-          <h2 className="text-base font-semibold text-on-surface">{title}</h2>
+          <h2 className="text-callout font-semibold text-on-surface">{title}</h2>
           <p className="mt-2 text-sm leading-6 text-on-surface-muted">{message}</p>
           <div className="mt-5 flex justify-end gap-3">
             <ActionButton tone="muted" onClick={onCancel}>

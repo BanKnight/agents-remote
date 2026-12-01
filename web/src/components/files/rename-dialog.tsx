@@ -56,10 +56,12 @@ export function RenameDialog({
         <div
           className={`rounded-2xl p-5 text-center shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
         >
-          <DialogTitle className="text-base font-bold text-on-surface">
+          <DialogTitle className="text-callout font-bold text-on-surface">
             {t("files.rename")}
           </DialogTitle>
-          <p className="mt-1 text-xs leading-5 text-on-surface-muted">{t("files.renameDesc")}</p>
+          <p className="mt-1 text-caption leading-5 text-on-surface-muted">
+            {t("files.renameDesc")}
+          </p>
           <div className="kfield mono mt-3 text-left">
             <input
               aria-label={t("files.rename")}

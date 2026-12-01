@@ -490,7 +490,7 @@ export function SessionDetail({ projectName, sessionId, sessionType }: SessionDe
               <>
                 <Notice tone="danger">{t("session.connectionError")}</Notice>
                 <button
-                  className="inline-flex shrink-0 items-center self-start gap-1.5 rounded-lg border border-error/30 bg-error/10 px-3 py-1.5 text-xs font-semibold text-error transition hover:bg-error/20"
+                  className="inline-flex shrink-0 items-center self-start gap-1.5 rounded-lg border border-error/30 bg-error/10 px-3 py-1.5 text-caption font-semibold text-error transition hover:bg-error/20"
                   onClick={() => {
                     terminalDataRef.current = null;
                     setReconnectKey((value) => value + 1);
@@ -1167,7 +1167,9 @@ export function TerminalStatusOverlay({ overlay }: { overlay: TerminalOverlaySta
     return (
       <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-[var(--bg-codeblock)]">
         <TerminalStatusSpinner size="lg" />
-        <span className="text-xs font-semibold tracking-wide text-primary">{overlay.title}</span>
+        <span className="text-caption font-semibold tracking-wide text-primary">
+          {overlay.title}
+        </span>
       </div>
     );
   }
@@ -1175,7 +1177,7 @@ export function TerminalStatusOverlay({ overlay }: { overlay: TerminalOverlaySta
   return (
     <div className="pointer-events-none absolute inset-x-3 top-14 z-10 flex justify-center">
       <div
-        className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold shadow-lg backdrop-blur-md ${pillToneClasses[overlay.tone]}`}
+        className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-caption font-semibold shadow-lg backdrop-blur-md ${pillToneClasses[overlay.tone]}`}
       >
         <span>{overlay.title}</span>
       </div>

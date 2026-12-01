@@ -185,7 +185,7 @@ export function CodeBlock({ code, language }: CodeBlockProps) {
       ) : (
         <>
           {isMermaid && mermaidError ? (
-            <div className="px-3.5 pt-7 text-xs text-error">
+            <div className="px-3.5 pt-7 text-caption text-error">
               {t("markdown.mermaidError", { message: mermaidError })}
             </div>
           ) : null}

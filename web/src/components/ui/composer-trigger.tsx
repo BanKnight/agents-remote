@@ -89,11 +89,11 @@ export function TriggerPopoverItemRow({
     >
       <ToolIcon name={iconName} className={iconClassName} />
       <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0">
-        <span className="min-w-0 break-all text-xs font-medium text-on-surface-soft">
+        <span className="min-w-0 break-all text-caption font-medium text-on-surface-soft">
           {item.label}
         </span>
         {item.description ? (
-          <span className="min-w-0 break-words text-xs text-on-surface-muted">
+          <span className="min-w-0 break-words text-caption text-on-surface-muted">
             {item.description}
           </span>
         ) : null}

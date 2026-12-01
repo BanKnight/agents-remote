@@ -52,7 +52,9 @@ function fileBody(raw: Record<string, unknown>): ReactNode | null {
       {numLines != null && (
         <div className="text-micro text-assistant-soft/50 font-mono">{numLines} lines</div>
       )}
-      <pre className="text-xs whitespace-pre-wrap break-all overflow-x-auto max-h-48">{text}</pre>
+      <pre className="text-caption whitespace-pre-wrap break-all overflow-x-auto max-h-48">
+        {text}
+      </pre>
     </div>
   );
 }
@@ -63,7 +65,7 @@ function editedTextBody(raw: Record<string, unknown>): ReactNode | null {
     | undefined;
   if (content) {
     return (
-      <pre className="text-xs whitespace-pre-wrap break-all overflow-x-auto max-h-48">
+      <pre className="text-caption whitespace-pre-wrap break-all overflow-x-auto max-h-48">
         {content}
       </pre>
     );
@@ -78,7 +80,7 @@ function planFileBody(raw: Record<string, unknown>): ReactNode | null {
   const planContent = content?.planContent as string | undefined;
   if (!planContent) return null;
   return (
-    <pre className="text-xs whitespace-pre-wrap break-all overflow-x-auto max-h-48">
+    <pre className="text-caption whitespace-pre-wrap break-all overflow-x-auto max-h-48">
       {planContent}
     </pre>
   );
@@ -92,12 +94,12 @@ function hookStdioBody(raw: Record<string, unknown>): ReactNode | null {
   return (
     <div className="space-y-1">
       {stdout && (
-        <pre className="text-xs whitespace-pre-wrap break-all overflow-x-auto max-h-32">
+        <pre className="text-caption whitespace-pre-wrap break-all overflow-x-auto max-h-32">
           {stdout}
         </pre>
       )}
       {stderr && (
-        <pre className="text-xs whitespace-pre-wrap break-all overflow-x-auto max-h-32 text-error/80">
+        <pre className="text-caption whitespace-pre-wrap break-all overflow-x-auto max-h-32 text-error/80">
           {stderr}
         </pre>
       )}
@@ -114,7 +116,7 @@ function hookContextBody(raw: Record<string, unknown>): ReactNode | null {
       {items.map((item, i) => (
         <pre
           key={`${item.slice(0, 40)}-${i}`}
-          className="text-xs whitespace-pre-wrap break-all overflow-x-auto max-h-32"
+          className="text-caption whitespace-pre-wrap break-all overflow-x-auto max-h-32"
         >
           {item}
         </pre>
@@ -156,7 +158,7 @@ function diagnosticsBody(raw: Record<string, unknown>): ReactNode | null {
             {file.diagnostics!.map((d, di) => (
               <div
                 key={`${d.severity ?? "diag"}-${d.message?.slice(0, 30) ?? di}`}
-                className="text-xs pl-1"
+                className="text-caption pl-1"
               >
                 {d.severity && (
                   <span
@@ -186,7 +188,9 @@ function selectedLinesBody(raw: Record<string, unknown>): ReactNode | null {
   const lines = content?.content as string | undefined;
   if (!lines) return null;
   return (
-    <pre className="text-xs whitespace-pre-wrap break-all overflow-x-auto max-h-48">{lines}</pre>
+    <pre className="text-caption whitespace-pre-wrap break-all overflow-x-auto max-h-48">
+      {lines}
+    </pre>
   );
 }
 
@@ -201,7 +205,9 @@ function renderedBody(raw: Record<string, unknown>): ReactNode | null {
     .join("\n\n");
   if (!text) return null;
   return (
-    <pre className="text-xs whitespace-pre-wrap break-all overflow-x-auto max-h-48">{text}</pre>
+    <pre className="text-caption whitespace-pre-wrap break-all overflow-x-auto max-h-48">
+      {text}
+    </pre>
   );
 }
 
@@ -369,7 +375,7 @@ export const ATTACHMENT_CONFIG: Record<string, AttachmentBubbleConfig> = {
       const lines = (raw.attachment as { addedLines?: string[] })?.addedLines;
       if (!Array.isArray(lines) || lines.length === 0) return null;
       return (
-        <pre className="text-xs whitespace-pre-wrap break-all overflow-x-auto max-h-48">
+        <pre className="text-caption whitespace-pre-wrap break-all overflow-x-auto max-h-48">
           {lines.join("\n")}
         </pre>
       );
@@ -381,7 +387,7 @@ export const ATTACHMENT_CONFIG: Record<string, AttachmentBubbleConfig> = {
     body: (raw) => {
       const banner = (raw.attachment as { banner?: string })?.banner;
       return banner ? (
-        <pre className="text-xs whitespace-pre-wrap break-all overflow-x-auto max-h-48">
+        <pre className="text-caption whitespace-pre-wrap break-all overflow-x-auto max-h-48">
           {banner}
         </pre>
       ) : null;
@@ -399,7 +405,9 @@ export const ATTACHMENT_CONFIG: Record<string, AttachmentBubbleConfig> = {
     body: (raw) => {
       const text = (raw.attachment as { text?: string })?.text;
       return text ? (
-        <pre className="text-xs whitespace-pre-wrap break-all overflow-x-auto max-h-48">{text}</pre>
+        <pre className="text-caption whitespace-pre-wrap break-all overflow-x-auto max-h-48">
+          {text}
+        </pre>
       ) : null;
     },
   },
@@ -493,7 +501,7 @@ export function AttachmentBubble({
   const badgeClassName = isError ? "bg-error/15 text-error" : "bg-user/15 text-user-soft";
 
   const header = (
-    <div className="flex items-center gap-1.5 text-xs min-w-0">
+    <div className="flex items-center gap-1.5 text-caption min-w-0">
       <ToolHead
         icon={config.icon}
         badge={t(config.labelKey)}

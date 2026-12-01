@@ -357,7 +357,9 @@ export function GenUiWidgetCard({
   if (file.isError || sessionState.isError || !srcDoc) {
     // 能力关掉后的旧回放 / 网络失败：轻量内联提示，不出破卡。
     return (
-      <div className="px-1 py-2 text-xs text-on-surface-muted">{t("claude.genUi.unavailable")}</div>
+      <div className="px-1 py-2 text-caption text-on-surface-muted">
+        {t("claude.genUi.unavailable")}
+      </div>
     );
   }
 
@@ -381,7 +383,7 @@ export function GenUiWidgetCard({
         title={title ?? t("claude.genUi.widget")}
       />
       {saveFailed ? (
-        <div className="mt-1 px-1 text-xs text-on-surface-muted">
+        <div className="mt-1 px-1 text-caption text-on-surface-muted">
           {t("claude.genUi.stateFailed")}
         </div>
       ) : null}
@@ -426,7 +428,7 @@ export function GenUiWidgetMessage({ custom }: { custom: Record<string, unknown>
 
   if (!card) {
     return (
-      <div className="my-1 px-1 py-2 text-xs text-on-surface-muted">
+      <div className="my-1 px-1 py-2 text-caption text-on-surface-muted">
         {t("claude.genUi.unavailable")}
       </div>
     );
@@ -434,7 +436,7 @@ export function GenUiWidgetMessage({ custom }: { custom: Record<string, unknown>
 
   return (
     <div className="my-1">
-      <div className="flex items-center gap-1.5 text-xs min-w-0">
+      <div className="flex items-center gap-1.5 text-caption min-w-0">
         <ToolHead
           icon="sparkles"
           badge={t("claude.genUi.widget")}
@@ -468,11 +470,13 @@ export function GenUiWidgetMessage({ custom }: { custom: Record<string, unknown>
           <DialogTitle className="sr-only">{t("claude.genUi.widget")}</DialogTitle>
           <div className="flex items-center gap-2 rounded-t-lg border-b border-neutral-line/60 bg-surface-raised/60 px-3 py-2 sm:px-5">
             <ToolIcon name="sparkles" className="h-4 w-4 shrink-0" />
-            <span className="min-w-0 truncate text-xs font-medium text-on-surface-soft">
+            <span className="min-w-0 truncate text-caption font-medium text-on-surface-soft">
               {t("claude.genUi.widget")}
             </span>
             {detailText ? (
-              <span className="min-w-0 truncate text-xs text-on-surface-muted">{detailText}</span>
+              <span className="min-w-0 truncate text-caption text-on-surface-muted">
+                {detailText}
+              </span>
             ) : null}
             <button
               type="button"

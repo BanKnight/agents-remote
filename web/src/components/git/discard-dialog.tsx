@@ -58,13 +58,13 @@ export function DiscardDialog({
         <div
           className={`rounded-2xl p-5 text-center shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
         >
-          <DialogTitle className="text-base font-bold text-on-surface">
+          <DialogTitle className="text-callout font-bold text-on-surface">
             {t("git.discardTitle")}
           </DialogTitle>
           {untracked ? (
             <div className="awarn">{t("git.discardUntrackedWarn")}</div>
           ) : (
-            <p className="mt-1 text-xs leading-5 text-on-surface-muted">
+            <p className="mt-1 text-caption leading-5 text-on-surface-muted">
               {t("git.discardDesc", {
                 branch,
                 added: file.addedLines ?? 0,

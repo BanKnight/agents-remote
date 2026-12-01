@@ -532,7 +532,7 @@ export function McpAppCard({
     // Old replay after the ui capability was switched off / network failure:
     // lightweight inline note instead of a broken card.
     return (
-      <div className="px-1 py-2 text-xs text-on-surface-muted">
+      <div className="px-1 py-2 text-caption text-on-surface-muted">
         {t("claude.mcpApp.unavailable")}
       </div>
     );

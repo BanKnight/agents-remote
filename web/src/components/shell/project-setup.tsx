@@ -263,7 +263,7 @@ export function ProjectSetupPanel({
             +
           </IconMarker>
           <div className="min-w-0">
-            <h2 className="text-base font-semibold text-on-surface">{t("home.setupTitle")}</h2>
+            <h2 className="text-callout font-semibold text-on-surface">{t("home.setupTitle")}</h2>
             <p className="mt-1 text-sm leading-6 text-on-surface-soft">{t("home.setupDesc")}</p>
           </div>
         </div>
@@ -327,7 +327,7 @@ export function ProjectSetupPanel({
               {isPending ? t("home.creating") : t("home.createAndEnter")}
             </button>
           </form>
-          <p className="mt-3 text-xs leading-5 text-on-surface-soft">{t("home.setupHint")}</p>
+          <p className="mt-3 text-caption leading-5 text-on-surface-soft">{t("home.setupHint")}</p>
           {createError ? (
             <p className="mt-3 rounded-2xl border border-error/30 bg-error/10 px-4 py-3 text-sm text-error">
               {createError.message}
@@ -408,7 +408,7 @@ export function ProjectSetupPanel({
                   onCloneNameChange(event.target.value);
                 }}
               />
-              <span className="mt-1 block text-xs font-normal leading-5 text-on-surface-soft">
+              <span className="mt-1 block text-caption font-normal leading-5 text-on-surface-soft">
                 {t("home.cloneNameHint")}
               </span>
             </label>
@@ -424,7 +424,7 @@ export function ProjectSetupPanel({
                 : t("home.cloneAction")}
             </button>
           </form>
-          <p className="mt-3 text-xs leading-5 text-on-surface-soft">{t("home.cloneHint")}</p>
+          <p className="mt-3 text-caption leading-5 text-on-surface-soft">{t("home.cloneHint")}</p>
           {cloneError ? (
             <p className="mt-3 rounded-2xl border border-error/30 bg-error/10 px-4 py-3 text-sm text-error">
               {cloneError.message}

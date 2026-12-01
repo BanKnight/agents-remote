@@ -114,7 +114,7 @@ function makeToolRenderer(config: {
         {Object.keys(args).length > 0 ? (
           <div className="space-y-1.5">
             {Object.entries(args).map(([key, value]) => (
-              <div key={key} className="flex gap-2 text-xs">
+              <div key={key} className="flex gap-2 text-caption">
                 <span className="shrink-0 font-medium text-on-surface-muted">{key}:</span>
                 <span className="text-on-surface-soft break-all">{formatArg(value)}</span>
               </div>
@@ -223,19 +223,19 @@ function makeToolRenderer(config: {
         {needsPermission ? (
           <div className="flex items-center gap-2 rounded-md bg-assistant/10 border border-assistant/25 px-3 py-2 mt-1">
             <span className="h-2 w-2 shrink-0 rounded-full bg-assistant animate-pulse" />
-            <span className="text-xs font-medium text-assistant flex-1">
+            <span className="text-caption font-medium text-assistant flex-1">
               {t("claude.permission.awaiting")}
             </span>
             <button
               type="button"
-              className="cursor-pointer rounded-md bg-assistant/10 px-3 py-1 text-xs font-semibold text-assistant hover:bg-assistant/15 active:bg-assistant/20 transition"
+              className="cursor-pointer rounded-md bg-assistant/10 px-3 py-1 text-caption font-semibold text-assistant hover:bg-assistant/15 active:bg-assistant/20 transition"
               onClick={() => bridge?.respondToControlRequest(controlRequestId, args)}
             >
               {t("claude.permission.allow")}
             </button>
             <button
               type="button"
-              className="cursor-pointer rounded-md bg-surface-raised/50 px-3 py-1 text-xs font-medium text-on-surface-muted hover:bg-surface-raised/50 hover:text-on-surface-soft transition"
+              className="cursor-pointer rounded-md bg-surface-raised/50 px-3 py-1 text-caption font-medium text-on-surface-muted hover:bg-surface-raised/50 hover:text-on-surface-soft transition"
               onClick={() => bridge?.cancelControlRequest(controlRequestId)}
             >
               {t("claude.permission.deny")}
@@ -341,7 +341,7 @@ function agentFooter(
   return (
     <div className="space-y-2">
       {prompt ? (
-        <details className="text-xs text-on-surface-muted">
+        <details className="text-caption text-on-surface-muted">
           <summary className="cursor-pointer">{t("claude.subagent.prompt")}</summary>
           <pre className="mt-1 text-micro text-on-surface-soft whitespace-pre-wrap break-all leading-relaxed">
             {prompt}
@@ -423,7 +423,9 @@ function TaskBody({ args }: { args: Record<string, unknown> }) {
         ? args.prompt
         : "";
   if (!desc) return null;
-  return <div className="text-xs text-on-surface-soft leading-relaxed break-words">{desc}</div>;
+  return (
+    <div className="text-caption text-on-surface-soft leading-relaxed break-words">{desc}</div>
+  );
 }
 
 // Subagent Task tool — spawns a child agent. The subagent type is the
@@ -720,7 +722,7 @@ const makeMcpAppCardToolUI = (config: {
     const projectName = bridge?.projectName ?? "";
     return (
       <div className="my-1">
-        <div className="flex items-center gap-1.5 text-xs min-w-0">
+        <div className="flex items-center gap-1.5 text-caption min-w-0">
           <ToolHead
             icon={icon}
             badge={t(badgeKey)}
@@ -752,7 +754,7 @@ const makeMcpAppCardToolUI = (config: {
             onSendPrompt={(text) => bridge?.sendMessage(text)}
           />
         ) : (
-          <div className="px-1 py-2 text-xs text-on-surface-muted">
+          <div className="px-1 py-2 text-caption text-on-surface-muted">
             {t("claude.mcpApp.unavailable")}
           </div>
         )}
@@ -776,11 +778,11 @@ const makeMcpAppCardToolUI = (config: {
               <DialogTitle className="sr-only">{t(badgeKey)}</DialogTitle>
               <div className="flex items-center gap-2 rounded-t-lg border-b border-neutral-line/60 bg-surface-raised/60 px-3 py-2 sm:px-5">
                 <ToolIcon name={icon} className="h-4 w-4 shrink-0" />
-                <span className="min-w-0 truncate text-xs font-medium text-on-surface-soft">
+                <span className="min-w-0 truncate text-caption font-medium text-on-surface-soft">
                   {t(badgeKey)}
                 </span>
                 {detailText ? (
-                  <span className="min-w-0 truncate text-xs text-on-surface-muted">
+                  <span className="min-w-0 truncate text-caption text-on-surface-muted">
                     {detailText}
                   </span>
                 ) : null}

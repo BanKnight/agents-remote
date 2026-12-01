@@ -66,7 +66,7 @@ export function CompactBlock({ custom }: { custom?: Record<string, unknown> }) {
   }
 
   const header = (
-    <div className="flex items-center gap-1.5 text-xs min-w-0">
+    <div className="flex items-center gap-1.5 text-caption min-w-0">
       <ToolHead
         icon="compact"
         status="completed"
@@ -84,7 +84,7 @@ export function CompactBlock({ custom }: { custom?: Record<string, unknown> }) {
       {summaryText ? (
         <div>
           <div className="mb-1 text-micro text-success/50">{t("claude.compact.summaryLabel")}</div>
-          <pre className="max-h-48 overflow-x-auto whitespace-pre-wrap break-all text-xs text-on-surface-soft">
+          <pre className="max-h-48 overflow-x-auto whitespace-pre-wrap break-all text-caption text-on-surface-soft">
             {summaryText}
           </pre>
         </div>
