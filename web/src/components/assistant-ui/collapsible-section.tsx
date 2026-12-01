@@ -34,7 +34,7 @@ export function CollapsibleSection({
         className="flex w-full items-center gap-1.5 text-left hover:opacity-80 transition cursor-pointer"
         onClick={() => setExpanded((v) => !v)}
       >
-        <span className="text-[0.6rem] shrink-0 opacity-70">{expanded ? "▾" : "▸"}</span>
+        <span className="text-micro shrink-0 opacity-70">{expanded ? "▾" : "▸"}</span>
         {typeof header === "function" ? header(expanded) : header}
       </button>
       {expanded && children ? (

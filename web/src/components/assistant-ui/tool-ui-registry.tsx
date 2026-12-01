@@ -121,7 +121,7 @@ function makeToolRenderer(config: {
             ))}
           </div>
         ) : (
-          <pre className="text-[0.6rem] text-on-surface-muted whitespace-pre-wrap break-all leading-relaxed">
+          <pre className="text-micro text-on-surface-muted whitespace-pre-wrap break-all leading-relaxed">
             {argsText}
           </pre>
         )}
@@ -151,12 +151,12 @@ function makeToolRenderer(config: {
               status={toolStatus}
               trailing={
                 isRunning && heartbeatElapsedSeconds !== undefined ? (
-                  <span className="flex shrink-0 items-center gap-1 tabular-nums text-[0.6rem] text-on-surface-muted">
+                  <span className="flex shrink-0 items-center gap-1 tabular-nums text-micro text-on-surface-muted">
                     <ToolIcon name="history" className="h-3 w-3" />
                     {formatDuration(heartbeatElapsedSeconds * 1000)}
                   </span>
                 ) : !expanded && hasResult ? (
-                  <span className="truncate text-[0.6rem] text-on-surface-muted">
+                  <span className="truncate text-micro text-on-surface-muted">
                     {resultStr.length > 1024
                       ? `${(resultStr.length / 1024).toFixed(1)}k`
                       : `${resultStr.length} chars`}
@@ -180,17 +180,17 @@ function makeToolRenderer(config: {
               ) : null}
               {skillContent ? (
                 <div className={hasPrimary ? sectionDivider : ""}>
-                  <span className="text-[0.55rem] font-semibold uppercase tracking-wide text-permission/70">
+                  <span className="text-micro font-semibold uppercase tracking-wide text-permission/70">
                     Skill
                   </span>
-                  <pre className="mt-1 text-[0.6rem] whitespace-pre-wrap break-all leading-relaxed text-permission-soft/80">
+                  <pre className="mt-1 text-micro whitespace-pre-wrap break-all leading-relaxed text-permission-soft/80">
                     {skillContent}
                   </pre>
                 </div>
               ) : null}
               {permissionDenied ? (
                 <div className={hasPrimary || hasImages || skillContent ? sectionDivider : ""}>
-                  <span className="text-[0.6rem] leading-relaxed text-permission">
+                  <span className="text-micro leading-relaxed text-permission">
                     {t("claude.permissionDeniedHint")}
                     {permissionDenied.reason ? `：${permissionDenied.reason}` : ""}
                   </span>
@@ -198,7 +198,7 @@ function makeToolRenderer(config: {
               ) : null}
               {isInterrupted ? (
                 <div className={`${hasPrimary || hasImages || skillContent ? sectionDivider : ""}`}>
-                  <span className="text-[0.6rem] text-assistant">
+                  <span className="text-micro text-assistant">
                     {t("claude.toolInterruptedHint")}
                   </span>
                 </div>
@@ -211,7 +211,7 @@ function makeToolRenderer(config: {
                   className={`max-h-48 overflow-y-auto ${hasPrimary || hasImages || skillContent ? sectionDivider : ""}`}
                 >
                   <pre
-                    className={`whitespace-pre-wrap break-all text-[0.6rem] leading-relaxed ${isError ? "text-error" : "text-on-surface-soft"}`}
+                    className={`whitespace-pre-wrap break-all text-micro leading-relaxed ${isError ? "text-error" : "text-on-surface-soft"}`}
                   >
                     {resultStr}
                   </pre>
@@ -289,7 +289,7 @@ export function lineDiff(oldStr: string, newStr: string): DiffLine[] {
 function EditDiffView({ oldStr, newStr }: { oldStr: string; newStr: string }) {
   const lines = lineDiff(oldStr, newStr);
   return (
-    <div className="rounded border border-neutral-line/60 bg-surface-inset/60 overflow-x-auto font-mono text-[0.6rem] leading-relaxed">
+    <div className="rounded border border-neutral-line/60 bg-surface-inset/60 overflow-x-auto font-mono text-micro leading-relaxed">
       {lines.map((line, idx) => {
         const cls =
           line.type === "add"
@@ -343,17 +343,17 @@ function agentFooter(
       {prompt ? (
         <details className="text-xs text-on-surface-muted">
           <summary className="cursor-pointer">{t("claude.subagent.prompt")}</summary>
-          <pre className="mt-1 text-[0.6rem] text-on-surface-soft whitespace-pre-wrap break-all leading-relaxed">
+          <pre className="mt-1 text-micro text-on-surface-soft whitespace-pre-wrap break-all leading-relaxed">
             {prompt}
           </pre>
         </details>
       ) : null}
       <div className="rounded bg-surface/50 p-2">
-        <div className="mb-1 text-[0.55rem] font-semibold uppercase tracking-wide text-user/70">
+        <div className="mb-1 text-micro font-semibold uppercase tracking-wide text-user/70">
           {t("claude.subagent.output")}
         </div>
         <pre
-          className={`whitespace-pre-wrap break-all text-[0.65rem] leading-relaxed ${isError ? "text-error" : "text-on-surface-soft"}`}
+          className={`whitespace-pre-wrap break-all text-micro leading-relaxed ${isError ? "text-error" : "text-on-surface-soft"}`}
         >
           {result}
         </pre>

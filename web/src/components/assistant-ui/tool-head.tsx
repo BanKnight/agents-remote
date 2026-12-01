@@ -183,7 +183,7 @@ export function ToolHead({
       )}
       {badge ? (
         <span
-          className={`shrink-0 rounded px-1.5 py-0.5 text-[0.55rem] font-semibold tracking-wide ${badgeClassName}`}
+          className={`shrink-0 rounded px-1.5 py-0.5 text-micro font-semibold tracking-wide ${badgeClassName}`}
         >
           {badge}
         </span>

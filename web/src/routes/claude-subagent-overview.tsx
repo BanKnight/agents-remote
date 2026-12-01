@@ -129,7 +129,7 @@ export function SubagentOverviewBar({ onJump }: { onJump: (index: number) => voi
         <button
           type="button"
           onClick={() => onJump(agent.index)}
-          className="inline-flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-full px-2 py-0.5 text-[0.65rem] transition hover:brightness-105"
+          className="inline-flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-full px-2 py-0.5 text-micro transition hover:brightness-105"
         >
           <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-current" />
           <span className="shrink-0 font-semibold">{agent.subagentType}</span>

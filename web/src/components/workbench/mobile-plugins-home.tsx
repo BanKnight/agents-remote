@@ -428,7 +428,7 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
                     ),
                   )}
                   {mcpList.length === 0 ? (
-                    <p className="px-4 py-2 text-[11.5px] text-ink-2">{t("plugins.emptyMcp")}</p>
+                    <p className="px-4 py-2 text-chip text-ink-2">{t("plugins.emptyMcp")}</p>
                   ) : null}
                   {!projectName && mcpMarketHits.length > 0
                     ? mcpMarketHits.map((e) => (
@@ -586,7 +586,7 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
                     </div>
                   ))}
                   {skillList.length === 0 ? (
-                    <p className="px-4 py-2 text-[11.5px] text-ink-2">{t("plugins.emptySkills")}</p>
+                    <p className="px-4 py-2 text-chip text-ink-2">{t("plugins.emptySkills")}</p>
                   ) : null}
                   {!projectName && skillMarketHits.length > 0
                     ? skillMarketHits.map((e) => (

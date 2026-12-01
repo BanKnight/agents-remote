@@ -78,7 +78,7 @@ type IconMarkerProps = {
 };
 
 const markerSizeClasses: Record<NonNullable<IconMarkerProps["size"]>, string> = {
-  sm: "h-7 w-7 rounded-sm text-[0.65rem]",
+  sm: "h-7 w-7 rounded-sm text-micro",
   md: "h-10 w-10 rounded-lg text-xs",
   // card 头像式：36px，rounded-md 在 @theme inline 覆写下 = 10px = DESIGN md 档（与 md marker 的 rounded-lg 14px 区分）
   lg: "h-9 w-9 rounded-md text-xs",
@@ -120,7 +120,7 @@ export function NavItemContent({
       : "flex items-center gap-2.5 px-2 py-1.5 text-left";
   // vertical（底部 tab 通栏）label 校准原型 .lb：11px / on 态 600；horizontal 保持既有档。
   const labelClass =
-    orientation === "vertical" ? "text-[11px] font-semibold" : "text-xs font-bold sm:text-sm";
+    orientation === "vertical" ? "text-micro font-semibold" : "text-xs font-bold sm:text-sm";
   const stateClass =
     orientation === "vertical"
       ? active
@@ -168,7 +168,7 @@ type ShellSectionLabelProps = {
 export function ShellSectionLabel({ children, className }: ShellSectionLabelProps) {
   return (
     <p
-      className={`text-[0.6rem] font-bold uppercase tracking-[0.12em] text-on-surface-muted ${className ?? ""}`}
+      className={`text-micro font-bold uppercase tracking-[0.12em] text-on-surface-muted ${className ?? ""}`}
     >
       {children}
     </p>
@@ -264,7 +264,7 @@ export function InstanceRowTrail({
   dotClassName,
   time,
   className,
-  timeClassName = "text-[11px] text-ink-2",
+  timeClassName = "text-micro text-ink-2",
 }: {
   /** 置顶行：紫色 pin 图标（取代紫底「置顶」文字徽章）。 */
   pinned?: boolean;

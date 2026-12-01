@@ -73,7 +73,7 @@ export function CompactBlock({ custom }: { custom?: Record<string, unknown> }) {
         badge={t("claude.compact.title")}
         badgeClassName="bg-success/15 text-success"
         detail={detailParts.join(" · ")}
-        detailClassName="font-mono text-[0.65rem] font-normal text-on-surface-muted"
+        detailClassName="font-mono text-micro font-normal text-on-surface-muted"
       />
     </div>
   );
@@ -83,9 +83,7 @@ export function CompactBlock({ custom }: { custom?: Record<string, unknown> }) {
     <div className="space-y-2">
       {summaryText ? (
         <div>
-          <div className="mb-1 text-[0.6rem] text-success/50">
-            {t("claude.compact.summaryLabel")}
-          </div>
+          <div className="mb-1 text-micro text-success/50">{t("claude.compact.summaryLabel")}</div>
           <pre className="max-h-48 overflow-x-auto whitespace-pre-wrap break-all text-xs text-on-surface-soft">
             {summaryText}
           </pre>

@@ -231,7 +231,7 @@ export function GlobalFilesOverview({
               value={filter}
             />
             {pageMode ? (
-              <span aria-hidden="true" className="flex-none text-[11px] text-ink-3">
+              <span aria-hidden="true" className="flex-none text-micro text-ink-3">
                 ⌘F
               </span>
             ) : null}

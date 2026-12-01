@@ -339,7 +339,7 @@ function CheckpointRollbackBody({
                   {/* 逐文件层级：路径 + 状态角标（DiffContent 只渲染行，不带文件头）。 */}
                   <div className="flex items-center gap-2 px-3 py-1.5">
                     <GitStatusBadge status={file.status} />
-                    <span className="min-w-0 truncate font-mono text-[0.68rem] text-on-surface-soft">
+                    <span className="min-w-0 truncate font-mono text-micro text-on-surface-soft">
                       {file.path}
                     </span>
                   </div>

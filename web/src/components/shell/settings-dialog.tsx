@@ -2181,7 +2181,7 @@ function PresetDialog({
             </p>
           )}
           {modelsQuery.data?.ok && modelsQuery.data.models.length > 0 && (
-            <p className="truncate font-mono text-[11px] text-ink-2">
+            <p className="truncate font-mono text-micro text-ink-2">
               {modelsQuery.data.models.slice(0, 5).join(" · ")}
             </p>
           )}

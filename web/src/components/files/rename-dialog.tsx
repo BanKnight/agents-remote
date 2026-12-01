@@ -73,7 +73,7 @@ export function RenameDialog({
               value={value}
             />
           </div>
-          <div className="mt-1 min-h-4 text-left text-[11px]">
+          <div className="mt-1 min-h-4 text-left text-micro">
             {conflict ? (
               <span className="text-error">{t("files.nameExists")}</span>
             ) : canSubmit ? (

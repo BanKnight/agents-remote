@@ -118,13 +118,13 @@ export function MobileSkillDetail({ name, projectName }: { name: string; project
             「检查更新」重试，或重新进入详情（ref 守卫随挂载重置）。 */}
         {!projectName && !hasUpdate && !update.isPending && !update.isSuccess && !update.error ? (
           updates.isFetching ? (
-            <p className="px-4 pb-1 text-[11.5px] text-ink-2">{t("skills.checking")}</p>
+            <p className="px-4 pb-1 text-chip text-ink-2">{t("skills.checking")}</p>
           ) : updates.error ? (
             <p className="mx-4 mb-1 break-all rounded-lg bg-error/10 px-3 py-2 text-xs text-error">
               {updates.error.message}
             </p>
           ) : updates.data ? (
-            <p className="px-4 pb-1 text-[11.5px] text-ink-2">{t("skills.upToDate")}</p>
+            <p className="px-4 pb-1 text-chip text-ink-2">{t("skills.upToDate")}</p>
           ) : null
         ) : null}
         {/* 操作行（更新主钮 + 卸载描边钮并排；m-0/flex-1 utility 覆盖 components 层的
@@ -338,7 +338,7 @@ export function MobileMcpDetail({ name }: { name: string }) {
               : null}
           </div>
         ) : (
-          <p className="px-4 py-2 text-[11.5px] text-ink-2">{t("mcp.empty")}</p>
+          <p className="px-4 py-2 text-chip text-ink-2">{t("mcp.empty")}</p>
         )}
 
         <div className="dsect">

@@ -46,7 +46,7 @@ export function RenderModeToggle({
       {(["render", "source"] as const).map((m) => (
         <button
           key={m}
-          className={`relative flex h-full cursor-pointer items-center rounded-md px-2.5 text-[11.5px] leading-none transition ${
+          className={`relative flex h-full cursor-pointer items-center rounded-md px-2.5 text-chip leading-none transition ${
             mode === m
               ? "bg-segmented-thumb font-semibold text-on-surface"
               : "text-on-surface-muted hover:text-on-surface"

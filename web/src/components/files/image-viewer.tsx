@@ -240,7 +240,7 @@ export function ImageViewer({ src, alt, downloadName, showDownload = true }: Ima
         >
           <ShellIcon className="size-4" name="minus" />
         </ViewerButton>
-        <span className="min-w-[3rem] text-center text-[0.7rem] font-semibold tabular-nums text-on-surface-muted">
+        <span className="min-w-[3rem] text-center text-micro font-semibold tabular-nums text-on-surface-muted">
           {Math.round(transform.scale * 100)}%
         </span>
         <ViewerButton aria-label={t("files.imageZoomIn")} onClick={() => stepZoom(STEP_FACTOR)}>

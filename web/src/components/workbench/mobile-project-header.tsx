@@ -443,7 +443,7 @@ function InstanceSwitchMenu({
         className="w-[250px] p-0"
         onCloseAutoFocus={(e) => e.preventDefault()}
       >
-        <div className="px-3.5 pb-1.5 pt-2.5 text-[10.5px] font-bold tracking-[0.5px] text-ink-2">
+        <div className="px-3.5 pb-1.5 pt-2.5 text-micro font-bold tracking-[0.5px] text-ink-2">
           {t("workbench.switchInstance")}
         </div>
         <div ref={setListNode} className="max-h-[200px] overflow-y-auto">
@@ -472,7 +472,7 @@ function InstanceSwitchMenu({
                   <div key={group.name}>
                     <DropdownMenuItem
                       aria-expanded={settledExpanded}
-                      className={`min-h-0 rounded-none px-3.5 pt-2 pb-[3px] text-[10px] font-bold tracking-[0.5px] text-ink-3 hover:text-ink-2 focus:bg-transparent focus:text-ink-2${groupIndex > 0 ? " border-t border-sep" : ""}`}
+                      className={`min-h-0 rounded-none px-3.5 pt-2 pb-[3px] text-micro font-bold tracking-[0.5px] text-ink-3 hover:text-ink-2 focus:bg-transparent focus:text-ink-2${groupIndex > 0 ? " border-t border-sep" : ""}`}
                       onSelect={(event) => {
                         // 默认 onSelect 会关菜单；组头只切换展开态。
                         event.preventDefault();
@@ -488,7 +488,7 @@ function InstanceSwitchMenu({
               return (
                 <div key={group.name}>
                   <div
-                    className={`px-3.5 pt-2 pb-[3px] text-[10px] font-bold tracking-[0.5px] text-ink-3${groupIndex > 0 ? " border-t border-sep" : ""}`}
+                    className={`px-3.5 pt-2 pb-[3px] text-micro font-bold tracking-[0.5px] text-ink-3${groupIndex > 0 ? " border-t border-sep" : ""}`}
                   >
                     {group.name}
                   </div>

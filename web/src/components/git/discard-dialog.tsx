@@ -79,7 +79,7 @@ export function DiscardDialog({
                 {t("git.noChanges")}
               </div>
             ) : (
-              <div className="mt-1.5 text-[11px] text-error" role="alert">
+              <div className="mt-1.5 text-micro text-error" role="alert">
                 {discardMutation.error.message}
               </div>
             )

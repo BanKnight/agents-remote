@@ -211,14 +211,14 @@ function SkillMarketTab() {
 
       <div className="min-h-0 flex-1 overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]">
         {showHint ? (
-          <p className="px-4 py-2 text-[11.5px] text-ink-2">{t("plugins.emptyMarket")}</p>
+          <p className="px-4 py-2 text-chip text-ink-2">{t("plugins.emptyMarket")}</p>
         ) : search.isPending ? (
           <MarketCardSkeleton />
         ) : search.error ? (
           // 搜索错误行（review 消化）：原缺 error 分支落「暂无技能」伪空态（MCP tab 同款先例）。
-          <p className="px-4 py-2 text-[11.5px] text-error">{search.error.message}</p>
+          <p className="px-4 py-2 text-chip text-error">{search.error.message}</p>
         ) : skills.length === 0 ? (
-          <p className="px-4 py-2 text-[11.5px] text-ink-2">{t("skills.empty")}</p>
+          <p className="px-4 py-2 text-chip text-ink-2">{t("skills.empty")}</p>
         ) : (
           skills.map((e) => {
             const isInstalled = installedNames.has(e.name);
@@ -333,13 +333,13 @@ function McpMarketTab() {
 
       <div className="min-h-0 flex-1 overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]">
         {showHint ? (
-          <p className="px-4 py-2 text-[11.5px] text-ink-2">{t("plugins.emptyMarket")}</p>
+          <p className="px-4 py-2 text-chip text-ink-2">{t("plugins.emptyMarket")}</p>
         ) : search.isPending ? (
           <MarketCardSkeleton />
         ) : search.error ? (
-          <p className="px-4 py-2 text-[11.5px] text-error">{search.error.message}</p>
+          <p className="px-4 py-2 text-chip text-error">{search.error.message}</p>
         ) : servers.length === 0 ? (
-          <p className="px-4 py-2 text-[11.5px] text-ink-2">{t("skills.empty")}</p>
+          <p className="px-4 py-2 text-chip text-ink-2">{t("skills.empty")}</p>
         ) : (
           servers.map((e) => {
             const isInstalled = installedNames.has(e.name);
@@ -445,7 +445,7 @@ export function McpInstallAuditSheet({
         <div className="flex items-center gap-2 pt-2">
           <span className="truncate font-mono text-[15px] font-bold text-ink-1">{entry.name}</span>
           {entry.version ? (
-            <span className="shrink-0 rounded-full bg-elevated2 px-2.5 py-0.5 text-[10.5px] font-semibold text-ink-2">
+            <span className="shrink-0 rounded-full bg-elevated2 px-2.5 py-0.5 text-micro font-semibold text-ink-2">
               v{entry.version}
             </span>
           ) : null}
@@ -646,7 +646,7 @@ export function MobileMarketSources() {
               {source.label || source.repo || source.path || source.id}
               <span className="tag builtin">{t("plugins.customSourceTag")}</span>
               <button
-                className="ml-auto cursor-pointer text-[11px] font-semibold text-error"
+                className="ml-auto cursor-pointer text-micro font-semibold text-error"
                 disabled={removeSource.isPending}
                 onClick={() => removeSource.mutate(source.id)}
                 type="button"
@@ -778,11 +778,11 @@ export function InstallAuditSheet({
       <div className="pb-2">
         <div className="flex items-center gap-2 pt-2">
           <span className="truncate font-mono text-[15px] font-bold text-ink-1">{entry.name}</span>
-          <span className="shrink-0 rounded-full bg-elevated2 px-2.5 py-0.5 text-[10.5px] font-semibold text-ink-2">
+          <span className="shrink-0 rounded-full bg-elevated2 px-2.5 py-0.5 text-micro font-semibold text-ink-2">
             {entry.source}
           </span>
         </div>
-        <div className="mt-1.5 text-[11px] text-ink-2">
+        <div className="mt-1.5 text-micro text-ink-2">
           {t("skills.installs", { n: entry.installs })}
         </div>
         <div className="skrow">

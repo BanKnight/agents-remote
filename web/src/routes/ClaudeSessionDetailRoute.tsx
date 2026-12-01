@@ -291,7 +291,7 @@ function TaskPanel({
             <span className="text-on-surface-muted">#{task.id}</span> {title}
           </span>
           {(task.text || meta.length > 0) && (
-            <span className="block truncate text-[0.65rem] text-on-surface-muted">
+            <span className="block truncate text-micro text-on-surface-muted">
               {task.text}
               {task.text && meta.length > 0 ? " · " : ""}
               {meta.join(" · ")}
@@ -324,7 +324,7 @@ function TaskPanel({
           />
         </svg>
         <span className="text-xs font-medium text-on-surface-muted">{t("claude.tasks")}</span>
-        <span className="text-[0.65rem] text-on-surface-muted">
+        <span className="text-micro text-on-surface-muted">
           {collapsed ? `${doneCount}/${sorted.length}` : sorted.length}
         </span>
         {collapsed && firstInProgress && (
@@ -673,7 +673,7 @@ export function ClaudeChat({ projectName, sessionId }: { projectName: string; se
                             </ComposerPrimitive.TriggerPopoverRoot>
                             {aiTitle ? (
                               <div className="mt-1 flex justify-end px-1">
-                                <span className="select-none max-w-[80%] truncate rounded-md bg-assistant-deep/40 px-2 py-0.5 text-[0.6rem] text-assistant whitespace-nowrap">
+                                <span className="select-none max-w-[80%] truncate rounded-md bg-assistant-deep/40 px-2 py-0.5 text-micro text-assistant whitespace-nowrap">
                                   {agentName ? (
                                     <span className="mr-1.5 font-semibold text-assistant/60">
                                       {agentName}
@@ -1155,7 +1155,7 @@ function SyntheticBodyRow({ body }: { body: string }) {
         className="flex w-full items-center gap-1.5 px-1 py-0.5 text-left hover:bg-neutral-line/5 rounded transition cursor-pointer min-w-0"
         onClick={() => setExpanded(!expanded)}
       >
-        <span className="text-on-surface-muted text-[0.55rem] shrink-0 leading-none">
+        <span className="text-on-surface-muted text-micro shrink-0 leading-none">
           {expanded ? "▾" : "▸"}
         </span>
         <svg
@@ -1172,14 +1172,14 @@ function SyntheticBodyRow({ body }: { body: string }) {
             strokeLinecap="round"
           />
         </svg>
-        <span className="text-[0.65rem] text-on-surface-muted/80 truncate min-w-0">{preview}</span>
-        <span className="text-[0.6rem] text-on-surface-muted/50 ml-auto shrink-0 whitespace-nowrap">
+        <span className="text-micro text-on-surface-muted/80 truncate min-w-0">{preview}</span>
+        <span className="text-micro text-on-surface-muted/50 ml-auto shrink-0 whitespace-nowrap">
           {!expanded ? " ▸" : null}
         </span>
       </button>
       {expanded && (
         <div className="ml-7 pl-2 border-l-2 border-neutral-line/30">
-          <pre className="text-[0.6rem] whitespace-pre-wrap break-all leading-relaxed text-on-surface-soft/50 max-h-60 overflow-y-auto">
+          <pre className="text-micro whitespace-pre-wrap break-all leading-relaxed text-on-surface-soft/50 max-h-60 overflow-y-auto">
             {body}
           </pre>
         </div>
@@ -1242,7 +1242,7 @@ function ApiErrorRow({ attachment }: { attachment: ApiErrorAttachment }) {
       </button>
       {expanded && (
         <div className="mt-2 pl-2 border-l-2 border-error/20">
-          <pre className="text-[0.6rem] whitespace-pre-wrap break-all leading-relaxed text-error/50">
+          <pre className="text-micro whitespace-pre-wrap break-all leading-relaxed text-error/50">
             {detail}
           </pre>
         </div>
@@ -1382,7 +1382,7 @@ function RawDebugPopover({
         style={style}
         className="max-h-[min(80vh,48rem)] overflow-y-auto overflow-x-hidden rounded-lg border border-neutral-line/50 bg-surface-inset p-3 shadow-xl"
       >
-        <pre className="text-[0.6rem] leading-relaxed text-on-surface-soft whitespace-pre-wrap break-all">
+        <pre className="text-micro leading-relaxed text-on-surface-soft whitespace-pre-wrap break-all">
           {text}
         </pre>
       </div>
@@ -1468,7 +1468,7 @@ function SystemChatBubble() {
         {progress ? (
           <div className="px-3 pb-2 flex items-center gap-2 text-xs border-t border-neutral-line/50 pt-2 mx-3">
             {progress.subagentType ? (
-              <span className="shrink-0 rounded bg-assistant-deep/30 px-1.5 py-0.5 text-[0.65rem] font-medium text-assistant">
+              <span className="shrink-0 rounded bg-assistant-deep/30 px-1.5 py-0.5 text-micro font-medium text-assistant">
                 {progress.subagentType}
               </span>
             ) : null}
@@ -1488,7 +1488,7 @@ function SystemChatBubble() {
               className={`inline-block h-3 w-3 shrink-0 rounded-full ${backgroundTask.active ? "animate-spin border-2 border-assistant/40 border-t-assistant" : "border border-neutral-line"}`}
             />
             <span
-              className={`shrink-0 rounded px-1.5 py-0.5 text-[0.65rem] font-medium ${backgroundTask.active ? "bg-assistant-deep/30 text-assistant" : "bg-on-surface/5 text-on-surface-muted"}`}
+              className={`shrink-0 rounded px-1.5 py-0.5 text-micro font-medium ${backgroundTask.active ? "bg-assistant-deep/30 text-assistant" : "bg-on-surface/5 text-on-surface-muted"}`}
             >
               {backgroundTask.active ? t("claude.backgroundRunning") : t("claude.backgroundTask")}
             </span>
@@ -1710,7 +1710,7 @@ function FileHistorySnapshotView({ snapshot }: { snapshot: ClaudeFileHistorySnap
           detail={t("claude.fileSnapshot.files", { count: entries.length })}
           trailing={
             <span
-              className={`rounded px-1.5 py-0.5 text-[0.55rem] font-semibold ${
+              className={`rounded px-1.5 py-0.5 text-micro font-semibold ${
                 isUpdate
                   ? "bg-assistant-deep/30 text-assistant"
                   : "bg-assistant-deep/30 text-assistant/60"
@@ -1727,12 +1727,12 @@ function FileHistorySnapshotView({ snapshot }: { snapshot: ClaudeFileHistorySnap
           {entries.map(([path, info]) => {
             const version = typeof info?.version === "number" ? info.version : null;
             return (
-              <div key={path} className="flex items-center gap-2 text-[0.65rem]">
+              <div key={path} className="flex items-center gap-2 text-micro">
                 <span className="truncate text-assistant/70 break-all" title={path}>
                   {path}
                 </span>
                 {version !== null ? (
-                  <span className="ml-auto shrink-0 rounded bg-assistant-deep/30 px-1 py-0.5 text-[0.55rem] font-semibold text-assistant">
+                  <span className="ml-auto shrink-0 rounded bg-assistant-deep/30 px-1 py-0.5 text-micro font-semibold text-assistant">
                     v{version}
                   </span>
                 ) : null}
@@ -1741,11 +1741,9 @@ function FileHistorySnapshotView({ snapshot }: { snapshot: ClaudeFileHistorySnap
           })}
         </div>
       ) : (
-        <p className="text-[0.65rem] text-assistant/40">
-          {t("claude.fileSnapshot.noTrackedFiles")}
-        </p>
+        <p className="text-micro text-assistant/40">{t("claude.fileSnapshot.noTrackedFiles")}</p>
       )}
-      {timeStr ? <p className="mt-1 text-[0.55rem] text-assistant/40">{timeStr}</p> : null}
+      {timeStr ? <p className="mt-1 text-micro text-assistant/40">{timeStr}</p> : null}
     </CollapsibleSection>
   );
 }
@@ -1851,7 +1849,7 @@ function AgentTailBar({
     <div className="rounded-b-lg border-t border-neutral-line/50 bg-surface-raised/40">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 pt-2 pb-1.5 sm:px-5">
         {hasStats ? (
-          <div className="flex flex-wrap gap-3 text-[0.65rem] text-on-surface-muted">
+          <div className="flex flex-wrap gap-3 text-micro text-on-surface-muted">
             {tools != null ? <span>{tools} tools</span> : null}
             {tokens != null ? <span>{formatTokenCount(tokens)} tokens</span> : null}
             {durationMs != null ? <span>{Math.round(durationMs / 1000)}s</span> : null}
@@ -1859,7 +1857,7 @@ function AgentTailBar({
         ) : null}
         <div className="ml-auto flex items-center gap-1">
           {showTail && (tailResultImages?.length ?? 0) > 0 ? (
-            <span className="text-[0.65rem] text-on-surface-muted">
+            <span className="text-micro text-on-surface-muted">
               {tailResultImages!.length} image{tailResultImages!.length > 1 ? "s" : ""}
             </span>
           ) : null}
@@ -1867,7 +1865,7 @@ function AgentTailBar({
             <button
               type="button"
               onClick={() => setResultOpen(!resultOpen)}
-              className="cursor-pointer text-[0.65rem] text-on-surface-muted hover:text-on-surface-soft"
+              className="cursor-pointer text-micro text-on-surface-muted hover:text-on-surface-soft"
             >
               {resultOpen ? "▾" : "▸"} {tailIsError ? "Error details" : "Final result"}
             </button>
@@ -1994,15 +1992,13 @@ function AgentContainer({ headIndex }: { headIndex: number }) {
           trailing={
             <>
               {bodyIndices.length > 0 && !bodyExpanded ? (
-                <span className="text-[0.6rem] text-on-surface-muted">
-                  {bodyIndices.length} msgs
-                </span>
+                <span className="text-micro text-on-surface-muted">{bodyIndices.length} msgs</span>
               ) : null}
               <RawDebugTooltip custom={custom} className="-mr-1" />
             </>
           }
         />
-        <span aria-hidden="true" className="ml-1 shrink-0 text-[0.6rem] text-on-surface-muted">
+        <span aria-hidden="true" className="ml-1 shrink-0 text-micro text-on-surface-muted">
           {bodyExpanded ? "▾" : "▸"}
         </span>
       </div>
@@ -2114,7 +2110,7 @@ function ApprovalTray({
             </span>
           </button>
           <button
-            className="-mx-1 -my-1 shrink-0 cursor-pointer px-1 py-1 text-[11.5px] font-semibold text-warning-text disabled:cursor-default disabled:opacity-50"
+            className="-mx-1 -my-1 shrink-0 cursor-pointer px-1 py-1 text-chip font-semibold text-warning-text disabled:cursor-default disabled:opacity-50"
             disabled={allowAllSent}
             onClick={allowAll}
             type="button"
@@ -2163,12 +2159,12 @@ function ApprovalTray({
                     name="warning-triangle"
                   />
                   {item.owner?.subagentType ? (
-                    <span className="shrink-0 rounded bg-ink-1/10 px-1.5 py-0.5 text-[0.55rem] font-semibold tracking-wide text-ink-2">
+                    <span className="shrink-0 rounded bg-ink-1/10 px-1.5 py-0.5 text-micro font-semibold tracking-wide text-ink-2">
                       {item.owner.subagentType}
                     </span>
                   ) : null}
                   {item.owner?.description ? (
-                    <span className="shrink-0 truncate text-[0.65rem] font-medium text-ink-2">
+                    <span className="shrink-0 truncate text-micro font-medium text-ink-2">
                       {item.owner.description}
                     </span>
                   ) : null}
@@ -2312,7 +2308,7 @@ function ExitPlanModeCard({ headIndex }: { headIndex: number }) {
                 className="w-full resize-none rounded-md border border-neutral-line/60 bg-surface-inset/50 px-2 py-1.5 text-xs text-on-surface-soft placeholder:text-on-surface-muted focus:border-assistant/60 focus:outline-none"
               />
               <div className="flex items-center justify-end gap-2">
-                <span className="text-[0.6rem] text-on-surface-muted">
+                <span className="text-micro text-on-surface-muted">
                   {t("claude.plan.enterToSend")}
                 </span>
                 <button
@@ -2336,7 +2332,7 @@ function ExitPlanModeCard({ headIndex }: { headIndex: number }) {
             <span className="text-xs text-error">{result ?? t("claude.plan.error")}</span>
           )}
           {outcome === "rejected" && result ? (
-            <div className="mt-1 text-[0.65rem] text-on-surface-muted">{result}</div>
+            <div className="mt-1 text-micro text-on-surface-muted">{result}</div>
           ) : null}
         </div>
       ) : complete && result ? (
@@ -2348,7 +2344,7 @@ function ExitPlanModeCard({ headIndex }: { headIndex: number }) {
           <button
             type="button"
             onClick={() => setResultOpen(!resultOpen)}
-            className="ml-2 cursor-pointer text-[0.65rem] text-on-surface-muted hover:text-on-surface-soft"
+            className="ml-2 cursor-pointer text-micro text-on-surface-muted hover:text-on-surface-soft"
           >
             {resultOpen ? "▾" : "▸"} {t("claude.plan.result")}
           </button>
@@ -2359,7 +2355,7 @@ function ExitPlanModeCard({ headIndex }: { headIndex: number }) {
           ) : null}
         </div>
       ) : (
-        <div className="px-3 py-1.5 text-[0.65rem] text-on-surface-muted sm:px-5">
+        <div className="px-3 py-1.5 text-micro text-on-surface-muted sm:px-5">
           {t("claude.plan.orphaned")}
         </div>
       )}
@@ -2657,7 +2653,7 @@ function AskUserQuestionCard({ headIndex }: { headIndex: number }) {
               </button>
             )}
           </div>
-          <p className="mt-1 text-[0.55rem] text-assistant/40 text-center">
+          <p className="mt-1 text-micro text-assistant/40 text-center">
             {t("claude.ask.waitingHint")}
           </p>
         </div>
@@ -2677,20 +2673,20 @@ function AskUserQuestionCard({ headIndex }: { headIndex: number }) {
           <button
             type="button"
             onClick={() => setResultOpen(!resultOpen)}
-            className="ml-2 cursor-pointer text-[0.65rem] text-on-surface-muted hover:text-on-surface-soft"
+            className="ml-2 cursor-pointer text-micro text-on-surface-muted hover:text-on-surface-soft"
           >
             {resultOpen ? "▾" : "▸"} {t("claude.ask.result")}
           </button>
           {resultOpen ? (
             <div className="mt-1 max-h-32 overflow-y-auto">
-              <pre className="text-[0.65rem] text-assistant/70 whitespace-pre-wrap break-all leading-relaxed">
+              <pre className="text-micro text-assistant/70 whitespace-pre-wrap break-all leading-relaxed">
                 {resultStr}
               </pre>
             </div>
           ) : null}
         </div>
       ) : (
-        <div className="px-3 py-1.5 text-[0.65rem] text-on-surface-muted sm:px-5">
+        <div className="px-3 py-1.5 text-micro text-on-surface-muted sm:px-5">
           {t("claude.ask.orphaned")}
         </div>
       )}
@@ -2743,14 +2739,14 @@ function AskUserQuestionCard({ headIndex }: { headIndex: number }) {
                   className="rounded-lg bg-surface-inset/40 border border-neutral-line/30 p-2.5"
                 >
                   {q.header ? (
-                    <p className="text-[0.6rem] font-semibold text-assistant/80 uppercase tracking-wide mb-0.5">
+                    <p className="text-micro font-semibold text-assistant/80 uppercase tracking-wide mb-0.5">
                       {q.header}
                     </p>
                   ) : null}
-                  <p className="text-[0.7rem] text-on-surface-soft leading-relaxed mb-2">
+                  <p className="text-micro text-on-surface-soft leading-relaxed mb-2">
                     {q.question}
                     {multi ? (
-                      <span className="text-[0.55rem] text-assistant/60 ml-1">
+                      <span className="text-micro text-assistant/60 ml-1">
                         {t("claude.ask.multiSelect")}
                       </span>
                     ) : null}
@@ -2763,7 +2759,7 @@ function AskUserQuestionCard({ headIndex }: { headIndex: number }) {
                           <Fragment key={j}>
                             <button
                               type="button"
-                              className={`flex items-center gap-2 text-[0.65rem] w-full text-left rounded-lg px-2 py-1.5 transition ${
+                              className={`flex items-center gap-2 text-micro w-full text-left rounded-lg px-2 py-1.5 transition ${
                                 isSelected
                                   ? "bg-assistant/10 text-assistant border border-assistant/40"
                                   : "hover:bg-surface-raised/50 text-on-surface-muted border border-transparent"
@@ -2772,7 +2768,7 @@ function AskUserQuestionCard({ headIndex }: { headIndex: number }) {
                               onClick={() => toggleOption(i, j, multi)}
                             >
                               <span
-                                className={`shrink-0 w-4 h-4 rounded-full border flex items-center justify-center text-[0.55rem] ${
+                                className={`shrink-0 w-4 h-4 rounded-full border flex items-center justify-center text-micro ${
                                   isSelected
                                     ? "border-assistant bg-assistant/15 text-assistant"
                                     : "border-neutral-line text-on-surface-muted"
@@ -2782,7 +2778,7 @@ function AskUserQuestionCard({ headIndex }: { headIndex: number }) {
                               </span>
                               <span className="flex-1">{opt.label}</span>
                               {opt.description ? (
-                                <span className="text-[0.55rem] text-on-surface-muted text-right max-w-[40%]">
+                                <span className="text-micro text-on-surface-muted text-right max-w-[40%]">
                                   {opt.description}
                                 </span>
                               ) : null}
@@ -2799,7 +2795,7 @@ function AskUserQuestionCard({ headIndex }: { headIndex: number }) {
                       <div className="my-1 border-t border-neutral-line/40" />
                       <button
                         type="button"
-                        className={`flex items-center gap-2 text-[0.65rem] w-full text-left rounded-lg px-2 py-1.5 transition ${
+                        className={`flex items-center gap-2 text-micro w-full text-left rounded-lg px-2 py-1.5 transition ${
                           otherActive
                             ? "bg-assistant/10 text-assistant border border-assistant/40"
                             : "hover:bg-surface-raised/50 text-on-surface-muted border border-transparent"
@@ -2808,7 +2804,7 @@ function AskUserQuestionCard({ headIndex }: { headIndex: number }) {
                         onClick={() => toggleOther(i, multi)}
                       >
                         <span
-                          className={`shrink-0 w-4 h-4 rounded-full border flex items-center justify-center text-[0.55rem] ${
+                          className={`shrink-0 w-4 h-4 rounded-full border flex items-center justify-center text-micro ${
                             otherActive
                               ? "border-assistant bg-assistant/15 text-assistant"
                               : "border-neutral-line text-on-surface-muted"
@@ -2820,7 +2816,7 @@ function AskUserQuestionCard({ headIndex }: { headIndex: number }) {
                       </button>
                       {otherActive ? (
                         <textarea
-                          className="w-full rounded-lg bg-surface-inset/60 border border-assistant/20 px-2 py-1.5 text-[0.65rem] text-on-surface-soft placeholder:text-on-surface-muted outline-none resize-none"
+                          className="w-full rounded-lg bg-surface-inset/60 border border-assistant/20 px-2 py-1.5 text-micro text-on-surface-soft placeholder:text-on-surface-muted outline-none resize-none"
                           rows={2}
                           placeholder={t("claude.ask.inputPlaceholder")}
                           disabled={!canAnswer}
@@ -2848,12 +2844,12 @@ function AskUserQuestionCard({ headIndex }: { headIndex: number }) {
                             strokeLinejoin="round"
                           />
                         </svg>
-                        <span className="text-[0.55rem] text-assistant/60">
+                        <span className="text-micro text-assistant/60">
                           {t("claude.ask.typeOpinion")}
                         </span>
                       </div>
                       <textarea
-                        className="w-full bg-transparent px-2 py-1.5 text-[0.65rem] text-on-surface-soft placeholder:text-on-surface-muted outline-none resize-none"
+                        className="w-full bg-transparent px-2 py-1.5 text-micro text-on-surface-soft placeholder:text-on-surface-muted outline-none resize-none"
                         rows={2}
                         placeholder={t("claude.ask.inputPlaceholder")}
                         disabled={!canAnswer}
@@ -2899,7 +2895,7 @@ function AskUserQuestionCard({ headIndex }: { headIndex: number }) {
                     className="rounded-lg bg-surface-inset/50 border border-neutral-line/30 p-3"
                   >
                     {q.header ? (
-                      <p className="text-[0.7rem] font-semibold text-assistant/80 uppercase tracking-wide mb-1">
+                      <p className="text-micro font-semibold text-assistant/80 uppercase tracking-wide mb-1">
                         {q.header}
                       </p>
                     ) : null}
@@ -3069,7 +3065,7 @@ function ModeChangeNotice({ headIndex }: { headIndex: number }) {
     <div className="flex w-full items-center gap-2 px-3 sm:px-5 py-1.5">
       <div className="flex-1 border-t border-assistant-deep/30" />
       <ModeChangeGlyph />
-      <span className="shrink-0 whitespace-nowrap text-[0.6rem] font-medium text-assistant/70">
+      <span className="shrink-0 whitespace-nowrap text-micro font-medium text-assistant/70">
         {t("claude.mode.changed", { mode: label })}
       </span>
       <div className="flex-1 border-t border-assistant-deep/30" />
@@ -3109,7 +3105,7 @@ function ModelChangeNotice({ headIndex }: { headIndex: number }) {
     <div className="flex w-full items-center gap-2 px-3 sm:px-5 py-1.5">
       <div className="flex-1 border-t border-assistant-deep/30" />
       <ModelChangeGlyph />
-      <span className="shrink-0 text-[0.6rem] font-medium text-assistant/70">
+      <span className="shrink-0 text-micro font-medium text-assistant/70">
         {t("claude.model.changed", { model: custom.echoLabel ?? "" })}
       </span>
       <div className="flex-1 border-t border-assistant-deep/30" />
@@ -3139,7 +3135,7 @@ function VcsChangeNotice({ headIndex }: { headIndex: number }) {
       <span className="shrink-0 text-assistant">
         <ShellIcon name="git-nav" />
       </span>
-      <span className="shrink-0 text-[0.6rem] font-medium text-assistant/70">
+      <span className="shrink-0 text-micro font-medium text-assistant/70">
         {t("claude.vcs.changed", {
           kind: custom.vcsKind,
           branch: custom.branch ? ` · ${custom.branch}` : "",
@@ -3237,7 +3233,7 @@ function CommandOutputCard({ headIndex }: { headIndex: number }) {
           <div className="mt-2 flex flex-col gap-2 border-t border-neutral-line/30 pt-2">
             {sections.map((s, i) => (
               <div key={i}>
-                <div className="mb-0.5 text-[0.6rem] font-semibold uppercase tracking-wide text-on-surface-muted">
+                <div className="mb-0.5 text-micro font-semibold uppercase tracking-wide text-on-surface-muted">
                   {s.label}
                 </div>
                 <pre

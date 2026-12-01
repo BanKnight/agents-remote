@@ -1698,7 +1698,7 @@ function AutoRetrySheetAction({
       {/* 「编辑」小钮 = 原型 .ebtn 描边式（11px/700/primary + 主色 55% 描边 r7 透明底；
         rounded-sm 8px ≈ 原型 7px，取语义档）。 */}
       <button
-        className="cursor-pointer rounded-sm border border-primary/55 px-[9px] py-[3px] text-[11px] font-bold text-primary transition active:bg-primary/10"
+        className="cursor-pointer rounded-sm border border-primary/55 px-[9px] py-[3px] text-micro font-bold text-primary transition active:bg-primary/10"
         onClick={onEdit}
         type="button"
       >
@@ -1847,7 +1847,7 @@ function AutoRetryEditorControls({
                 type="button"
               >
                 {formatRetryDelay(config.delayMs)} · {t("session.autoRetry.backoff")}
-                <span className="text-[11px] text-on-surface-muted">›</span>
+                <span className="text-micro text-on-surface-muted">›</span>
               </button>
             }
           />
@@ -1868,7 +1868,7 @@ function AutoRetryEditorControls({
         </div>
       </div>
       {/* kfoot 脚注（原型 11px ink-2，上缘 sep-row 线）；保存失败行置其上。 */}
-      <div className="mt-0.5 border-t border-sep-row pt-2 text-[11px] text-on-surface-soft">
+      <div className="mt-0.5 border-t border-sep-row pt-2 text-micro text-on-surface-soft">
         {saveError ? (
           <p className="pb-1 font-medium text-error" role="alert">
             {t("session.autoRetry.saveFailed")}

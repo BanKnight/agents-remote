@@ -184,7 +184,7 @@ function AcpConfigSelector({
       trigger={
         <button
           type="button"
-          className="inline-flex min-w-0 items-center gap-1 rounded-md px-2 py-1 text-[0.65rem] font-medium text-user hover:text-user hover:bg-surface-raised/50 transition cursor-pointer"
+          className="inline-flex min-w-0 items-center gap-1 rounded-md px-2 py-1 text-micro font-medium text-user hover:text-user hover:bg-surface-raised/50 transition cursor-pointer"
         >
           <span className="min-w-0 truncate">
             {current ? `${option.name}·${current.name}` : option.name}

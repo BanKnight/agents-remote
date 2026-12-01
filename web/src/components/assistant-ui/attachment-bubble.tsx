@@ -50,7 +50,7 @@ function fileBody(raw: Record<string, unknown>): ReactNode | null {
   return (
     <div className="space-y-1">
       {numLines != null && (
-        <div className="text-[0.6rem] text-assistant-soft/50 font-mono">{numLines} lines</div>
+        <div className="text-micro text-assistant-soft/50 font-mono">{numLines} lines</div>
       )}
       <pre className="text-xs whitespace-pre-wrap break-all overflow-x-auto max-h-48">{text}</pre>
     </div>
@@ -151,9 +151,7 @@ function diagnosticsBody(raw: Record<string, unknown>): ReactNode | null {
         return (
           <div key={fileKey} className="space-y-0.5">
             {filePath && (
-              <div className="text-[0.6rem] text-assistant-soft/50 font-mono truncate">
-                {filePath}
-              </div>
+              <div className="text-micro text-assistant-soft/50 font-mono truncate">{filePath}</div>
             )}
             {file.diagnostics!.map((d, di) => (
               <div
@@ -429,7 +427,7 @@ export const ATTACHMENT_CONFIG: Record<string, AttachmentBubbleConfig> = {
           {files.map((f, i) => (
             <div
               key={`${f.path}-${i}`}
-              className="text-[0.6rem] text-assistant-soft/50 font-mono truncate"
+              className="text-micro text-assistant-soft/50 font-mono truncate"
             >
               {f.type ? `[${f.type}] ` : ""}
               {f.path}
@@ -501,7 +499,7 @@ export function AttachmentBubble({
         badge={t(config.labelKey)}
         badgeClassName={badgeClassName}
         detail={badgeText}
-        detailClassName="font-mono text-[0.65rem] font-normal text-on-surface-muted"
+        detailClassName="font-mono text-micro font-normal text-on-surface-muted"
         status={null}
       />
     </div>

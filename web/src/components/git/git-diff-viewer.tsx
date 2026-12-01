@@ -167,7 +167,7 @@ export function GitFileDiffPanel(props: GitFileDiffPanelProps) {
             {displayName.split("/").pop() ?? displayName}
           </h4>
           {props.mode === "compare" ? (
-            <span className="hidden max-w-[40%] shrink-0 truncate font-mono text-[0.62rem] text-on-surface-muted sm:inline">
+            <span className="hidden max-w-[40%] shrink-0 truncate font-mono text-micro text-on-surface-muted sm:inline">
               {props.base}..{props.compare}
             </span>
           ) : null}
@@ -176,7 +176,7 @@ export function GitFileDiffPanel(props: GitFileDiffPanelProps) {
           {fileDiff.data ? (
             <button
               type="button"
-              className="inline-flex items-center gap-1 rounded-md border border-neutral-line/50 bg-surface-inset/50 px-2 py-1 text-[0.62rem] font-medium text-on-surface-soft transition hover:bg-surface-inset hover:text-on-surface"
+              className="inline-flex items-center gap-1 rounded-md border border-neutral-line/50 bg-surface-inset/50 px-2 py-1 text-micro font-medium text-on-surface-soft transition hover:bg-surface-inset hover:text-on-surface"
               onClick={() => setExpanded((v) => !v)}
               aria-pressed={expanded}
               title={t(expanded ? "git.collapseChanges" : "git.expandFull")}
@@ -369,7 +369,7 @@ export function DiffContent({ diff, filePath }: { diff: string; filePath: string
           aria-label={t("git.hunkCounter", { current: activeHunk + 1, total: hunkCount })}
           className="sticky top-0 z-10 flex items-center justify-end gap-0.5 border-b border-neutral-line/40 bg-surface-raised/85 px-2 py-1 backdrop-blur"
         >
-          <span className="mr-1.5 text-[0.62rem] font-medium tabular-nums text-on-surface-muted">
+          <span className="mr-1.5 text-micro font-medium tabular-nums text-on-surface-muted">
             {t("git.hunkCounter", { current: activeHunk + 1, total: hunkCount })}
           </span>
           <button

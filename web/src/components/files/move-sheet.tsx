@@ -136,7 +136,7 @@ export function MoveSheet({
             />
           </div>
           {nameConflict ? (
-            <div className="mt-1 text-[11px] text-error">{t("files.nameExists")}</div>
+            <div className="mt-1 text-micro text-error">{t("files.nameExists")}</div>
           ) : null}
         </div>
       ) : (

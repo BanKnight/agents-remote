@@ -240,7 +240,7 @@ function ProjectDeleteContent({
           {t("projects.deleteFilesLabel")}
         </span>
       </button>
-      <p className="pl-[29px] font-mono text-[11px] leading-snug text-on-surface-muted">
+      <p className="pl-[29px] font-mono text-micro leading-snug text-on-surface-muted">
         {projectPath}
       </p>
       <button

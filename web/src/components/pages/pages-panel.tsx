@@ -188,7 +188,7 @@ export function PagesPanel({ createRequest, projectName }: PagesPanelProps) {
                     <ShellIcon className="h-4 w-4" name="pages-nav" />
                   </IconMarker>
                 }
-                subtitle={<span className="font-mono text-[0.72rem]">→ {root.fsDir}</span>}
+                subtitle={<span className="font-mono text-chip">→ {root.fsDir}</span>}
                 title={
                   <>
                     {/* 主标题 = 完整访问 URL（§6.17 二轮收敛）：urlPath 已内含在 URL 里，
@@ -197,7 +197,7 @@ export function PagesPanel({ createRequest, projectName }: PagesPanelProps) {
                     {/* auth 徽章紧跟主标题（§6.17）：meta 行尾位在宽行里只剩小徽章、
                         中间大片空白；收回 title 行内收紧。 */}
                     <span
-                      className={`ml-1.5 rounded-full bg-on-surface/5 px-2 py-0.5 text-[0.68rem] font-semibold ${root.auth === "token" ? "text-warning" : "text-on-surface-muted"}`}
+                      className={`ml-1.5 rounded-full bg-on-surface/5 px-2 py-0.5 text-micro font-semibold ${root.auth === "token" ? "text-warning" : "text-on-surface-muted"}`}
                     >
                       {root.auth === "token" ? t("pages.authToken") : t("pages.authPublic")}
                     </span>

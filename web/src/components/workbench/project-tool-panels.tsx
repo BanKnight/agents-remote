@@ -607,7 +607,7 @@ export function FilesToolPanel({
         ) : search.isLoadingError ? (
           // 搜索错误行（批 2 收敛）：原落「无匹配」伪空态；轻量形态（market MCP 段先例），
           // message 为第一手错误信息。
-          <p className="px-4 py-2 text-[11.5px] text-error">{search.error.message}</p>
+          <p className="px-4 py-2 text-chip text-error">{search.error.message}</p>
         ) : matches.length === 0 ? (
           <div className="px-4 py-2 text-[12.5px] text-ink-2">{t("files.searchEmpty")}</div>
         ) : null}
@@ -839,7 +839,7 @@ export function WikiToolPanel({
           <ListRowSkeleton count={2} marker={false} />
         ) : search.isLoadingError ? (
           // 搜索错误行（批 2 收敛）：原落「没有匹配的页面」伪空态（files 搜索同款轻量形态）。
-          <p className="px-4 py-2 text-[11.5px] text-error">{search.error.message}</p>
+          <p className="px-4 py-2 text-chip text-error">{search.error.message}</p>
         ) : (
           <>
             {matches.map((m) => (

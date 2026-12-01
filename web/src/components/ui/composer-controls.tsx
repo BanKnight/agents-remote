@@ -88,7 +88,7 @@ export const SelectorTrigger = forwardRef<
 /** 切换中的占位（对齐原 ModelSelector/PermissionModeSelector 的 spinner 行为）。 */
 function SwitchingHint({ label }: { label: string }) {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[0.65rem] font-medium text-assistant">
+    <span className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-micro font-medium text-assistant">
       <span className="h-2.5 w-2.5 animate-spin rounded-full border-2 border-assistant/40 border-t-assistant" />
       {label}
     </span>
