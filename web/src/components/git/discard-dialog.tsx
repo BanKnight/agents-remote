@@ -75,7 +75,7 @@ export function DiscardDialog({
           {discardMutation.isError ? (
             isApiErrorCode(discardMutation.error, "PROJECT_GIT_FILE_NOT_CHANGED") ? (
               // 无变更 ≠ 错误（读路径同语义写路径版）：中性文案，列表已随 onError 刷新。
-              <div className="mt-1.5 text-[12.5px] text-ink-2" role="status">
+              <div className="mt-1.5 text-footnote text-ink-2" role="status">
                 {t("git.noChanges")}
               </div>
             ) : (

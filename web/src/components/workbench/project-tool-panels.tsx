@@ -263,7 +263,7 @@ export function GitToolPanel({
               </button>
             ))}
             {files.length === 0 ? (
-              <div className="px-4 py-2 text-[12.5px] text-ink-2">{t("git.noChanges")}</div>
+              <div className="px-4 py-2 text-footnote text-ink-2">{t("git.noChanges")}</div>
             ) : null}
           </>
         )}
@@ -309,7 +309,7 @@ export function GitToolPanel({
                   />
                 ))}
                 {commits.length === 0 ? (
-                  <div className="px-4 py-2 text-[12.5px] text-ink-2">{t("git.noCommits")}</div>
+                  <div className="px-4 py-2 text-footnote text-ink-2">{t("git.noCommits")}</div>
                 ) : null}
               </>
             )}
@@ -609,7 +609,7 @@ export function FilesToolPanel({
           // message 为第一手错误信息。
           <p className="px-4 py-2 text-chip text-error">{search.error.message}</p>
         ) : matches.length === 0 ? (
-          <div className="px-4 py-2 text-[12.5px] text-ink-2">{t("files.searchEmpty")}</div>
+          <div className="px-4 py-2 text-footnote text-ink-2">{t("files.searchEmpty")}</div>
         ) : null}
       </ToolPanel>
     );
@@ -861,7 +861,7 @@ export function WikiToolPanel({
               </button>
             ))}
             {matches.length === 0 ? (
-              <div className="px-4 py-2 text-[12.5px] text-ink-2">{t("wiki.searchNoMatch")}</div>
+              <div className="px-4 py-2 text-footnote text-ink-2">{t("wiki.searchNoMatch")}</div>
             ) : null}
           </>
         )}
@@ -954,7 +954,7 @@ export function WikiToolPanel({
             );
           })}
           {groups.length === 0 ? (
-            <div className="px-4 py-2 text-[12.5px] text-ink-2">{t("wiki.emptyDesc")}</div>
+            <div className="px-4 py-2 text-footnote text-ink-2">{t("wiki.emptyDesc")}</div>
           ) : null}
         </>
       )}
@@ -1083,7 +1083,7 @@ export function usePanelToolChip({
         {wikiSearchOpen ? (
           <input
             autoFocus
-            className="h-6 flex-1 bg-transparent text-[13px] text-ink-1 outline-none placeholder:text-ink-3"
+            className="h-6 flex-1 bg-transparent text-footnote text-ink-1 outline-none placeholder:text-ink-3"
             onChange={(e) => setWikiSearchQuery(e.target.value)}
             placeholder={t("wiki.searchPlaceholder")}
             value={wikiSearchQuery}

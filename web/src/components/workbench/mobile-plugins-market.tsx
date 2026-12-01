@@ -443,7 +443,7 @@ export function McpInstallAuditSheet({
     >
       <div className="pb-2">
         <div className="flex items-center gap-2 pt-2">
-          <span className="truncate font-mono text-[15px] font-bold text-ink-1">{entry.name}</span>
+          <span className="truncate font-mono text-subhead font-bold text-ink-1">{entry.name}</span>
           {entry.version ? (
             <span className="shrink-0 rounded-full bg-elevated2 px-2.5 py-0.5 text-micro font-semibold text-ink-2">
               v{entry.version}
@@ -777,7 +777,7 @@ export function InstallAuditSheet({
     >
       <div className="pb-2">
         <div className="flex items-center gap-2 pt-2">
-          <span className="truncate font-mono text-[15px] font-bold text-ink-1">{entry.name}</span>
+          <span className="truncate font-mono text-subhead font-bold text-ink-1">{entry.name}</span>
           <span className="shrink-0 rounded-full bg-elevated2 px-2.5 py-0.5 text-micro font-semibold text-ink-2">
             {entry.source}
           </span>

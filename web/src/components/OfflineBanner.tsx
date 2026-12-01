@@ -31,7 +31,7 @@ export function OfflineBanner() {
   return (
     <div className="fixed top-[env(safe-area-inset-top)] right-0 left-0 z-50 flex items-center gap-2 bg-tint-orange px-4 py-[9px]">
       <ShellIcon className="h-[13px] w-[14px] shrink-0 text-warning-text" name="warning-triangle" />
-      <span className="min-w-0 flex-1 text-[12.5px] font-semibold text-warning-text">
+      <span className="min-w-0 flex-1 text-footnote font-semibold text-warning-text">
         {t("offline.message")}
       </span>
     </div>

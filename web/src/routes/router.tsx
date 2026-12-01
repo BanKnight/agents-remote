@@ -44,8 +44,8 @@ const RouteErrorFallback = ({ error }: ErrorComponentProps) => {
   return (
     <div className="flex h-screen flex-col items-center justify-center gap-4 p-6">
       <div className="w-full max-w-sm rounded-2xl border border-sep bg-elevated p-5">
-        <p className="text-[15px] font-semibold text-error">{t("error.routeTitle")}</p>
-        <p className="mt-2 break-words text-[13px] leading-6 text-on-surface-muted">
+        <p className="text-subhead font-semibold text-error">{t("error.routeTitle")}</p>
+        <p className="mt-2 break-words text-footnote leading-6 text-on-surface-muted">
           {error instanceof Error ? error.message : String(error)}
         </p>
         <button

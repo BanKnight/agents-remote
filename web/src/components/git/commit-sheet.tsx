@@ -110,7 +110,7 @@ export function CommitSheet({
   const body = (
     <div className="flex flex-col">
       {files.length === 0 ? (
-        <div className="px-1 py-2 text-[12.5px] text-ink-2">{t("git.commitEmpty")}</div>
+        <div className="px-1 py-2 text-footnote text-ink-2">{t("git.commitEmpty")}</div>
       ) : (
         <div>
           {files.map((file) => {
@@ -152,12 +152,12 @@ export function CommitSheet({
         isApiErrorCode(commitMutation.error, "PROJECT_GIT_NOTHING_TO_COMMIT") ? (
           // 无变更 ≠ 错误（读路径 git-diff-viewer 同语义写路径版）：中性文案，列表已随
           // onError 刷新。
-          <div className="mt-1.5 text-[12.5px] text-ink-2" role="status">
+          <div className="mt-1.5 text-footnote text-ink-2" role="status">
             {t("git.noChanges")}
           </div>
         ) : isApiErrorCode(commitMutation.error, "PROJECT_GIT_IDENTITY_MISSING") ? (
           // 身份未配置 = 可自行修复的配置问题：中性指引文案，非错误红字（P3 批挂起项）。
-          <div className="mt-1.5 text-[12.5px] text-ink-2" role="status">
+          <div className="mt-1.5 text-footnote text-ink-2" role="status">
             {t("git.identityMissing")}
           </div>
         ) : (

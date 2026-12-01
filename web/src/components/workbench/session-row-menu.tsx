@@ -67,7 +67,7 @@ export function SessionRowMenu({
             >
               <ShellIcon className={ROW_ICON_CLASS} name="pin" />
               {t("workbench.pin")}
-              {pinnedNow ? <span className="text-[13px] font-bold text-primary">✓</span> : null}
+              {pinnedNow ? <span className="text-footnote font-bold text-primary">✓</span> : null}
             </button>
             {/* 了结（settle，2026-11-13）：与置顶相邻；已了结 → 「恢复关注」。 */}
             <button

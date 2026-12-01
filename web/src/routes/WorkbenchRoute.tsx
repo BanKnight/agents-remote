@@ -1156,14 +1156,14 @@ function FilesPushPreview({
     <div className="push-preview flex h-full min-h-0 flex-col">
       <header className="flex shrink-0 items-center gap-2.5 px-5 pt-3.5">
         <button
-          className="flex flex-none cursor-pointer items-center gap-1 text-[14px] font-semibold text-primary"
+          className="flex flex-none cursor-pointer items-center gap-1 text-subhead font-semibold text-primary"
           onClick={onBack}
           type="button"
         >
           <ShellIcon className="size-[15px]" name="chevron-left" />
           {t("nav.globalFiles")}
         </button>
-        <h1 className="ml-[34px] min-w-0 flex-1 truncate font-mono text-[17px] font-bold text-ink-1">
+        <h1 className="ml-[34px] min-w-0 flex-1 truncate font-mono text-title font-bold text-ink-1">
           {fileName}
         </h1>
         {/* v1.6：pencil 退役，「编辑」= 点正文任意处进入（FilePreviewPane 内）——mhead 右端
@@ -1209,7 +1209,7 @@ function MainPageShell({
           10.0px）。h1 与 actions 同居 44px 行内居中，标题位置跨页恒定；原型 mhead pt 本身
           不一（10m:14 / 07m:10），一致性优先 diverge 记档。 */}
       <header className="flex h-11 shrink-0 items-center gap-2 px-5">
-        <h1 className="min-w-0 flex-1 truncate text-[17px] font-bold text-ink-1">{title}</h1>
+        <h1 className="min-w-0 flex-1 truncate text-title font-bold text-ink-1">{title}</h1>
         {actions}
       </header>
       <div className="min-h-0 flex-1">{children}</div>

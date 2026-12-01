@@ -448,7 +448,7 @@ function InstanceSwitchMenu({
         </div>
         <div ref={setListNode} className="max-h-[200px] overflow-y-auto">
           {empty ? (
-            <div className="px-3.5 py-3 text-[13px] text-ink-3">{projectName}</div>
+            <div className="px-3.5 py-3 text-footnote text-ink-3">{projectName}</div>
           ) : (
             groups.map((group, groupIndex) => {
               const rows = group.rows.map((row) => (
@@ -503,7 +503,7 @@ function InstanceSwitchMenu({
           「· 当前项目」= v1.6 原型 iact 逐字，标动作作用域） */}
         <div className="border-t border-sep-row pb-1">
           <DropdownMenuItem
-            className="h-[42px] min-h-[42px] justify-start gap-[9px] rounded-none px-3.5 text-[13.5px] font-semibold text-primary focus:bg-on-surface/5"
+            className="h-[42px] min-h-[42px] justify-start gap-[9px] rounded-none px-3.5 text-footnote font-semibold text-primary focus:bg-on-surface/5"
             onSelect={onCreateInstance}
           >
             <span className="w-4 shrink-0 text-center text-[15px] font-bold leading-none">＋</span>
@@ -511,7 +511,7 @@ function InstanceSwitchMenu({
           </DropdownMenuItem>
           {projectCandidates.length === 0 ? null : (
             <DropdownMenuItem
-              className="h-[42px] min-h-[42px] justify-start gap-[9px] rounded-none px-3.5 text-[13.5px] font-semibold text-primary focus:bg-on-surface/5"
+              className="h-[42px] min-h-[42px] justify-start gap-[9px] rounded-none px-3.5 text-footnote font-semibold text-primary focus:bg-on-surface/5"
               onSelect={onOpenHistory}
             >
               <span className="w-4 shrink-0 text-center text-[15px] font-bold leading-none">⟲</span>
@@ -564,7 +564,7 @@ function InstanceSwitchRow({
   return (
     <DropdownMenuItem
       aria-current={current ? "true" : undefined}
-      className={`h-[40px] min-h-[40px] justify-start gap-[9px] rounded-none px-3.5 text-[13.5px] font-normal focus:bg-on-surface/5${current ? " bg-fill-selected" : ""}${settled ? " text-ink-3" : ""}`}
+      className={`h-[40px] min-h-[40px] justify-start gap-[9px] rounded-none px-3.5 text-footnote font-normal focus:bg-on-surface/5${current ? " bg-fill-selected" : ""}${settled ? " text-ink-3" : ""}`}
       onSelect={onSelect}
     >
       {type === "agent" ? (

@@ -176,7 +176,7 @@ export function SettingsContent({
   // 失败才替换为错误文案。
   if (!loading && !settings) {
     return (
-      <p className="text-[13px] text-error">
+      <p className="text-footnote text-error">
         {settingsQuery.error?.message ?? t("api.settingsFetchFailed")}
       </p>
     );
@@ -783,7 +783,7 @@ export function SettingsMainPage() {
             </svg>
           </button>
         )}
-        <h1 className="min-w-0 flex-1 truncate text-[17px] font-bold text-ink-1">
+        <h1 className="min-w-0 flex-1 truncate text-title font-bold text-ink-1">
           {isRoot ? t("settings.title") : sectionTitle(activeSection, t)}
         </h1>
       </header>
@@ -949,7 +949,7 @@ function ClaudeRuntimeContent({
         {/* 保存行（组末行）：左脏态/已保存状态 + 右主色实心钮（显式保存语义不变）。 */}
         <div className="setrow">
           <span
-            className={`text-[13px] ${justSaved ? "font-medium text-success-text" : "text-ink-2"}`}
+            className={`text-footnote ${justSaved ? "font-medium text-success-text" : "text-ink-2"}`}
           >
             {justSaved ? `✓ ${t("settings.saved")}` : dirty ? t("settings.unsavedChanges") : ""}
           </span>
@@ -964,7 +964,7 @@ function ClaudeRuntimeContent({
         </div>
       </div>
 
-      {error && <p className="mx-4 mt-2 text-[13px] text-error">{error}</p>}
+      {error && <p className="mx-4 mt-2 text-footnote text-error">{error}</p>}
 
       <PresetListSection presets={claude.presets} loading={loading} />
     </div>
@@ -999,7 +999,7 @@ function AcpRuntimeSection({
   });
   if (providersQuery.isError) {
     return (
-      <p className="text-[13px] text-error">
+      <p className="text-footnote text-error">
         {providersQuery.error instanceof Error
           ? providersQuery.error.message
           : t("api.agentProvidersFailed")}
@@ -1086,7 +1086,7 @@ function AcpRuntimeContent({
       <div className="sgroup">
         {/* apiKey 输入行（v2 输入形态：elevated2 内嵌 + sep-strong 描边 + r10）。 */}
         <div className="setrow h-auto flex-col items-stretch gap-1.5 py-2.5">
-          <span className="text-[13px] text-ink-2">{t("settings.apiKey")}</span>
+          <span className="text-footnote text-ink-2">{t("settings.apiKey")}</span>
           <p className="text-xs leading-5 text-ink-2">{t("settings.apiKeyHint")}</p>
           <input
             aria-label={t("settings.apiKey")}
@@ -1101,7 +1101,7 @@ function AcpRuntimeContent({
 
         {/* baseUrl 输入行 */}
         <div className="setrow h-auto flex-col items-stretch gap-1.5 py-2.5">
-          <span className="text-[13px] text-ink-2">{t("settings.baseUrl")}</span>
+          <span className="text-footnote text-ink-2">{t("settings.baseUrl")}</span>
           <p className="text-xs leading-5 text-ink-2">{t("settings.acpBaseUrlHint")}</p>
           <input
             aria-label={t("settings.baseUrl")}
@@ -1117,7 +1117,7 @@ function AcpRuntimeContent({
         {/* 保存行（组末行）：显式保存语义不变。 */}
         <div className="setrow">
           <span
-            className={`text-[13px] ${justSaved ? "font-medium text-success-text" : "text-ink-2"}`}
+            className={`text-footnote ${justSaved ? "font-medium text-success-text" : "text-ink-2"}`}
           >
             {justSaved ? `✓ ${t("settings.saved")}` : dirty ? t("settings.unsavedChanges") : ""}
           </span>
@@ -1138,7 +1138,7 @@ function AcpRuntimeContent({
           {t("settings.acpEnvHint")} <span className="font-mono">{envNames}</span>
         </p>
       ) : null}
-      {error && <p className="mx-4 mt-2 text-[13px] text-error">{error}</p>}
+      {error && <p className="mx-4 mt-2 text-footnote text-error">{error}</p>}
     </div>
   );
 }
@@ -1198,7 +1198,7 @@ function CodexRuntimeSection({
       <div className="sgroup">
         {/* apiKey 输入行（v2 输入形态：elevated2 内嵌 + sep-strong 描边 + r10）。 */}
         <div className="setrow h-auto flex-col items-stretch gap-1.5 py-2.5">
-          <span className="text-[13px] text-ink-2">{t("settings.apiKey")}</span>
+          <span className="text-footnote text-ink-2">{t("settings.apiKey")}</span>
           <p className="text-xs leading-5 text-ink-2">{t("settings.codexApiKeyHint")}</p>
           <input
             aria-label={t("settings.apiKey")}
@@ -1213,7 +1213,7 @@ function CodexRuntimeSection({
 
         {/* baseUrl 输入行 */}
         <div className="setrow h-auto flex-col items-stretch gap-1.5 py-2.5">
-          <span className="text-[13px] text-ink-2">{t("settings.baseUrl")}</span>
+          <span className="text-footnote text-ink-2">{t("settings.baseUrl")}</span>
           <p className="text-xs leading-5 text-ink-2">{t("settings.codexBaseUrlHint")}</p>
           <input
             aria-label={t("settings.baseUrl")}
@@ -1229,7 +1229,7 @@ function CodexRuntimeSection({
         {/* 保存行（组末行）：显式保存语义不变。 */}
         <div className="setrow">
           <span
-            className={`text-[13px] ${justSaved ? "font-medium text-success-text" : "text-ink-2"}`}
+            className={`text-footnote ${justSaved ? "font-medium text-success-text" : "text-ink-2"}`}
           >
             {justSaved ? `✓ ${t("settings.saved")}` : dirty ? t("settings.unsavedChanges") : ""}
           </span>
@@ -1249,7 +1249,7 @@ function CodexRuntimeSection({
         {t("settings.codexEnvHint")}{" "}
         <span className="font-mono">OPENAI_API_KEY / OPENAI_BASE_URL</span>
       </p>
-      {error && <p className="mx-4 mt-2 text-[13px] text-error">{error}</p>}
+      {error && <p className="mx-4 mt-2 text-footnote text-error">{error}</p>}
     </div>
   );
 }
@@ -1343,7 +1343,7 @@ function PiRuntimeContent({
         {/* firecrawl 输入行（清除/取消小钮内嵌行首行右侧）。 */}
         <div className="setrow h-auto flex-col items-stretch gap-1.5 py-2.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[13px] text-ink-2">{t("settings.firecrawlKey")}</span>
+            <span className="text-footnote text-ink-2">{t("settings.firecrawlKey")}</span>
             {hasFirecrawlKey && !firecrawlClearing ? (
               <button
                 className={`shrink-0 ${settingsTextButtonClasses}`}
@@ -1380,7 +1380,7 @@ function PiRuntimeContent({
         {/* 保存行（组末行）：显式保存语义不变。 */}
         <div className="setrow">
           <span
-            className={`text-[13px] ${justSaved ? "font-medium text-success-text" : "text-ink-2"}`}
+            className={`text-footnote ${justSaved ? "font-medium text-success-text" : "text-ink-2"}`}
           >
             {justSaved ? `✓ ${t("settings.saved")}` : dirty ? t("settings.unsavedChanges") : ""}
           </span>
@@ -1396,7 +1396,7 @@ function PiRuntimeContent({
       </div>
 
       <p className="kfoot mx-4">{t("settings.piHint")}</p>
-      {error && <p className="mx-4 mt-2 text-[13px] text-error">{error}</p>}
+      {error && <p className="mx-4 mt-2 text-footnote text-error">{error}</p>}
 
       <PiPresetListSection presets={pi?.presets ?? []} loading={loading} />
     </div>
@@ -1455,7 +1455,7 @@ function PiPresetListSection({
               ))}
             </div>
           ) : presets.length === 0 ? (
-            <p className="py-2.5 text-[13px] text-ink-2">{t("settings.piNoPresets")}</p>
+            <p className="py-2.5 text-footnote text-ink-2">{t("settings.piNoPresets")}</p>
           ) : (
             presets.map((p) => (
               <PiPresetRow
@@ -1808,7 +1808,7 @@ function PiPresetDialog({
         )}
       </div>
 
-      {error && <p className="text-[13px] text-error">{error}</p>}
+      {error && <p className="text-footnote text-error">{error}</p>}
 
       <div className="flex items-center justify-end gap-2">
         <button className={settingsTextButtonClasses} onClick={onClose} type="button">
@@ -1900,7 +1900,7 @@ function PresetListSection({
               ))}
             </div>
           ) : presets.length === 0 ? (
-            <p className="py-2.5 text-[13px] text-ink-2">{t("settings.noPresets")}</p>
+            <p className="py-2.5 text-footnote text-ink-2">{t("settings.noPresets")}</p>
           ) : (
             presets.map((p) => (
               <PresetRow
@@ -2140,7 +2140,7 @@ function PresetDialog({
 
         {/* 模型映射（4-tier）：tier 行保持 flex 布局，ModelTierSelect 逻辑零改动只换皮。 */}
         <div className="flex flex-col gap-2">
-          <p className="text-[13px] text-ink-2">{t("settings.modelMapping")}</p>
+          <p className="text-footnote text-ink-2">{t("settings.modelMapping")}</p>
           <p className="text-xs leading-5 text-ink-2">{t("settings.modelMappingHint")}</p>
           {TIERS.map((tier) => (
             <div className="flex items-center gap-2" key={tier}>
@@ -2171,7 +2171,7 @@ function PresetDialog({
           </button>
           {modelsQuery.data && (
             <p
-              className={`text-[13px] ${modelsQuery.data.ok ? "text-success-text" : "text-error"}`}
+              className={`text-footnote ${modelsQuery.data.ok ? "text-success-text" : "text-error"}`}
             >
               {modelsQuery.data.ok
                 ? modelsQuery.data.models.length > 0
@@ -2187,7 +2187,7 @@ function PresetDialog({
           )}
           {modelsQuery.data?.ok && modelsQuery.data.models.length > 5 && (
             <button
-              className="flex w-fit cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[13px] text-primary transition hover:bg-primary/10"
+              className="flex w-fit cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-footnote text-primary transition hover:bg-primary/10"
               onClick={() => setModelsOpen(true)}
               type="button"
             >
@@ -2197,7 +2197,7 @@ function PresetDialog({
         </div>
       </div>
 
-      {error && <p className="text-[13px] text-error">{error}</p>}
+      {error && <p className="text-footnote text-error">{error}</p>}
 
       <div className="flex items-center justify-end gap-2">
         <button className={settingsTextButtonClasses} onClick={onClose} type="button">
@@ -2312,7 +2312,7 @@ function ModelsListDialog({
 function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <p className="text-[13px] text-ink-2">{label}</p>
+      <p className="text-footnote text-ink-2">{label}</p>
       {hint && <p className="text-xs leading-5 text-ink-2">{hint}</p>}
       {children}
     </div>
@@ -2399,7 +2399,7 @@ function ModelTierSelect({
           value={value}
         />
         <button
-          className="flex w-fit cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[13px] text-ink-2 transition hover:bg-primary/10 hover:text-primary"
+          className="flex w-fit cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-footnote text-ink-2 transition hover:bg-primary/10 hover:text-primary"
           onClick={() => setEditing(false)}
           type="button"
         >

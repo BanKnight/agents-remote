@@ -215,7 +215,7 @@ function ProjectDeleteContent({
   const [deleteFiles, setDeleteFiles] = useState(false);
   return (
     <div className="flex flex-col gap-3 text-left">
-      <div className="space-y-2 text-[13px] leading-relaxed text-on-surface">
+      <div className="space-y-2 text-footnote leading-relaxed text-on-surface">
         <p>{t("projects.deleteImpactClose", { running: runningCount, total: instanceCount })}</p>
         <p>{t("projects.deleteImpactHistory")}</p>
         <p>{t("projects.deleteImpactUnpin")}</p>
@@ -236,7 +236,7 @@ function ProjectDeleteContent({
         >
           {deleteFiles ? <ShellIcon className="size-3 text-on-accent" name="check" /> : null}
         </span>
-        <span className="text-[13px] font-semibold text-on-surface">
+        <span className="text-footnote font-semibold text-on-surface">
           {t("projects.deleteFilesLabel")}
         </span>
       </button>
@@ -244,7 +244,7 @@ function ProjectDeleteContent({
         {projectPath}
       </p>
       <button
-        className={`min-h-[44px] w-full rounded-lg text-[15px] font-semibold text-on-accent transition-[scale,background-color] active:scale-[0.98] ${
+        className={`min-h-[44px] w-full rounded-lg text-subhead font-semibold text-on-accent transition-[scale,background-color] active:scale-[0.98] ${
           deleteFiles ? "bg-error" : "bg-primary"
         }`}
         type="button"

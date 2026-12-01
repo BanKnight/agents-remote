@@ -229,7 +229,7 @@ function EditorToolButtons({
   canUndo: boolean;
 }) {
   const { t } = useT();
-  const base = "flex items-center gap-1 border-0 bg-none p-0 text-[12px]";
+  const base = "flex items-center gap-1 border-0 bg-none p-0 text-caption";
   return (
     <>
       <button
@@ -1285,7 +1285,7 @@ export function L3GitCommit({ projectName, hash }: L3GitCommitProps) {
           return (
             <div key={file.path}>
               <button
-                className="frow w-full cursor-pointer text-left text-[12.5px]"
+                className="frow w-full cursor-pointer text-left text-footnote"
                 onClick={() => toggle(file.path)}
                 type="button"
               >
@@ -1406,7 +1406,7 @@ export function L3GitBranches({ projectName, onOpenHistory }: L3GitBranchesProps
         <BranchRow key={b.name} branch={b} onClick={() => onOpenHistory(b.name)} />
       ))}
       {locals.length === 0 ? (
-        <div className="px-4 py-2 text-[12.5px] text-ink-2">{t("git.noBranches")}</div>
+        <div className="px-4 py-2 text-footnote text-ink-2">{t("git.noBranches")}</div>
       ) : null}
       <div className="rocard">
         <div className="t">{t("git.rocardTitle")}</div>

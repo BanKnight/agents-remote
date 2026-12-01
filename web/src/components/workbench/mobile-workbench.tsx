@@ -1535,7 +1535,7 @@ function MobileProjectWorkbench({
                               className: "mt-2",
                               icon: <ShellIcon name="pin" />,
                               trailing: pinnedSet.has(effectiveFocusId) ? (
-                                <span className="text-[13px] font-bold text-primary">✓</span>
+                                <span className="text-footnote font-bold text-primary">✓</span>
                               ) : null,
                               keepOpen: true,
                               onSelect: () => a.pin?.run(),
@@ -1587,7 +1587,7 @@ function MobileProjectWorkbench({
                               label: t("session.autoRetry.label"),
                               icon: <ShellIcon name="rotate" />,
                               trailing: focusAutoRetry.enabled ? (
-                                <span className="text-[13px] font-bold text-primary">✓</span>
+                                <span className="text-footnote font-bold text-primary">✓</span>
                               ) : null,
                               disabled: focusAutoRetry.toggle.isPending,
                               keepOpen: true,
@@ -1851,7 +1851,7 @@ function EmptyProjectState({
           <ShellIcon className="h-10 w-10 text-ink-3" name="terminal" />
         </div>
         <h2 className="mb-2 text-base font-semibold text-ink-1">{t("workbench.emptyTitle")}</h2>
-        <p className="mb-[22px] text-[12.5px] text-ink-2">{t("workbench.emptyDesc")}</p>
+        <p className="mb-[22px] text-footnote text-ink-2">{t("workbench.emptyDesc")}</p>
         <button
           className="empty-cta mx-auto block h-10 w-[200px] cursor-pointer rounded-full bg-primary text-sm font-semibold text-on-primary transition active:opacity-80 disabled:cursor-default disabled:opacity-60"
           disabled={create.isCreating}
@@ -1870,7 +1870,7 @@ function EmptyProjectState({
         </button>
       </div>
       <button
-        className="empty-link block w-full cursor-pointer pt-4 text-center text-[13px] text-primary"
+        className="empty-link block w-full cursor-pointer pt-4 text-center text-footnote text-primary"
         onClick={onBrowseTools}
         type="button"
       >

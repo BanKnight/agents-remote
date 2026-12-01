@@ -98,7 +98,7 @@ export function MobileProjectSwitchSheet({
         <ShellIcon className="size-[15px] flex-none text-ink-2" name="magnifyingglass" />
         <input
           aria-label={t("workbench.switchSearch")}
-          className="w-full bg-transparent text-[14px] text-ink-1 outline-none placeholder:text-ink-2"
+          className="w-full bg-transparent text-subhead text-ink-1 outline-none placeholder:text-ink-2"
           onChange={(event) => setQuery(event.target.value)}
           placeholder={t("workbench.switchSearch")}
           value={query}
@@ -433,7 +433,7 @@ export function MobileSessionHistorySheet({
           <ShellIcon className="size-[15px] flex-none text-ink-2" name="magnifyingglass" />
           <input
             aria-label={t("workbench.historySearchPlaceholder")}
-            className="w-full bg-transparent text-[14px] text-ink-1 outline-none placeholder:text-ink-2"
+            className="w-full bg-transparent text-subhead text-ink-1 outline-none placeholder:text-ink-2"
             onChange={(event) => setSearch(event.target.value)}
             placeholder={t("workbench.historySearchPlaceholder")}
             value={search}

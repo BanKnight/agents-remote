@@ -524,7 +524,7 @@ export function AllSessionsGroupedList({
             })}
           </div>
           {group.candidates.length === 0 ? (
-            <div className="px-2 py-1 text-[12px] text-ink-3">
+            <div className="px-2 py-1 text-caption text-ink-3">
               {t("workbench.noActiveSessions")}
             </div>
           ) : (
@@ -1709,7 +1709,7 @@ function AutoRetrySheetAction({
 }
 
 /** krow 行样式（原型 retry-config：13px、上下 11px padding、行间 sep-row 线由行 2+ 自带 border-t）。 */
-const RETRY_ROW_CLASSES = "flex items-center py-[11px] text-[13px]";
+const RETRY_ROW_CLASSES = "flex items-center py-[11px] text-footnote";
 
 /** 文案输入防抖窗口：停顿即存，卸载再 flush 兜底（关面板不丢最后一次输入）。 */
 const MESSAGE_SAVE_DEBOUNCE_MS = 800;
@@ -1795,7 +1795,7 @@ function AutoRetryEditorControls({
           <span className="ml-auto inline-flex items-center overflow-hidden rounded-lg border border-sep-strong">
             <button
               aria-label={t("session.autoRetry.decreaseMax")}
-              className="cursor-pointer px-[11px] py-1 text-[15px] font-bold text-primary transition active:bg-primary/10 disabled:cursor-default disabled:opacity-30"
+              className="cursor-pointer px-[11px] py-1 text-subhead font-bold text-primary transition active:bg-primary/10 disabled:cursor-default disabled:opacity-30"
               disabled={config.maxPerWindow <= RETRY_MAX_PER_WINDOW_MIN}
               onClick={() =>
                 onCommit({
@@ -1808,12 +1808,12 @@ function AutoRetryEditorControls({
               −
             </button>
             {/* 值格分隔线 = 原型 .stp b 的 var(--sep)（重一档，v1.6 design review）。 */}
-            <span className="min-w-[52px] border-x border-sep px-2.5 py-1 text-center text-[12.5px] text-on-surface">
+            <span className="min-w-[52px] border-x border-sep px-2.5 py-1 text-center text-footnote text-on-surface">
               {t("session.autoRetry.times", { count: config.maxPerWindow })}
             </span>
             <button
               aria-label={t("session.autoRetry.increaseMax")}
-              className="cursor-pointer px-[11px] py-1 text-[15px] font-bold text-primary transition active:bg-primary/10 disabled:cursor-default disabled:opacity-30"
+              className="cursor-pointer px-[11px] py-1 text-subhead font-bold text-primary transition active:bg-primary/10 disabled:cursor-default disabled:opacity-30"
               disabled={config.maxPerWindow >= RETRY_MAX_PER_WINDOW_MAX}
               onClick={() =>
                 onCommit({
@@ -1837,13 +1837,13 @@ function AutoRetryEditorControls({
               onSelect: () => onCommit({ ...config, delayMs: ms }),
               trailing:
                 config.delayMs === ms ? (
-                  <span className="text-[13px] font-bold text-primary">✓</span>
+                  <span className="text-footnote font-bold text-primary">✓</span>
                 ) : null,
             }))}
             trigger={
               <button
                 aria-label={t("session.autoRetry.delayLabel")}
-                className="ml-auto inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-sep-strong bg-surface-inset px-2.5 py-[5px] text-[12.5px] text-on-surface"
+                className="ml-auto inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-sep-strong bg-surface-inset px-2.5 py-[5px] text-footnote text-on-surface"
                 type="button"
               >
                 {formatRetryDelay(config.delayMs)} · {t("session.autoRetry.backoff")}
@@ -1858,7 +1858,7 @@ function AutoRetryEditorControls({
           <span className="ml-auto inline-flex items-center rounded-lg border border-sep-strong bg-surface-inset px-2.5 py-[5px]">
             <input
               aria-label={t("session.autoRetry.messageLabel")}
-              className="w-40 bg-transparent text-[12.5px] text-on-surface placeholder:text-on-surface-muted focus:outline-none"
+              className="w-40 bg-transparent text-footnote text-on-surface placeholder:text-on-surface-muted focus:outline-none"
               onChange={(e) => changeMessage(e.target.value)}
               placeholder={t("session.autoRetry.defaultMessage")}
               type="text"
@@ -2612,7 +2612,7 @@ function SessionTabStripActions({
             className: "mt-2",
             icon: <ShellIcon className="size-[17px]" name="pin" />,
             trailing: pinnedSet.has(panelRef.sessionId) ? (
-              <span className="text-[13px] font-bold text-primary">✓</span>
+              <span className="text-footnote font-bold text-primary">✓</span>
             ) : null,
             keepOpen: true,
             onSelect: a.pin.run,
@@ -2666,7 +2666,7 @@ function SessionTabStripActions({
             label: t("session.autoRetry.label"),
             icon: <ShellIcon className="size-[17px]" name="rotate" />,
             trailing: autoRetry.enabled ? (
-              <span className="text-[13px] font-bold text-primary">✓</span>
+              <span className="text-footnote font-bold text-primary">✓</span>
             ) : null,
             disabled: autoRetry.toggle.isPending,
             keepOpen: true,
