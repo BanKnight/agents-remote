@@ -1,70 +1,85 @@
 # 当前状态（current.md — 滚动更新）
 
-> 最后更新：2026-12-02 05:20（**四轮优化点已实现并提交推送**：顶部边缘渐进模糊带 + 项目页
-> **完全折叠** chevron。探针 65/65、collapse 14/14、session-status 15/15、e2e mobile-nav 6/6
-> 全绿；全门禁绿。等用户真机一次性验证，PWA 需双跳两次。）
+> 最后更新：2026-12-02 07:17（**HIG 字阶/圆角五批收敛 + design-review 审查修复已提交推送**
+> `e5de0408` → `c9e1295a` 共 6 个 commit。全门禁绿、相关探针绿。等用户真机验证字号观感。）
 
 ## 一句话状态
 
-四轮优化落地：①顶部导航栏底 24px **同材质 + mask 渐隐**的 scroll edge 过渡带（修「边缘没有过渡、
-很清晰」）；②项目页两段列表折叠入口收进段标题行右侧**蓝色 chevron**（向下=展开中 / 向右=折叠中，
-删统计、删底部文字按钮），**折叠 = 完全折叠**（用户纠正「折叠是完全折叠，而不是目前的部分折叠」：
-整卡收起、一行不留），grid 0fr↔1fr 动画。
+apple-design + glisse 审查落地的排版收敛批次完成：**子 11pt 字号全部清零**（87 处 → text-micro
+11px）、**离档裸字号归 HIG 字阶 token**、**Tailwind 默认字号 token 化**（text-xs→caption /
+text-base→callout）、**圆角档收敛 + menu 14px 补 token**、chip 11.5 档转正 + AskUser 内联卡
+可交互文本升 caption。design-reviewer 审查 1 High + 5 Medium + 3 Low 全部消化（修 2、记债 7）。
 
-## 本 session 焦点（四轮优化）
+## 本 session 焦点（HIG 审查修正，接四轮优化）
 
-1. **顶部边缘过渡**（`mobile-nav-bar.tsx` `data-nav-edge-fade`）：上一版纯色渐变带只淡颜色、模糊在
-   边界仍 16px→0 突变 → 改为与栏同配方材质（bg + backdrop-blur 16 + saturate 1.5）+ `mask-image:
-   linear-gradient(to bottom, black, transparent)`，高 16→24px，随材质 opacity 同步浮现。
-2. **项目页折叠**（`mobile-projects-home.tsx`）：
-   - 段标题行右侧 `CollapseToggle`（`data-list-collapse`；32 视觉 + ::after 44 命中；`chevron-right`
-     rotate-90 展开；aria-expanded + aria-label 查看全部/收起）；标题行统计与卡片底部文字按钮全删。
-   - `CollapsibleRows`（`data-collapsible-rows`，grid-template-rows 0fr↔1fr 300ms）包**整卡**；
-     折叠态一行不留（不再是预览 3 行）。
-   - 活动卡外层 `expanded = activityExpanded || approvals.length > 0`：无审批时收起=整卡（含边框）
-     完全消失；有 pending 审批时审批行常驻（不随列表折叠隐藏），仅列表行折叠。
-   - 搜索命中 / 空态强制展开（`searching` → 展开且不出钮）；展开态沿用持久化 atom。
-3. **探针等待策略**：headless Chromium 帧调度延迟 ~300ms（类已打上、过渡等下一帧起跑）→ 展开/收起
-   断言改 `waitForFunction` 轮询终态（aria-expanded + 高度 + rotate），不写死 sleep。
-4. **探针语义迁移**：`probe-projects-home-collapse` 重写为完全折叠 + reload 记忆 14 断言；
-   `probe-session-status` 展开入口改 chevron，计数断言从已删统计行改到项目行 chip（● 3/6）。
+1. **字号三批**（`e5de0408` / `0320a5f5` / `3e98cb11`）：
+   - 子 11pt：0.55–0.7rem、9/10/10.5/11px → `text-micro`；11.5px/0.72rem → `text-chip`。
+     注意：**这是可见放大**（+0.6~2.2px），commit 信息「等价替换」自述不准（reviewer Low-7），以
+     redesign-v2 §6.23 记档为准。
+   - 离档裸值：12.5/13/13.5px、0.8/0.82rem → footnote；12px → caption；15px → subhead；
+     17px 页标题 → title；14px 面包屑/紧凑搜索 → subhead。保留：22px 品牌字、＋⟲▾ 装饰字形、9px
+     aria-hidden 字形。
+   - Tailwind 默认：text-xs（201 处）→ caption、text-base（22 处）→ callout，等值；行高统一 1.4。
+     **text-sm（102 处）暂留**为字号债。
+2. **圆角一批**（`cdf11aae`）：`--radius-menu: 14px` 新 token（此前 tokens.json 有 menu 14 但无
+   utility）+ `rounded-menu`；utils.ts extendTailwindMerge 注册 `rounded` 组 + utils.test.ts 回归
+   断言（cn("rounded-xl rounded-menu") 必须去重，防 CSS 源序随机胜出）；rounded-[20px]→2xl、
+   [10px]→md 等值。9px 徽章/18px 品牌角保留待裁决。
+3. **review 修复批**（`c9e1295a`）：chip 11.5px 档转正（tokens.json typography.chip + design_spec
+   §7.1，限徽标/chips/紧凑辅助元数据，正文/错误/可交互项禁用）；AskUserQuestionCard 内联卡问题/
+   选项行 micro→caption（描述留 micro）；其余 reviewer 发现记入 redesign-v2 §6.23 剩余字号债。
 
 ## 验证（全绿）
 
-- `probe-mobile-nav-header` **65/65**（edge 带 h=24 / blur16 saturate1.5 / linear-gradient / alpha 0.432 同栏）；
-  `probe-projects-home-collapse` **14/14**；`probe-session-status` **15/15**；e2e `mobile-nav.spec.ts` 6/6。
-- CSS 硬闸 text/css；tokens 机检 0 违例；format/lint/typecheck 0；单测 1113 pass（cgroup 2G）。
+- 全门禁（format/lint/typecheck/test 1113 pass）随 6 个 commit 的 pre-commit 全过；CSS 落盘硬闸、
+  tokens 机检 0 违例。
+- 探针：probe-mobile-nav-header 67/67、probe-mobile-projects-home 22/22、probe-session-status
+  15/15、probe-projects-home-collapse 14/14、probe-v2-m9-b-mac-workbench 19/19。
+- utils.test 3 pass（字号共存 + rounded-menu 合并）。
+- design-reviewer 审查报告已消化：未发现行高裁字、双主题回归、twMerge 副作用。
 
 ## 关键决策（不可丢）
 
-1. scroll edge effect = **progressive blur 语义**：同材质 + mask 渐隐，不是纯色渐变（后者模糊仍突变）。
-2. **折叠是完全折叠**（2026-12-02 用户明确纠正）：折叠态一行不留；持久化 atom 默认折叠。
-3. 审批行属 action-required 警报，**不随列表折叠隐藏**（外层 expanded 含 approvals>0）。
-4. 搜索中强制展开、不出折叠钮（否则关键词命中不可见）。
-5. 探针不写死过渡时序：等终态（headless 帧调度延迟 ~300ms，固定 sleep 会假挂）。
+1. chip 11.5 = **正式档**但限徽标类短文本；错误文案下限 = footnote 13（spec §7.1 已写）。
+2. text-sm 14px 暂留：桌面密集区与移动共用，14 在两端 HIG 档位间取舍需逐面裁决，不机械批改。
+3. **glisse 替换面结论**：自绘开关 / RenderModeToggle / 搜索框**不换玻璃**——实底卡片上玻璃无依托
+   （glisse 技能原则「Glass needs something behind it」）；TabBar / ScrollArea / 菜单 `--lg-glass`
+   已覆盖该用的位置。
+4. 剩余字号债（redesign-v2 §6.23）：模态标题 callout→title（+1px 需真机）、错误文案定档、输入控件
+   /按钮档位裁决、text-sm 102 处、markdown h1/h3 混档、FilesPushPreview mono 档（spec §7.6 应
+   mono 14）。
 
 ## 进度 / 下一步
 
-- **已完成**：`94294da0` → `64768e9d` → `bb4342d4` → `7f1eb494` → `f09bf7eb` → `78a5e428` → 本批（四轮优化点）。
+- **已推送**：`56f0629c..c9e1295a`（6 commits）。
 - **待办：真机一次性验证（交用户，PWA 双跳两次）**：
-  1. 滚动 L1 页时栏下缘内容逐渐虚化（不再是硬边过渡）；材质模糊可见内容。
-  2. 项目页：两段标题右侧蓝色 chevron；点开列表整体滑出（300ms）、再点整卡收起；默认折叠（一行不留）；
-     有 pending 审批时审批行常驻；桌面端无回归。
-- **挂账（非本批）**：MobileSheet/Dialog 玻璃化（按需）；存量探针引退役 `.nav/.nv-t/.back` 选择器的一批；
-  m7 分组行数 / m8 创建 sheet 段数 / v15「收起键盘」断言过期；项目/插件 L1 滚动死角统一治理；hub 写面接口（等发令）。
+  1. 会话详情等密集区的小字（badge / 时间戳 / 工具卡元数据）从 8.8–10.4px 升到 11px 后是否仍够
+     紧凑、无换行破版（可见放大，真机才见真实观感）。
+  2. AskUser 提问卡内联形态：问题/选项 12px 可读性。
+  3. 菜单浮卡圆角 14px 不变（类名换了，确认无视觉回归）。
+- **挂账**：redesign-v2 §6.23 剩余字号债 7 项（需用户对档位拍板后逐面收口）；9px 徽章 pill 化裁决；
+  MobileSheet/Dialog 玻璃化（按需）；存量探针引退役 `.nav/.nv-t/.back` 选择器的一批。
 
 ## 阻塞 / 风险
 
 - 无阻塞。
-- 已知折扣：glisse 背景折射仅 Chromium；真机行为（mask 渐隐观感、折叠动画手感）只能真机验。
+- 已知折扣：真机观感（11px 放大后的密度取舍）只能真机验；Chromium 探针证接线。
 
 ## 易丢的关键上下文
 
 - **PWA SW 双跳**：真机验证前提醒用户重开两次。
-- e2e：`systemd-run --scope --user -p MemoryMax=4G bun run e2e <spec>`（只吃第一个 spec）；bun test 用 cgroup 2G。
-- web 跑 prod preview（ar-dev-web.sh），api dev；改 web 后必跑 `node scripts/ar-verify-css.mjs`；watch 漏 emit 先 `touch web/src/main.tsx`。
-- 新增 Tailwind 自定义字号要同步 `utils.ts` extendTailwindMerge 白名单（frontend-notes §37）。
-- commit 尾行 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`；标准 `git add && git commit`（禁 `--git-dir` / `git commit <paths>`）。
+- e2e：`systemd-run --scope --user -p MemoryMax=4G bun run e2e <spec>`（只吃第一个 spec）；bun test
+  用 cgroup 2G。
+- web 跑 prod preview（ar-dev-web.sh），api dev；改 web 后必跑 `node scripts/ar-verify-css.mjs`；
+  watch 漏 emit 先 `touch web/src/main.tsx`。
+- 新增 Tailwind 自定义字号/圆角要同步 utils.ts extendTailwindMerge 白名单（frontend-notes §37；
+  rounded 组已注册 menu）。
+- commit 尾行 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`；标准 `git add && git
+  commit`（禁 `--git-dir` / `git commit <paths>`）。
 - 探针用 `bun scripts/X.mjs` 跑（勿 node）；密码自读 `readAppPassword()` 不打印。
 
-最后更新：2026-12-02 05:20 / 触发原因：四轮优化点实现 + 全量验证绿，阶段收尾。
+最后更新：2026-12-02 07:17 / 触发原因：HIG 排版五批收敛 + design review 修复收尾。
+
+## 提醒
+- 开干前读 .claude/gtd/next-actions.md；守 .claude/constitution.md 底线。
+- 到达里程碑或感知将 compact 时，主动 /handoff save。
