@@ -259,7 +259,7 @@ L3 深层详情（移动端顶部返回式；桌面 = 右栏对应分段）
 系统字体（SF Pro + 苹方）调系统 API，禁止捆绑字体；SF Symbols rounded；优先原生控件（Tab Bar/Nav/Segmented/Sheet/Context Menu），禁止自绘；材质毛玻璃（tokens HEX 为降级示意）；系统手势交给系统。
 
 ### 7.1 字阶 ↔ Text Style
-tokens.typography = **HIG 默认档（Large / iOS 17pt 基准）逐档对齐**：largeTitle 34/700 → Large Title（HIG 34/41，emphasized Bold）；title 17/600 → Headline（17/22 Semibold，导航 inline 标题同源）；body 17 → Body；callout 16；subhead 15；footnote 13；caption 12 → Caption 1；micro 11 → Caption 2（**iOS 最小字号，任何文本不得更小**）。Web 端用 rem（16px=1rem）等价 Dynamic Type。行高 UI 1.4；终端/代码 mono 栈。**字重档位只用 400/600/700**（HIG 无 800；大标题不再使用特粗）。
+tokens.typography = **HIG 默认档（Large / iOS 17pt 基准）逐档对齐**：largeTitle 34/700 → Large Title（HIG 34/41，emphasized Bold）；title 17/600 → Headline（17/22 Semibold，导航 inline 标题同源）；body 17 → Body；callout 16；subhead 15；footnote 13；caption 12 → Caption 1；micro 11 → Caption 2（**iOS 最小字号，任何文本不得更小**）；chip 11.5 → 徽标/chips/紧凑辅助元数据专用（非 HIG 档：仅限徽标类短文本，正文、错误文案与可交互项禁用——错误文案下限 footnote 13）。Web 端用 rem（16px=1rem）等价 Dynamic Type。行高 UI 1.4；终端/代码 mono 栈。**字重档位只用 400/600/700**（HIG 无 800；大标题不再使用特粗）。
 
 ### 7.2 横向标签条 · 指针设备规范（v1.5 新增；适用：检视器 ptabs / 中栏 tabstrip / 附件 chips 行等所有横向滚动条）
 - **滚轮映射**：指针悬停横向标签条时，滚轮纵向增量自动映射为横向滚动（deltaY → scrollLeft）——解决鼠标（无触摸/无滚轮横轴）无法滚动视野外标签的问题；

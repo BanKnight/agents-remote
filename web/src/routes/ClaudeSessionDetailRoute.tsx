@@ -2745,10 +2745,10 @@ function AskUserQuestionCard({ headIndex }: { headIndex: number }) {
                       {q.header}
                     </p>
                   ) : null}
-                  <p className="text-micro text-on-surface-soft leading-relaxed mb-2">
+                  <p className="text-caption text-on-surface-soft leading-relaxed mb-2">
                     {q.question}
                     {multi ? (
-                      <span className="text-micro text-assistant/60 ml-1">
+                      <span className="text-caption text-assistant/60 ml-1">
                         {t("claude.ask.multiSelect")}
                       </span>
                     ) : null}
@@ -2761,7 +2761,7 @@ function AskUserQuestionCard({ headIndex }: { headIndex: number }) {
                           <Fragment key={j}>
                             <button
                               type="button"
-                              className={`flex items-center gap-2 text-micro w-full text-left rounded-lg px-2 py-1.5 transition ${
+                              className={`flex items-center gap-2 text-caption w-full text-left rounded-lg px-2 py-1.5 transition ${
                                 isSelected
                                   ? "bg-assistant/10 text-assistant border border-assistant/40"
                                   : "hover:bg-surface-raised/50 text-on-surface-muted border border-transparent"
@@ -2797,7 +2797,7 @@ function AskUserQuestionCard({ headIndex }: { headIndex: number }) {
                       <div className="my-1 border-t border-neutral-line/40" />
                       <button
                         type="button"
-                        className={`flex items-center gap-2 text-micro w-full text-left rounded-lg px-2 py-1.5 transition ${
+                        className={`flex items-center gap-2 text-caption w-full text-left rounded-lg px-2 py-1.5 transition ${
                           otherActive
                             ? "bg-assistant/10 text-assistant border border-assistant/40"
                             : "hover:bg-surface-raised/50 text-on-surface-muted border border-transparent"
