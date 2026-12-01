@@ -1,11 +1,11 @@
 // 移动项目 Tab 主页形态验证（v2 M3-a，对标 02-tab-projects.html 原型）。
 //
 // 覆盖单测验不到的真实浏览器 DOM 几何（禁截图，getComputedStyle/getBoundingClientRect 硬数据）：
-//   Large title「项目」30px/800（--text-large-title）+ ➕/⚙ 20px 图标组（D21：设置自项目页 push）
+//   Large title「项目」34px/700（--text-large-title，HIG 默认档）+ ➕/⚙ 20px 图标组（D21：设置自项目页 push）
 //   搜索框 h38 / r12 / bg = --fill-search（双主题按 CSS var 换算比对，不锁具体主题态）
 //   全局活动卡 rounded-xl(16px = 原型 .gcard radius.card) + 1px 描边 + bg = --bg-elevated；活动行 dot 7×7 圆（有数据时）
-//   「项目 · N」sec（N = overview 项目数）+ pj-row folder 30×30 徽章 + 尾部 tchip（● N / —）
-//   搜索过滤交互（乱串 → 「项目 · 0」）+ 点项目行 → /projects/$key（一级导航仍在）
+//   「项目」段标题 + 右侧折叠 chevron + pj-row folder 30×30 徽章 + 尾部 tchip（● N / —）
+//   搜索过滤交互（乱串 → 项目行全消失）+ 点项目行 → /projects/$key（一级导航仍在）
 //
 // 只读探针：不创建/删除任何数据（导航与搜索输入均为纯客户端 state）。
 // 密码自读（config.yaml → api environ），不进 agent 上下文、不打印值。
@@ -62,8 +62,8 @@ const title = await page.evaluate(() => {
   return { fontSize: cs.fontSize, weight: cs.fontWeight };
 });
 ok(
-  title?.fontSize === "30px" && String(title?.weight) === "800",
-  `Large title 30px/800（实际 ${title?.fontSize}/${title?.weight}）`,
+  title?.fontSize === "34px" && String(title?.weight) === "700",
+  `Large title 34px/700（HIG 默认档；实际 ${title?.fontSize}/${title?.weight}）`,
 );
 
 ok(
@@ -71,7 +71,8 @@ ok(
   "➕ 新建项目入口恰 1 个（aria-label）",
 );
 ok(
-  (await page.getByRole("button", { name: "设置" }).count()) === 1,
+  // exact：子串匹配会命中其它含「设置」的可访问名（如设置弹层触发器），只认精确名。
+  (await page.getByRole("button", { name: "设置", exact: true }).count()) === 1,
   "⚙ 设置入口恰 1 个（D21：仅项目页 ⚙，底 nav 无设置）",
 );
 const iconSize = await page.evaluate(() => {
@@ -175,17 +176,27 @@ const projCard = await page.evaluate(() => {
     const r = s.getBoundingClientRect();
     return Math.round(r.width) === 30 && Math.round(r.height) === 30;
   });
-  const sec = [...document.querySelectorAll("span")].find((s) =>
-    /^项目 · \d+$/.test(s.textContent),
+  // 段标题行（统计行已删，2026-12-02 四轮优化点②）：标题 + 右侧折叠 chevron。
+  const sec = [...document.querySelectorAll("span")].find(
+    (s) => s.textContent === "项目" && s.className.includes("text-footnote"),
+  );
+  const toggle = [...document.querySelectorAll("button[aria-label]")].find((b) =>
+    ["查看全部项目", "收起项目"].includes(b.getAttribute("aria-label")),
   );
   const chips = spans
     .map((s) => ({ text: s.textContent.trim(), radius: getComputedStyle(s).borderRadius }))
     .filter((x) => x.radius === "9px");
-  return { badgeFound: !!badge, secText: sec?.textContent, chipTexts: chips.map((c) => c.text) };
+  return {
+    badgeFound: !!badge,
+    secFound: !!sec,
+    toggleLabel: toggle?.getAttribute("aria-label") ?? null,
+    chipTexts: chips.map((c) => c.text),
+  };
 });
+ok(projCard?.secFound, "「项目」段标题可见（统计行已删）");
 ok(
-  projCard?.secText === `项目 · ${projectCount}`,
-  `「项目 · N」sec 与 overview 项目数一致（实际 ${projCard?.secText}，期望 N=${projectCount}）`,
+  projCard?.toggleLabel !== null,
+  `段标题行右侧折叠 chevron（aria-label=${projCard?.toggleLabel}）`,
 );
 ok(projCard?.badgeFound, "项目行 folder 徽章 30×30（原型 .pj-row 图标位）");
 ok(
@@ -196,25 +207,43 @@ ok(
 
 console.log("Part 4: 搜索过滤 + 项目行导航");
 const input = page.locator('input[placeholder="搜索项目与会话"]');
+// 项目行 = 卡内 30×30 folder 徽章；空结果时整卡不渲染（2026-12-02 四轮优化点②后无统计行）。
+const pjBadgeCount = () =>
+  page.evaluate(
+    () =>
+      [...document.querySelectorAll("span")].filter((s) => {
+        const r = s.getBoundingClientRect();
+        return Math.round(r.width) === 30 && Math.round(r.height) === 30;
+      }).length,
+  );
 await input.fill("zzzz_no_match_zzzz");
 await page.waitForTimeout(300);
-ok(
-  await page.getByText("项目 · 0", { exact: true }).isVisible(),
-  "乱串 → 「项目 · 0」（客户端过滤）",
-);
+ok((await pjBadgeCount()) === 0, "乱串 → 项目行全部消失（客户端过滤）");
 await input.fill("");
 await page.waitForTimeout(300);
-ok(
-  (await page
-    .locator("span")
-    .filter({ hasText: /^项目 · \d+$/ })
-    .first()
-    .textContent()) === `项目 · ${projectCount}`,
-  "清空搜索 → 项目数恢复",
-);
+ok((await pjBadgeCount()) > 0, "清空搜索 → 项目行恢复");
 
 const firstName = overview?.projectNames?.[0];
-await page.locator("div.rounded-xl.border-sep").nth(1).locator("button").first().click();
+// 项目列表默认完全折叠（2026-12-02 用户确认：折叠态一行不留）——折叠容器高 0 时行仍在
+// DOM 里但被 overflow-hidden 裁掉、不可命中。先经段标题行 chevron 展开，等 300ms grid
+// 过渡撑开再点行（否则 Playwright 报「pb 包装层拦截 pointer」）。
+const expand = page.getByRole("button", { name: "查看全部项目" });
+if ((await expand.count()) > 0) await expand.click();
+await page.waitForFunction(() => {
+  const badge = [...document.querySelectorAll("span")].find((s) => {
+    const r = s.getBoundingClientRect();
+    return Math.round(r.width) === 30 && Math.round(r.height) === 30;
+  });
+  const wrap = badge?.closest("div.overflow-hidden");
+  return !!wrap && wrap.getBoundingClientRect().height > 40;
+});
+await page
+  .locator("div.rounded-xl.border-sep")
+  .nth(1)
+  .locator("button")
+  .filter({ hasText: firstName })
+  .first()
+  .click();
 await page.waitForURL(`**/projects/${firstName}`, { timeout: 5000 });
 ok(
   new URL(page.url()).pathname === `/projects/${firstName}`,

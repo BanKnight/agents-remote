@@ -309,10 +309,7 @@ export function LargeTitleHeading({
 }) {
   return (
     <h1
-      className={cn(
-        "text-large-title font-extrabold leading-tight text-ink-title px-4 pt-1",
-        className,
-      )}
+      className={cn("text-large-title font-bold leading-tight text-ink-title px-4 pt-1", className)}
     >
       {children}
     </h1>
