@@ -1,87 +1,108 @@
 # 当前状态（current.md — 滚动更新）
 
-> 最后更新：2026-12-01 03:20（**新建项目 GitHub clone 导入功能落地**：`71b74993`
-> 已提交 main，双 reviewer 审查 + 全门禁绿。待用户真网一次性手动验证。下一项
-> = hub 同类接口，等用户明确发令。）
+> 最后更新：2026-12-01 19:43（**移动底部导航 glisse TabBar 换代 + 底部浮动底距
+> 统一 21px，已提交 main `177e8fd7`**，全门禁绿。等用户真机一次性验证。下一项
+> = iOS 顶部导航质感（inbox 已记录，待提案，design-docs-before-code）。
 
 ## 一句话状态
 
-「新建项目：GitHub 链接 clone 导入」**全流程完成并 commit**（71b74993）：
-URL 八条白名单 → registry 去重（409）→ 全局并发上限 2（429）→ git clone
-（LC_ALL=C + 产物校验防 bun #46142 假成功）→ 纳管。双 reviewer（code 2 P1 +
-security 无 P0/P1）发现全部消化。**等用户真网一次性手动验证**（清单见下）。
-下一项 = hub 同类接口，⚠️ 等用户明确发令。
+移动底部一级导航换 glisse TabBar（浮动玻璃胶囊）+ 文件页滚动链修复 + **底部浮动层
+底距统一固定 21px**（tokens `space.floatingBottomInset`），批次 commit `177e8fd7`
+（19 files，gate 全绿）。design-reviewer 三次 API 故障（unexpected EOF）→ 主 agent
+自审替代。**等用户真机验证**（清单见下，PWA 需双跳）。
 
-## 本 session 焦点（clone 导入功能全记录）
+## 本 session 焦点（底部 TabBar 批次全记录）
 
-- **实现**（9 步计划全完成）：shared 类型 → runCliTool env 选项 → URL 归一化
-  → CloneTaskRegistry/Service → 真 git 轨道测试 → 路由挂载 → web client →
-  前端第三 tab → e2e。
-- **bun #46142**（本功能最深的坑）：bun 1.3.14 高负载下 async spawn 假成功
-  （exit 0 + 空输出、命令未执行）。产品级防御 = `cloneResultWithArtifactCheck`
-  （exit 0 但 `.git` 缺失 → 按失败清理）；测试层 = 真 git 测试注入 spawnSync
-  executor。勿在 bun 1.3.14 上信任 async spawn 的 exit 0 + 空输出。
-- **reviewer 消化**（12 条采纳 11 条）：
-  - code P1×2：LC_ALL=C（already-exists stderr 分类防 git gettext 本地化漂移，
-    否则非英文 locale 会误删并发他者目录）；e2e 断言恒真（宽正则含 GitHub 命中
-    常驻 label）→ 改断言服务端原文。
-  - 断言恒真的背后是真断链：**fetchJson 非 2xx 一律丢弃服务端 message** →
-    修复 = fetchJson 加第 5 参 `passthroughServerMessage`（默认 false 全局行为
-    不变，仅 cloneProject 启用）——服务端分类文案才真正直通 UI 红框。
-  - code P2：env 合并对齐 git-runner（undefined=删除变量；注意 Bun.spawn 缺
-    PATH 会补默认值，PATH 不能作删除探针）；cleanupPartialClone best-effort +
-    lstat 拒 symlink；JSDoc 移正；clone pending 中允许关闭弹层（SSE 后台继续、
-    成功仍 navigate）；stage 类型收敛 shared ProjectCloneStage 单源。
-  - security P2：全局并发上限 MAX_CONCURRENT_CLONES=2 + 429
-    PROJECT_CLONE_BUSY——**429 必须 registry.discard 回滚**（否则孤儿任务永
-    running，后续同名请求 join 它永不启动 runner，此坑测试实抓）。
-  - security P3：SSE 畸形 percent taskId try/catch 落 NOT_FOUND 帧；SSE 401
-    测试补齐。跳过：`-` 前缀名（与既有 create 平价，surgical）。
+### 1. 导航换代（glisse TabBar）
+- `mobile-primary-nav.tsx` 重写：`<TabBar items value onValueChange link>`；
+  link wrapper `({href,...rest}) => <Link to={href} {...rest} />` 保留 `<a>` 语义 +
+  `aria-current="page"` + SPA 导航；图标 26px / label 10px；`role="none"` 消双层
+  landmark。
+- `shell-navigation.tsx`：旧 `ShellMobileBottomNavigation` / `ShellMobileNavItemContent`
+  自产 orphan 清理（rg 确认无其它消费）。
+- 供应链：glisse **1.0.1 exact**（2026-11-30 发布 <7 天）——用户拍板最新版，
+  7 天规则豁免（commit message 已记录）；升级需显式决策。
+- 已知折扣：`refractsBackdrop` 仅 Chromium（iPhone PWA WebKit 无背景折射）；
+  rim 高光 / frost blur / spring / lift lens 全引擎可用。
+
+### 2. 文件页玻璃透视（§28 变体）
+- `file-browser.tsx` / `global-files-overview.tsx`：滚动容器改**全高** + 内容末尾
+  spacer（`h-[var(--shell-mobile-bottom-nav-space,0px)]`）——内容可进入胶囊背后
+  （玻璃透视，与项目/插件 L1 一致），长列表任何内容高都有滚动量（零滚量死角不复发）。
+
+### 3. 底部浮动底距统一 21px（§6.21 / frontend-notes §36）
+- 真机反馈：胶囊比 iOS 原生浮动 tab bar 高约半胶囊。根因：`pb=calc(8px + env)`
+  真机 env≈34 → **42px**（整段 safe-area 垫在胶囊下再加 8px = 双重避让）。
+- 规范（FabBar `.padding(.bottom, 21)` + `.ignoresSafeArea(.bottom)`；codefronts
+  `bottom:22px`；HIG 不公开数值）：iOS 26 浮动层**固定贴屏幕物理底 ≈21pt、不参与
+  safe-area**；home indicator ~13pt 落在胶囊下方留白内。
+- 落地：token `space.floatingBottomInset=21px` → `--shell-floating-bottom-inset`；
+  消费点统一 = nav 胶囊 pb + 4 个 session composer + `SessionInputDrawer`
+  （`max(21px, navSpace + 0.25rem)` 结构）；`--composer-gap` env 抵消项退役；
+  nav 测高 102 → 81px（Chromium env=0）。
+- 保留 env 的边界（刻意）：`.msheet`（10+env）、内容尾部留白、AuthGate /
+  文件预览全屏层。
+
+### 4. 文档与探针
+- `redesign-v2.md` §6.21 追加底距规范统一段；`design_spec.md` 移动 .tabbar 通栏
+  规格退役；`frontend-notes.md` 新增 §36；`tokens.json` 新 token。
+- `scripts/probe-v2-m11-mobile-nav.mjs`：胶囊底距 21px / composer 21px / 文件页
+  滚动链四断言。26 pass。
+
+## 验证（全绿）
+
+- web 单测 1111 pass / 0 fail（pre-commit 内跑）
+- typecheck（api/shared/web）绿；format:check / lint 0 warning
+- 探针 26 pass；e2e mobile-nav 6 + file-browser 2 pass
+- `node scripts/ar-verify-css.mjs`（206750 bytes，text/css 正常）；tokens 机检 0/0
+- pre-commit 全门禁 passed
 
 ## 关键决策（不可丢）
 
-1. 只支持公开仓库（私有+token 后续）；完整 clone（保留 origin/历史）。
-2. 目标目录已存在报 409 不自动改名；createProject 失败保留目录并提示「采用」tab。
-3. clone pending 中弹层可关（registry 去重保证不双跑；重开见「正在克隆…」disabled）。
-4. 服务端错误文案直通 UI（clone 域），不走 i18n——分类文案单源在服务端。
-5. 验证一律 `bun run e2e <spec>`（run-e2e 自起服务）；**裸 `bunx playwright test`
-   会打 4173 无服务全挂**（本次踩过：白跑两轮）。
+1. **浮动层底距 = 固定 21px，不叠加 env**（单层避让，与 frontend-notes §1 同源铁律：
+   同一方向 dvh/env 二选一；浮动层同理）。
+2. 无 safe-area 设备同样 21px（原生在这些形态也是固定边距，不贴 0）。
+3. 浮层之上的元素（composer）用 `max(固定底距, navSpace+间隙)`——nav 测高已含自身
+   底距，不要再加 env 抵消项。
+4. glisse 视觉主导移动 tab bar = 设计包通栏规格退役（文档已先行）。
+5. design-reviewer API 故障三次 → 自审替代（已对照 rg 全仓核对消费点，遗漏 0）。
 
 ## 下一步
 
-- **真网一次性手动验证**（交用户，dev 服务 tmux ar-* 43011/43012 + PWA SW 双跳）：
-  1. 真实公开小仓库（octocat/Hello-World）粘贴 URL → 进度（克隆中/注册中）→
-     自动导航进项目；git log 有历史、origin 指回 GitHub。
-  2. 私有仓库 URL → 立即报错文案（不挂 5min）。
-  3. 目标名冲突（已存在同名目录）→ 409 红框文案。
-  4. 同一 URL 双击提交 → 复用任务不重复 clone。
-  5. SSH 形态 URL → 「SSH clone URLs are not supported」文案。
-- 下一项（用户排定）：**hub 同类接口**（git 写面 commit/discard + files 写/删/
-  列目录）——**等用户明确发令**，开工前先摸 hub 域现状再提案。
-- 挂账保留：#11 队列重物化真机清单、prompt 队列真机验证、#7 wiki、#4 trust、
-  #10 回流编排、#3 checkpoint/settle（用户自测中）；IME 诊断通道观察期。
+- **真机一次性验证（交用户，PWA 必须双跳两次）**：
+  1. 玻璃质感（frost + rim 高光）深浅两态；Tab spring 滑动 / lift lens 按压。
+  2. **胶囊底距与 iOS 原生浮动 tab bar 一致（约 21px）**，滚动避让空间随之收敛。
+  3. 文件页可透视胶囊背景，滚到底尾行不被胶囊遮挡。
+  4. project scope 会话现场 / 桌面端无 tabbar（不变）。
+  5. composer 距底同口径 21px；键盘弹起间距正常；有 nav 时落 nav 顶上方 4px。
+  6. 折射缺席（WebKit）确认为可接受折扣。
+- **下一批次（已入 inbox，待用户发令后先写设计文档）**：iOS 顶部导航质感——返回
+  按钮（‹ + 手势返回）、导航栏玻璃 pill 按钮组、大标题滚动收缩；复用 glisse
+  `Glass`/`Button` 还是自绘待拍板；范围（全部顶部一次到位 vs 先工作台行 1）待定。
+- 挂账：项目/插件 L1 页滚动死角统一治理（spacer 方案推广）；hub 写面接口
+  （等用户发令）；clone 功能真网手动验证清单；IME 诊断通道观察期。
 
 ## 阻塞 / 风险
 
-- 无阻塞。工作区干净（71b74993）。
-- bun 1.3.14 async spawn 高负载假成功（#46142）是已知运行时风险：clone 已防御；
-  skill install 同样走 async spawn 路径但未加产物校验（暂不动，出问题再说）。
+- 无阻塞，工作区干净（`177e8fd7`）。
+- design-reviewer / code-reviewer subagent 本 session 三次 `API Error: unexpected EOF`
+  ——环境故障，遇到时降级为主 agent 自审并记录。
+- glisse 1.0.x 迭代快（三天两版）：exact 锁定，勿随意升级。
 
 ## 易丢的关键上下文
 
-- **e2e 正确姿势**：`systemd-run --scope --user -p MemoryMax=4G bun run e2e
-  <spec>`（自起 api+web+tmux 清理）；playwright.config 无 webServer。
-- **PWA SW 双跳**：给用户布置真机验证必须提醒重开两次。
-- commit 尾行 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`。
-- 全量单测偶发超时（agent-auto-retry / checkpoint-service）= 时序抖动，隔离跑
-  绿即收口。
-- runCliTool env 语义：undefined = 删除变量（git-runner 同款）；fetchJson 第 5
-  参透传服务端 message 是 clone 专属开关，勿全局开启。
+- **PWA SW 双跳**：真机验证前提醒用户重开两次。
+- e2e 正确姿势：`systemd-run --scope --user -p MemoryMax=4G bun run e2e <spec>`。
+- web 跑 prod preview（ar-dev-web.sh），api dev；改 web 后必跑 CSS 硬闸。
+- commit 尾行 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`；标准
+  `git add && git commit`（禁 `--git-dir` / `git commit <paths>`）。
+- 真机 env 值：iPhone safe-area-inset-bottom ≈34px；Chromium 探针 env=0（差异属
+  预期，验证几何契约用探针，视觉/位置感受交真机）。
 
 ## 提醒
 
 - 开干前读 .claude/gtd/next-actions.md；守 .claude/constitution.md 底线。
 - 到达里程碑或感知将 compact 时，主动 /handoff save。
 
-最后更新：2026-12-01 03:20 / 触发原因：clone 导入功能 commit（71b74993）+
-双 reviewer 消化完毕，里程碑收尾。
+最后更新：2026-12-01 19:43 / 触发原因：底部 TabBar 批次 commit（177e8fd7）
+完成，里程碑收尾。
