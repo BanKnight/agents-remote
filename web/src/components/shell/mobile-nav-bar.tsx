@@ -72,15 +72,17 @@ export function MobileNavBar({
       data-nav-bar=""
     >
       {/* 导航条材质：仅大标题页滚动收缩后浮现（无大标题页滚动区在导航行之下，透明即可）。
-          自绘语义材质（bg-elevated/65 + blur + saturate），无 rim/描边/投影——glisse Glass
-          的 rim + edge hairline 在通栏长条上呈可见边框（2026-12-02 真机反馈「多出一条带
-          边框的长条背景」），故背景不复用 Glass；胶囊按钮的 rim 是质感来源，仍在用。
-          常驻挂载、opacity 过渡（首缩/往返同路径，无挂载时序分支）。 */}
+          自绘语义材质（bg / blur / saturate 走 tokens.json component.navMaterial* → :root
+          变量），无 rim/描边/投影——glisse Glass 的 rim + edge hairline 在通栏长条上呈可见
+          边框（2026-12-02 真机反馈「多出一条带边框的长条背景」），故背景不复用 Glass；
+          胶囊按钮的 rim 是质感来源，仍在用。常驻挂载、opacity 过渡（首缩/往返同路径，
+          无挂载时序分支）。 */}
       <div
         aria-hidden="true"
-        className={`pointer-events-none absolute inset-x-0 bottom-0 top-[calc(-1*var(--shell-safe-area-top,0px))] bg-elevated/65 backdrop-blur-xl backdrop-saturate-150 transition-opacity duration-200 motion-reduce:transition-none ${
+        className={`pointer-events-none absolute inset-x-0 bottom-0 top-[calc(-1*var(--shell-safe-area-top,0px))] bg-[var(--shell-nav-material-bg)] backdrop-blur-[var(--shell-nav-material-blur)] backdrop-saturate-[var(--shell-nav-material-saturate)] transition-opacity duration-200 motion-reduce:transition-none ${
           collapsed ? "opacity-100" : "opacity-0"
         }`}
+        data-nav-material=""
       />
       <div className="relative flex min-w-0 flex-1 items-center gap-1">
         {back ? <MobileNavBackButton back={back} /> : null}
@@ -92,6 +94,7 @@ export function MobileNavBar({
               className={`max-w-[58%] truncate text-center text-title font-semibold text-ink-title transition-opacity duration-200 motion-reduce:transition-none ${
                 showTitle ? "opacity-100" : "opacity-0"
               }`}
+              data-nav-title=""
             >
               {title}
             </span>
@@ -108,7 +111,10 @@ export function MobileNavBar({
 }
 
 /** 玻璃胶囊返回：‹ + label（label 省略 = icon-only）装进 36px 胶囊，15/600 主色；
- * 外层按钮 44px 热区（视觉高 36px 与右侧动作组一致），≥44×44 命中。 */
+ * 外层按钮 44px 热区（视觉高 36px 与右侧动作组一致），≥44×44 命中。
+ * 注：glisse `Glass` 渲染 `<div>`，作为 `<button>` 子元素在 HTML 内容模型上不严格合规
+ * （button 只允许 phrasing content）；浏览器实际渲染 / 点击 / 可访问性均正常（探针 + 真机
+ * 实证）。为保留单层玻璃（自绘则失去 rim/折射质感）接受此偏差，design review P3-6 记档。 */
 function MobileNavBackButton({ back }: { back: MobileNavBack }) {
   return (
     <button

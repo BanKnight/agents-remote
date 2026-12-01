@@ -37,6 +37,13 @@
      留白内，再叠加 env 即双重避让——同 frontend-notes §1 单层避让铁律）。消费点：
      mobile-primary-nav、各 session composer、SessionInputDrawer。见 redesign-v2 §6.21。 */
   --shell-floating-bottom-inset: 21px;
+  /* 移动导航条材质（tokens.json component.navMaterial*）：L1 大标题页大标题滚过导航行后
+     浮现的通栏材质 = 语义 token 自绘（无 rim / 描边 / 投影——glisse Glass 的 rim 只用于
+     胶囊按钮，2026-12-02 真机反馈；见 redesign-v2 §6.22 / design_spec §7.6）。消费点：
+     mobile-nav-bar.tsx 背景层。 */
+  --shell-nav-material-bg: color-mix(in oklab, var(--bg-elevated) 65%, transparent);
+  --shell-nav-material-blur: 24px;
+  --shell-nav-material-saturate: 1.5;
   /* viewport 收缩补偿（2026-11-27 Android pad IME 瞬时占位）：--viewport-shrink 仅在
      「同宽缩高」占位瞬态由 viewport-shrink.ts 写入（差值），常态未定义 → var fallback
      0px = 100dvh 原样，两平台常态逐字节不变（第二套 px 钉死方案因 iPhone clientHeight

@@ -150,9 +150,10 @@ async function navBarState(page) {
     const header = document.querySelector("header.relative.z-30");
     if (!header) return null;
     const rect = header.getBoundingClientRect();
-    // 材质背景层 = header 首层 div[aria-hidden]（2026-12-02 起语义 token 自绘，不再是
-    // glisse Glass——rim 在通栏长条上会呈可见边框；胶囊按钮仍用 .lg-glass）。
-    const glassLayer = header.querySelector(":scope > div[aria-hidden]");
+    // 材质背景层 = [data-nav-material]（2026-12-02 起语义 token 自绘，不再是 glisse
+    // Glass——rim 在通栏长条上会呈可见边框；胶囊按钮仍用 .lg-glass）。属性锚点替代
+    // 位置型选择器（design review P3-5）。
+    const glassLayer = header.querySelector("[data-nav-material]");
     const glassStyle = glassLayer ? getComputedStyle(glassLayer) : null;
     const back = header.querySelector(":scope > div > button");
     const backSvg = back?.querySelector("svg");
@@ -161,7 +162,7 @@ async function navBarState(page) {
     // label 读法：ShellIcon 外层是 <span><svg/></span> 包装（textContent 空），不能
     // querySelector("span")——取按钮整体 textContent（svg 无文本，即 label 文案）。
     const backLabel = back?.textContent ?? null;
-    const title = header.querySelector("span span");
+    const title = header.querySelector("[data-nav-title]");
     const titleStyle = title ? getComputedStyle(title) : null;
     const largeTitle = [...document.querySelectorAll("h1")].find((h) =>
       h.className.includes("text-large-title"),
@@ -245,9 +246,8 @@ let s = await navBarState(page);
 ok(s !== null, "MobileNavBar 存在");
 ok(s.h === 44, `导航行 44px（got ${s.h}）`);
 ok(!s.collapsed, "初始未收缩（data-collapsed 缺省）");
-// 玻璃层挂载 gate（glisse lens 常驻成本）：首次收缩后才挂载 → 初始 = 未挂载（null）；
-// 若已挂载则必须透明（后续往返走 transition）。
-ok(s.glassOpacity === null || s.glassOpacity === 0, `初始玻璃隐藏（opacity ${s.glassOpacity}）`);
+// 材质层常驻挂载（2026-12-02 起 CSS 自绘、无 lens 成本）：初始必须透明（仅 opacity 过渡）。
+ok(s.glassOpacity === 0, `初始材质透明（opacity ${s.glassOpacity}）`);
 ok(s.titleOpacity === "0", `收缩前 inline 标题隐藏（opacity ${s.titleOpacity}）`);
 ok(s.largeTitleExists, "大标题 h1（text-large-title）在场");
 ok(
@@ -454,11 +454,22 @@ const filesOrder = await page.evaluate(() => {
   const h1Rect = h1.getBoundingClientRect();
   const searchRect = searchBtn.getBoundingClientRect();
   const crumbRect = crumb.getBoundingClientRect();
+  // 滚动容器顶必须 = 导航行底（44px）：曾有移动档 pt-2.5 造成 44–54px 不可滚的 10px 带
+  // （design review P2-1），与项目/插件 L1 跨页不一致。
+  let scroller = h1.parentElement;
+  while (scroller && scroller !== document.body) {
+    const oy = getComputedStyle(scroller).overflowY;
+    if ((oy === "auto" || oy === "scroll") && scroller.clientHeight > 0) break;
+    scroller = scroller.parentElement;
+  }
+  const header = document.querySelector("header[data-nav-bar]");
   return {
     h1Bottom: Math.round(h1Rect.bottom),
     searchTop: Math.round(searchRect.top),
     h1Left: Math.round(h1Rect.left),
     crumbLeft: Math.round(crumbRect.left),
+    scrollerTop: scroller ? Math.round(scroller.getBoundingClientRect().top) : null,
+    navBottom: header ? Math.round(header.getBoundingClientRect().bottom) : null,
   };
 });
 ok(filesOrder !== null, "文件页大标题 / 地址栏 / 搜索钮在场");
@@ -469,6 +480,10 @@ ok(
 ok(
   filesOrder !== null && filesOrder.h1Left === 16 && filesOrder.crumbLeft === 16,
   `大标题与地址栏同在容器 16px 边距（h1 ${filesOrder?.h1Left} / crumb ${filesOrder?.crumbLeft}）`,
+);
+ok(
+  filesOrder !== null && filesOrder.scrollerTop === filesOrder.navBottom,
+  `滚动容器顶贴导航行底、无不可滚带（scroller top ${filesOrder?.scrollerTop} = nav bottom ${filesOrder?.navBottom}；2026-12-02 review P2-1）`,
 );
 
 await browser.close();

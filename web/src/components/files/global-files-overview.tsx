@@ -203,7 +203,10 @@ export function GlobalFilesOverview({
           与项目/插件 L1 页观感不一致（用户 2026-12-01 真机反馈）。现滚动链全高（内容可从
           胶囊背后滚过 = iOS 透视感），spacer 计入 scrollHeight 保证任何内容高都可滚动、尾行
           不被遮挡（无死角）。 */}
-      <div className="flex min-h-0 flex-1 flex-col px-4 pt-2.5 lg:gap-3 lg:px-5 lg:pt-3">
+      {/* 移动档无上内距：滚动容器顶 = 导航行底（44px），大标题自带 pt-1——与项目/插件 L1
+          同构；曾有 pt-2.5 造成 44–54px 不可滚的 10px 带（design review P2-1）。地址栏行的
+          间距由 mobileHeaderRow 的 mt-2.5 承担。 */}
+      <div className="flex min-h-0 flex-1 flex-col px-4 lg:gap-3 lg:px-5 lg:pt-3">
         {isMobile && !pageMode ? null : (
           <div className="psearch shrink-0">
             <ShellIcon

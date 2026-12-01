@@ -2173,19 +2173,19 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 
 ### §6.22 移动端顶部导航 iOS 26 化（glisse Glass，2026-12-01）
 
-**背景与拍板**：底部导航换 glisse TabBar（§6.21）后，顶部同一诉求落地——PWA 无 iOS 原生控件，但需 iOS 质感。用户拍板：**全部移动端顶部行一次到位**；**复用 glisse `Button` / `Glass`**（不自绘玻璃）；**large title 滚动收缩一起做**；返回保留 iOS 文字返回（‹ + label），并补边缘手势返回。
+**背景与拍板**：底部导航换 glisse TabBar（§6.21）后，顶部同一诉求落地——PWA 无 iOS 原生控件，但需 iOS 质感。用户拍板：**全部移动端顶部行一次到位**；**复用 glisse `Glass`** 作为胶囊材质原语（导航条通栏背景经 2026-12-02 真机修订改语义 token 自绘，见下）；**large title 滚动收缩一起做**；返回 = 玻璃胶囊（‹ + label），并补边缘手势返回。
 
 **glisse 组件面复核**（`dist/index.d.ts`，1.0.1）：`Glass`（variant regular/clear、interactive、tint）、`Button`（glass/filled、sm 28 / md 32 / lg 40、icon-only 圆形）、`Toolbar`（按钮自动收成共享玻璃胶囊组）、`ToolbarTitle`、`SegmentedControl`。**无 iOS navbar / large title 组件** → 以 `Glass` 为材质原语组装；`Toolbar` 是 macOS 窗口工具栏语义（36px 胶囊、title 左对齐），不直接作为 iOS 导航行使用，但其「按钮组共享一块玻璃」的形态被沿用到动作组。
 
-**现状收敛（改造前 → 后）**：5 种顶栏形态（工作台行 1 `.nav`、L1 `LargeTitleRow`、4 套手写 `h-11` 页头、`PluginNav`、检视面板 `.nav`）→ **1 个 primitive**（`MobileNavBar` + `LargeTitleHeader`）：44px 行、统一文字返回（Lucide chevron-left + label）、1–3 个动作共享玻璃胶囊、玻璃背景按滚动浮现。返回图标 3 套实现 / 高度 3 套（44 / 36 / ~49）/ padding 两套（12 / 16）一并收敛。
+**现状收敛（改造前 → 后）**：5 种顶栏形态（工作台行 1 `.nav`、L1 `LargeTitleRow`、4 套手写 `h-11` 页头、`PluginNav`、检视面板 `.nav`）→ **1 个 primitive**（`MobileNavBar` + `LargeTitleHeading`）：44px 行、统一玻璃胶囊返回（Lucide chevron-left + label）、1–3 个动作共享玻璃胶囊、导航条材质按滚动浮现。返回图标 3 套实现 / 高度 3 套（44 / 36 / ~49）/ padding 两套（12 / 16）一并收敛。
 
 **形态决策**：
 - 动作组 = `Glass`（regular）胶囊容器 + 组内原生图标按钮（32×32）——不用 glisse `Button` 逐个玻璃（双玻璃叠加浑浊），也不用 `Toolbar`（macOS 语义）；Radix 菜单触发器可直接作为组内子元素，`asChild` 契约不变。
-- 返回 = 纯文字（‹ + label，15/600 主色），无玻璃底（iOS 惯例；玻璃只属于动作组）。
-- 材质浮现：L1 大标题页滚过 44px 后导航行玻璃浮现 + inline 标题淡入；无大标题页滚动区在导航行之下、保持透明。
+- 返回 = 玻璃胶囊（‹ + label 装进 36px `Glass` regular 胶囊，15/600 主色，外层按钮 44px 热区；2026-12-02 真机拍板后由纯文字改胶囊，全移动端返回一致）。
+- 材质浮现：L1 大标题页滚过 44px 后导航条材质浮现（语义 token 自绘：`bg-elevated` × 65% + blur 24px + saturate 1.5，无 rim / 描边 / 投影）+ inline 标题淡入；无大标题页滚动区在导航行之下、保持透明。
 - 手势返回：左缘 ≤20px 起手、水平位移 >64px 且水平主导 → `history.back()`；可横滚祖先内不接管（防与 diff/代码横滚冲突）；真机专项验证。
 
-**规格与 token**：`design_spec.md` §7.6（结构/返回/标题/动作组/材质/收缩/手势）；`tokens.json` 新增 `space.navBarHeight = 44px`、`space.navBarCollapseAt = 44px`；玻璃材质色不新增平行 token（由 glisse 承担，`[data-theme]` 同源）。
+**规格与 token**：`design_spec.md` §7.6（结构/返回/标题/动作组/材质/收缩/手势）；`tokens.json` 新增 `space.navBarHeight = 44px`、`space.navBarCollapseAt = 44px`、`component.navMaterialOpacity/Blur/Saturate`（材质 recipe，物化 `:root --shell-nav-material-*`）；胶囊玻璃由 glisse 承担（`[data-theme]` 同源），导航条通栏材质走语义 token 双态一致。
 
 **已知折扣**：背景折射仅 Chromium（同 §6.21）；WebKit 的 frost / rim / 按压物理均可用。bundle 不新增（glisse 已在）；`Toolbar` / `Button` 未额外引入（树摇保留）。
 
