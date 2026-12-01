@@ -83,9 +83,9 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
   // 桌面 mainPage（hideTitle）保持常驻 .psearch 不变）。
   const [searchOpen, setSearchOpen] = useState(false);
   // iOS 26 顶部导航（design_spec §7.6）：移动分支大标题入滚动内容，滚过导航行后收缩。
-  // 桌面 mainPage（hideTitle）不渲染导航行，hook 仍安全（collapsed 不被消费）。
+  // 桌面 mainPage（hideTitle）不渲染导航行，hook 仍安全（结果不被消费）。双阈值同 projects。
   const scrollRef = useRef<HTMLDivElement>(null);
-  const collapsed = useHeaderCollapse(scrollRef);
+  const { material: materialVisible, title: titleVisible } = useHeaderCollapse(scrollRef);
 
   const projectName = scope === "project" && lastProject ? lastProject : undefined;
   // 技能详情导航单点（code review P2 收敛：点击/键盘/长按菜单三处同参）——项目段带
@@ -225,7 +225,11 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
           收缩为 inline 标题 + 玻璃浮现。hideTitle（桌面 mainPage 消费，§6.12j 批次 4）
           = 标题由 MainPageShell 17px h1 承担（09m .mhead 形态），不渲染导航行。 */}
       {hideTitle ? null : (
-        <MobileNavBar collapsed={collapsed} showTitle={collapsed} title={t("plugins.title")} />
+        <MobileNavBar
+          materialVisible={materialVisible}
+          showTitle={titleVisible}
+          title={t("plugins.title")}
+        />
       )}
 
       {/* 桌面 mainPage 复用态：内容线 20px / 顶距 12px（边距统筹 2026-10-11，对齐全局文件页
@@ -244,8 +248,10 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
         </div>
       ) : null}
 
+      {/* 移动分支滚动容器上延穿到导航行背后（优化点①，同 projects）；桌面 mainPage
+          复用态（hideTitle）无导航行，不穿透。 */}
       <div
-        className="min-h-0 flex-1 overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]"
+        className={`min-h-0 flex-1 overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))] ${hideTitle ? "" : "-mt-11 pt-11"}`}
         ref={scrollRef}
       >
         {hideTitle ? null : <LargeTitleHeading>{t("plugins.title")}</LargeTitleHeading>}

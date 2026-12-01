@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Glass } from "glisse";
 
 import type { AgentProvider } from "@agents-remote/shared";
 import { useT } from "../../i18n";
@@ -123,8 +124,8 @@ export function MobileProjectHeader({
         }
         back={
           l3
-            ? { ariaLabel: l3.backLabel, label: l3.backLabel, onClick: l3.onClick }
-            : { ariaLabel: t("nav.projects"), label: t("nav.projects"), onClick: onBack }
+            ? { ariaLabel: l3.backLabel, onClick: l3.onClick }
+            : { ariaLabel: t("nav.projects"), onClick: onBack }
         }
       >
         {l3 ? (
@@ -382,39 +383,51 @@ function InstanceSwitchMenu({
       }}
     >
       <DropdownMenuTrigger asChild>
+        {/* 行 1 中间：实例切换触发器 = 玻璃胶囊（2026-12-02 三条优化点：中间部分左对齐、
+          切换会话按钮应为胶囊体、内容尺寸保留）——外层 button 左对齐、宽度随内容
+          （`inline-flex w-fit max-w-full`，不再 w-full 居中），内层 glisse Glass 40px
+          胶囊与返回/动作组同高同源；标题 truncate 靠 `min-w-0` 链生效。 */}
         <button
           aria-label={`${title} · ${t("workbench.switchInstance")}`}
-          className="group flex h-full w-full cursor-pointer items-center justify-center gap-1.5"
+          className="group inline-flex h-11 w-fit max-w-full cursor-pointer items-center"
           type="button"
         >
-          {/* 行1 类型标（v1.6 workspace.html h1 .tticn：行首品牌件/sparkles = Agent 会话类型标
-            （2026-11-02 品牌件批：provider 有 → ProviderIcon，缺省退 sparkles），
-            区别于项目 folder；terminal = terminal；空态/插件 tab = folder。skill tab 聚焦
-            标题 = skill 名，folder「项目」语义错位 → 整体不渲染（DR-P2-6）） */}
-          {focusKind === "skill" ? null : focusType === "agent" ? (
-            focusProvider ? (
-              <ProviderIcon className="tticn" provider={focusProvider} />
+          <Glass
+            className="flex h-10 max-w-full min-w-0 items-center gap-1.5 rounded-full px-3"
+            variant="regular"
+          >
+            {/* 行1 类型标（v1.6 workspace.html h1 .tticn：行首品牌件/sparkles = Agent 会话类型标
+              （2026-11-02 品牌件批：provider 有 → ProviderIcon，缺省退 sparkles），
+              区别于项目 folder；terminal = terminal；空态/插件 tab = folder。skill tab 聚焦
+              标题 = skill 名，folder「项目」语义错位 → 整体不渲染（DR-P2-6）） */}
+            {focusKind === "skill" ? null : focusType === "agent" ? (
+              focusProvider ? (
+                <ProviderIcon className="tticn" provider={focusProvider} />
+              ) : (
+                <ShellIcon className="tticn" name="sparkles" />
+              )
             ) : (
-              <ShellIcon className="tticn" name="sparkles" />
-            )
-          ) : (
-            <ShellIcon className="tticn" name={focusType === "terminal" ? "terminal" : "project"} />
-          )}
-          <span className="block truncate">{title}</span>
-          {/* 聚焦会话 → 会话状态点（.dot 原语 7×7，单源 statusToV2DotClass）；非会话聚焦
-            → runct ●（项目有运行中实例，9px 绿，原型 .runct 去数字化——数字统计只属于
-            项目页，2026-10-15 用户拍板） */}
-          {focusedStatus ? (
-            <span className={statusToV2DotClass(focusedStatus)} />
-          ) : runningCount ? (
-            <span className="runct">●</span>
-          ) : null}
-          {/* 实例切换菜单锚（批 12 反馈⑤：CSS 手绘 .sw 旋转盒退役 → Lucide 管线单轨；
-            显式尺寸防 WebKit flex 收缩隐形，frontend-notes §15⑤。开态主色用 currentColor。 */}
-          <LucideIcon
-            className="size-3.5 shrink-0 text-ink-2 transition-colors group-data-[state=open]:text-primary"
-            name="chevron-down"
-          />
+              <ShellIcon
+                className="tticn"
+                name={focusType === "terminal" ? "terminal" : "project"}
+              />
+            )}
+            <span className="block truncate">{title}</span>
+            {/* 聚焦会话 → 会话状态点（.dot 原语 7×7，单源 statusToV2DotClass）；非会话聚焦
+              → runct ●（项目有运行中实例，9px 绿，原型 .runct 去数字化——数字统计只属于
+              项目页，2026-10-15 用户拍板） */}
+            {focusedStatus ? (
+              <span className={statusToV2DotClass(focusedStatus)} />
+            ) : runningCount ? (
+              <span className="runct">●</span>
+            ) : null}
+            {/* 实例切换菜单锚（批 12 反馈⑤：CSS 手绘 .sw 旋转盒退役 → Lucide 管线单轨；
+              显式尺寸防 WebKit flex 收缩隐形，frontend-notes §15⑤。开态主色用 currentColor。 */}
+            <LucideIcon
+              className="size-3.5 shrink-0 text-ink-2 transition-colors group-data-[state=open]:text-primary"
+              name="chevron-down"
+            />
+          </Glass>
         </button>
       </DropdownMenuTrigger>
       {/* 分区容器菜单（标题 / 滚动列表 / 钉底动作三分区），非行式菜单——不挂 .menu-sep

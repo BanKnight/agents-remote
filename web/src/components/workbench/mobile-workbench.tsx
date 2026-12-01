@@ -369,7 +369,7 @@ function MobileFileFocus({ path }: { path: string }) {
             </NavActionGroup>
           )
         }
-        back={{ ariaLabel: backLabel, label: backLabel, onClick: back }}
+        back={{ ariaLabel: backLabel, onClick: back }}
       >
         <h1 className="min-w-0 flex-1 truncate font-mono text-subhead">{fileName}</h1>
       </MobileNavBar>
@@ -1965,7 +1965,9 @@ function MobileFilesOverview() {
   };
   // 大标题收缩判定（滚动容器在 FilesPanel 内部 → useHeaderCollapseIn capture 委托版）。
   const filesScrollRootRef = useRef<HTMLDivElement>(null);
-  const filesCollapsed = useHeaderCollapseIn(filesScrollRootRef);
+  // 双阈值（2026-12-02 优化点①）：glass 随内容入行背后浮现，标题越过 44px 才切换。
+  const { material: filesMaterialVisible, title: filesTitleVisible } =
+    useHeaderCollapseIn(filesScrollRootRef);
   return (
     <div className="flex h-full min-h-0 flex-col" ref={filesScrollRootRef}>
       {/* iOS 26 顶部导航（design_spec §7.6）：大标题经 FilesPanel leading 插槽入滚动内容，
@@ -1988,8 +1990,8 @@ function MobileFilesOverview() {
             />
           </NavActionGroup>
         }
-        collapsed={filesCollapsed}
-        showTitle={filesCollapsed}
+        materialVisible={filesMaterialVisible}
+        showTitle={filesTitleVisible}
         title={t("nav.files")}
       />
       <div className="flex min-h-0 flex-1 flex-col">

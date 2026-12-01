@@ -3480,13 +3480,20 @@
      不设 overflow:hidden——会裁掉外悬箭头；带背景的 .row.on 不贴容器边，无圆角溢出。 */
   .spop {
     position: relative;
-    background: var(--menu);
+    /* 浮层玻璃材质（2026-12-02 优化点④）：与 dropdown / 导航条同一片玻璃——bg =
+       glisse --lg-glass，blur/saturate 走 :root --shell-overlay-material-*。 */
+    background: var(--lg-glass);
     border: 1px solid var(--sep-strong);
     border-radius: 14px;
     box-shadow: 0 8px 24px color-mix(in srgb, #000 25%, transparent);
     padding: 4px 0 2px;
+    -webkit-backdrop-filter: blur(var(--shell-overlay-material-blur))
+      saturate(var(--shell-overlay-material-saturate));
+    backdrop-filter: blur(var(--shell-overlay-material-blur))
+      saturate(var(--shell-overlay-material-saturate));
   }
-  /* 上箭头（原型 09mb）：50% 悬出盖住边框成开口，右偏 52px 对齐分段 ▾ 触发位。 */
+  /* 上箭头（原型 09mb）：50% 悬出盖住边框成开口，右偏 52px 对齐分段 ▾ 触发位。
+     箭头同用玻璃底色（与主体一片玻璃；伪元素无 backdrop-filter，12px 面积视觉差异可忽略）。 */
   .spop::before {
     content: "";
     position: absolute;
@@ -3494,7 +3501,7 @@
     right: 52px;
     width: 12px;
     height: 12px;
-    background: var(--menu);
+    background: var(--lg-glass);
     transform: rotate(45deg);
   }
   .spop .ttl {

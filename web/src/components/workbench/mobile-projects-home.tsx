@@ -79,8 +79,10 @@ export function MobileProjectsHome() {
   const { pinned } = usePinnedSessions();
   const [query, setQuery] = useState("");
   // iOS 26 顶部导航：大标题入滚动内容，滚过导航行后收缩为 inline 标题 + 玻璃浮现（§7.6）。
+  // 双阈值（2026-12-02 优化点①）：内容滚进导航行背后 8px 玻璃即浮现（透视），大标题越过
+  // 44px 才切 inline 标题。
   const scrollRef = useRef<HTMLDivElement>(null);
-  const collapsed = useHeaderCollapse(scrollRef);
+  const { material: materialVisible, title: titleVisible } = useHeaderCollapse(scrollRef);
   // see-all 展开态持久化（用户拍板 2026-11-05：会话/项目两列表都要收起 + 都要记忆）。
   const [showAllActivity, setShowAllActivity] = useAtom(projectsHomeActivityExpandedAtom);
   const [showAllProjects, setShowAllProjects] = useAtom(projectsHomeProjectsExpandedAtom);
@@ -215,13 +217,15 @@ export function MobileProjectsHome() {
             </NavActionButton>
           </NavActionGroup>
         }
-        collapsed={collapsed}
-        showTitle={collapsed}
+        materialVisible={materialVisible}
+        showTitle={titleVisible}
         title={t("nav.projects")}
       />
 
+      {/* 滚动容器上延 44px 穿到导航行背后（`-mt-11 pt-11`：内容起点仍在行底，滚动时内容
+          从玻璃材质背后穿过 = iOS 透视感；2026-12-02 优化点①）。 */}
       <div
-        className="min-h-0 flex-1 overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]"
+        className="-mt-11 min-h-0 flex-1 overflow-y-auto pt-11 pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]"
         ref={scrollRef}
       >
         <LargeTitleHeading>{t("nav.projects")}</LargeTitleHeading>

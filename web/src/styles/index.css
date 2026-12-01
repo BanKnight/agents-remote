@@ -47,6 +47,12 @@
   --shell-nav-material-bg: var(--lg-glass);
   --shell-nav-material-blur: 16px;
   --shell-nav-material-saturate: 1.5;
+  /* 浮层玻璃材质（tokens.json component.overlayMaterial*）：锚定/小型浮层（dropdown /
+     popover / .spop）与导航条同一片玻璃——bg 引用 glisse --lg-glass，blur 16px 对齐
+     glisse regular，saturate 1.5。消费点 ui/dropdown-menu.tsx、ui/popover.tsx、
+     v2-primitives.css .spop。2026-12-02 优化点④「小浮层在苹果设计中也是玻璃材质」。 */
+  --shell-overlay-material-blur: 16px;
+  --shell-overlay-material-saturate: 1.5;
   /* viewport 收缩补偿（2026-11-27 Android pad IME 瞬时占位）：--viewport-shrink 仅在
      「同宽缩高」占位瞬态由 viewport-shrink.ts 写入（差值），常态未定义 → var fallback
      0px = 100dvh 原样，两平台常态逐字节不变（第二套 px 钉死方案因 iPhone clientHeight

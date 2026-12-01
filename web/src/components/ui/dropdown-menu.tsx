@@ -24,11 +24,13 @@ function DropdownMenuContent({
         data-slot="dropdown-menu-content"
         sideOffset={sideOffset}
         className={cn(
-          // v1.5 §5.0 族A 锚定浮卡材质单源（components.css：--menu 底 / sep-strong 边 /
-          // r14 圆角）——批 8 浮层两族对齐（02c 取值菜单先例）。基线不含分割线：条目间
-          // 线由行式菜单容器显式挂 .menu-sep（v2-primitives 伪元素全宽直线；divide 系
-          // border 随 item rounded-lg 上翘，批 14 真机反馈②否决），分区容器菜单不挂。
-          "z-50 min-w-[10rem] overflow-hidden rounded-[14px] border border-sep-strong bg-menu p-1.5 text-on-surface-soft shadow-2xl shadow-black/40 backdrop-blur-md",
+          // v1.5 §5.0 族A 锚定浮卡材质：sep-strong 边 / r14 圆角；底色 = 玻璃材质
+          //（2026-12-02 优化点④「小浮层在苹果设计中也是玻璃材质」）——bg 引用 glisse
+          // --lg-glass + blur/saturate 走 :root --shell-overlay-material-*（与导航条同一
+          // 片玻璃，深浅自动跟随）。基线不含分割线：条目间线由行式菜单容器显式挂
+          // .menu-sep（v2-primitives 伪元素全宽直线；divide 系 border 随 item rounded-lg
+          // 上翘，批 14 真机反馈②否决），分区容器菜单不挂。
+          "z-50 min-w-[10rem] overflow-hidden rounded-[14px] border border-sep-strong bg-[var(--lg-glass)] p-1.5 text-on-surface-soft shadow-2xl shadow-black/40 backdrop-blur-[var(--shell-overlay-material-blur)] backdrop-saturate-[var(--shell-overlay-material-saturate)]",
           // enter 走 spring snappy（与 popover 同档：轻量锚定层）；zoom 幅度、方向
           // 位移（skill §8 hint in direction）与 transform-origin 锚定触发源（§7）
           // 全保持，只换 timing。变量注入机制见 dialog.tsx 同段注释。

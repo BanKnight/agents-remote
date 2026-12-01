@@ -35,7 +35,8 @@ export function SettingsRoute() {
   const isRoot = activeSection === "root";
   // iOS 26 顶部导航（design_spec §7.6）：root 态大标题入滚动内容，滚过导航行后收缩。
   const scrollRef = useRef<HTMLDivElement>(null);
-  const collapsed = useHeaderCollapse(scrollRef);
+  // 双阈值（2026-12-02 优化点①）：glass 随内容入行背后浮现，标题越过 44px 才切换。
+  const { material: materialVisible, title: titleVisible } = useHeaderCollapse(scrollRef);
   // iOS 边缘手势返回（同 §7.6）：detail 态启用，回 root（state 切换非 push，pop-first 不适用）。
   // DOM 就绪信号用 state ref callback（frontend-notes §14）。
   const [swipeBackNode, setSwipeBackNode] = useState<HTMLElement | null>(null);
@@ -55,12 +56,15 @@ export function SettingsRoute() {
           一级 nav，跨 tab back 与 nav 双轨冗余）；detail 态 = 文字返回 + 居中标题
          （Apple 二级页惯例）。 */}
       {isRoot ? (
-        <MobileNavBar collapsed={collapsed} showTitle={collapsed} title={t("settings.title")} />
+        <MobileNavBar
+          materialVisible={materialVisible}
+          showTitle={titleVisible}
+          title={t("settings.title")}
+        />
       ) : (
         <MobileNavBar
           back={{
             ariaLabel: t("settings.back"),
-            label: t("settings.title"),
             onClick: () => setActiveSection("root"),
           }}
           title={sectionTitle(activeSection, t)}
@@ -70,8 +74,10 @@ export function SettingsRoute() {
           卡片(`--bg-elevated`)浮在其上——底若同用 elevated 档，组块会与底同色「隐形」只剩描边
           （design review P1-1 硬数据：两者同色）。detail 态 Card 同样落在 base 上。
           root 态滚动区 pb 消费实测胶囊高度；detail 态 var=0 无额外 pb。 */}
+      {/* root 态滚动容器上延 44px 穿到导航行背后（优化点①，同 projects；内容起点由 pt-11
+         保持在行底）。detail 态不穿透（导航行无材质，内容不得出现在返回胶囊背后）。 */}
       <div
-        className="flex-1 overflow-y-auto bg-surface-base max-lg:!pb-[var(--shell-mobile-bottom-nav-space,0px)]"
+        className={`flex-1 overflow-y-auto bg-surface-base max-lg:!pb-[var(--shell-mobile-bottom-nav-space,0px)] ${isRoot ? "-mt-11 pt-11" : ""}`}
         ref={scrollRef}
       >
         {/* root 态大标题入滚动内容（iOS 大标题收缩形态；详情态无大标题）。 */}

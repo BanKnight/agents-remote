@@ -264,7 +264,9 @@ export function GlobalFilesOverview({
           }
           // 移动档滚动容器盒通铺到屏幕缘（滚动条贴缘，见上方 wrapper 注释），内容边距
           // 16px 由滚动内容侧承担。
-          scrollerClassName={isMobile && !pageMode ? "px-4" : undefined}
+          // `-mt-11 pt-11`：滚动器上延 44px 穿到导航行背后（内容从玻璃材质背后穿过 =
+          // iOS 透视感，2026-12-02 优化点①；内容起点仍在行底）。桌面/panel 态不加。
+          scrollerClassName={isMobile && !pageMode ? "px-4 -mt-11 pt-11" : undefined}
         />
       </div>
     </div>

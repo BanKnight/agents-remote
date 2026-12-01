@@ -46,7 +46,7 @@ export function PluginNav({
   trailing?: React.ReactNode;
 }) {
   return (
-    <MobileNavBar back={{ ariaLabel: backLabel, label: backLabel, onClick: onBack }}>
+    <MobileNavBar back={{ ariaLabel: backLabel, onClick: onBack }}>
       <h1
         className={`min-w-0 flex-1 truncate text-center font-semibold ${
           mono ? "font-mono text-subhead" : "text-title"

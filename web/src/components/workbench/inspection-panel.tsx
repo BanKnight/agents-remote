@@ -209,8 +209,8 @@ export function InspectionPanel({
         actions={l3 ? l3.actions : navActions}
         back={
           l3
-            ? { ariaLabel: l3.backLabel, label: l3.backLabel, onClick: l3.onClick }
-            : { ariaLabel: t("nav.workbench"), label: t("nav.workbench"), onClick: onClose }
+            ? { ariaLabel: l3.backLabel, onClick: l3.onClick }
+            : { ariaLabel: t("nav.workbench"), onClick: onClose }
         }
       >
         <h1

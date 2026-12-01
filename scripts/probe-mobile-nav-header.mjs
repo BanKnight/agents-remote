@@ -203,6 +203,8 @@ async function navBarState(page) {
         return pill ? getComputedStyle(pill).backgroundColor : null;
       })(),
       backText: backLabel?.trim() ?? null,
+      // 返回前景色（2026-12-02 优化点②：苹果规范返回为正常前景色，不再是主色蓝）。
+      backColor: back ? getComputedStyle(back).color : null,
       backHasSvg: !!backSvg,
       backGlassH: backGlassRect ? Math.round(backGlassRect.height) : null,
       titleText: title?.textContent ?? null,
@@ -350,6 +352,24 @@ const marked = await page.evaluate(() => {
   return false;
 });
 ok(marked, "定位滚动容器成功");
+// 双阈值（优化点①）：小滚 20px（<44）→ 玻璃已浮现（内容已进入导航行背后），但未切
+// inline 标题（data-collapsed 缺）——material 阈值 8px、title 阈值 44px。
+await page.evaluate(() => {
+  const el = document.querySelector("[data-probe-scroll='1']");
+  el.scrollTop = 20;
+  el.dispatchEvent(new Event("scroll", { bubbles: true }));
+});
+await page.waitForFunction(
+  () => {
+    const header = document.querySelector("header.relative.z-30");
+    const layer = header?.querySelector(":scope > div[aria-hidden]");
+    return layer && getComputedStyle(layer).opacity === "1";
+  },
+  { timeout: 3000 },
+);
+s = await navBarState(page);
+ok(s.glassOpacity === 1, `小滚 20px 玻璃已浮现（opacity ${s.glassOpacity}；material 阈值 8px）`);
+ok(!s.collapsed, "小滚 20px 尚未切 inline 标题（data-collapsed 缺；title 阈值 44px）");
 await page.evaluate(() => {
   const el = document.querySelector("[data-probe-scroll='1']");
   el.scrollTop = 200;
@@ -361,8 +381,14 @@ await page.waitForFunction(
   () => {
     const header = document.querySelector("header.relative.z-30");
     const layer = header?.querySelector(":scope > div[aria-hidden]");
+    const title = header?.querySelector("[data-nav-title]");
+    // 小滚段已让玻璃提前到位（opacity 1），此处须等 inline 标题 200ms 过渡完成。
     return (
-      header?.hasAttribute("data-collapsed") && layer && getComputedStyle(layer).opacity === "1"
+      header?.hasAttribute("data-collapsed") &&
+      layer &&
+      getComputedStyle(layer).opacity === "1" &&
+      title &&
+      getComputedStyle(title).opacity !== "0"
     );
   },
   { timeout: 3000 },
@@ -415,8 +441,11 @@ await page.getByRole("button", { name: "语言" }).click();
 await page.waitForTimeout(300);
 s = await navBarState(page);
 ok(
-  s !== null && s.backText === "设置" && s.backHasSvg,
-  `detail 文字返回（chevron + label「${s?.backText}」）`,
+  s !== null &&
+    s.backText === "" &&
+    s.backHasSvg &&
+    (s.backColor === "rgb(0, 0, 0)" || s.backColor === "rgb(255, 255, 255)"),
+  `detail 返回 icon-only（仅 chevron、无文字、ink-title 正常色；got color ${s?.backColor}；2026-12-02 优化点②）`,
 );
 ok(
   s?.backGlassH === 40,
@@ -436,8 +465,8 @@ await page.waitForSelector("header.relative.z-30", { timeout: 10000 });
 await page.waitForTimeout(400);
 s = await navBarState(page);
 ok(
-  s !== null && s.backText === "插件" && s.backHasSvg,
-  `市场页文字返回「插件」（got ${s?.backText}）`,
+  s !== null && s.backText === "" && s.backHasSvg,
+  `市场页 icon-only 返回（got text ${JSON.stringify(s?.backText)}；优化点②）`,
 );
 
 // ── Part 4: 工作台行 1（project scope）────────────────────────────────────────
@@ -447,14 +476,65 @@ await page.waitForSelector("header.relative.z-30", { timeout: 10000 });
 await page.waitForTimeout(600);
 s = await navBarState(page);
 ok(
-  s !== null && s.backText === "项目" && s.backHasSvg,
-  `行 1 文字返回「项目」（got ${s?.backText}）`,
+  s !== null && s.backText === "" && s.backHasSvg,
+  `行 1 icon-only 返回（got text ${JSON.stringify(s?.backText)}；优化点②）`,
 );
 ok(
   s?.actionBtnLabels.includes("检视面板") === true &&
     s?.actionBtnLabels.includes("更多操作") === true,
   `[面板][⋯] 玻璃组（labels ${JSON.stringify(s?.actionBtnLabels)}）`,
 );
+// 条目 3：行 1 中间实例切换 = 40px 玻璃胶囊、内容宽（不撑满）、左对齐贴返回胶囊（gap-1）。
+const midRow = await page.evaluate(() => {
+  const header = document.querySelector("header.relative.z-30");
+  const backBtn = [...(header?.querySelectorAll("button") ?? [])].find(
+    (b) => b.querySelector("svg") && !b.getAttribute("aria-label")?.includes("切换实例"),
+  );
+  const trigger = header?.querySelector('button[aria-label*="切换实例"]');
+  const glass = trigger?.querySelector(".lg-glass");
+  if (!header || !backBtn || !trigger || !glass) return null;
+  const b = backBtn.getBoundingClientRect();
+  const t = trigger.getBoundingClientRect();
+  const g = glass.getBoundingClientRect();
+  return {
+    glassH: Math.round(g.height),
+    gap: Math.round(t.left - b.right),
+    triggerW: Math.round(t.width),
+    rowW: Math.round(header.getBoundingClientRect().width),
+  };
+});
+ok(
+  midRow !== null && midRow.glassH === 40,
+  `行 1 切换 = 40px 玻璃胶囊（got ${midRow?.glassH}；优化点③）`,
+);
+ok(
+  midRow !== null && midRow.gap >= 2 && midRow.gap <= 8,
+  `切换胶囊左对齐贴返回胶囊（间距 ${midRow?.gap}px ∈ [2,8]；优化点③）`,
+);
+ok(
+  midRow !== null && midRow.triggerW < midRow.rowW * 0.85,
+  `切换胶囊宽度随内容（不撑满整行：trigger ${midRow?.triggerW} < row ${midRow?.rowW}×0.85；优化点③）`,
+);
+// 条目 4：实例切换浮层 = 玻璃材质（bg = glisse --lg-glass，backdrop blur 16 + saturate）。
+await page.getByRole("button", { name: /切换实例/ }).click();
+await page.waitForSelector('[data-slot="dropdown-menu-content"]', { timeout: 5000 });
+await page.waitForTimeout(250);
+const menuGlass = await page.evaluate(() => {
+  const el = document.querySelector('[data-slot="dropdown-menu-content"]');
+  if (!el) return null;
+  const cs = getComputedStyle(el);
+  return { bg: cs.backgroundColor, backdrop: cs.backdropFilter || cs.webkitBackdropFilter };
+});
+ok(
+  menuGlass?.bg === "rgba(255, 255, 255, 0.6)",
+  `浮层玻璃底色 = glisse --lg-glass（got ${menuGlass?.bg}；优化点④，浅色主题）`,
+);
+ok(
+  (menuGlass?.backdrop ?? "").includes("blur(16px)"),
+  `浮层 backdrop blur 16px 生效（got ${menuGlass?.backdrop}；优化点④）`,
+);
+await page.keyboard.press("Escape");
+await page.waitForTimeout(200);
 
 // ── Part 5: 手势返回（左缘 pointer 序列 → pop-first 回 /projects）─────────────
 // 手势 hook 按 frontend-notes §7 契约跳过 pointerType==="mouse"（桌面鼠标拖拽不触发返回），
@@ -501,12 +581,12 @@ await page.waitForSelector("header.relative.z-30", { timeout: 10000 });
 await page.getByRole("button", { name: "语言" }).click();
 await page.waitForTimeout(300);
 s = await navBarState(page);
-ok(s?.backText === "设置", "进入 settings detail（back「设置」在场）");
+ok(s?.backText === "", "进入 settings detail（icon-only back 在场）");
 // 短滑 34px（< 64px 阈值）不触发：仍在 detail（back 在场）。
 await edgeSwipe(34);
 await page.waitForTimeout(400);
 s = await navBarState(page);
-ok(s?.backText === "设置", "短滑 34px 不触发返回（仍在 detail）");
+ok(s?.backText === "", "短滑 34px 不触发返回（仍在 detail）");
 // 长滑 96px（> 64px）触发回 root：back 消失 + 大标题回归。
 await edgeSwipe(96);
 await page.waitForTimeout(400);
@@ -541,6 +621,7 @@ const filesOrder = await page.evaluate(() => {
   // 屏幕缘；2026-12-02 真机反馈「文件列表滚动条偏内侧」的几何代理断言）。
   const vw = document.documentElement.clientWidth;
   return {
+    h1Top: Math.round(h1Rect.top),
     h1Bottom: Math.round(h1Rect.bottom),
     searchTop: Math.round(searchRect.top),
     h1Left: Math.round(h1Rect.left),
@@ -565,8 +646,12 @@ ok(
   `滚动容器右缘 = 视口宽（滚动条贴屏幕缘；got ${filesOrder?.scrollerRight} vs ${filesOrder?.vw}；2026-12-02 滚动条结构修正）`,
 );
 ok(
-  filesOrder !== null && filesOrder.scrollerTop === filesOrder.navBottom,
-  `滚动容器顶贴导航行底、无不可滚带（scroller top ${filesOrder?.scrollerTop} = nav bottom ${filesOrder?.navBottom}；2026-12-02 review P2-1）`,
+  filesOrder !== null && filesOrder.scrollerTop === 0,
+  `滚动容器上延穿到导航行背后（scroller top ${filesOrder?.scrollerTop} = 0；优化点①）`,
+);
+ok(
+  filesOrder !== null && filesOrder.h1Top === filesOrder.navBottom,
+  `内容起点仍在导航行底（h1 top ${filesOrder?.h1Top} = nav bottom ${filesOrder?.navBottom}；pt-1 在 h1 盒内不改变 rect 起点；优化点①无内容跳位）`,
 );
 
 await browser.close();

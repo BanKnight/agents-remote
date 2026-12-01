@@ -2181,7 +2181,7 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 
 **形态决策**：
 - 动作组 = `Glass`（regular）胶囊容器 + 组内原生图标按钮（40×40 视觉、::after 环扩 44×44 热区——二轮反馈后由 32×32 升级）——不用 glisse `Button` 逐个玻璃（双玻璃叠加浑浊），也不用 `Toolbar`（macOS 语义）；Radix 菜单触发器可直接作为组内子元素，`asChild` 契约不变。
-- 返回 = 玻璃胶囊（‹ + label 装进 40px `Glass` regular 胶囊，15/600 主色，外层按钮 44px 热区；2026-12-02 真机拍板后由纯文字改胶囊、二轮反馈 36→40px，全移动端返回一致）。
+- 返回 = 玻璃胶囊（‹ 图标装进 40px `Glass` regular 胶囊，icon-only、正常前景色 `ink-title`，外层按钮 44px 热区 + `aria-label`；2026-12-02 真机拍板后由纯文字改胶囊、二轮反馈 36→40px、三条优化点②删文字去主题蓝，全移动端返回一致）。
 - 材质浮现：L1 大标题页滚过 44px 后导航条材质浮现（= 胶囊同源玻璃面：bg 引用 glisse `--lg-glass` + blur 16px + saturate 1.5，无 rim / 描边 / 投影——二轮反馈后由 bg-elevated 自绘改玻璃同源）+ inline 标题淡入；无大标题页滚动区在导航行之下、保持透明。
 - 手势返回：左缘 ≤20px 起手、水平位移 >64px 且水平主导 → `history.back()`；可横滚祖先内不接管（防与 diff/代码横滚冲突）；真机专项验证。
 
@@ -2200,3 +2200,9 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 1. **材质玻璃同源**：用户反馈「吸顶标题栏的背景也是一个玻璃材质才对」。→ 材质底色由 `bg-elevated` 自绘改为**直接引用 glisse `--lg-glass`**（胶囊按钮同一片玻璃配方；glisse 的 `:where([data-theme])` + `prefers-color-scheme` 三断点与我们的主题机制同构，深浅自动跟随）；blur 24px → 16px（对齐 glisse regular `--lg-blur`），saturate 1.5 = glisse 默认。`Glass` 组件本体仍只用于胶囊（通栏 rim = 可见边框，上轮结论不变）；`navMaterialOpacity` token 退役，`navMaterialBlur` 改 16px。glisse lens/refit 与 rAF 循环仍与材质层无关（`--lg-glass` 是纯 CSS 变量，`useRefraction` 只在 `Glass` 组件挂载时跑，胶囊外零运行时）。
 2. **胶囊尺寸对齐苹果标准**：HIG 硬标准 = 触控目标 ≥44×44pt（Apple 不发布胶囊视觉尺寸；iOS 26 视觉 = Liquid Glass circles）。→ 返回胶囊 / 动作组胶囊 36px → **40px**；动作按钮 32×32 → **40×40 视觉**，`::after` 环扩 2px = **44×44 命中区**（此前 32×32 热区低于 HIG 下限，硬伤修复；`.lg-glass` 本体无 overflow 裁剪、header 无裁剪层，伪元素扩区生效，探针按 elementFromPoint 四边采样验收，frontend-notes §31 命中区量度契约）。组内 `px-1` → `px-0.5`（40px 按钮在 40px 胶囊内的水平呼吸）。
 3. **滚动条结构修正**：overlay 滚动条画在滚动盒 border-box 右缘，**外层容器 padding 才会内缩它**（容器自身 padding 不会）。此前 /files 16px 边距放在外层 wrapper `px-4` → 滚动条内缩 16px。→ 移动 /files：wrapper 去 `px-4`，16px 内距由 `FilesPanel` 新 prop `scrollerClassName="px-4"` **单点**承担（大标题传 `px-0`、地址栏行无 px，随滚动内容吃同一内距）；桌面侧栏 `.side`：横向 padding 提为 `--side-pad-x` 单源，栏内 4 个滚动容器（项目列表 / `#side-instance-panel` / `HistoryList` / `ChatOverview`；`ChatOverview` 原 `p-3` 横向 12px 并入补偿列）`mx-[calc(var(--side-pad-x,0px)*-1)]` 出血贴栏缘 + `px-[var(--side-pad-x,0px)]` 补偿——内容缩进逐像素不变，滚动条贴 border。**跨语境注意**：`ChatOverview` 同时在移动 `/projects?mode=chat`（`MobileChatOverview`）复用，无 `.side` 语境时 `--side-pad-x` 未定义——消费类必须带 `,0px` fallback（fallback 0 → margin 0 / padding 12 = 原 `p-3` 行为；design review P1 实测，2026-12-02）；`HistoryList` 经核查仅侧栏消费。
+
+**2026-12-02 三条优化点（用户补四条，其中④为「不太确定」的探索项）**：
+1. **穿透滚动（顶部区域可滚）**：用户「滚动时顶部区域不可滚，玻璃材质看不到下面有内容」。根因 = 各 L1 页滚动容器起于导航行底（44px），内容永远到不了材质层背后。→ 滚动容器 `-mt-11 pt-11` 上延 44px 穿到导航行背后（内容从玻璃材质背后滚过 = iOS 透视感；`pt-11` 保内容起点仍在行底，滚动位置零跳变）。落点：`/projects`、`/files`、`/plugins`（L1 根态）、设置 root 态；detail 态（导航行无材质）不穿透。
+2. **返回 icon-only + 正常色**：用户「相当多地方的返回按钮有文字且是蓝色主题色，苹果规范不是这样」。→ `MobileNavBackButton` 删文字 label，仅 chevron-left 图标；前景 `text-primary` → `text-ink-title`（正常文字色）；可访问名由 `aria-label` 承担（`MobileNavBack` 类型删 `label` 字段）。覆盖：工作台行 1 / L3、设置 detail、插件深页、检视面板、会话详情。
+3. **工作台行 1 中间左对齐胶囊**：用户「中间部分应靠左对齐（考虑与返回按钮的间距），切换会话的按钮理应是胶囊体、大小保留」。→ InstanceSwitch 触发器由裸文字行改 glisse `Glass` regular 胶囊（40px），**紧跟返回胶囊左对齐**（间距 4px），`w-fit max-w-full` 随标题截断不撑满；右侧动作组贴右不变（左中右三段语义保留）。
+4. **小浮层玻璃材质**（用户表示不太确定）：锚定类小浮层统一玻璃面——Radix `DropdownMenuContent` / `PopoverContent`（原 `bg-menu` + 局部 blur）、`.spop` 切换浮层底色改 `var(--lg-glass)` + blur/saturate 走新 token `overlayMaterialBlur(16px)` / `overlayMaterialSaturate(1.5)` → `:root --shell-overlay-material-*`；`.spop::before` 箭头同源。`MobileSheet` 模态与桌面 Dialog 不在此列（模态底需不透明独立面），若真机验证后需要可下一轮扩展。**双阈值配套**：`NAV_BAR_MATERIAL_AT = 8px`（材质浮现）与 `navBarCollapseAt = 44px`（inline 标题）分离——微滚只出材质不切标题（iOS 26 行为）。

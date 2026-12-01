@@ -19,8 +19,9 @@ import { ShellIcon } from "./icons";
  *
  * 全部移动端顶部行收敛于此：
  * - 导航行 44px（tokens.space.navBarHeight）；safe-area 顶由最外层 main 单点消费。
- * - 返回 = 玻璃胶囊返回（‹ + label 装进 glisse Glass 40px 胶囊，15/600 主色，
- *   Lucide chevron-left 20px，外层热区 ≥44×44）。
+ * - 返回 = 玻璃胶囊返回（仅 Lucide chevron-left 20px 装进 glisse Glass 40px 胶囊，
+ *   前景色 = ink-title（2026-12-02 三条优化点：苹果规范返回只有图标、无文字、非蓝色），
+ *   外层热区 ≥44×44）。
  * - 标题 = 17/600 居中截断；L3 技术名由调用方传 mono 样式。
  * - 动作组 = 1–3 个图标按钮共享一块 glisse Glass 胶囊（按钮 40×40 视觉、伪元素扩到
  *   44×44 热区（HIG 触控目标下限，2026-12-02 真机反馈「胶囊体大小符合苹果标准」），
@@ -34,22 +35,28 @@ import { ShellIcon } from "./icons";
 /** 大标题收缩阈值 = 导航行高（tokens.space.navBarCollapseAt）；与 token 同步。 */
 export const NAV_BAR_COLLAPSE_AT = 44;
 
+/** 材质浮现阈值：内容滚进导航行背后即出现玻璃（iOS 语义；8px 防 1px 抖动/rubber-band）。
+ * 与标题阈值（44px，大标题完全越过）分离——0–44px 区间玻璃已浮现但标题仍是大标题。 */
+const NAV_BAR_MATERIAL_AT = 8;
+
+/** 滚动收缩态（双阈值）：material = 内容进入导航行背后（玻璃浮现）；title = 大标题
+ * 越过导航行（inline 标题淡入 / data-collapsed）。 */
+export type HeaderCollapseState = { material: boolean; title: boolean };
+
 export type MobileNavBack = {
-  /** 无障碍名（icon-only 返回时也是按钮可达性唯一来源）。 */
+  /** 无障碍名（icon-only 返回的唯一可达性来源）。 */
   ariaLabel: string;
-  /** 返回文案（iOS 文字返回）；省略 = icon-only 返回（仅 chevron）。 */
-  label?: string;
   onClick: () => void;
 };
 
 type MobileNavBarProps = {
   actions?: ReactNode;
   back?: MobileNavBack;
-  /** 玻璃背景浮现（大标题页滚动收缩后）；无大标题页不传 = 透明。 */
-  collapsed?: boolean;
   /** 中段替代标题的内容（如 tab 横滚区）；与 title 二选一。 */
   children?: ReactNode;
-  /** 滚动收缩后标题淡入；false 时不渲染标题（收缩前）。 */
+  /** 玻璃背景浮现（内容滚动进导航行背后即出现，iOS 语义）；无大标题页不传 = 透明。 */
+  materialVisible?: boolean;
+  /** 大标题越过导航行后标题淡入；false 时不渲染标题（收缩前）= data-collapsed 缺失。 */
   showTitle?: boolean;
   title?: ReactNode;
 };
@@ -62,18 +69,19 @@ type MobileNavBarProps = {
 export function MobileNavBar({
   actions,
   back,
-  collapsed = false,
   children,
+  materialVisible = false,
   showTitle = true,
   title,
 }: MobileNavBarProps) {
   return (
     <header
       className="relative z-30 flex h-11 shrink-0 items-center gap-1 px-3"
-      data-collapsed={collapsed ? "" : undefined}
+      data-collapsed={showTitle ? "" : undefined}
       data-nav-bar=""
     >
-      {/* 导航条材质：仅大标题页滚动收缩后浮现（无大标题页滚动区在导航行之下，透明即可）。
+      {/* 导航条材质：内容滚进导航行背后即浮现（L1 页滚动容器上延 44px 穿到行背后，
+          iOS 语义；无大标题页滚动区在导航行之下，透明即可）。
           玻璃面与胶囊同一配方：bg 引用 glisse --lg-glass（root 级变量、深浅随胶囊同源切
           换），blur/saturate 走 tokens.json component.navMaterial* → :root 变量（blur 16px
           对齐 glisse regular）。不用 Glass 组件本体——rim + edge hairline + 投影在通栏
@@ -82,7 +90,7 @@ export function MobileNavBar({
       <div
         aria-hidden="true"
         className={`pointer-events-none absolute inset-x-0 bottom-0 top-[calc(-1*var(--shell-safe-area-top,0px))] bg-[var(--shell-nav-material-bg)] backdrop-blur-[var(--shell-nav-material-blur)] backdrop-saturate-[var(--shell-nav-material-saturate)] transition-opacity duration-200 motion-reduce:transition-none ${
-          collapsed ? "opacity-100" : "opacity-0"
+          materialVisible ? "opacity-100" : "opacity-0"
         }`}
         data-nav-material=""
       />
@@ -112,8 +120,9 @@ export function MobileNavBar({
   );
 }
 
-/** 玻璃胶囊返回：‹ + label（label 省略 = icon-only）装进 40px 胶囊，15/600 主色；
- * 外层按钮 44px 热区（视觉高 40px 与右侧动作组一致），≥44×44 命中。
+/** 玻璃胶囊返回：仅 chevron 装进 40px 胶囊（icon-only，2026-12-02 三条优化点——苹果
+ * 规范返回只有图标、无文字、正常前景色）；外层按钮 44px 热区（视觉高 40px 与右侧动作组
+ * 一致），≥44×44 命中。
  * 注：glisse `Glass` 渲染 `<div>`，作为 `<button>` 子元素在 HTML 内容模型上不严格合规
  * （button 只允许 phrasing content）；浏览器实际渲染 / 点击 / 可访问性均正常（探针 + 真机
  * 实证）。为保留单层玻璃（自绘则失去 rim/折射质感）接受此偏差，design review P3-6 记档。 */
@@ -121,16 +130,12 @@ function MobileNavBackButton({ back }: { back: MobileNavBack }) {
   return (
     <button
       aria-label={back.ariaLabel}
-      className="inline-flex h-11 min-w-11 shrink-0 cursor-pointer items-center text-callout font-semibold text-primary transition-opacity active:opacity-60"
+      className="inline-flex h-11 min-w-11 shrink-0 cursor-pointer items-center text-ink-title transition-opacity active:opacity-60"
       onClick={back.onClick}
       type="button"
     >
-      <Glass
-        className={`flex h-10 items-center gap-0.5 rounded-full pl-1.5 ${back.label ? "pr-3" : "pr-1.5"}`}
-        variant="regular"
-      >
+      <Glass className="flex h-10 items-center rounded-full px-1.5" variant="regular">
         <ShellIcon className="size-5 shrink-0" name="chevron-left" />
-        {back.label ? <span className="max-w-36 truncate">{back.label}</span> : null}
       </Glass>
     </button>
   );
@@ -172,15 +177,16 @@ export function NavActionButton({
 }
 
 /**
- * 大标题页滚动收缩：滚动容器 scrollTop 越过导航行高 → collapsed。
+ * 大标题页滚动收缩（双阈值，见 HeaderCollapseState）。
  * 用 passive scroll + rAF 节流（IO sentinel 需额外 DOM；多页滚动容器结构不一，
  * scroll 监听接入成本更低且同样低频）。
  */
 export function useHeaderCollapse(
   scrollRef: RefObject<HTMLElement | null>,
   threshold = NAV_BAR_COLLAPSE_AT,
-): boolean {
-  const [collapsed, commit] = useStickyCollapsedState();
+): HeaderCollapseState {
+  const [material, commitMaterial] = useStickyCollapsedState();
+  const [title, commitTitle] = useStickyCollapsedState();
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -189,17 +195,19 @@ export function useHeaderCollapse(
       if (raf) return;
       raf = requestAnimationFrame(() => {
         raf = 0;
-        commit(el.scrollTop > threshold);
+        commitMaterial(el.scrollTop > NAV_BAR_MATERIAL_AT);
+        commitTitle(el.scrollTop > threshold);
       });
     };
     el.addEventListener("scroll", onScroll, { passive: true });
-    commit(el.scrollTop > threshold);
+    commitMaterial(el.scrollTop > NAV_BAR_MATERIAL_AT);
+    commitTitle(el.scrollTop > threshold);
     return () => {
       el.removeEventListener("scroll", onScroll);
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [commit, scrollRef, threshold]);
-  return collapsed;
+  }, [commitMaterial, commitTitle, scrollRef, threshold]);
+  return { material, title };
 }
 
 /**
@@ -210,8 +218,9 @@ export function useHeaderCollapse(
 export function useHeaderCollapseIn(
   rootRef: RefObject<HTMLElement | null>,
   threshold = NAV_BAR_COLLAPSE_AT,
-): boolean {
-  const [collapsed, commit] = useStickyCollapsedState();
+): HeaderCollapseState {
+  const [material, commitMaterial] = useStickyCollapsedState();
+  const [title, commitTitle] = useStickyCollapsedState();
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
@@ -222,7 +231,8 @@ export function useHeaderCollapseIn(
       if (raf) return;
       raf = requestAnimationFrame(() => {
         raf = 0;
-        commit(el.scrollTop > threshold);
+        commitMaterial(el.scrollTop > NAV_BAR_MATERIAL_AT);
+        commitTitle(el.scrollTop > threshold);
       });
     };
     root.addEventListener("scroll", onScroll, { capture: true, passive: true });
@@ -230,8 +240,8 @@ export function useHeaderCollapseIn(
       root.removeEventListener("scroll", onScroll, { capture: true });
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [commit, rootRef, threshold]);
-  return collapsed;
+  }, [commitMaterial, commitTitle, rootRef, threshold]);
+  return { material, title };
 }
 
 /**
