@@ -250,7 +250,7 @@ export function MobileSkillDetail({ name, projectName }: { name: string; project
             {preview.error.message}
           </p>
         ) : preview.data ? (
-          <div className="mx-4 mb-2 rounded-[10px] border border-sep bg-elevated p-3">
+          <div className="mx-4 mb-2 rounded-md border border-sep bg-elevated p-3">
             <MarkdownString
               frontmatterExclude={["name", "description"]}
               text={preview.data.content}

@@ -8,6 +8,9 @@ import { extendTailwindMerge } from "tailwind-merge";
 const twMerge = extendTailwindMerge({
   extend: {
     classGroups: {
+      // @theme 自定义圆角档（--radius-menu = 14px）同样要注册，否则 cn() 里
+      // rounded-menu 与 base 的 rounded-* 不同组、不互相覆盖（frontend-notes §11 家族）。
+      rounded: [{ rounded: ["menu"] }],
       "font-size": [
         {
           text: [

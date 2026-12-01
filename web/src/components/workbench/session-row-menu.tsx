@@ -53,7 +53,7 @@ export function SessionRowMenu({
           </PopoverTrigger>
           <PopoverContent
             align="start"
-            className="w-[176px] overflow-hidden rounded-[14px] p-0"
+            className="w-[176px] overflow-hidden rounded-menu p-0"
             role="menu"
             side="bottom"
             sideOffset={6}

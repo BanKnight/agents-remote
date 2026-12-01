@@ -32,7 +32,7 @@ import { shellSurfaceClasses } from "./shell-primitives";
 const ROW_ICON_CLASS = "size-[17px] shrink-0";
 
 /** 菜单浮卡圆角（tokens radius/menu = 14px；PopoverContent 默认 16 覆写）。 */
-const ROW_MENU_RADIUS_CLASS = "rounded-[14px]";
+const ROW_MENU_RADIUS_CLASS = "rounded-menu";
 
 /** 菜单 open 期间触发行的高亮（原型 .ring：1.8px dashed --c-primary 圈住触发行；spec §5.0
  * 族A「长按型加 dim + 触发件高亮」——两原型此页无 dim，ring 即可）。两端行按钮共用。 */

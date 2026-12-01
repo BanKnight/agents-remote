@@ -522,6 +522,8 @@ body {
   --radius-lg: 12px;
   --radius-xl: 16px;
   --radius-2xl: 20px;
+  /* 菜单/popover 14px 无 Tailwind 默认档，单独暴露（tokens.json radius.menu）。 */
+  --radius-menu: 14px;
 }
 
 @layer base {

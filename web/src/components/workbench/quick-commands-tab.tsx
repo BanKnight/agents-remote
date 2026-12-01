@@ -214,7 +214,7 @@ export function QuickCommandsTab({
                  收进表单，行上不留高频误触面（键盘 tab 同款口径）。 */}
               {form.id ? (
                 <button
-                  className="cursor-pointer rounded-[10px] px-3 py-1.5 text-footnote font-semibold text-error transition-[scale,background-color] hover:bg-error/5 active:scale-[0.98]"
+                  className="cursor-pointer rounded-md px-3 py-1.5 text-footnote font-semibold text-error transition-[scale,background-color] hover:bg-error/5 active:scale-[0.98]"
                   onClick={() => {
                     onDelete(form.id);
                     setForm(null);

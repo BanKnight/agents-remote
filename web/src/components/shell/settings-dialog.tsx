@@ -1753,7 +1753,7 @@ function PiPresetDialog({
         </Field>
         {activeAuthType === "oauth" ? (
           <Field label={t("settings.apiKey")}>
-            <div className="rounded-[10px] border border-sep bg-elevated2 px-3 py-2 text-caption leading-5 text-ink-2">
+            <div className="rounded-md border border-sep bg-elevated2 px-3 py-2 text-caption leading-5 text-ink-2">
               {t("settings.piAuthOauthHint")}
             </div>
           </Field>
@@ -1838,7 +1838,7 @@ function PiPresetDialog({
   return (
     <Dialog onOpenChange={(o) => !o && onClose()} open>
       <DialogContent>
-        <div className="flex max-h-[85vh] flex-col gap-4 overflow-hidden rounded-[20px] border border-sep bg-elevated p-5 shadow-2xl shadow-black/40">
+        <div className="flex max-h-[85vh] flex-col gap-4 overflow-hidden rounded-2xl border border-sep bg-elevated p-5 shadow-2xl shadow-black/40">
           <DialogTitle className="text-callout font-semibold text-ink-1">{title}</DialogTitle>
           <DialogDescription className="sr-only">{title}</DialogDescription>
           <div className="-mr-1 flex min-h-0 flex-1 flex-col overflow-y-auto pr-1">{form}</div>
@@ -2230,7 +2230,7 @@ function PresetDialog({
   return (
     <Dialog onOpenChange={(o) => !o && onClose()} open>
       <DialogContent>
-        <div className="flex max-h-[85vh] flex-col gap-4 overflow-hidden rounded-[20px] border border-sep bg-elevated p-5 shadow-2xl shadow-black/40">
+        <div className="flex max-h-[85vh] flex-col gap-4 overflow-hidden rounded-2xl border border-sep bg-elevated p-5 shadow-2xl shadow-black/40">
           <DialogTitle className="text-callout font-semibold text-ink-1">{title}</DialogTitle>
           <DialogDescription className="sr-only">{title}</DialogDescription>
           <div className="-mr-1 flex min-h-0 flex-1 flex-col overflow-y-auto pr-1">{form}</div>
@@ -2281,7 +2281,7 @@ function ModelsListDialog({
   return (
     <Dialog onOpenChange={(o) => !o && onClose()} open={open}>
       <DialogContent>
-        <div className="flex max-h-[85vh] flex-col gap-4 overflow-hidden rounded-[20px] border border-sep bg-elevated p-5 shadow-2xl shadow-black/40">
+        <div className="flex max-h-[85vh] flex-col gap-4 overflow-hidden rounded-2xl border border-sep bg-elevated p-5 shadow-2xl shadow-black/40">
           <div className="flex shrink-0 items-center gap-2">
             <DialogTitle className="min-w-0 flex-1 truncate text-callout font-semibold text-ink-1">
               {t("settings.modelsDialogTitle", { count: models.length })}
@@ -2330,7 +2330,7 @@ const SelectorTrigger = forwardRef<
       ref={ref}
       type="button"
       disabled={disabled}
-      className="inline-flex w-full cursor-pointer items-center justify-between gap-2 rounded-[10px] border border-sep-strong bg-elevated2 px-3 py-2 text-sm text-ink-1 transition hover:bg-elevated3 disabled:cursor-default disabled:opacity-60"
+      className="inline-flex w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-sep-strong bg-elevated2 px-3 py-2 text-sm text-ink-1 transition hover:bg-elevated3 disabled:cursor-default disabled:opacity-60"
       {...rest}
     >
       <span className="truncate text-left">{label}</span>
