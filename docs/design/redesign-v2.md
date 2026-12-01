@@ -2190,3 +2190,8 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 **已知折扣**：背景折射仅 Chromium（同 §6.21）；WebKit 的 frost / rim / 按压物理均可用。bundle 不新增（glisse 已在）；`Toolbar` / `Button` 未额外引入（树摇保留）。
 
 **验证**：`scripts/probe-mobile-nav-header.mjs`（导航行 44px / 文字返回 / 玻璃组 / 大标题收缩前后 / 详情与插件页同构 / safe-area 单点）；e2e `mobile-nav` + `file-browser` + 工作台 spec；真机清单见交付说明（手势返回与横滚冲突专项）。
+
+**2026-12-02 真机修订（三条反馈）**：
+1. **导航条材质去 rim**：`Glass` regular 在通栏长条上沿四边画 rim + edge hairline + 投影，用户反馈「多出一个长条形背景，还是带边框的」。→ 导航条背景改为语义 token 自绘：`bg-elevated/65 backdrop-blur-xl backdrop-saturate-150`，无描边/无 rim/无投影；`everCollapsed` lens gate 随 `Glass` 一起退役（CSS 层常驻，仅 opacity 过渡）。胶囊按钮（动作组 / 返回）仍用 glisse `Glass`——小尺寸胶囊的 rim 是质感来源，非通栏问题。
+2. **文件页次序**：大标题经 `FilesPanel.leading` 进滚动内容，而地址栏 + 搜索钮行留在导航行下方 → 「地址栏比标题高」。→ 地址栏/搜索行也移入滚动内容、排在大标题之后（iOS Files 节奏）；`hideCrumbHeader` 仍隐藏 FilesPanel 内部地址栏行防双 crumb。
+3. **返回胶囊化**：用户拍板工作台行 1 / 检视面板左上角返回改成胶囊体 → `MobileNavBackButton` 单源改「外层 44px 热区按钮 + 内层 glisse `Glass` 36px 胶囊（‹ + label）」，全移动端返回一致；15/600 primary 排版与 20px 图标契约不变。

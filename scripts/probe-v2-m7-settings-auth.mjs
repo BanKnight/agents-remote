@@ -305,7 +305,7 @@ await page.waitForTimeout(500);
 await page.locator(".sgroup").nth(1).locator(".setrow").nth(0).click();
 await page.waitForTimeout(500);
 ok(
-  (await page.locator("[data-nav-bar] h1").textContent()) === "Claude 运行时",
+  (await page.locator("[data-nav-bar] span span").first().textContent()) === "Claude 运行时",
   "Claude 行 → claude detail（标题 = Claude 运行时）",
 );
 // Claude 预设区几何（2026-10-20 iOS grouped 对齐批）：箭头 chevron SVG 14px（原字符「›」

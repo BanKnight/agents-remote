@@ -19,11 +19,14 @@ import { ShellIcon } from "./icons";
  *
  * 全部移动端顶部行收敛于此：
  * - 导航行 44px（tokens.space.navBarHeight）；safe-area 顶由最外层 main 单点消费。
- * - 返回 = iOS 文字返回（‹ + label，15/600 主色，Lucide chevron-left，热区 ≥44×44）。
+ * - 返回 = 玻璃胶囊返回（‹ + label 装进 glisse Glass 36px 胶囊，15/600 主色，
+ *   Lucide chevron-left 20px，热区 ≥44×44）。
  * - 标题 = 17/600 居中截断；L3 技术名由调用方传 mono 样式。
  * - 动作组 = 1–3 个图标按钮共享一块 glisse Glass 胶囊（32×32、aria-label 契约）；
  *   actions 由调用方装配（<NavActionGroup> 包玻璃组，特殊形态直接传节点）。
- * - 材质 = 默认透明；L1 大标题页滚过阈值后玻璃浮现（collapsed），无大标题页保持透明。
+ * - 材质 = 默认透明；L1 大标题页滚过阈值后材质浮现（collapsed），无大标题页保持透明。
+ *   导航条材质走语义 token 自绘（bg-elevated/65 + blur + saturate，无 rim/描边）——
+ *   glisse Glass 的 rim 在通栏长条上会呈可见边框（2026-12-02 真机反馈），只在胶囊上用。
  */
 
 /** 大标题收缩阈值 = 导航行高（tokens.space.navBarCollapseAt）；与 token 同步。 */
@@ -50,9 +53,9 @@ type MobileNavBarProps = {
 };
 
 /**
- * 顶部导航行。结构 = 可选文字返回 + 标题（或中段 children）+ 动作玻璃组。
- * 玻璃背景层绝对定位、向上延伸进 safe-area 顶带（spec §7.6：Glass regular 铺满导航行与
- * safe-area 区、直角），safe-area 高度的布局避让仍由外层 main 单点消费。
+ * 顶部导航行。结构 = 可选玻璃胶囊返回 + 标题（或中段 children）+ 动作玻璃组。
+ * 材质背景层绝对定位、向上延伸进 safe-area 顶带（spec §7.6：铺满导航行与 safe-area 区、
+ * 直角），safe-area 高度的布局避让仍由外层 main 单点消费。
  */
 export function MobileNavBar({
   actions,
@@ -62,33 +65,23 @@ export function MobileNavBar({
   showTitle = true,
   title,
 }: MobileNavBarProps) {
-  // 玻璃背景层挂载 gate：collapsed 首次为 true 后才挂载（此后常驻，退场/往返走
-  // transition）。渲染期派生 state（React 官方「adjust state on prop change」模式）。
-  const [everCollapsed, setEverCollapsed] = useState(false);
-  if (collapsed && !everCollapsed) setEverCollapsed(true);
   return (
     <header
       className="relative z-30 flex h-11 shrink-0 items-center gap-1 px-3"
       data-collapsed={collapsed ? "" : undefined}
       data-nav-bar=""
     >
-      {/* 玻璃背景：仅大标题页滚动收缩后浮现（无大标题页滚动区在导航行之下，透明即可）。
-          lens 常驻成本 gate（code review P2-6）：glisse optic lens 对 opacity-0 元素照样
-          每帧 getBoundingClientRect + canvas 重绘（checkVisibility 不判 opacity）——
-          首次收缩后才挂载背景层（everCollapsed），无收缩语义的页（settings detail /
-          chat detail）零 lens。首缩进场用 fade-in 动画（挂载即播，等效 transition 淡入；
-          §9：animate-in fill none 播完回 class 态 opacity-100，无闪）；退场/后续往返
-          走 transition（元素已常驻）。 */}
-      {everCollapsed ? (
-        <div
-          aria-hidden="true"
-          className={`pointer-events-none absolute inset-x-0 bottom-0 top-[calc(-1*var(--shell-safe-area-top,0px))] animate-in fade-in duration-200 transition-opacity motion-reduce:animate-none motion-reduce:transition-none ${
-            collapsed ? "opacity-100" : "opacity-0"
-          }`}
-        >
-          <Glass className="h-full w-full rounded-none" variant="regular" />
-        </div>
-      ) : null}
+      {/* 导航条材质：仅大标题页滚动收缩后浮现（无大标题页滚动区在导航行之下，透明即可）。
+          自绘语义材质（bg-elevated/65 + blur + saturate），无 rim/描边/投影——glisse Glass
+          的 rim + edge hairline 在通栏长条上呈可见边框（2026-12-02 真机反馈「多出一条带
+          边框的长条背景」），故背景不复用 Glass；胶囊按钮的 rim 是质感来源，仍在用。
+          常驻挂载、opacity 过渡（首缩/往返同路径，无挂载时序分支）。 */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-x-0 bottom-0 top-[calc(-1*var(--shell-safe-area-top,0px))] bg-elevated/65 backdrop-blur-xl backdrop-saturate-150 transition-opacity duration-200 motion-reduce:transition-none ${
+          collapsed ? "opacity-100" : "opacity-0"
+        }`}
+      />
       <div className="relative flex min-w-0 flex-1 items-center gap-1">
         {back ? <MobileNavBackButton back={back} /> : null}
         {children ?? (
@@ -114,17 +107,23 @@ export function MobileNavBar({
   );
 }
 
-/** iOS 文字返回：‹ + label（label 省略 = icon-only），15/600 主色；热区 ≥44×44。 */
+/** 玻璃胶囊返回：‹ + label（label 省略 = icon-only）装进 36px 胶囊，15/600 主色；
+ * 外层按钮 44px 热区（视觉高 36px 与右侧动作组一致），≥44×44 命中。 */
 function MobileNavBackButton({ back }: { back: MobileNavBack }) {
   return (
     <button
       aria-label={back.ariaLabel}
-      className="inline-flex h-11 min-w-11 shrink-0 cursor-pointer items-center gap-0.5 pr-1 text-callout font-semibold text-primary transition-opacity active:opacity-60"
+      className="inline-flex h-11 min-w-11 shrink-0 cursor-pointer items-center text-callout font-semibold text-primary transition-opacity active:opacity-60"
       onClick={back.onClick}
       type="button"
     >
-      <ShellIcon className="size-5 shrink-0" name="chevron-left" />
-      {back.label ? <span className="max-w-36 truncate">{back.label}</span> : null}
+      <Glass
+        className={`flex h-9 items-center gap-0.5 rounded-full pl-1.5 ${back.label ? "pr-3" : "pr-1.5"}`}
+        variant="regular"
+      >
+        <ShellIcon className="size-5 shrink-0" name="chevron-left" />
+        {back.label ? <span className="max-w-36 truncate">{back.label}</span> : null}
+      </Glass>
     </button>
   );
 }

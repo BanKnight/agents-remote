@@ -55,6 +55,10 @@ const PROJECTS = Array.from({ length: 8 }, (_, i) => ({
 }));
 
 async function setupMocks(page) {
+  // 全局文件 L1（Part 6）：根目录列表 mock（空树即可断言标题/地址栏次序）。
+  await page.route(/\/api\/root\/files(\?.*)?$/, (r) =>
+    r.fulfill(json({ projectName: "", path: "", parentPath: null, entries: [] })),
+  );
   await page.route("**/api/projects", (r) => {
     if (r.request().method() === "GET") {
       return r.fulfill(json(PROJECTS));
@@ -146,9 +150,14 @@ async function navBarState(page) {
     const header = document.querySelector("header.relative.z-30");
     if (!header) return null;
     const rect = header.getBoundingClientRect();
-    const glassLayer = header.querySelector(":scope > div[aria-hidden] > .lg-glass");
+    // 材质背景层 = header 首层 div[aria-hidden]（2026-12-02 起语义 token 自绘，不再是
+    // glisse Glass——rim 在通栏长条上会呈可见边框；胶囊按钮仍用 .lg-glass）。
+    const glassLayer = header.querySelector(":scope > div[aria-hidden]");
+    const glassStyle = glassLayer ? getComputedStyle(glassLayer) : null;
     const back = header.querySelector(":scope > div > button");
     const backSvg = back?.querySelector("svg");
+    const backGlass = back?.querySelector(".lg-glass");
+    const backGlassRect = backGlass?.getBoundingClientRect();
     // label 读法：ShellIcon 外层是 <span><svg/></span> 包装（textContent 空），不能
     // querySelector("span")——取按钮整体 textContent（svg 无文本，即 label 文案）。
     const backLabel = back?.textContent ?? null;
@@ -172,9 +181,13 @@ async function navBarState(page) {
       exists: true,
       h: Math.round(rect.height),
       collapsed: header.hasAttribute("data-collapsed"),
-      glassOpacity: glassLayer ? Number(getComputedStyle(glassLayer.parentElement).opacity) : null,
+      glassOpacity: glassStyle ? Number(glassStyle.opacity) : null,
+      glassBorderW: glassStyle?.borderTopWidth ?? null,
+      glassShadow: glassStyle?.boxShadow ?? null,
+      glassBackdrop: glassStyle?.backdropFilter ?? glassStyle?.webkitBackdropFilter ?? null,
       backText: backLabel?.trim() ?? null,
       backHasSvg: !!backSvg,
+      backGlassH: backGlassRect ? Math.round(backGlassRect.height) : null,
       titleText: title?.textContent ?? null,
       titleOpacity: titleStyle?.opacity ?? null,
       titleCenterX: title
@@ -285,7 +298,15 @@ await page.waitForFunction(
 );
 s = await navBarState(page);
 ok(s.collapsed, "滚动 200px 后收缩（data-collapsed）");
-ok(s.glassOpacity === 1, `玻璃浮现（opacity ${s.glassOpacity}）`);
+ok(s.glassOpacity === 1, `材质浮现（opacity ${s.glassOpacity}）`);
+ok(
+  s.glassBorderW === "0px" && s.glassShadow === "none",
+  `材质无边框/无 rim/无投影（border ${s.glassBorderW}, shadow ${s.glassShadow}；2026-12-02 真机反馈回归防护）`,
+);
+ok(
+  (s.glassBackdrop ?? "").includes("blur"),
+  `材质 blur 生效（backdrop-filter ${s.glassBackdrop}）`,
+);
 ok(s.titleOpacity !== "0", `inline 标题淡入（opacity ${s.titleOpacity}，200ms 过渡后非 0）`);
 // 滚回恢复。
 await page.evaluate(() => {
@@ -326,6 +347,7 @@ ok(
   s !== null && s.backText === "设置" && s.backHasSvg,
   `detail 文字返回（chevron + label「${s?.backText}」）`,
 );
+ok(s?.backGlassH === 36, `返回玻璃胶囊 36px（got ${s?.backGlassH}；2026-12-02 胶囊化）`);
 ok(
   s.titleText === "语言" &&
     s.titleCenterX !== null &&
@@ -416,6 +438,38 @@ await edgeSwipe(96);
 await page.waitForTimeout(400);
 s = await navBarState(page);
 ok(s?.backText === null && s.largeTitleExists, "长滑 96px 触发返回（回 root，大标题回归）");
+
+// ── Part 6: 全局文件 L1 次序（大标题在上、地址栏/搜索在下；2026-12-02 真机反馈）─────
+console.log("Part 6: /files L1 次序（大标题 → 地址栏/搜索）");
+await page.goto(`${ORIGIN}/files`);
+await page.waitForSelector("header.relative.z-30", { timeout: 10000 });
+await page.waitForTimeout(600);
+const filesOrder = await page.evaluate(() => {
+  const h1 = [...document.querySelectorAll("h1")].find((h) => h.textContent.trim() === "文件");
+  const searchBtn = document.querySelector('button[aria-label="搜索文件"]');
+  // FilesPanel 内部还有一条被 hideCrumbHeader 隐藏的 .crumb（display:none，rect 全 0）——
+  // 取搜索钮同一行内的可见 crumb（移动页头行）。
+  const crumb = searchBtn?.parentElement?.querySelector(".crumb");
+  if (!h1 || !searchBtn || !crumb) return null;
+  const h1Rect = h1.getBoundingClientRect();
+  const searchRect = searchBtn.getBoundingClientRect();
+  const crumbRect = crumb.getBoundingClientRect();
+  return {
+    h1Bottom: Math.round(h1Rect.bottom),
+    searchTop: Math.round(searchRect.top),
+    h1Left: Math.round(h1Rect.left),
+    crumbLeft: Math.round(crumbRect.left),
+  };
+});
+ok(filesOrder !== null, "文件页大标题 / 地址栏 / 搜索钮在场");
+ok(
+  filesOrder !== null && filesOrder.searchTop >= filesOrder.h1Bottom,
+  `地址栏/搜索在大标题下方（h1 bottom ${filesOrder?.h1Bottom} ≤ search top ${filesOrder?.searchTop}）`,
+);
+ok(
+  filesOrder !== null && filesOrder.h1Left === 16 && filesOrder.crumbLeft === 16,
+  `大标题与地址栏同在容器 16px 边距（h1 ${filesOrder?.h1Left} / crumb ${filesOrder?.crumbLeft}）`,
+);
 
 await browser.close();
 console.log(`\n结果: ${passCount} pass / ${failCount} fail`);

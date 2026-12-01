@@ -1993,9 +1993,10 @@ function MobileFilesOverview() {
         title={t("nav.files")}
       />
       <div className="flex min-h-0 flex-1 flex-col">
+        {/* 容器已 px-4：标题去掉自带 px-4，与地址栏/文件行左缘对齐。 */}
         <GlobalFilesOverview
           currentPath={globalFilesPath}
-          leading={<LargeTitleHeading>{t("nav.files")}</LargeTitleHeading>}
+          leading={<LargeTitleHeading className="px-0">{t("nav.files")}</LargeTitleHeading>}
           onPathChange={setGlobalFilesPath}
           onOpenFile={onOpenFile}
         />

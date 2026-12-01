@@ -150,55 +150,61 @@ export function GlobalFilesOverview({
     return isMobile || pageMode ? buildGlobalOverview(candidates, t) : undefined;
   }, [isMobile, pageMode, candidates, t]);
 
+  // 移动一级页：地址栏（FileCrumb）+ 搜索钮行。与大标题同处滚动内容，排在标题**之后**
+  // （iOS Files 节奏：标题在上、地址栏/搜索在下；2026-12-02 真机反馈「地址栏比标题高」——
+  // 此前本行在导航行下方、大标题在滚动容器内，顺序颠倒）。
+  const mobileHeaderRow =
+    isMobile && !pageMode ? (
+      <div className="mt-2.5 flex items-center gap-1.5">
+        {searchOpen ? (
+          /* 展开态 = CollapsibleSearchRow 单源（.psearch + ✕；与插件页/工具 chip 同构）。
+              ⌘F 聚焦为桌面 gate（移动不 bump），searchInputRef 留在下方桌面常驻分支；
+              移动展开态 autoFocus 即满足聚焦。 */
+          <CollapsibleSearchRow
+            onChange={setFilter}
+            onClose={() => {
+              setSearchOpen(false);
+              setFilter("");
+            }}
+            placeholder={t("files.searchPlaceholder")}
+            value={filter}
+          />
+        ) : (
+          <>
+            {/* 地址框 = FileCrumb 单源（v1.6 升格 34px/13px/r10）：根段图标 =
+              project（SF 名 folder 形状）；服务器根态 segments=[]，根名 = 真实根目录
+              basename（rootPath 未回退「服务器根」）。 */}
+            <FileCrumb
+              onNavigate={(path) => onPathChange?.(path)}
+              rootLabel={rootDisplayName(rootListing?.rootPath, t("files.rootDirectory"))}
+              segments={currentPath ? currentPath.split("/") : []}
+            />
+            <button
+              aria-label={t("files.searchPlaceholder")}
+              className="obtn srch cursor-pointer"
+              onClick={() => setSearchOpen(true)}
+              type="button"
+            >
+              <ShellIcon aria-hidden="true" name="magnifyingglass" />
+            </button>
+          </>
+        )}
+      </div>
+    ) : null;
+
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* 搜索：移动 = 行2 单行（v1.6 files-global-tab ①：地址框 FileCrumb + 收缩搜索钮
-          .obtn.srch，点按展开 = 03x 全宽过滤、✕ 收起清词）；桌面 = 常驻 .psearch（38px/r12
-          移动档 / 34px/r10 桌面档）+ page 态 ⌘F 角标不变。容器与卡片同边距（移动 px-4 16 /
-          桌面 px-5 20），lg gap 12 接管 gfcard 桌面档归零的 margin（mbody gap 语义）。 */}
+      {/* 搜索：移动 = 地址栏 + 收缩搜索钮行（v1.6 files-global-tab ①），随大标题滚走（见
+          mobileHeaderRow）；桌面 = 常驻 .psearch（38px/r12 移动档 / 34px/r10 桌面档）+ page
+          态 ⌘F 角标不变。容器与卡片同边距（移动 px-4 16 / 桌面 px-5 20），lg gap 12 接管
+          gfcard 桌面档归零的 margin（mbody gap 语义）。 */}
       {/* nav 避让移交 FilesPanel 滚动内容末尾 spacer（v1.6.2）：此前本容器 max-lg pb 在 nav
           上方截断滚动链，虽消了死角，但内容永远进不了浮动玻璃胶囊背后 → 玻璃无内容可透视，
           与项目/插件 L1 页观感不一致（用户 2026-12-01 真机反馈）。现滚动链全高（内容可从
           胶囊背后滚过 = iOS 透视感），spacer 计入 scrollHeight 保证任何内容高都可滚动、尾行
           不被遮挡（无死角）。 */}
       <div className="flex min-h-0 flex-1 flex-col px-4 pt-2.5 lg:gap-3 lg:px-5 lg:pt-3">
-        {isMobile && !pageMode ? (
-          <div className="flex flex-none items-center gap-1.5">
-            {searchOpen ? (
-              /* 展开态 = CollapsibleSearchRow 单源（.psearch + ✕；与插件页/工具 chip 同构）。
-                  ⌘F 聚焦为桌面 gate（移动不 bump），searchInputRef 留在下方桌面常驻分支；
-                  移动展开态 autoFocus 即满足聚焦。 */
-              <CollapsibleSearchRow
-                onChange={setFilter}
-                onClose={() => {
-                  setSearchOpen(false);
-                  setFilter("");
-                }}
-                placeholder={t("files.searchPlaceholder")}
-                value={filter}
-              />
-            ) : (
-              <>
-                {/* 地址框 = FileCrumb 单源（v1.6 升格 34px/13px/r10）：根段图标 =
-                  project（SF 名 folder 形状）；服务器根态 segments=[]，根名 = 真实根目录
-                  basename（rootPath 未回退「服务器根」）。 */}
-                <FileCrumb
-                  onNavigate={(path) => onPathChange?.(path)}
-                  rootLabel={rootDisplayName(rootListing?.rootPath, t("files.rootDirectory"))}
-                  segments={currentPath ? currentPath.split("/") : []}
-                />
-                <button
-                  aria-label={t("files.searchPlaceholder")}
-                  className="obtn srch cursor-pointer"
-                  onClick={() => setSearchOpen(true)}
-                  type="button"
-                >
-                  <ShellIcon aria-hidden="true" name="magnifyingglass" />
-                </button>
-              </>
-            )}
-          </div>
-        ) : (
+        {isMobile && !pageMode ? null : (
           <div className="psearch shrink-0">
             <ShellIcon
               aria-hidden="true"
@@ -237,10 +243,20 @@ export function GlobalFilesOverview({
               ? { overview: globalOverview ?? {}, pending: !isLoaded }
               : undefined
           }
-          // v1.6 移动：地址栏上移本容器行2（FileCrumb + 收缩搜索钮同行），FilesPanel 内部
+          // v1.6 移动：地址栏上移本容器（FileCrumb + 收缩搜索钮同行），FilesPanel 内部
           // 地址栏行隐藏防双 crumb（桌面零变化）。
           hideCrumbHeader={isMobile && !pageMode ? true : undefined}
-          leading={leading}
+          // 大标题（leading）在上、地址栏/搜索行在下，同处滚动内容（iOS Files 节奏）。
+          leading={
+            mobileHeaderRow ? (
+              <>
+                {leading}
+                {mobileHeaderRow}
+              </>
+            ) : (
+              leading
+            )
+          }
         />
       </div>
     </div>

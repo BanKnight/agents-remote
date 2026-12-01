@@ -281,15 +281,15 @@ tokens.json：`light.$value` + `$extensions["mode.dark"]`；语义名两态同�
 
 ### 7.6 移动端顶部导航（iOS 26，2026-12-01）
 
-适用范围：**全部移动端顶部行**（L1 大标题四页、工作台行 1 / L3、设置详情、插件深页、会话详情独立路由、检视面板）；桌面不受影响。实现单源 = `web/src/components/shell/mobile-nav-bar.tsx` 的 `MobileNavBar` / `LargeTitleHeader`（基于 glisse `Glass` 原语，不自绘玻璃）。决策与已知折扣见 `redesign-v2.md` §6.22。
+适用范围：**全部移动端顶部行**（L1 大标题四页、工作台行 1 / L3、设置详情、插件深页、会话详情独立路由、检视面板）；桌面不受影响。实现单源 = `web/src/components/shell/mobile-nav-bar.tsx` 的 `MobileNavBar` / `LargeTitleHeader`。决策与已知折扣见 `redesign-v2.md` §6.22。
 
 - **导航行**：高 **44px**（`tokens.space.navBarHeight`），水平 padding 12px；safe-area 顶仍由最外层 `main` 单点消费（`pt-[var(--shell-safe-area-top)]`），导航行内部不重复吃。
-- **返回**（iOS 文字返回）：‹ + 文字 label，15px/600、主色；图标统一 Lucide `chevron-left`（退役 CSS 伪元素 chevron 与三套内联 SVG）；点击热区 ≥44×44；行为沿用 `useWorkbenchBack`（pop-first）。**边缘手势返回**：屏幕左缘 ≤20px 起手、水平位移 > 64px 且水平主导 → 回退；起点在可横滚元素（`overflow-x` 可滚祖先）内不接管。
+- **返回**（玻璃胶囊返回，2026-12-02 真机反馈后由纯文字改胶囊）：‹ + 文字 label 装进 glisse `Glass` regular 胶囊（高 36px，与右侧动作组同高；‹ 20px Lucide `chevron-left`），文字 15px/600、主色；胶囊视觉 36px，点击热区 ≥44×44；行为沿用 `useWorkbenchBack`（pop-first）。**边缘手势返回**：屏幕左缘 ≤20px 起手、水平位移 > 64px 且水平主导 → 回退；起点在可横滚元素（`overflow-x` 可滚祖先）内不接管。
 - **标题**：inline 17px/600 居中单行截断（`tokens.typography.title`）；L3 技术名（文件名 / commit hash）用 mono 14px。大标题页滚动收缩后由同一位取代。
 - **右侧动作组**：1–3 个图标按钮**共享一块玻璃胶囊**（glisse `Glass` regular 底 + pill 圆角）；组内按钮 32×32（图标 20px、Lucide 单轨、描边 2）、必有 `aria-label`；动作组整体 `shrink-0` 常驻。菜单触发器（⋯ / ▾）作为组内首个子元素，Radix `asChild` 契约不变。
-- **材质浮现**：导航行默认透明；**L1 大标题页**滚动越过大标题后玻璃背景浮现（`Glass` regular 铺满导航行与 safe-area 区、直角），同时 inline 标题淡入；无大标题的页面（工作台行 1 / L3 / 详情 / 插件深页 / 面板）滚动区位于导航行之**下**、不重叠，导航行保持透明（只承载玻璃按钮组）。
-- **Large Title**：30px/800 `ink-title`，位于滚动内容内（随内容滚走）；滚过 44px（`tokens.space.navBarCollapseAt`）由滚动容器 scroll 监听（passive + rAF 节流）触发收缩态，反向滚回恢复；`prefers-reduced-motion` 下过渡降级为瞬切。搜索/分段行与大标题同处滚动内容（随之滚走），固定导航行只保留动作玻璃组。
-- **双主题**：玻璃材质色由 glisse token 承接（`[data-theme]` 同源），两态必须成立；rim / frost 全引擎可用，背景折射仅 Chromium（WebKit 已知折扣，见 §6.21）。
+- **材质浮现**：导航行默认透明；**L1 大标题页**滚动越过大标题后导航行材质浮现（直角铺满导航行与 safe-area 区），同时 inline 标题淡入；无大标题的页面（工作台行 1 / L3 / 详情 / 插件深页 / 面板）滚动区位于导航行之**下**、不重叠，导航行保持透明（只承载玻璃按钮组）。**材质 = 语义 token 自绘**：`bg-elevated/65` + `backdrop-blur-xl backdrop-saturate-150`，**无描边、无 rim、无投影**——glisse `Glass` 的 rim / edge hairline 在通栏长条上会呈可见边框（2026-12-02 真机反馈「多出长条形带边框背景」），导航条背景因此不复用 `Glass`（胶囊按钮仍用）。
+- **Large Title**：30px/800 `ink-title`，位于滚动内容内（随内容滚走）；滚过 44px（`tokens.space.navBarCollapseAt`）由滚动容器 scroll 监听（passive + rAF 节流）触发收缩态，反向滚回恢复；`prefers-reduced-motion` 下过渡降级为瞬切。搜索/分段行与大标题同处滚动内容（随之滚走），固定导航行只保留动作玻璃组。**文件页次序**：大标题在上、地址栏（`FileCrumb`）+ 搜索钮/展开搜索行在下，两者都在滚动内容内（iOS Files 节奏；此前地址栏行在导航行下、大标题在滚动容器内导致「地址栏比标题高」，2026-12-02 真机反馈）。
+- **双主题**：导航行材质走语义 token（`bg-elevated` 两态一致），两态必须成立；玻璃胶囊的 frost / rim / 按压物理全引擎可用，背景折射仅 Chromium（WebKit 已知折扣，见 §6.21）。
 
 ## 8. 数据模型与实现要点
 
