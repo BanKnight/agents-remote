@@ -7,10 +7,11 @@ import {
   useAui,
   useAuiState,
 } from "@assistant-ui/react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getChatSession } from "../api/client";
 import { useT } from "../i18n";
 import { useComposerKeyboardAvoidance } from "../lib/use-composer-keyboard-avoidance";
+import { useSwipeBack } from "../hooks/use-swipe-back";
 import { useComposerDraft } from "../lib/composer-draft";
 import {
   decideDesktopEnterAction,
@@ -18,6 +19,7 @@ import {
   useComposerEnterPolicy,
 } from "../lib/composer-enter";
 import { ComposerStopSend } from "../components/ui/composer-actions";
+import { MobileNavBar } from "../components/shell/mobile-nav-bar";
 import { usePiSession, type PiAttachment } from "./pi-adapter";
 import { VirtualizedThreadContent } from "./ClaudeSessionDetailRoute";
 import type { RetryInfo } from "./claude-adapter";
@@ -90,6 +92,11 @@ export function ChatSessionDetailBody({
   // live 期 chat_title 帧优先（最新）；重连/重启后从元数据 displayName 读。
   const title = liveTitle ?? data?.session.displayName ?? id;
 
+  // iOS 边缘手势返回（design_spec §7.6）：push 页整页热区，与行内 back 同语义。
+  // DOM 就绪信号用 state ref callback（frontend-notes §14）。
+  const [swipeBackNode, setSwipeBackNode] = useState<HTMLElement | null>(null);
+  useSwipeBack(swipeBackNode, backToList);
+
   const threadBody = (
     <AssistantRuntimeProvider runtime={runtime}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
@@ -136,26 +143,11 @@ export function ChatSessionDetailBody({
   }
 
   return (
-    <main className="flex h-[var(--app-viewport-height)] flex-col overflow-hidden bg-surface pt-[var(--shell-safe-area-top)] text-on-surface">
-      <header className="flex h-11 shrink-0 items-center gap-1 border-b border-on-surface/5 px-3">
-        <button
-          aria-label={t("chat.backToList")}
-          className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-on-surface-muted transition hover:bg-on-surface/5 hover:text-on-surface active:bg-on-surface/10"
-          onClick={backToList}
-          type="button"
-        >
-          <svg aria-hidden="true" className="h-3.5 w-3.5" fill="none" viewBox="0 0 16 16">
-            <path
-              d="M10 3L5 8l5 5"
-              stroke="currentColor"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={1.5}
-            />
-          </svg>
-        </button>
-        <span className="min-w-0 flex-1 truncate text-base font-semibold">{title}</span>
-      </header>
+    <main
+      className="flex h-[var(--app-viewport-height)] flex-col overflow-hidden bg-surface pt-[var(--shell-safe-area-top)] text-on-surface"
+      ref={setSwipeBackNode}
+    >
+      <MobileNavBar back={{ ariaLabel: t("chat.backToList"), onClick: backToList }} title={title} />
       {threadBody}
     </main>
   );

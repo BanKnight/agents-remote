@@ -821,67 +821,12 @@ export function ChatSkeleton() {
   );
 }
 
-type MobilePageHeaderProps = {
-  actions?: ReactNode;
-  back?: { label: string; onClick: () => void };
-  title: ReactNode;
-};
-
-/**
- * 移动端一级 / 二级页面统一 header（设计文档 §7）。结构 = 可选 ◄ 返回 + text-base 大标题 +
- * 可选右侧 actions，h-11 高、border-b 分隔。无 eyebrow 小标题（与桌面 ShellHeaderSurface 区别）。
- * 跨页一致性契约：Projects / 实例 / Settings 一级 tab + 项目总览 / 聚焦态二级页都用此 primitive。
+/*
+ * 【已退役 2026-12-01】移动顶部导航统一换代：`MobilePageHeader` / `LargeTitleRow` 由
+ * `mobile-nav-bar.tsx` 的 `MobileNavBar` / `LargeTitleHeading`（iOS 26 文字返回 + 玻璃
+ * 动作组 + 大标题收缩，design_spec §7.6）取代，组件实现已删（消费点全量迁移，rg 核对
+ * 零残留）。保留此占位注释防复活；旧实现见 git history。
  */
-export function MobilePageHeader({ actions, back, title }: MobilePageHeaderProps) {
-  return (
-    <header className="flex h-11 shrink-0 items-center gap-1 border-b border-on-surface/5 px-3">
-      {back ? (
-        <button
-          aria-label={back.label}
-          className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-lg text-sm text-on-surface-muted transition hover:bg-on-surface/5 hover:text-on-surface active:bg-on-surface/10"
-          onClick={back.onClick}
-          type="button"
-        >
-          <svg aria-hidden="true" className="h-3.5 w-3.5" fill="none" viewBox="0 0 16 16">
-            <path
-              d="M10 3L5 8l5 5"
-              stroke="currentColor"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={1.5}
-            />
-          </svg>
-        </button>
-      ) : null}
-      <span className="min-w-0 flex-1 truncate text-base font-semibold text-on-surface">
-        {title}
-      </span>
-      {actions ? <div className="flex shrink-0 items-center gap-1">{actions}</div> : null}
-    </header>
-  );
-}
-
-type LargeTitleRowProps = {
-  /** 右侧动作组（➕/⚙ 等）；无则标题占满行宽。 */
-  actions?: ReactNode;
-  title: ReactNode;
-};
-
-/**
- * 移动一级页 Large title 行（原型 .h-row：h1 30px/800 ink-title + 右侧 22px 图标组 gap 3.5）。
- * 行高由 h1 决定（第十一轮复验：触屏 touch:h-10 按钮参与行布局会把标题行撑到 52px——
- * 触屏按钮须自带 touch:-my-1 抵消增高，40px 点击区保留，frontend-notes §7 触屏大点击区）。
- * 消费方：项目 / 插件 / 全局文件 / 设置四个移动一级 tab（设置 root 态 2026-10-11 加入——
- * 边距统筹：原 .nav「‹ 项目 + 居中标题」形态与另三 tab 大标题语言不一致）。
- */
-export function LargeTitleRow({ actions, title }: LargeTitleRowProps) {
-  return (
-    <div className={actions ? "flex items-end justify-between px-4 pt-1" : "px-4 pt-1"}>
-      <h1 className="text-large-title font-extrabold leading-tight text-ink-title">{title}</h1>
-      {actions ? <div className="flex items-end gap-3.5">{actions}</div> : null}
-    </div>
-  );
-}
 
 /**
  * 会话 marker（v1.5 批 7 spec §6.2 曾统一为类型标识 sparkles/terminal——2026-11-02 用户

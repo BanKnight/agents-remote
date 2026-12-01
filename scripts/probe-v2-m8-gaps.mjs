@@ -306,10 +306,17 @@ await page.locator(".psearch input").fill("readme");
 await page.waitForTimeout(600);
 await page.locator(".xrow").first().click();
 await page.waitForTimeout(900);
-const previewNav = await page.evaluate(() => ({
-  back: document.querySelector(".nav .back")?.textContent?.trim() ?? "",
-  title: document.querySelector(".nav .nv-t")?.textContent?.trim() ?? "",
-}));
+// 顶部导航换代（2026-12-01）：MobileNavBar（data-nav-bar）单源；面板 closed 时
+// `invisible` 常驻 DOM，取首个可见导航行。
+const previewNav = await page.evaluate(() => {
+  const bar = [...document.querySelectorAll("[data-nav-bar]")].find(
+    (el) => getComputedStyle(el).visibility !== "hidden",
+  );
+  return {
+    back: bar?.querySelector("button[aria-label]")?.textContent?.trim() ?? "",
+    title: bar?.querySelector("h1")?.textContent?.trim() ?? "",
+  };
+});
 ok(
   previewNav.title.includes("readme-helper.ts") || previewNav.back.length > 0,
   `点结果进文件预览（back「${previewNav.back}」/ title「${previewNav.title}」）`,

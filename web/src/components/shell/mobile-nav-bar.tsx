@@ -1,0 +1,261 @@
+import { Glass } from "glisse";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ButtonHTMLAttributes,
+  type HTMLAttributes,
+  type ReactNode,
+  type RefObject,
+} from "react";
+
+import { cn } from "../../lib/utils";
+
+import { ShellIcon } from "./icons";
+
+/**
+ * 移动端顶部导航（iOS 26，design_spec §7.6 / redesign-v2 §6.22）。
+ *
+ * 全部移动端顶部行收敛于此：
+ * - 导航行 44px（tokens.space.navBarHeight）；safe-area 顶由最外层 main 单点消费。
+ * - 返回 = iOS 文字返回（‹ + label，15/600 主色，Lucide chevron-left，热区 ≥44×44）。
+ * - 标题 = 17/600 居中截断；L3 技术名由调用方传 mono 样式。
+ * - 动作组 = 1–3 个图标按钮共享一块 glisse Glass 胶囊（32×32、aria-label 契约）；
+ *   actions 由调用方装配（<NavActionGroup> 包玻璃组，特殊形态直接传节点）。
+ * - 材质 = 默认透明；L1 大标题页滚过阈值后玻璃浮现（collapsed），无大标题页保持透明。
+ */
+
+/** 大标题收缩阈值 = 导航行高（tokens.space.navBarCollapseAt）；与 token 同步。 */
+export const NAV_BAR_COLLAPSE_AT = 44;
+
+export type MobileNavBack = {
+  /** 无障碍名（icon-only 返回时也是按钮可达性唯一来源）。 */
+  ariaLabel: string;
+  /** 返回文案（iOS 文字返回）；省略 = icon-only 返回（仅 chevron）。 */
+  label?: string;
+  onClick: () => void;
+};
+
+type MobileNavBarProps = {
+  actions?: ReactNode;
+  back?: MobileNavBack;
+  /** 玻璃背景浮现（大标题页滚动收缩后）；无大标题页不传 = 透明。 */
+  collapsed?: boolean;
+  /** 中段替代标题的内容（如 tab 横滚区）；与 title 二选一。 */
+  children?: ReactNode;
+  /** 滚动收缩后标题淡入；false 时不渲染标题（收缩前）。 */
+  showTitle?: boolean;
+  title?: ReactNode;
+};
+
+/**
+ * 顶部导航行。结构 = 可选文字返回 + 标题（或中段 children）+ 动作玻璃组。
+ * 玻璃背景层绝对定位、向上延伸进 safe-area 顶带（spec §7.6：Glass regular 铺满导航行与
+ * safe-area 区、直角），safe-area 高度的布局避让仍由外层 main 单点消费。
+ */
+export function MobileNavBar({
+  actions,
+  back,
+  collapsed = false,
+  children,
+  showTitle = true,
+  title,
+}: MobileNavBarProps) {
+  // 玻璃背景层挂载 gate：collapsed 首次为 true 后才挂载（此后常驻，退场/往返走
+  // transition）。渲染期派生 state（React 官方「adjust state on prop change」模式）。
+  const [everCollapsed, setEverCollapsed] = useState(false);
+  if (collapsed && !everCollapsed) setEverCollapsed(true);
+  return (
+    <header
+      className="relative z-30 flex h-11 shrink-0 items-center gap-1 px-3"
+      data-collapsed={collapsed ? "" : undefined}
+      data-nav-bar=""
+    >
+      {/* 玻璃背景：仅大标题页滚动收缩后浮现（无大标题页滚动区在导航行之下，透明即可）。
+          lens 常驻成本 gate（code review P2-6）：glisse optic lens 对 opacity-0 元素照样
+          每帧 getBoundingClientRect + canvas 重绘（checkVisibility 不判 opacity）——
+          首次收缩后才挂载背景层（everCollapsed），无收缩语义的页（settings detail /
+          chat detail）零 lens。首缩进场用 fade-in 动画（挂载即播，等效 transition 淡入；
+          §9：animate-in fill none 播完回 class 态 opacity-100，无闪）；退场/后续往返
+          走 transition（元素已常驻）。 */}
+      {everCollapsed ? (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-x-0 bottom-0 top-[calc(-1*var(--shell-safe-area-top,0px))] animate-in fade-in duration-200 transition-opacity motion-reduce:animate-none motion-reduce:transition-none ${
+            collapsed ? "opacity-100" : "opacity-0"
+          }`}
+        >
+          <Glass className="h-full w-full rounded-none" variant="regular" />
+        </div>
+      ) : null}
+      <div className="relative flex min-w-0 flex-1 items-center gap-1">
+        {back ? <MobileNavBackButton back={back} /> : null}
+        {children ?? (
+          /* 标题绝对居中于整行（iOS 惯例：不与返回/动作组按剩余空间居中，避免偏移）；
+             max-w 防止与两侧按钮长文案重叠。 */
+          <span className="pointer-events-none absolute inset-x-0 flex justify-center">
+            <span
+              className={`max-w-[58%] truncate text-center text-title font-semibold text-ink-title transition-opacity duration-200 motion-reduce:transition-none ${
+                showTitle ? "opacity-100" : "opacity-0"
+              }`}
+            >
+              {title}
+            </span>
+          </span>
+        )}
+        {actions ? (
+          /* actions 由调用方装配（玻璃组用 NavActionGroup 包；编辑态文字对等特殊形态直接传），
+             此处只负责靠右。 */
+          <div className="ml-auto flex shrink-0 items-center">{actions}</div>
+        ) : null}
+      </div>
+    </header>
+  );
+}
+
+/** iOS 文字返回：‹ + label（label 省略 = icon-only），15/600 主色；热区 ≥44×44。 */
+function MobileNavBackButton({ back }: { back: MobileNavBack }) {
+  return (
+    <button
+      aria-label={back.ariaLabel}
+      className="inline-flex h-11 min-w-11 shrink-0 cursor-pointer items-center gap-0.5 pr-1 text-callout font-semibold text-primary transition-opacity active:opacity-60"
+      onClick={back.onClick}
+      type="button"
+    >
+      <ShellIcon className="size-5 shrink-0" name="chevron-left" />
+      {back.label ? <span className="max-w-36 truncate">{back.label}</span> : null}
+    </button>
+  );
+}
+
+/**
+ * 动作玻璃组：一组图标按钮共享一块 glisse Glass 胶囊（iOS 26 toolbar group）。
+ * 组内按钮 32×32；玻璃底由容器承担，按钮只做按压反馈（不叠第二层玻璃）。
+ */
+export function NavActionGroup({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
+  return (
+    <Glass
+      className={cn("flex h-9 shrink-0 items-center gap-0.5 rounded-full px-1", className)}
+      variant="regular"
+      {...rest}
+    />
+  );
+}
+
+/**
+ * 玻璃组内按钮形制（32×32、rounded-full、press 反馈）。导出供「trigger 是自定义组件」的
+ * 消费点（FilePreviewNavMenu 的 triggerClassName）传入，保持组内视觉单源。
+ */
+export const NAV_ACTION_BUTTON_CLASS =
+  "flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-ink-1 transition active:bg-on-surface/10";
+
+/** 玻璃组内图标按钮（32×32、图标 20px）；props 全透传（Radix asChild 触发器可直接放组内，
+ * frontend-notes §5 契约），调用方必须给 aria-label。 */
+export function NavActionButton({
+  className,
+  type = "button",
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button className={cn(NAV_ACTION_BUTTON_CLASS, className)} type={type} {...rest} />;
+}
+
+/**
+ * 大标题页滚动收缩：滚动容器 scrollTop 越过导航行高 → collapsed。
+ * 用 passive scroll + rAF 节流（IO sentinel 需额外 DOM；多页滚动容器结构不一，
+ * scroll 监听接入成本更低且同样低频）。
+ */
+export function useHeaderCollapse(
+  scrollRef: RefObject<HTMLElement | null>,
+  threshold = NAV_BAR_COLLAPSE_AT,
+): boolean {
+  const [collapsed, commit] = useStickyCollapsedState();
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    let raf = 0;
+    const onScroll = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        commit(el.scrollTop > threshold);
+      });
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    commit(el.scrollTop > threshold);
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [commit, scrollRef, threshold]);
+  return collapsed;
+}
+
+/**
+ * 滚动容器在子组件内部（如 FilesPanel）时的委托版：capture 监听 root 内后代元素的
+ * scroll 事件（scroll 不冒泡、capture 可达），任一后代滚动容器的 scrollTop 越阈即收缩。
+ * remount 时滚动位置重置 → 初始 collapsed=false 正确，不做初始 sync。
+ */
+export function useHeaderCollapseIn(
+  rootRef: RefObject<HTMLElement | null>,
+  threshold = NAV_BAR_COLLAPSE_AT,
+): boolean {
+  const [collapsed, commit] = useStickyCollapsedState();
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    let raf = 0;
+    const onScroll = (event: Event) => {
+      const el = event.target;
+      if (!(el instanceof HTMLElement) || !root.contains(el)) return;
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        commit(el.scrollTop > threshold);
+      });
+    };
+    root.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    return () => {
+      root.removeEventListener("scroll", onScroll, { capture: true });
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [commit, rootRef, threshold]);
+  return collapsed;
+}
+
+/**
+ * collapsed 状态去抖核心：值变化才 setState（rAF 高频回调下避免无谓重渲染）。
+ * commit 用 useCallback 固定身份（code review P2-5）——caller effect deps 含 commit，
+ * 若每渲染换新会 tear down + re-add scroll listener（每次渲染取消挂起 rAF）。
+ */
+function useStickyCollapsedState(): [boolean, (next: boolean) => void] {
+  const [collapsed, setCollapsed] = useState(false);
+  const valueRef = useRef(false);
+  const commit = useCallback((next: boolean) => {
+    if (next !== valueRef.current) {
+      valueRef.current = next;
+      setCollapsed(next);
+    }
+  }, []);
+  return [collapsed, commit];
+}
+
+/** 大标题展示（30/800 ink-title）；放在滚动内容内，随内容滚走。 */
+export function LargeTitleHeading({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <h1
+      className={cn(
+        "text-large-title font-extrabold leading-tight text-ink-title px-4 pt-1",
+        className,
+      )}
+    >
+      {children}
+    </h1>
+  );
+}

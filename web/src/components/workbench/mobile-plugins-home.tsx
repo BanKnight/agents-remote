@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useAtom } from "jotai";
 import { atom } from "jotai";
@@ -30,7 +30,7 @@ import {
 import { ShellIcon } from "../shell/icons";
 import { CollapsibleSearchRow } from "../shell/collapsible-search";
 import { LucideIcon } from "../shell/lucide-icon";
-import { LargeTitleRow } from "../shell/shell-primitives";
+import { LargeTitleHeading, MobileNavBar, useHeaderCollapse } from "../shell/mobile-nav-bar";
 import { useCreateProjectDialog } from "../shell/project-setup";
 import { useConfirm } from "../shell/confirm-dialog";
 import { ActionMenu, useLongPressActions, useRowContextMenu } from "../ui/action-menu";
@@ -82,6 +82,10 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
   // v1.6 搜索收缩（plugins-tab ①：收缩钮落域行右端，独立常驻搜索行退役——03x 同模式；
   // 桌面 mainPage（hideTitle）保持常驻 .psearch 不变）。
   const [searchOpen, setSearchOpen] = useState(false);
+  // iOS 26 顶部导航（design_spec §7.6）：移动分支大标题入滚动内容，滚过导航行后收缩。
+  // 桌面 mainPage（hideTitle）不渲染导航行，hook 仍安全（collapsed 不被消费）。
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const collapsed = useHeaderCollapse(scrollRef);
 
   const projectName = scope === "project" && lastProject ? lastProject : undefined;
   // 技能详情导航单点（code review P2 收敛：点击/键盘/长按菜单三处同参）——项目段带
@@ -217,17 +221,16 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* Large title 行（LargeTitleRow 单源）。hideTitle（桌面 mainPage 消费，§6.12j 批次 4）
-          = 标题由 MainPageShell 17px h1 承担（09m .mhead 形态）。 */}
-      {hideTitle ? null : <LargeTitleRow title={t("plugins.title")} />}
+      {/* iOS 26 顶部导航（design_spec §7.6）：移动分支大标题入滚动内容，滚过导航行后
+          收缩为 inline 标题 + 玻璃浮现。hideTitle（桌面 mainPage 消费，§6.12j 批次 4）
+          = 标题由 MainPageShell 17px h1 承担（09m .mhead 形态），不渲染导航行。 */}
+      {hideTitle ? null : (
+        <MobileNavBar collapsed={collapsed} showTitle={collapsed} title={t("plugins.title")} />
+      )}
 
-      {/* 搜索（v1.6 plugins-tab ①）：移动 = 域行（segc flex:1）+ 右端收缩搜索钮 .obtn.srch
-          单行，点按展开全宽搜索行（03x 同模式，✕ 收起清词）——独立常驻搜索行退役（样式过
-          重）；桌面 mainPage（hideTitle，seg4 由 MainPageShell actions 承载）保持常驻
-          .psearch。margin-top 统一 10px（2026-09-29 真机反馈：跨页一致优先统一 mt-2.5）。 */}
+      {/* 桌面 mainPage 复用态：内容线 20px / 顶距 12px（边距统筹 2026-10-11，对齐全局文件页
+          lg:px-5 lg:pt-3 与 header px-5）；移动分支搜索/作用域行入滚动内容（下方）。 */}
       {hideTitle ? (
-        /* 桌面 mainPage 复用态：内容线 20px / 顶距 12px（边距统筹 2026-10-11，对齐全局文件页
-           lg:px-5 lg:pt-3 与 header px-5）；移动分支（下方）维持 16px/10px。 */
         <div className="psearch mx-5 mt-3 flex-none">
           <ShellIcon className="size-4 flex-none text-ink-2" name="magnifyingglass" />
           <input
@@ -239,35 +242,45 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
             value={query}
           />
         </div>
-      ) : searchOpen ? (
-        /* 展开态 = CollapsibleSearchRow 单源（与全局文件行2 同构同源——此前 psearch+✕ 形态
-            已一致，仅容器 gap/placeholder 色微差，一并收敛）。 */
-        <div className="mx-4 mt-2.5 flex flex-none items-center gap-1.5">
-          <CollapsibleSearchRow
-            onChange={setQuery}
-            onClose={() => {
-              setSearchOpen(false);
-              setQuery("");
-            }}
-            placeholder={t("plugins.searchPlaceholder")}
-            value={query}
-          />
-        </div>
-      ) : (
-        <div className="mx-4 mt-2.5 flex flex-none items-center gap-1.5">
-          <PluginsScopeSegmented className="min-w-0 flex-1" />
-          <button
-            aria-label={t("plugins.searchPlaceholder")}
-            className="obtn srch cursor-pointer"
-            onClick={() => setSearchOpen(true)}
-            type="button"
-          >
-            <ShellIcon aria-hidden="true" name="magnifyingglass" />
-          </button>
-        </div>
-      )}
+      ) : null}
 
-      <div className="min-h-0 flex-1 overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]">
+      <div
+        className="min-h-0 flex-1 overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]"
+        ref={scrollRef}
+      >
+        {hideTitle ? null : <LargeTitleHeading>{t("plugins.title")}</LargeTitleHeading>}
+
+        {/* 搜索（v1.6 plugins-tab ①）：移动 = 域行（segc flex:1）+ 右端收缩搜索钮 .obtn.srch
+            单行，点按展开全宽搜索行（03x 同模式，✕ 收起清词）——独立常驻搜索行退役（样式过
+            重）。margin-top 统一 10px（2026-09-29 真机反馈：跨页一致优先统一 mt-2.5）。
+            随大标题一起滚出（iOS 大标题页 hidesSearchBarWhenScrolling 默认行为）。 */}
+        {hideTitle ? null : searchOpen ? (
+          /* 展开态 = CollapsibleSearchRow 单源（与全局文件行2 同构同源——此前 psearch+✕ 形态
+              已一致，仅容器 gap/placeholder 色微差，一并收敛）。 */
+          <div className="mx-4 mt-2.5 flex items-center gap-1.5">
+            <CollapsibleSearchRow
+              onChange={setQuery}
+              onClose={() => {
+                setSearchOpen(false);
+                setQuery("");
+              }}
+              placeholder={t("plugins.searchPlaceholder")}
+              value={query}
+            />
+          </div>
+        ) : (
+          <div className="mx-4 mt-2.5 flex items-center gap-1.5">
+            <PluginsScopeSegmented className="min-w-0 flex-1" />
+            <button
+              aria-label={t("plugins.searchPlaceholder")}
+              className="obtn srch cursor-pointer"
+              onClick={() => setSearchOpen(true)}
+              type="button"
+            >
+              <ShellIcon aria-hidden="true" name="magnifyingglass" />
+            </button>
+          </div>
+        )}
         {scope === "project" && !lastProject ? (
           /* 空态引导（编号⑥）：从未选项目时本项目段为引导卡 */
           <div className="flex flex-col items-center gap-2 p-6 text-center">

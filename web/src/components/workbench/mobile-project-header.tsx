@@ -7,6 +7,7 @@ import { LucideIcon } from "../shell/lucide-icon";
 import { ShellIcon } from "../shell/icons";
 import { ProviderIcon } from "../shell/icons/provider-icon";
 import { isSettledView, statusToV2DotClass, InstanceRowTrail } from "../shell/shell-primitives";
+import { MobileNavBar, NavActionGroup, NavActionButton } from "../shell/mobile-nav-bar";
 import { relativeTime } from "./history-list";
 import {
   DropdownMenu,
@@ -93,20 +94,44 @@ export function MobileProjectHeader({
   const { t } = useT();
   return (
     <>
-      {/* 行1（原型 .nav：back + 标题▾ + [面板][⋯]；safe-area 顶带由外层 wrapper 消费）。
-        L3 态（03q/03r/03u/03s）：back 换语义 label、标题换 L3 标题（mono 14px，原型规格）。 */}
-      <div className="nav shrink-0">
-        <button
-          className="back cursor-pointer touch:px-2 touch:py-2"
-          onClick={l3 ? l3.onClick : onBack}
-          type="button"
-        >
-          {l3 ? l3.backLabel : t("nav.projects")}
-        </button>
-        <h1 className="nv-t min-w-0">
-          {l3 ? (
-            <span className="block truncate font-mono text-[14px]">{l3.title}</span>
+      {/* 行1（iOS 26 导航行，design_spec §7.6；safe-area 顶带由外层 wrapper 消费）：
+        文字返回「项目」+ 标题（▾ 实例切换）+ 右端 [面板][⋯] 玻璃胶囊组。
+        L3 态（03q/03r/03u/03s）：back 换语义 label、标题换 L3 标题（mono 14px，原型规格），
+        右侧 = l3.actions（不包玻璃组——L3 形态各异由调用方装配）。 */}
+      <MobileNavBar
+        actions={
+          l3 ? (
+            l3.actions
           ) : (
+            <NavActionGroup>
+              {/* 检视面板单入口（v1.5 行1 右端 [面板]：03 面板钮自行2 迁入）。
+                  批 16 反馈②：面板右滑入（InspectionPanel translate-x-full）/ 桌面右 aside，
+                  图标用右侧形制（panel-right 右竖线，近似原型 svg 竖线偏右；原型的右栏三短线
+                  细节在 §15③ Lucide 单轨下无对应物，不手绘模仿）。 */}
+              <NavActionButton
+                aria-label={t("workbench.inspectionPanel")}
+                onClick={onOpenPanel}
+                title={t("workbench.inspectionPanel")}
+              >
+                {/* svg 显式尺寸（frontend-notes §15⑤）：NavActionButton 无 svg sizing 兜底，
+                    WebKit flex 会把无尺寸 svg 收缩到 0×0（真机按钮空圈可点）。 */}
+                <LucideIcon className="size-5" name="panel-right" />
+              </NavActionButton>
+              {moreMenu}
+            </NavActionGroup>
+          )
+        }
+        back={
+          l3
+            ? { ariaLabel: l3.backLabel, label: l3.backLabel, onClick: l3.onClick }
+            : { ariaLabel: t("nav.projects"), label: t("nav.projects"), onClick: onBack }
+        }
+      >
+        {l3 ? (
+          <h1 className="min-w-0 flex-1 truncate text-center font-mono text-subhead">{l3.title}</h1>
+        ) : (
+          /* 标题排版 = 17px/600（spec §7.6 inline 标题；原 `.nv-t` 规格，trigger 内部无字号）。 */
+          <h1 className="min-w-0 flex-1 text-title font-semibold">
             <InstanceSwitchMenu
               focusId={focusId}
               focusKind={focusKind}
@@ -120,31 +145,9 @@ export function MobileProjectHeader({
               runningCount={runningCount}
               title={title}
             />
-          )}
-        </h1>
-        {l3 ? (
-          l3.actions
-        ) : (
-          <>
-            {/* 检视面板单入口（v1.5 行1 右端 [面板]：03 面板钮自行2 迁入；热区扩展同前 M10 语义）。
-                真机复验反馈②：与右端 ⋯ 同 .ic 26×26 形制（原型 nav 右端两钮恒 .ic，此前 .ticon
-                19px 无容器 → 与工具页右端 ⋯（恒 .ic）中心距差 3.5px，用户可见不一致）。
-                批 16 反馈②：面板右滑入（InspectionPanel translate-x-full）/ 桌面右 aside，
-                图标用右侧形制（panel-right 右竖线，近似原型 svg 竖线偏右；原型的右栏三短线
-                细节在 §15③ Lucide 单轨下无对应物，不手绘模仿）。 */}
-            <button
-              aria-label={t("workbench.inspectionPanel")}
-              className="ic relative cursor-pointer after:absolute after:-inset-2 after:content-['']"
-              onClick={onOpenPanel}
-              title={t("workbench.inspectionPanel")}
-              type="button"
-            >
-              <LucideIcon name="panel-right" />
-            </button>
-            {moreMenu}
-          </>
+          </h1>
         )}
-      </div>
+      </MobileNavBar>
     </>
   );
 }

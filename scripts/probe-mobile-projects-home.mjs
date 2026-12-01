@@ -1,7 +1,7 @@
 // 移动项目 Tab 主页形态验证（v2 M3-a，对标 02-tab-projects.html 原型）。
 //
 // 覆盖单测验不到的真实浏览器 DOM 几何（禁截图，getComputedStyle/getBoundingClientRect 硬数据）：
-//   Large title「项目」30px/800（--text-large-title）+ ➕/⚙ 22px 图标组（D21：设置自项目页 push）
+//   Large title「项目」30px/800（--text-large-title）+ ➕/⚙ 20px 图标组（D21：设置自项目页 push）
 //   搜索框 h38 / r12 / bg = --fill-search（双主题按 CSS var 换算比对，不锁具体主题态）
 //   全局活动卡 rounded-xl(16px = 原型 .gcard radius.card) + 1px 描边 + bg = --bg-elevated；活动行 dot 7×7 圆（有数据时）
 //   「项目 · N」sec（N = overview 项目数）+ pj-row folder 30×30 徽章 + 尾部 tchip（● N / —）
@@ -84,8 +84,8 @@ const iconSize = await page.evaluate(() => {
   return { width, height };
 });
 ok(
-  Math.round(iconSize?.width ?? 0) === 22 && Math.round(iconSize?.height ?? 0) === 22,
-  `➕ 图标 22×22（原型 .h-row svg 22px，实际 ${iconSize?.width}×${iconSize?.height}）`,
+  Math.round(iconSize?.width ?? 0) === 20 && Math.round(iconSize?.height ?? 0) === 20,
+  `➕ 图标 20×20（§7.6 导航动作组图标 20px，实际 ${iconSize?.width}×${iconSize?.height}）`,
 );
 
 console.log("Part 2: 搜索框（原型 .search）");
@@ -190,8 +190,8 @@ ok(
 ok(projCard?.badgeFound, "项目行 folder 徽章 30×30（原型 .pj-row 图标位）");
 ok(
   (projCard?.chipTexts ?? []).length >= 1 &&
-    (projCard?.chipTexts ?? []).every((t) => /^● \d+$/.test(t) || t === "—"),
-  `项目行尾 tchip 形态（● N / —，实际 ${JSON.stringify(projCard?.chipTexts)}）`,
+    (projCard?.chipTexts ?? []).every((t) => /^● \d+\/\d+$/.test(t) || t === "—"),
+  `项目行尾 tchip 形态（● 运行中/实例数 / —，实际 ${JSON.stringify(projCard?.chipTexts)}）`,
 );
 
 console.log("Part 4: 搜索过滤 + 项目行导航");
@@ -221,13 +221,13 @@ ok(
   `点项目行 → /projects/${firstName}（实际 ${new URL(page.url()).pathname}）`,
 );
 // v2 M3-b：project scope 是 push 二级页（03 原型）——底 nav 只在全局一级页，项目工作台
-// 由 .back「项目」承担返回（evaluate 内执行）。
-const hasBack = await page.evaluate(
-  () =>
-    !!document.querySelector(".nav .back") &&
-    [...document.querySelectorAll(".nav .back")].some((b) => b.textContent.trim() === "项目"),
+// 由导航行文字返回「项目」承担（MobileNavBar 单源，data-nav-bar 锚点；2026-12-01 顶部导航换代）。
+const hasBack = await page.evaluate(() =>
+  [...document.querySelectorAll("[data-nav-bar] button[aria-label]")].some(
+    (b) => b.getAttribute("aria-label") === "项目",
+  ),
 );
-ok(hasBack, "进项目后是工作台二级页（.back「项目」返回入口在，03 原型 push 形态）");
+ok(hasBack, "进项目后是工作台二级页（导航行返回「项目」入口在，03 原型 push 形态）");
 
 await ctx.close();
 await browser.close();

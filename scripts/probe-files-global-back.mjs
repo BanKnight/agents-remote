@@ -87,7 +87,8 @@ async function openPreviewViaFilesNav(page) {
   await page.getByLabel("访问密码").fill(await readAppPassword());
   await page.getByRole("button", { name: "登录" }).click();
   await page.waitForTimeout(700);
-  await page.getByRole("navigation").getByText("文件", { exact: true }).click();
+  // glisse TabBar 每项 label 渲染两份（选中态动画层）→ 精确定位取 first。
+  await page.getByRole("navigation").getByText("文件", { exact: true }).first().click();
   await page.locator(".gfrow button", { hasText: "proj1" }).waitFor({ timeout: 8000 });
   await page.locator(".gfrow button", { hasText: "proj1" }).click();
   const row = page.locator(".frow .p", { hasText: "index.html" });
@@ -115,7 +116,7 @@ async function run() {
       "点文件后进入预览浮窗 URL（/files/file/proj1/index.html）",
     );
     // 批 3 预览 nav 改造后 back = 父目录名（根文件 → 「服务器根」），不再是「返回文件列表」。
-    const backBtn = page.locator(".nav .back");
+    const backBtn = page.locator("[data-nav-bar] button[aria-label]").first();
     const backText = (await backBtn.textContent())?.trim();
     record(
       backText === "服务器根",
@@ -150,7 +151,7 @@ async function run() {
       await page2.getByRole("button", { name: "登录" }).click();
     }
     await page2.locator('iframe[title="Sandboxed HTML render"]').waitFor({ timeout: 10000 });
-    await page2.locator(".nav .back").click();
+    await page2.locator("[data-nav-bar] button[aria-label]").first().click();
     await page2.waitForTimeout(400);
     record(
       new URL(page2.url()).pathname === "/files",

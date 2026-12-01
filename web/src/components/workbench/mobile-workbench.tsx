@@ -19,6 +19,7 @@ import {
 } from "@agents-remote/shared";
 import { listProjectGitBranches } from "../../api/client";
 import { WIKI_QUERY_SCOPE, useWikiIndex } from "../../hooks/wiki";
+import { useSwipeBack } from "../../hooks/use-swipe-back";
 import { providerCapabilities, useAgentProviderInfos } from "../../hooks/agent-providers";
 import { AddMenu } from "../files/add-menu";
 import { useDirectoryAddActions } from "../files/use-directory-add-actions";
@@ -27,12 +28,18 @@ import { MarkdownLinkContext } from "../markdown/markdown-components";
 import { PagesPanel } from "../pages/pages-panel";
 import {
   countsAsRunning,
-  LargeTitleRow,
   LoadingBlock,
-  MobilePageHeader,
   ModeTabGroup,
   shellSurfaceClasses,
 } from "../shell/shell-primitives";
+import {
+  LargeTitleHeading,
+  MobileNavBar,
+  NavActionGroup,
+  NavActionButton,
+  NAV_ACTION_BUTTON_CLASS,
+  useHeaderCollapseIn,
+} from "../shell/mobile-nav-bar";
 import { ShellIcon } from "../shell/icons";
 import { ActionMenu } from "../ui/action-menu";
 import { GlobalFilesOverview } from "../files/global-files-overview";
@@ -316,43 +323,56 @@ function MobileFileFocus({ path }: { path: string }) {
   const back = () => {
     backNav(() => void navigate({ to: "/files" }));
   };
+  // iOS 边缘手势返回（design_spec §7.6）：push 页整页手势热区，与行内 back 按钮同语义。
+  // DOM 就绪信号用 state ref callback（frontend-notes §14）。
+  const [swipeBackNode, setSwipeBackNode] = useState<HTMLDivElement | null>(null);
+  useSwipeBack(swipeBackNode, back);
   const { projectName: fp, path: relPath } = splitFilePath(path);
   const lastSlash = relPath.lastIndexOf("/");
   // back = 父目录名（原型 `scripts`）；根文件 = 「服务器根」（files.rootDirectory）。
   const backLabel = lastSlash === -1 ? t("files.rootDirectory") : relPath.slice(0, lastSlash);
   const fileName = relPath.split("/").pop() || relPath;
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="nav shrink-0">
-        <button className="back cursor-pointer touch:px-2 touch:py-2" onClick={back} type="button">
-          {backLabel}
-        </button>
-        <h1 className="nv-t min-w-0 font-mono text-[14px]">
-          <span className="block truncate">{fileName}</span>
-        </h1>
-        {editing ? (
-          <span className="fact">
-            <button
-              className="giveup cursor-pointer"
-              onClick={() => paneRef.current?.discard()}
-              type="button"
-            >
-              {t("files.discard")}
-            </button>
-            <button
-              className="cursor-pointer"
-              onClick={() => paneRef.current?.finish()}
-              type="button"
-            >
-              {t("files.done")}
-            </button>
-          </span>
-        ) : (
-          // v1.6：pencil 退役，「编辑」= 点正文任意处进入（FilePreviewPane 内）；nav 右端
-          // 只留 ⋯（原型 files-global-preview ③）。
-          <FilePreviewNavMenu path={relPath} projectName={fp} queryScope="file-nav" />
-        )}
-      </div>
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden" ref={setSwipeBackNode}>
+      {/* iOS 26 文字返回导航行（design_spec §7.6）：编辑态右侧 = [放弃][完成] 文字对
+          （utility 等值迁移自 v2-primitives `.nav .fact`——容器换 MobileNavBar 后不再
+          依赖 .nav 后代选择器），否则 = ⋯ 菜单。 */}
+      <MobileNavBar
+        actions={
+          editing ? (
+            <span className="flex flex-none items-center gap-3.5">
+              <button
+                className="cursor-pointer text-callout text-error"
+                onClick={() => paneRef.current?.discard()}
+                type="button"
+              >
+                {t("files.discard")}
+              </button>
+              <button
+                className="cursor-pointer text-subhead font-semibold text-primary"
+                onClick={() => paneRef.current?.finish()}
+                type="button"
+              >
+                {t("files.done")}
+              </button>
+            </span>
+          ) : (
+            // v1.6：pencil 退役，「编辑」= 点正文任意处进入（FilePreviewPane 内）；nav 右端
+            // 只留 ⋯（原型 files-global-preview ③），与同批顶行动作同形制（玻璃组内 32×32）。
+            <NavActionGroup>
+              <FilePreviewNavMenu
+                path={relPath}
+                projectName={fp}
+                queryScope="file-nav"
+                triggerClassName={`${NAV_ACTION_BUTTON_CLASS} cursor-pointer`}
+              />
+            </NavActionGroup>
+          )
+        }
+        back={{ ariaLabel: backLabel, label: backLabel, onClick: back }}
+      >
+        <h1 className="min-w-0 flex-1 truncate font-mono text-subhead">{fileName}</h1>
+      </MobileNavBar>
       {/* md 内链容器（批 13 反馈⑤）：Provider 只包 FilePreviewPane，value 以当前预览文件
           目录为基准解析相对 href → push 页内导航换目标文件（/files/file/$，fp 前缀全路径）。 */}
       <MarkdownLinkContext.Provider
@@ -382,7 +402,7 @@ type MobileFocusBodyProps = {
 
 /**
  * 移动端聚焦态主体（设计文档 §7，5g 重构）。单行 header = ◄ 返回 + tab 横滚区 + ℹ✕ 胶囊
- *（MobileFocusHeader），替代旧 MobilePageHeader + 二级 tab 行两块；面板自带 header 在聚焦态
+ *（MobileFocusHeader），替代旧紧凑页头 + 二级 tab 行两块；面板自带 header 在聚焦态
  * 不再自带（已删，2026-09-26 拍板），消除 title 重复 / Files·Git 与 tab 重复 / meta 独占行
  * 三处冗余。Stage A：单实例面板（PanelRouter），不走桌面 split —— 窄屏不 split 多面板（避免
  * 挤压）。Stage B：tab 切 output / inspection —— 实例与 inspection 共占同一区域、tab 切换；
@@ -505,7 +525,7 @@ type MobileFocusHeaderProps = {
 
 /**
  * 移动聚焦态单行 header（设计文档 §7，5g 重构）：◄ 返回 + tab 横滚区（flex-1 overflow-x-auto
- * 隐藏滚动条）+ ℹ✕ 胶囊操作区（ViewSwitcher 同款容器）。替代旧 MobilePageHeader + 二级 tab 行。
+ * 隐藏滚动条）+ ℹ✕ 玻璃胶囊操作区。替代旧紧凑页头 + 二级 tab 行。
  * tab 区可横滚（tab 多时不换行挤压胶囊）；胶囊 shrink-0 永远可见。ℹ 触发底部 info sheet；
  * ✕ 触发 useCloseSession（confirm → close API → navigate 回列表）。
  */
@@ -526,28 +546,20 @@ function MobileFocusHeader({
       onTabSelect={onTabSelect}
       tabs={tabs}
       trailing={
-        <div
-          className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-neutral-line/60 bg-surface-inset/60 p-0.5"
-          role="group"
-        >
+        /* ℹ✕ 动作组换玻璃胶囊（design_spec §7.6 导航栏动作组单源；auto-retry 前置钮同组）。 */
+        <NavActionGroup role="group">
           {trailingExtra}
-          <button
-            aria-label={t("session.instanceInfo.title")}
-            className="flex h-8 w-8 items-center justify-center rounded-md text-on-surface-soft transition hover:bg-on-surface/5 hover:text-on-surface active:bg-on-surface/10"
-            onClick={onInfo}
-            type="button"
-          >
-            <ShellIcon className="h-4 w-4" name="info" />
-          </button>
-          <button
+          <NavActionButton aria-label={t("session.instanceInfo.title")} onClick={onInfo}>
+            <ShellIcon className="size-4" name="info" />
+          </NavActionButton>
+          <NavActionButton
             aria-label={t("session.close")}
-            className="flex h-8 w-8 items-center justify-center rounded-md text-on-surface-soft transition hover:bg-error/10 hover:text-error"
+            className="hover:text-error"
             onClick={onClose}
-            type="button"
           >
-            <ShellIcon className="h-4 w-4" name="close" />
-          </button>
-        </div>
+            <ShellIcon className="size-4" name="close" />
+          </NavActionButton>
+        </NavActionGroup>
       }
     />
   );
@@ -599,25 +611,12 @@ function MobileTabHeader<TabId extends string>({
 }: MobileTabHeaderProps<TabId>) {
   const { t } = useT();
   return (
-    <header className="flex h-11 shrink-0 items-center gap-1 border-b border-on-surface/5 px-3">
-      {back ? (
-        <button
-          aria-label={t(back.ariaLabelKey)}
-          className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md text-on-surface-soft transition hover:bg-on-surface/5 hover:text-on-surface active:bg-on-surface/10"
-          onClick={back.onClick}
-          type="button"
-        >
-          <svg aria-hidden="true" className="h-5 w-5" fill="none" viewBox="0 0 24 24">
-            <path
-              d="M15 18l-6-6 6-6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={1.5}
-              stroke="currentColor"
-            />
-          </svg>
-        </button>
-      ) : null}
+    /* iOS 26 导航行（design_spec §7.6）：图标返回（chevron-left 单源，退役手写 SVG）+
+       tab 横滚中段 + 右侧动作组。容器换 MobileNavBar（无 border-b：玻璃/透明即分隔）。 */
+    <MobileNavBar
+      actions={trailing}
+      back={back ? { ariaLabel: t(back.ariaLabelKey), onClick: back.onClick } : undefined}
+    >
       <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {tabs.map((opt) => (
           <MobileFocusTabButton
@@ -628,8 +627,7 @@ function MobileTabHeader<TabId extends string>({
           />
         ))}
       </div>
-      {trailing}
-    </header>
+    </MobileNavBar>
   );
 }
 
@@ -1105,7 +1103,7 @@ function MobileProjectWorkbench({
     if (activeFileTab) {
       const { path: relPath } = splitFilePath(activeFileTab.path);
       return (
-        <div className="flex items-center gap-1">
+        <NavActionGroup>
           {/* v1.6：pencil 退役，「编辑」= 点正文任意处进入（FilePreviewPane 内）——同屏单 ⋯
           （原型 workspace-preview ②）。 */}
           <FilePreviewNavMenu
@@ -1113,8 +1111,9 @@ function MobileProjectWorkbench({
             path={relPath}
             projectName={scope.key}
             queryScope="files"
+            triggerClassName={`${NAV_ACTION_BUTTON_CLASS} cursor-pointer`}
           />
-        </div>
+        </NavActionGroup>
       );
     }
     if (activeWikiReadTab) {
@@ -1122,17 +1121,20 @@ function MobileProjectWorkbench({
       // WikiReadNavMenu 双端单源(A-5,桌面中栏 wikiread tab 同款);查看 diff = 源文件
       // wiki/{slug}.md 走面板 file diff 管道(from "file" → back = 文件名,与 file 标签同款)。
       return (
-        <WikiReadNavMenu
-          onViewDiff={() =>
-            setPanelDiff({
-              path: `wiki/${activeWikiReadTab.slug}.md`,
-              scope: "worktree",
-              from: "file",
-            })
-          }
-          projectName={scope.key}
-          slug={activeWikiReadTab.slug}
-        />
+        <NavActionGroup>
+          <WikiReadNavMenu
+            onViewDiff={() =>
+              setPanelDiff({
+                path: `wiki/${activeWikiReadTab.slug}.md`,
+                scope: "worktree",
+                from: "file",
+              })
+            }
+            projectName={scope.key}
+            slug={activeWikiReadTab.slug}
+            triggerClassName={`${NAV_ACTION_BUTTON_CLASS} cursor-pointer`}
+          />
+        </NavActionGroup>
       );
     }
   })();
@@ -1340,16 +1342,18 @@ function MobileProjectWorkbench({
         title: relPath.split("/").pop() || focusRef.path,
         onClick: closeTransientFocus,
         actions: l3FileEditing ? (
-          <span className="fact">
+          /* 编辑态文字对等（utility 等值迁移自 `.fact`——容器换 MobileNavBar 后不再依赖
+             .nav 后代选择器；与 MobileFileFocus 编辑态同形制）。 */
+          <span className="flex flex-none items-center gap-3.5">
             <button
-              className="giveup cursor-pointer"
+              className="cursor-pointer text-callout text-error"
               onClick={() => l3FilePaneRef.current?.discard()}
               type="button"
             >
               {t("files.discard")}
             </button>
             <button
-              className="cursor-pointer"
+              className="cursor-pointer text-subhead font-semibold text-primary"
               onClick={() => l3FilePaneRef.current?.finish()}
               type="button"
             >
@@ -1358,12 +1362,15 @@ function MobileProjectWorkbench({
           </span>
         ) : (
           // v1.6：pencil 退役（点正文进入，MobileL3FilePreview 内）；查看 diff 收本 ⋯ 菜单。
-          <FilePreviewNavMenu
-            onViewDiff={() => onOpenGitFile(fp, "worktree", relPath)}
-            path={relPath}
-            projectName={fp}
-            queryScope="files"
-          />
+          <NavActionGroup>
+            <FilePreviewNavMenu
+              onViewDiff={() => onOpenGitFile(fp, "worktree", relPath)}
+              path={relPath}
+              projectName={fp}
+              queryScope="files"
+              triggerClassName={`${NAV_ACTION_BUTTON_CLASS} cursor-pointer`}
+            />
+          </NavActionGroup>
         ),
       };
     }
@@ -1468,11 +1475,24 @@ function MobileProjectWorkbench({
     return null;
   };
 
+  // iOS 边缘手势返回（design_spec §7.6）：L3 态回标签条（l3.onClick 语义）、工作台态回
+  // 分组行 1 back 同语义）。DOM 就绪信号用 state ref callback（frontend-notes §14）——
+  // 本容器 keyed（scope.key），跨项目切换重挂时 setNode 驱动监听重绑。
+  const [swipeBackNode, setSwipeBackNode] = useState<HTMLDivElement | null>(null);
+  useSwipeBack(swipeBackNode, () => {
+    if (headerL3) {
+      headerL3.onClick();
+      return;
+    }
+    void navigate({ to: "/projects" });
+  });
+
   return (
     <>
       <div
         className="relative flex h-full min-h-0 flex-col pt-[var(--shell-safe-area-top)]"
         key={scope.key}
+        ref={setSwipeBackNode}
       >
         <MobileProjectHeader
           focusId={focusRef?.kind === "session" ? effectiveFocusId : undefined}
@@ -1585,13 +1605,9 @@ function MobileProjectWorkbench({
                   : []),
               ]}
               trigger={
-                <button
-                  aria-label={t("workbench.moreActions")}
-                  className="ic relative cursor-pointer after:absolute after:-inset-2 after:content-['']"
-                  type="button"
-                >
-                  <ShellIcon name="ellipsis" />
-                </button>
+                <NavActionButton aria-label={t("workbench.moreActions")}>
+                  <ShellIcon className="size-5" name="ellipsis" />
+                </NavActionButton>
               }
             />
           }
@@ -1870,7 +1886,9 @@ function EmptyProjectState({
 function MobileChatOverview() {
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <MobilePageHeader title={<SessionModeTabs mode="chat" />} />
+      <MobileNavBar>
+        <SessionModeTabs mode="chat" />
+      </MobileNavBar>
       <div className="min-h-0 flex-1">
         <ChatOverview />
       </div>
@@ -1883,7 +1901,7 @@ function MobileChatOverview() {
  * ModeTabGroup）。切换 navigate 到 global 列表态 URL + `?mode=`（agent 省略 key = 默认）。
  *
  * 桌面/移动共用——provider-agnostic（只调 useWorkbenchNavigate + ModeTabGroup），桌面
- * WorkbenchRoute 左栏标题区与移动 MobilePageHeader title 同引本组件，避免双写漂移。
+ * WorkbenchRoute 左栏标题区与移动导航行中段同引本组件，避免双写漂移。
  */
 export function SessionModeTabs({ mode }: { mode: WorkbenchMode }) {
   const { t } = useT();
@@ -1908,7 +1926,7 @@ export function SessionModeTabs({ mode }: { mode: WorkbenchMode }) {
 
 /**
  * 移动 [文件] 全局总览（设计 workbench-stable-refactor review 收口）：`/files`（scope=global +
- * leftMode="files"，无 focus）在移动端渲染此组件——外壳 MobilePageHeader 标题（与 MobileGlobalOverview
+ * leftMode="files"，无 focus）在移动端渲染此组件——外壳 MobileNavBar 大标题收缩态（与 MobileGlobalOverview
  * 同款范式）+ 主体 GlobalFilesOverview（全局根目录浏览文件树，与桌面左栏同源）。收口 `/files`
  * 进 workbench layout 后，移动无 focus 分支会落到 MobileGlobalOverview（项目列表），故在此按
  * `global + leftMode==="files"` 单独分流，避免行为丢失。点文件 navigate `/files/file/$`（与原
@@ -1945,31 +1963,39 @@ function MobileFilesOverview() {
       params: { _splat: `${projectName}/${path}` },
     });
   };
+  // 大标题收缩判定（滚动容器在 FilesPanel 内部 → useHeaderCollapseIn capture 委托版）。
+  const filesScrollRootRef = useRef<HTMLDivElement>(null);
+  const filesCollapsed = useHeaderCollapseIn(filesScrollRootRef);
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      {/* Large title 行（LargeTitleRow 单源；M10 用户反馈⑥：紧凑 MobilePageHeader 换
-          Large title，与项目/插件 Tab 同款页头） */}
-      <LargeTitleRow
+    <div className="flex h-full min-h-0 flex-col" ref={filesScrollRootRef}>
+      {/* iOS 26 顶部导航（design_spec §7.6）：大标题经 FilesPanel leading 插槽入滚动内容，
+          滚过导航行后收缩为 inline 标题 + 玻璃浮现；＋ 动作收进玻璃胶囊组（AddMenu asChild
+          触发器直接作组内按钮，NavActionButton 透传 props 保 Slot 注入）。 */}
+      <MobileNavBar
         actions={
-          <AddMenu
-            onNew={overviewAdd.addProps.onNew}
-            onUpload={overviewAdd.addProps.onUpload}
-            trigger={
-              <button
-                aria-label={t("files.add")}
-                className={`ic cursor-pointer ${overviewWritable ? "" : "pointer-events-none opacity-40"} flex size-9 items-center justify-center`}
-                type="button"
-              >
-                <ShellIcon className="size-5" name="plus" />
-              </button>
-            }
-          />
+          <NavActionGroup>
+            <AddMenu
+              onNew={overviewAdd.addProps.onNew}
+              onUpload={overviewAdd.addProps.onUpload}
+              trigger={
+                <NavActionButton
+                  aria-label={t("files.add")}
+                  className={overviewWritable ? undefined : "pointer-events-none opacity-40"}
+                >
+                  <ShellIcon className="size-5" name="plus" />
+                </NavActionButton>
+              }
+            />
+          </NavActionGroup>
         }
+        collapsed={filesCollapsed}
+        showTitle={filesCollapsed}
         title={t("nav.files")}
       />
       <div className="flex min-h-0 flex-1 flex-col">
         <GlobalFilesOverview
           currentPath={globalFilesPath}
+          leading={<LargeTitleHeading>{t("nav.files")}</LargeTitleHeading>}
           onPathChange={setGlobalFilesPath}
           onOpenFile={onOpenFile}
         />

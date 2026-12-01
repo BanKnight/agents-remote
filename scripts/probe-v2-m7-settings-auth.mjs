@@ -279,10 +279,9 @@ await page.waitForTimeout(500);
 // v2 二级换代：detail 段 = sect+sgroup 分组（一级同构）+ `.segc` 三态分段（role=tablist）。
 const segs = page.locator(".segc");
 ok((await segs.count()) >= 2, "general detail = 外观 + 语言两个 segc 分段");
-ok(
-  (await page.locator("header .back").textContent()) === "设置",
-  ".back 返回文字 = 设置（detail 态）",
-);
+// 顶部导航换代（2026-12-01）：iOS 文字返回 = MobileNavBar 内 button（aria-label「设置」）。
+const settingsBack = page.locator('[data-nav-bar] button[aria-label="返回"]');
+ok((await settingsBack.textContent()) === "设置", "返回文字 = 设置（detail 态）");
 ok((await page.getByText("语言").count()) >= 1, "语言段标题可见");
 // 语言三态：切 English → UI 文案变英文（真实切换，非仅状态）。
 const langSeg = page.locator('[aria-label="语言"][role="tablist"]');
@@ -301,12 +300,12 @@ await page.locator('[aria-label="Language"][role="tablist"] button', { hasText: 
 await page.waitForTimeout(400);
 ok((await page.getByText("语言").count()) >= 1, "切回中文生效");
 // 回 root → 点 Claude 行进 claude detail。
-await page.locator("header .back").click();
+await settingsBack.click();
 await page.waitForTimeout(500);
 await page.locator(".sgroup").nth(1).locator(".setrow").nth(0).click();
 await page.waitForTimeout(500);
 ok(
-  (await page.locator("header .nv-t").textContent()) === "Claude 运行时",
+  (await page.locator("[data-nav-bar] h1").textContent()) === "Claude 运行时",
   "Claude 行 → claude detail（标题 = Claude 运行时）",
 );
 // Claude 预设区几何（2026-10-20 iOS grouped 对齐批）：箭头 chevron SVG 14px（原字符「›」
@@ -358,18 +357,20 @@ ok(
   vClipped.length >= 2 && vClipped.every((x) => !x.clipped),
   `detail 值列无截断（${vClipped.map((x) => `${x.text}:${x.clipped ? "截断" : "完整"}`).join(" / ")}）`,
 );
-// `.back` 样式断言（原 Part 1 root 态断言随 root back 退役挪此；样式规格不变）。
-const backStyle = await page.locator("header .back").evaluate((el) => {
+// 返回样式断言（样式规格不变；chevron 由 CSS ::before 伪元素改为 Lucide chevron-left svg，
+// frontend-notes §15 单轨）。
+const backStyle = await page.locator('[data-nav-bar] button[aria-label="返回"]').evaluate((el) => {
   const s = getComputedStyle(el);
-  const before = getComputedStyle(el, "::before");
-  return { size: s.fontSize, chevron: before.borderLeftWidth };
+  const svg = el.querySelector("svg");
+  return {
+    size: s.fontSize,
+    svgW: svg ? Math.round(svg.getBoundingClientRect().width) : null,
+    svgStroke: svg ? getComputedStyle(svg).strokeWidth : null,
+  };
 });
-ok(backStyle.size === "15px", `.back 字号 15px（实际 ${backStyle.size}）`);
-ok(
-  Number.parseFloat(backStyle.chevron) >= 2,
-  `.back ::before chevron ≥2px（CSS 2.2px，浏览器取整报 ${backStyle.chevron}）`,
-);
-await page.locator("header .back").click();
+ok(backStyle.size === "15px", `返回字号 15px（实际 ${backStyle.size}）`);
+ok(backStyle.svgW === 20, `返回 chevron svg 20px（实际 ${backStyle.svgW}）`);
+await page.locator('[data-nav-bar] button[aria-label="返回"]').click();
 await page.waitForTimeout(400);
 
 // ── Part 3: 退出登录（确认 Alert + API 调用） ───────────────────────────────

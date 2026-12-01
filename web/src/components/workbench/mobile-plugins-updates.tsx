@@ -5,6 +5,7 @@ import { useT } from "../../i18n";
 import { useWorkbenchBack } from "../../routes/workbench-model";
 import { DEFAULT_SKILL_AGENT } from "../../routes/plugins-shared";
 import { useAutoCheckSkillUpdates, useUpdateSkill } from "../../hooks/skills";
+import { useSwipeBack } from "../../hooks/use-swipe-back";
 import { PluginNav } from "./mobile-plugins-market";
 
 /** 完成出列两段时长（redesign-v2 §6.18③）：tint+✓ 持留观察窗 / 塌缩时长。
@@ -39,6 +40,9 @@ export function SkillUpdatesView() {
   // back pop 优先（与 MobileSkillDetail 同式）；深链直达无来路时 push /plugins 兜底。
   const backNav = useWorkbenchBack();
   const back = () => backNav(() => void navigate({ to: "/plugins" }));
+  // iOS 边缘手势返回（design_spec §7.6）：push 深页整页热区，与 PluginNav back 同语义。
+  const [swipeBackNode, setSwipeBackNode] = useState<HTMLDivElement | null>(null);
+  useSwipeBack(swipeBackNode, back);
 
   // 单 mutation 实例驱动列表多项：activeName = 正在更新的项（「更新中」指示）；
   // itemErrors = per-item 失败记录（reviewer P2：共享 update.error + activeName 前移会把
@@ -140,7 +144,7 @@ export function SkillUpdatesView() {
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 flex-col" ref={setSwipeBackNode}>
       <PluginNav backLabel={t("plugins.title")} onBack={back} title={t("plugins.updatesTitle")} />
       <div className="min-h-0 flex-1 overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]">
         {/* 后台重检失败但已有数据时不清空清单（对齐详情页「只换结论行、内容保留」）——

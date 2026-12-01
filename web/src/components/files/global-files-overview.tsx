@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAtom, useAtomValue } from "jotai";
 import { useQuery } from "@tanstack/react-query";
 
@@ -84,7 +84,7 @@ export function FilesScopeSeg({
  *
  * 主体 = `<FilesPanel enablePreview={false}/>`（根目录列所有项目，进入项目子目录切可写
  * files，复用 resolveRootBrowseTarget 派生 projectName）。外壳（标题、底部 nav）由调用方提供：
- * 桌面 WorkbenchShell leftPanelTitle；移动 MobilePageHeader。
+ * 桌面 WorkbenchShell leftPanelTitle；移动 MobileNavBar（大标题收缩态）。
  *
  * 点文件透出 `onOpenFile(projectName, path)`（FilesPanel 内部 effectiveProjectName 派生）→ 调用方开
  * file tab（桌面中栏 / 移动浮窗 /files/file/$，Phase 3 全路径 tabId 去重）。
@@ -100,6 +100,7 @@ export function GlobalFilesOverview({
   onOpenFile,
   onCardDragStart,
   variant = "panel",
+  leading,
 }: {
   /** 受控 cwd（调用方持久化记忆；未传退 FilesPanel 内部 state，桌面保持现状）。路径不存在回退由 FilesPanel 侧查 files.error 处理。 */
   currentPath?: string;
@@ -113,6 +114,8 @@ export function GlobalFilesOverview({
    * 根层卡形态照旧走 isMobile 分支（10-tab）。
    */
   variant?: "page" | "panel";
+  /** 滚动内容顶部插槽（透传 FilesPanel，design_spec §7.6 移动大标题用）。默认 undefined。 */
+  leading?: ReactNode;
 }) {
   const { t } = useT();
   const isMobile = useIsMobile();
@@ -237,6 +240,7 @@ export function GlobalFilesOverview({
           // v1.6 移动：地址栏上移本容器行2（FileCrumb + 收缩搜索钮同行），FilesPanel 内部
           // 地址栏行隐藏防双 crumb（桌面零变化）。
           hideCrumbHeader={isMobile && !pageMode ? true : undefined}
+          leading={leading}
         />
       </div>
     </div>

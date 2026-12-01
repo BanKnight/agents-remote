@@ -126,7 +126,7 @@ export type SettingsSection =
   | "diagnostics"
   | "notifications";
 
-/** 各 section 的 header 标题（桌面弹窗 header / 移动 MobilePageHeader 共用）。 */
+/** 各 section 的 header 标题（桌面弹窗 header / 移动 SettingsRoute MobileNavBar 共用）。 */
 export const sectionTitle = (section: SettingsSection, t: ReturnType<typeof useT>["t"]): string => {
   switch (section) {
     case "claude":
@@ -154,8 +154,8 @@ export const sectionTitle = (section: SettingsSection, t: ReturnType<typeof useT
  * 设置内容（桌面 `SettingsMainPage` / 移动 `SettingsRoute` 共享，决策 44 + 48）。
  * 两层结构（Apple 设置范式）：root = 2 个入口胶囊（Claude 运行时 / 通用），
  * 点入 detail = 该项具体配置（不再有胶囊）。`activeSection` 由外壳持有、本组件接 props
- * 单向流——桌面弹窗 header / 移动 MobilePageHeader 据同一 state 渲染返回。
- * 不含外壳——由调用方包：移动端 `SettingsRoute` = main + MobilePageHeader + 本组件 +
+ * 单向流——桌面弹窗 header / 移动 MobileNavBar 据同一 state 渲染返回。
+ * 不含外壳——由调用方包：移动端 `SettingsRoute` = main + MobileNavBar + 本组件 +
  * MobilePrimaryNav；桌面端 `SettingsMainPage` = main 整页（mhead + 560px col）+ 本组件。
  */
 export function SettingsContent({

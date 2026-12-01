@@ -1062,6 +1062,11 @@ export type FilesPanelProps = {
    * crumb 上移合并进行2，避免双地址栏）。默认 false（桌面左栏/inspection 零变化）。
    */
   hideCrumbHeader?: boolean;
+  /**
+   * 滚动内容顶部插槽（移动 /files 一级页大标题用，design_spec §7.6）：渲染在滚动容器
+   * 内部首位，随内容滚走。默认 undefined（桌面左栏/inspection 零变化）。
+   */
+  leading?: ReactNode;
 };
 
 export function FilesPanel({
@@ -1075,6 +1080,7 @@ export function FilesPanel({
   onCardDragStart,
   filter,
   hideCrumbHeader = false,
+  leading,
 }: FilesPanelProps) {
   const { t } = useT();
   const [internalPath, setInternalPath] = useState(initialPath);
@@ -1338,6 +1344,7 @@ export function FilesPanel({
           父容器 pb 截断滚动链的方案，该方案让内容永远到不了胶囊背后 = 玻璃不透视）。
           桌面 / 项目 scope（无 nav，var=0）行为不变。 */}
       <div className="flex flex-1 min-h-0 flex-col overflow-y-auto pb-3">
+        {leading}
         <UploadQueueCard />
         {/* 03o「..」上一级行（ParentDirRow 单源，与工具区 files 面板同构）：path 非空即渲染
             （服务端一级子目录 parentPath="" 非空串判定会吞行，故按 path 判）；根层（项目根/

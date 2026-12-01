@@ -10,46 +10,10 @@
    页面 utility（如 .pill 上叠 px-3）可正常覆盖本层同属性。
    ============================================================ */
 @layer components {
-  /* ---- 导航行 ---- */
-  .nav {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 6px 16px;
-  }
-  .nav h1,
-  .nv-t {
-    font-size: 17px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    font-weight: 600;
-  }
-  .back {
-    color: var(--c-primary);
-    font-size: 15px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    display: flex;
-    align-items: center;
-    gap: 2px;
-  }
-  .back::before {
-    content: "";
-    width: 10px;
-    height: 10px;
-    border-left: 2.2px solid var(--c-primary);
-    border-bottom: 2.2px solid var(--c-primary);
-    transform: rotate(45deg);
-    margin-right: 4px;
-  }
-  .nv-t {
-    flex: 1;
-    text-align: center;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-  }
+  /* ---- 导航行（已退役 2026-12-01）----
+     .nav / .back / .nv-t 原语随移动顶部导航换代退役（MobileNavBar 单源 utility，
+     design_spec §7.6）；`.nav .fact` 同批退役（utility 等值迁移进 MobileFileFocus）。
+     原规则见 git history。 */
   /* 标题运行徽标（v1.5 单会话化，workspace.html `.runct`）：●n = 项目内运行中实例数 */
   .runct {
     font-size: 9px;
@@ -2593,25 +2557,8 @@
        完成 = 主色保持 .fact 继承）。 */
     color: var(--c-danger);
   }
-  /* nav 版 fact（push 容器编辑态 [放弃][完成]，files-global-preview-edit）：与面板
-     .emeta .fact 同为 span.fact 包双钮，字号档原型页私规格——放弃 15px、完成 14px/600
-     主色（files-global-preview-edit 页私规格 .giveup/.done）。 */
-  .nav .fact {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    flex: none;
-  }
-  .nav .fact .giveup {
-    font-size: 15px;
-    /* 同上：放弃 = 破坏性动作红（2026-10-12 反馈③）。 */
-    color: var(--c-danger);
-  }
-  .nav .fact button:not(.giveup) {
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--c-primary);
-  }
+  /* nav 版 fact（push 容器编辑态 [放弃][完成]）已退役（2026-12-01 顶部导航换代）：容器
+     换 MobileNavBar 后编辑态文字对由 utility 等值迁移（mobile-workbench MobileFileFocus）。 */
   /* v1.5 批4（reviewer P1-1）：桌面两容器 fmeta/emeta 页私 padding 档（.fdesktop = FilePreviewPane
      variant="desktop" 容器标记）。中栏 05h（.pcenter 页私）= 右 26 对齐中栏右缘 / 左 14；
      10m2 推入态（mac-files-global-preview 页私）= 左右 20 对齐 mhead px-5、编辑态 emeta

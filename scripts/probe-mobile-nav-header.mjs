@@ -1,0 +1,422 @@
+// 移动端顶部导航探针（design_spec §7.6 / redesign-v2 §6.22：MobileNavBar + 大标题收缩 +
+// 玻璃动作组 + 手势返回）。
+//
+// DOM 几何硬数据断言（禁截图）：
+//   Part 1 projects L1：导航行 44px + 收缩前 inline 标题隐藏 / 大标题在滚动内容内 +
+//     玻璃动作组（.lg-glass 胶囊 + 32×32 按钮 + aria-label）+ 滚动后 data-collapsed +
+//     标题淡入 + 玻璃浮现 + 滚回恢复。
+//   Part 2 settings root/detail：root 大标题同构；detail 文字返回（chevron + label）+
+//     标题绝对居中（中心 x ≈ 行中心，容差 4px）。
+//   Part 3 插件市场（PluginNav 同构）：文字返回「插件」。
+//   Part 4 工作台行 1（project scope）：文字返回「项目」+ [检视面板][更多操作] 玻璃组。
+//   Part 5 手势返回：project scope 页左缘 pointer 序列 → URL 回 /projects（navigate 兜底）。
+//   Part 5b 手势 state 版（settings detail）：短滑不触发 / 长滑回 root。
+//
+// 全 mock API（无真实数据创建/删除）；WS 阻断（verification.md 教训：透传会被真实
+// sessions 帧顶掉 REST mock）；密码自读不进 agent 上下文、不打印值。
+// 用法：bun scripts/probe-mobile-nav-header.mjs
+
+import { chromium } from "@playwright/test";
+import { readAppPassword } from "./lib/deploy-config.mjs";
+
+const ORIGIN = process.env.AR_WEB_ORIGIN ?? "http://127.0.0.1:43012";
+
+let passCount = 0;
+let failCount = 0;
+function ok(cond, msg) {
+  if (cond) {
+    passCount++;
+    console.log(`  ✓ ${msg}`);
+  } else {
+    failCount++;
+    console.error(`  ✗ ${msg}`);
+  }
+}
+
+function json(body) {
+  return { status: 200, contentType: "application/json", body: JSON.stringify(body) };
+}
+
+// 12 个候选分属 8 个项目：活动/项目列表超 preview(3) → see-all 按钮在场，
+// 展开活动后内容必超一屏（收缩断言前提）。
+const CANDIDATES = Array.from({ length: 12 }, (_, i) => ({
+  id: `agent_${i + 1}`,
+  projectName: `proj${(i % 8) + 1}`,
+  provider: "claude",
+  displayName: `inst-${i + 1}`,
+  status: i === 0 ? "running" : "idle",
+  createdAt: "2026-09-22T00:00:00.000Z",
+  updatedAt: "2026-09-22T00:00:00.000Z",
+}));
+
+const PROJECTS = Array.from({ length: 8 }, (_, i) => ({
+  name: `proj${i + 1}`,
+  path: `/srv/projects/proj${i + 1}`,
+}));
+
+async function setupMocks(page) {
+  await page.route("**/api/projects", (r) => {
+    if (r.request().method() === "GET") {
+      return r.fulfill(json(PROJECTS));
+    }
+    return r.fulfill(json({ ok: true }));
+  });
+  await page.route(/\/api\/overview$/, (r) =>
+    r.fulfill(
+      json({
+        projectNames: PROJECTS.map((p) => p.name),
+        candidates: CANDIDATES.map((a) => ({
+          sessionId: a.id,
+          projectName: a.projectName,
+          displayName: a.displayName,
+          status: a.status,
+          provider: a.provider,
+          type: "agent",
+          createdAt: a.createdAt,
+          updatedAt: a.updatedAt,
+        })),
+      }),
+    ),
+  );
+  await page.route(/\/api\/state\/overview\/pinned-sessions(\?.*)?$/, (r) =>
+    r.fulfill(json({ sessions: [] })),
+  );
+  await page.route(/\/api\/projects\/proj1\/agent-sessions(\?.*)?$/, (r) =>
+    r.fulfill(
+      json({
+        sessions: [
+          {
+            id: "agent_1",
+            projectName: "proj1",
+            provider: "claude",
+            displayName: "inst-1",
+            status: "running",
+            createdAt: CANDIDATES[0].createdAt,
+            model: "opus",
+            permissionMode: "plan",
+            claudeSessionId: "uuid-a1",
+          },
+        ],
+      }),
+    ),
+  );
+  await page.route(/\/api\/projects\/proj1\/terminal-sessions(\?.*)?$/, (r) =>
+    r.fulfill(json({ sessions: [] })),
+  );
+  await page.route(/\/api\/projects\/proj1\/agent-sessions\/[^/]+$/, (r) =>
+    r.fulfill(
+      json({
+        session: {
+          id: "agent_1",
+          projectName: "proj1",
+          provider: "claude",
+          displayName: "inst-1",
+          status: "running",
+          createdAt: CANDIDATES[0].createdAt,
+          model: "opus",
+          permissionMode: "plan",
+          claudeSessionId: "uuid-a1",
+        },
+        availableModels: ["opus"],
+        availablePermissionModes: ["plan"],
+      }),
+    ),
+  );
+  await page.route(/\/api\/mcp(\?.*)?$/, (r) => r.fulfill(json({ servers: [] })));
+  await page.route(/\/api\/skills\/installed\?.*$/, (r) => r.fulfill(json({ skills: [] })));
+  await page.route(/\/api\/skills\/updates\?.*$/, (r) => r.fulfill(json({ updates: [] })));
+  await page.route(/\/api\/chat-sessions(\?.*)?$/, (r) => r.fulfill(json({ sessions: [] })));
+  // WS 阻断：handler 不 connectToServer = 页面侧连接关闭 → applyShellsFrame 不会用
+  // 真实会话帧整体覆盖 ["overview"] 缓存（verification.md「mock 完备性」教训），
+  // REST mock 保持唯一数据源，列表行数确定。
+  await page.routeWebSocket(/stream/, () => {});
+}
+
+async function login(page) {
+  await page.goto(`${ORIGIN}/`);
+  await page.waitForSelector('input[type="password"]', { timeout: 15000 });
+  await page.getByLabel("访问密码").fill(await readAppPassword());
+  await page.getByRole("button", { name: "登录" }).click();
+  await page.waitForTimeout(1500);
+}
+
+/** MobileNavBar 几何与状态（页面内首个 header.relative.z-30 兼容任意形态）。 */
+async function navBarState(page) {
+  return page.evaluate(() => {
+    const header = document.querySelector("header.relative.z-30");
+    if (!header) return null;
+    const rect = header.getBoundingClientRect();
+    const glassLayer = header.querySelector(":scope > div[aria-hidden] > .lg-glass");
+    const back = header.querySelector(":scope > div > button");
+    const backSvg = back?.querySelector("svg");
+    // label 读法：ShellIcon 外层是 <span><svg/></span> 包装（textContent 空），不能
+    // querySelector("span")——取按钮整体 textContent（svg 无文本，即 label 文案）。
+    const backLabel = back?.textContent ?? null;
+    const title = header.querySelector("span span");
+    const titleStyle = title ? getComputedStyle(title) : null;
+    const largeTitle = [...document.querySelectorAll("h1")].find((h) =>
+      h.className.includes("text-large-title"),
+    );
+    const buttons = [...header.querySelectorAll("button")].filter((b) => b !== back);
+    const btn = buttons[0];
+    const btnRect = btn?.getBoundingClientRect();
+    const scrollable = (el) => {
+      let cur = el?.parentElement;
+      while (cur && cur !== document.body) {
+        if (cur.scrollHeight > cur.clientHeight + 1) return true;
+        cur = cur.parentElement;
+      }
+      return false;
+    };
+    return {
+      exists: true,
+      h: Math.round(rect.height),
+      collapsed: header.hasAttribute("data-collapsed"),
+      glassOpacity: glassLayer ? Number(getComputedStyle(glassLayer.parentElement).opacity) : null,
+      backText: backLabel?.trim() ?? null,
+      backHasSvg: !!backSvg,
+      titleText: title?.textContent ?? null,
+      titleOpacity: titleStyle?.opacity ?? null,
+      titleCenterX: title
+        ? Math.round(title.getBoundingClientRect().left + title.getBoundingClientRect().width / 2)
+        : null,
+      headerCenterX: Math.round(rect.left + rect.width / 2),
+      largeTitleExists: !!largeTitle,
+      largeTitleScrollable: largeTitle ? scrollable(largeTitle) : false,
+      actionBtnCount: buttons.length,
+      actionBtnW: btnRect ? Math.round(btnRect.width) : null,
+      actionBtnH: btnRect ? Math.round(btnRect.height) : null,
+      actionBtnLabels: buttons.map((b) => b.getAttribute("aria-label")),
+      glassPillInHeader: !!header.querySelector(".lg-glass"),
+    };
+  });
+}
+
+/** 确保 L1 页可滚：mock 内容默认 preview 折叠，点「查看全部活动」展开后必超一屏。 */
+async function ensureScrollable(page) {
+  const before = await page.evaluate(() => {
+    const large = [...document.querySelectorAll("h1")].find((h) =>
+      h.className.includes("text-large-title"),
+    );
+    let cur = large?.parentElement;
+    while (cur && cur !== document.body) {
+      if (cur.scrollHeight > cur.clientHeight + 1) return true;
+      cur = cur.parentElement;
+    }
+    return false;
+  });
+  if (!before) {
+    await page.getByRole("button", { name: "查看全部活动 ›" }).click();
+    await page.waitForTimeout(300);
+  }
+}
+
+const browser = await chromium.launch();
+const ctx = await browser.newContext({
+  viewport: { width: 390, height: 844 },
+  deviceScaleFactor: 3,
+  isMobile: true,
+  hasTouch: true,
+  locale: "zh-CN",
+});
+const page = await ctx.newPage();
+await setupMocks(page);
+await login(page);
+
+// ── Part 1: projects L1 大标题收缩 ────────────────────────────────────────────
+console.log("Part 1: projects L1（大标题 + 玻璃动作组 + 收缩）");
+await page.goto(`${ORIGIN}/projects`);
+await page.waitForSelector("header.relative.z-30", { timeout: 10000 });
+await page.waitForTimeout(600);
+let s = await navBarState(page);
+ok(s !== null, "MobileNavBar 存在");
+ok(s.h === 44, `导航行 44px（got ${s.h}）`);
+ok(!s.collapsed, "初始未收缩（data-collapsed 缺省）");
+// 玻璃层挂载 gate（glisse lens 常驻成本）：首次收缩后才挂载 → 初始 = 未挂载（null）；
+// 若已挂载则必须透明（后续往返走 transition）。
+ok(s.glassOpacity === null || s.glassOpacity === 0, `初始玻璃隐藏（opacity ${s.glassOpacity}）`);
+ok(s.titleOpacity === "0", `收缩前 inline 标题隐藏（opacity ${s.titleOpacity}）`);
+ok(s.largeTitleExists, "大标题 h1（text-large-title）在场");
+ok(
+  s.actionBtnCount === 2 &&
+    s.actionBtnW === 32 &&
+    s.actionBtnH === 32 &&
+    s.actionBtnLabels.every(Boolean),
+  `玻璃组 2 按钮 32×32 + aria-label（got ${s.actionBtnW}×${s.actionBtnH} ${JSON.stringify(s.actionBtnLabels)}）`,
+);
+ok(s.glassPillInHeader, "导航行内 .lg-glass 玻璃胶囊在场");
+
+await ensureScrollable(page);
+s = await navBarState(page);
+ok(s.largeTitleScrollable, "大标题在可滚动容器内（随内容滚走）");
+
+// 滚动触发收缩：大标题滚过导航行 → data-collapsed + 标题淡入 + 玻璃浮现。
+const marked = await page.evaluate(() => {
+  const large = [...document.querySelectorAll("h1")].find((h) =>
+    h.className.includes("text-large-title"),
+  );
+  let el = large?.parentElement;
+  while (el && el !== document.body) {
+    if (el.scrollHeight > el.clientHeight + 1 && getComputedStyle(el).overflowY !== "visible") {
+      el.setAttribute("data-probe-scroll", "1");
+      return true;
+    }
+    el = el.parentElement;
+  }
+  return false;
+});
+ok(marked, "定位滚动容器成功");
+await page.evaluate(() => {
+  const el = document.querySelector("[data-probe-scroll='1']");
+  el.scrollTop = 200;
+  el.dispatchEvent(new Event("scroll", { bubbles: true }));
+});
+// 玻璃过渡走 scroll→rAF→setState→class→200ms transition 链路，固定 sleep 会读到中间
+// 态——轮询等终态（collapsed class 与玻璃 opacity 同一次渲染切换）。
+await page.waitForFunction(
+  () => {
+    const header = document.querySelector("header.relative.z-30");
+    const layer = header?.querySelector(":scope > div[aria-hidden]");
+    return (
+      header?.hasAttribute("data-collapsed") && layer && getComputedStyle(layer).opacity === "1"
+    );
+  },
+  { timeout: 3000 },
+);
+s = await navBarState(page);
+ok(s.collapsed, "滚动 200px 后收缩（data-collapsed）");
+ok(s.glassOpacity === 1, `玻璃浮现（opacity ${s.glassOpacity}）`);
+ok(s.titleOpacity !== "0", `inline 标题淡入（opacity ${s.titleOpacity}，200ms 过渡后非 0）`);
+// 滚回恢复。
+await page.evaluate(() => {
+  const el = document.querySelector("[data-probe-scroll='1']");
+  el.scrollTop = 0;
+  el.dispatchEvent(new Event("scroll", { bubbles: true }));
+});
+await page.waitForFunction(
+  () => {
+    const header = document.querySelector("header.relative.z-30");
+    const layer = header?.querySelector(":scope > div[aria-hidden]");
+    return (
+      !header?.hasAttribute("data-collapsed") && layer && getComputedStyle(layer).opacity === "0"
+    );
+  },
+  { timeout: 3000 },
+);
+s = await navBarState(page);
+ok(!s.collapsed, "滚回顶部恢复未收缩");
+ok(s.glassOpacity === 0, `滚回后玻璃退场（opacity ${s.glassOpacity}）`);
+await page.evaluate(() => {
+  document.querySelector("[data-probe-scroll='1']")?.removeAttribute("data-probe-scroll");
+});
+
+// ── Part 2: settings root / detail ────────────────────────────────────────────
+console.log("Part 2: settings（root 大标题 / detail 文字返回）");
+await page.goto(`${ORIGIN}/settings`);
+await page.waitForSelector("header.relative.z-30", { timeout: 10000 });
+await page.waitForTimeout(400);
+s = await navBarState(page);
+ok(s !== null && s.h === 44, `settings root 导航行 44px（got ${s?.h}）`);
+ok(s.largeTitleExists, "settings root 大标题在场");
+
+await page.getByRole("button", { name: "语言" }).click();
+await page.waitForTimeout(300);
+s = await navBarState(page);
+ok(
+  s !== null && s.backText === "设置" && s.backHasSvg,
+  `detail 文字返回（chevron + label「${s?.backText}」）`,
+);
+ok(
+  s.titleText === "语言" &&
+    s.titleCenterX !== null &&
+    Math.abs(s.titleCenterX - s.headerCenterX) <= 4,
+  `detail 标题「${s?.titleText}」绝对居中（中心 ${s?.titleCenterX} vs 行中心 ${s?.headerCenterX}）`,
+);
+
+// ── Part 3: 插件市场（PluginNav 同构）─────────────────────────────────────────
+console.log("Part 3: 插件市场（PluginNav）");
+await page.goto(`${ORIGIN}/plugins/market`);
+await page.waitForSelector("header.relative.z-30", { timeout: 10000 });
+await page.waitForTimeout(400);
+s = await navBarState(page);
+ok(
+  s !== null && s.backText === "插件" && s.backHasSvg,
+  `市场页文字返回「插件」（got ${s?.backText}）`,
+);
+
+// ── Part 4: 工作台行 1（project scope）────────────────────────────────────────
+console.log("Part 4: 工作台行 1（project scope）");
+await page.goto(`${ORIGIN}/projects/proj1`);
+await page.waitForSelector("header.relative.z-30", { timeout: 10000 });
+await page.waitForTimeout(600);
+s = await navBarState(page);
+ok(
+  s !== null && s.backText === "项目" && s.backHasSvg,
+  `行 1 文字返回「项目」（got ${s?.backText}）`,
+);
+ok(
+  s?.actionBtnLabels.includes("检视面板") === true &&
+    s?.actionBtnLabels.includes("更多操作") === true,
+  `[面板][⋯] 玻璃组（labels ${JSON.stringify(s?.actionBtnLabels)}）`,
+);
+
+// ── Part 5: 手势返回（左缘 pointer 序列 → pop-first 回 /projects）─────────────
+// 手势 hook 按 frontend-notes §7 契约跳过 pointerType==="mouse"（桌面鼠标拖拽不触发返回），
+// 而 page.mouse 只产出 mouse 指针 → 用页内 PointerEvent 序列（pointerType:"touch"）驱动
+// hook 逻辑。真实触控管线的滚动抢占/pointercancel 属真机验证面（§14/§22：Chromium 复现不了）。
+async function edgeSwipe(dx) {
+  await page.evaluate((d) => {
+    const x0 = 8;
+    const y = 420;
+    const target = document.elementFromPoint(x0, y);
+    if (!target) return;
+    const opts = (x) => ({
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      pointerId: 1,
+      isPrimary: true,
+      pointerType: "touch",
+      clientX: x,
+      clientY: y,
+    });
+    target.dispatchEvent(new PointerEvent("pointerdown", opts(x0)));
+    for (let i = 1; i <= 8; i++) {
+      target.dispatchEvent(new PointerEvent("pointermove", opts(x0 + (d * i) / 8)));
+    }
+    target.dispatchEvent(new PointerEvent("pointerup", opts(x0 + d)));
+  }, dx);
+}
+console.log("Part 5: 手势返回");
+const urlBefore = page.url();
+await edgeSwipe(96);
+await page.waitForTimeout(600);
+ok(
+  page.url() !== urlBefore &&
+    page.url().includes("/projects") &&
+    !page.url().includes("/projects/proj1"),
+  `左缘右滑触发返回（${urlBefore} → ${page.url()}）`,
+);
+
+// ── Part 5b: 手势 state 版（settings detail）──────────────────────────────────
+console.log("Part 5b: settings detail 手势（短滑不触发 / 长滑回 root）");
+await page.goto(`${ORIGIN}/settings`);
+await page.waitForSelector("header.relative.z-30", { timeout: 10000 });
+await page.getByRole("button", { name: "语言" }).click();
+await page.waitForTimeout(300);
+s = await navBarState(page);
+ok(s?.backText === "设置", "进入 settings detail（back「设置」在场）");
+// 短滑 34px（< 64px 阈值）不触发：仍在 detail（back 在场）。
+await edgeSwipe(34);
+await page.waitForTimeout(400);
+s = await navBarState(page);
+ok(s?.backText === "设置", "短滑 34px 不触发返回（仍在 detail）");
+// 长滑 96px（> 64px）触发回 root：back 消失 + 大标题回归。
+await edgeSwipe(96);
+await page.waitForTimeout(400);
+s = await navBarState(page);
+ok(s?.backText === null && s.largeTitleExists, "长滑 96px 触发返回（回 root，大标题回归）");
+
+await browser.close();
+console.log(`\n结果: ${passCount} pass / ${failCount} fail`);
+if (failCount > 0) process.exit(1);

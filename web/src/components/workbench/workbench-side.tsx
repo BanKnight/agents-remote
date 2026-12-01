@@ -619,7 +619,7 @@ export function WorkbenchSide({
           </div>
         </div>
       ) : null}
-      {/* ── 一级会话页 mode tab（global scope 深链语境；移动 MobilePageHeader title 同源） ── */}
+      {/* ── 一级会话页 mode tab（global scope 深链语境；移动导航行中段同源） ── */}
       {sessionPage ? (
         <div className="shrink-0 px-2 pt-2">
           <SessionModeTabs mode={mode ?? "agent"} />

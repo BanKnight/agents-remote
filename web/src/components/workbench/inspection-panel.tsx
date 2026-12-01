@@ -6,6 +6,7 @@ import type { PanelTab } from "@/routes/workbench-model";
 import { cn } from "@/lib/utils";
 
 import { ShellIcon } from "../shell/icons";
+import { MobileNavBar } from "../shell/mobile-nav-bar";
 import { ActionMenu } from "../ui/action-menu";
 
 /**
@@ -204,19 +205,22 @@ export function InspectionPanel({
     >
       {/* nav（原型 03o：back「工作台」+ 项目名标题；面板内 L3 时切 L3 nav 形态）。面板态
         不渲染 ℹ/⋯——无聚焦实例上下文（原型编号说明未定义其行为，记档偏离）。 */}
-      <div className="nav shrink-0">
-        <button
-          className="back cursor-pointer touch:px-2 touch:py-2"
-          onClick={l3 ? l3.onClick : onClose}
-          type="button"
+      <MobileNavBar
+        actions={l3 ? l3.actions : navActions}
+        back={
+          l3
+            ? { ariaLabel: l3.backLabel, label: l3.backLabel, onClick: l3.onClick }
+            : { ariaLabel: t("nav.workbench"), label: t("nav.workbench"), onClick: onClose }
+        }
+      >
+        <h1
+          className={`min-w-0 flex-1 truncate text-center ${
+            l3 ? "font-mono text-subhead" : "text-title font-semibold"
+          }`}
         >
-          {l3 ? l3.backLabel : t("nav.workbench")}
-        </button>
-        <h1 className={`nv-t min-w-0${l3 ? " font-mono text-[14px]" : ""}`}>
-          <span className="block truncate">{l3 ? l3.title : projectName}</span>
+          {l3 ? l3.title : projectName}
         </h1>
-        {l3 ? l3.actions : navActions}
-      </div>
+      </MobileNavBar>
       {l3 ? null : (
         <>
           {/* 动态标签条（03ob ①，PanelTabBar 单源——桌面右栏同引）：标签即内容，＋ 新建 /

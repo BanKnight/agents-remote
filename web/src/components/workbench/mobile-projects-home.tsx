@@ -1,6 +1,6 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useAtom } from "jotai";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useT } from "../../i18n";
 import { RenameDialog } from "../files/rename-dialog";
@@ -17,10 +17,16 @@ import {
   countsAsRunning,
   InstanceRowTrail,
   isSettledView,
-  LargeTitleRow,
   sessionMarker,
   statusToV2DotClass,
 } from "../shell/shell-primitives";
+import {
+  LargeTitleHeading,
+  MobileNavBar,
+  NavActionGroup,
+  NavActionButton,
+  useHeaderCollapse,
+} from "../shell/mobile-nav-bar";
 import { useCreateProjectDialog } from "../shell/project-setup";
 import { useLongPressActions, useRowContextMenu } from "../ui/action-menu";
 import { relativeTime } from "./history-list";
@@ -54,7 +60,7 @@ type ActivityRow = {
  * 结构（原型自上而下）：Large title 行（`项目` 30px/800 + ➕ 新建 + ⚙ 设置——D21：设置自底
  * nav 移到项目页 ⚙ push）→ 搜索框（客户端过滤项目名与实例名）→ 全局活动卡（审批行 [M5 接
  * D8 服务端聚合，pending=0 隐藏] + 活动行 [D14：副行用现有 subtitle] + see-all 展开）→
- * 项目行列表（folder 徽章 + 实例数/最近活动副行 + ● N 进行中 tchip；**长按/右键 → 行操作
+ * 项目行列表（folder 徽章 + 实例数/最近活动副行 + ● n/m 进行中 tchip；**长按/右键 → 行操作
  * 菜单** project-row-menu：打开 / 重命名… / 删除…，spec §3.2 三段流转——重命名 running>0 先
  * 影响提醒再预填输入、删除 = getProject 补磁盘路径后贴底 sheet 二次确认，随勾选升级销毁）。
  *
@@ -72,6 +78,9 @@ export function MobileProjectsHome() {
   });
   const { pinned } = usePinnedSessions();
   const [query, setQuery] = useState("");
+  // iOS 26 顶部导航：大标题入滚动内容，滚过导航行后收缩为 inline 标题 + 玻璃浮现（§7.6）。
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const collapsed = useHeaderCollapse(scrollRef);
   // see-all 展开态持久化（用户拍板 2026-11-05：会话/项目两列表都要收起 + 都要记忆）。
   const [showAllActivity, setShowAllActivity] = useAtom(projectsHomeActivityExpandedAtom);
   const [showAllProjects, setShowAllProjects] = useAtom(projectsHomeProjectsExpandedAtom);
@@ -190,48 +199,48 @@ export function MobileProjectsHome() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* Large title 行 + 右侧 ➕/⚙ 动作组（LargeTitleRow 单源，shell-primitives）。触屏按钮
-          touch:-my-1 抵消增高（第十一轮复验决策，组件注释记档）。 */}
-      <LargeTitleRow
+      {/* iOS 26 顶部导航（design_spec §7.6）：大标题入滚动内容，滚过导航行后收缩为
+          inline 标题 + 导航行玻璃浮现；右侧 ➕/⚙ 共享一块玻璃胶囊动作组。 */}
+      <MobileNavBar
         actions={
-          <>
-            <button
-              aria-label={t("home.createProjectAria")}
-              className="-mx-1 flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-ink-1 transition hover:bg-ink-1/5 active:bg-ink-1/10 touch:h-10 touch:w-10 touch:-my-1"
-              onClick={openCreate}
-              type="button"
-            >
-              <ShellIcon className="size-[22px]" name="plus" />
-            </button>
-            <button
+          <NavActionGroup>
+            <NavActionButton aria-label={t("home.createProjectAria")} onClick={openCreate}>
+              <ShellIcon className="size-5" name="plus" />
+            </NavActionButton>
+            <NavActionButton
               aria-label={t("nav.settings")}
-              className="-mx-1 flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-ink-1 transition hover:bg-ink-1/5 active:bg-ink-1/10 touch:h-10 touch:w-10 touch:-my-1"
               onClick={() => void navigate({ to: "/settings" })}
-              type="button"
             >
-              <ShellIcon className="size-[22px]" name="settings" />
-            </button>
-          </>
+              <ShellIcon className="size-5" name="settings" />
+            </NavActionButton>
+          </NavActionGroup>
         }
+        collapsed={collapsed}
+        showTitle={collapsed}
         title={t("nav.projects")}
       />
 
-      {/* 搜索框（原型 .search）：.psearch 单源（与插件/全局文件页同一搜索框，第十一轮复验
-         跨页统一）。margin-top 统一 10px（2026-09-29 真机反馈：三页原型页私值 8/12/10 各异，
-         切换底部导航时搜索框跳动——跨页一致优先，三页统一 mt-2.5，文件页同为 10px）。 */}
-      <div className="psearch mx-4 mt-2.5 flex-none">
-        <ShellIcon className="size-4 flex-none text-ink-2" name="magnifyingglass" />
-        <input
-          aria-label={t("home.searchPlaceholder")}
-          className="w-full bg-transparent text-callout text-ink-1 outline-none placeholder:text-ink-2"
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={t("home.searchPlaceholder")}
-          type="search"
-          value={query}
-        />
-      </div>
+      <div
+        className="min-h-0 flex-1 overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]"
+        ref={scrollRef}
+      >
+        <LargeTitleHeading>{t("nav.projects")}</LargeTitleHeading>
 
-      <div className="min-h-0 flex-1 overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]">
+        {/* 搜索框（原型 .search）：.psearch 单源（与插件/全局文件页同一搜索框，第十一轮复验
+           跨页统一）。margin-top 统一 10px（2026-09-29 真机反馈：三页原型页私值 8/12/10 各异，
+           切换底部导航时搜索框跳动——跨页一致优先，三页统一 mt-2.5，文件页同为 10px）。
+           搜索随大标题一起滚出（iOS 大标题页 hidesSearchBarWhenScrolling 默认行为）。 */}
+        <div className="psearch mx-4 mt-2.5">
+          <ShellIcon className="size-4 flex-none text-ink-2" name="magnifyingglass" />
+          <input
+            aria-label={t("home.searchPlaceholder")}
+            className="w-full bg-transparent text-callout text-ink-1 outline-none placeholder:text-ink-2"
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={t("home.searchPlaceholder")}
+            type="search"
+            value={query}
+          />
+        </div>
         {!isLoaded && isError ? (
           // 错误态（批 2 收敛）：overview 失败原永驻骨架（isLoaded success-only 语义）——
           // 用户只看到无限加载。轮询 refetchInterval 在场，错误自愈后自动回内容，不加重试钮。

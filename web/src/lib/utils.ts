@@ -1,5 +1,31 @@
 import { clsx, type ClassValue } from "clsx";
-import { twMerge } from "tailwind-merge";
+import { extendTailwindMerge } from "tailwind-merge";
+
+// tailwind-merge 不认识 @theme 自定义字号（text-title / text-callout / text-large-title 等），
+// 会把它们当 text-color 与随后的 text-ink-* 冲突丢弃（实测 cn("text-large-title …
+// text-ink-title") → 字号类被吃掉，大标题退化成继承字号）。注册自定义字号值到 font-size
+// 组，保证「字号 + 颜色」可安全共存。
+const twMerge = extendTailwindMerge({
+  extend: {
+    classGroups: {
+      "font-size": [
+        {
+          text: [
+            "large-title",
+            "title",
+            "body",
+            "callout",
+            "subhead",
+            "footnote",
+            "caption",
+            "micro",
+            "chip",
+          ],
+        },
+      ],
+    },
+  },
+});
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));

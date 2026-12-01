@@ -5,6 +5,7 @@ import type { AddMcpServerRequest, McpServerType } from "@agents-remote/shared";
 import { useT } from "../../i18n";
 import { DEFAULT_SKILL_AGENT, parseEnvLines } from "../../routes/plugins-shared";
 import { useWorkbenchBack } from "../../routes/workbench-model";
+import { useSwipeBack } from "../../hooks/use-swipe-back";
 import {
   useAddMcpServer,
   useMcpServers,
@@ -78,12 +79,15 @@ export function MobileSkillDetail({ name, projectName }: { name: string; project
   // back pop 优先（导航栈同族，第十一轮复验）；深链直达无来路时 push /plugins 兜底。
   const backNav = useWorkbenchBack();
   const back = () => backNav(() => void navigate({ to: "/plugins" }));
+  // iOS 边缘手势返回（design_spec §7.6）：push 深页整页热区，与 PluginNav back 同语义。
+  const [swipeBackNode, setSwipeBackNode] = useState<HTMLDivElement | null>(null);
+  useSwipeBack(swipeBackNode, back);
 
   const showUpdateCta =
     !skillDisabled && (hasUpdate || update.isPending || update.isSuccess || update.error);
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 flex-col" ref={setSwipeBackNode}>
       <PluginNav backLabel={t("skills.installedTitle")} mono onBack={back} title={name} />
       {/* 固定头区（2026-11-12 用户反馈「更新/卸载按钮在底部要拉滚动条才能看到」，对齐
           Apple Store app 页范式）：状态（chip/元信息/检测结论）+ 动作（更新/卸载）不随
@@ -287,9 +291,12 @@ export function MobileMcpDetail({ name }: { name: string }) {
   // back pop 优先（同 MobileSkillDetail）；深链直达无来路时 push /plugins 兜底。
   const backNav = useWorkbenchBack();
   const back = () => backNav(() => void navigate({ to: "/plugins" }));
+  // iOS 边缘手势返回（design_spec §7.6）：push 深页整页热区，与 PluginNav back 同语义。
+  const [swipeBackNode, setSwipeBackNode] = useState<HTMLDivElement | null>(null);
+  useSwipeBack(swipeBackNode, back);
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 flex-col" ref={setSwipeBackNode}>
       <PluginNav backLabel={t("plugins.title")} mono onBack={back} title={name} />
       <div className="min-h-0 flex-1 overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]">
         <div className="dsect">

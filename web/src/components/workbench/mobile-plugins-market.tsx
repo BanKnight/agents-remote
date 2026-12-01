@@ -7,6 +7,7 @@ import { mcpMarketEntryToInstallRequest } from "@agents-remote/shared";
 import { useT } from "../../i18n";
 import { DEFAULT_SKILL_AGENT } from "../../routes/plugins-shared";
 import { useWorkbenchBack, workbenchLastProjectAtom } from "../../routes/workbench-model";
+import { useSwipeBack } from "../../hooks/use-swipe-back";
 import {
   useAddSkillSource,
   useInstallSkill,
@@ -17,6 +18,7 @@ import {
 } from "../../hooks/skills";
 import { useAddMcpServer, useMcpMarketSearch, useMcpServers } from "../../hooks/mcp";
 import { ShellIcon } from "../shell/icons";
+import { MobileNavBar, NavActionButton, NavActionGroup } from "../shell/mobile-nav-bar";
 import { MobileSheet } from "../shell/mobile-sheet";
 
 /**
@@ -44,19 +46,16 @@ export function PluginNav({
   trailing?: React.ReactNode;
 }) {
   return (
-    <header className="flex h-11 shrink-0 items-center gap-1 px-3">
-      <button className="back cursor-pointer touch:px-2 touch:py-2" onClick={onBack} type="button">
-        {backLabel}
-      </button>
+    <MobileNavBar back={{ ariaLabel: backLabel, label: backLabel, onClick: onBack }}>
       <h1
-        className={`min-w-0 flex-1 truncate font-semibold text-ink-1 ${
-          mono ? "font-mono text-[15px]" : "text-[17px]"
+        className={`min-w-0 flex-1 truncate text-center font-semibold ${
+          mono ? "font-mono text-subhead" : "text-title"
         }`}
       >
         {title}
       </h1>
       {trailing}
-    </header>
+    </MobileNavBar>
   );
 }
 
@@ -81,23 +80,26 @@ export function MobileMarket() {
   // 离开的页面弹回来；深链直达无来路时 push /plugins 兜底（backLabel 层级）。
   const backNav = useWorkbenchBack();
   const backToPlugins = () => backNav(() => void navigate({ to: "/plugins" }));
+  // iOS 边缘手势返回（design_spec §7.6）：push 深页整页热区，与 PluginNav back 同语义。
+  const [swipeBackNode, setSwipeBackNode] = useState<HTMLDivElement | null>(null);
+  useSwipeBack(swipeBackNode, backToPlugins);
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 flex-col" ref={setSwipeBackNode}>
       <PluginNav
         backLabel={t("plugins.title")}
         onBack={backToPlugins}
         title={marketTab === "mcp" ? t("plugins.mcpMarketTitle") : t("plugins.marketTitle")}
         trailing={
           marketTab === "skill" ? (
-            <button
-              aria-label={t("plugins.sourcesTitle")}
-              className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md text-ink-1 transition hover:bg-on-surface/5 active:bg-on-surface/10"
-              onClick={() => void navigate({ to: "/plugins/sources" })}
-              type="button"
-            >
-              <ShellIcon className="size-[22px]" name="settings" />
-            </button>
+            <NavActionGroup>
+              <NavActionButton
+                aria-label={t("plugins.sourcesTitle")}
+                onClick={() => void navigate({ to: "/plugins/sources" })}
+              >
+                <ShellIcon className="size-5" name="settings" />
+              </NavActionButton>
+            </NavActionGroup>
           ) : undefined
         }
       />
@@ -583,11 +585,14 @@ export function MobileMarketSources() {
   // 直达无来路时 push /plugins 兜底（backLabel 层级）。
   const backNav = useWorkbenchBack();
   const backToPlugins = () => backNav(() => void navigate({ to: "/plugins" }));
+  // iOS 边缘手势返回（design_spec §7.6）：push 深页整页热区，与 PluginNav back 同语义。
+  const [swipeBackNode, setSwipeBackNode] = useState<HTMLDivElement | null>(null);
+  useSwipeBack(swipeBackNode, backToPlugins);
 
   const list = sources.data?.sources ?? [];
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 flex-col" ref={setSwipeBackNode}>
       <PluginNav
         backLabel={t("plugins.title")}
         onBack={backToPlugins}

@@ -2170,3 +2170,23 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 **底部浮动底距规范统一（2026-12-01 真机反馈「胶囊位置比 iOS 原生高约半个胶囊」）**：原实现 = `absolute bottom-0` + `pb = calc(8px + env(safe-area-inset-bottom))`，真机 env≈34 → **42px**，即「整段 safe-area 垫在胶囊下再加 8px」。iOS 26 浮动 tab bar 的规则是**浮动层距屏幕物理底固定 ≈21pt、不参与 safe-area 布局**（home indicator ~13pt 落在胶囊下方留白内）；依据 = FabBar（faithful recreation）`.padding(.bottom, 21)` + `.ignoresSafeArea(.container, edges: .bottom)`、codefronts CSS 复刻 `bottom: 22px`（两个独立来源一致；Apple 未公开具体数值）。42 − 21 = 21px ≈ 用户感知的半个胶囊。**设计原则**：浮动层底距已大于 home indicator 占位时不再叠加 `env()`（双层避让 = 错；同 frontend-notes §1「同一方向 dvh/env 二选一」铁律）。贴底通栏/全屏层仍必须叠加 `env()`。**token**：`space.floatingBottomInset = 21px`（tokens.json）→ `--shell-floating-bottom-inset`（index.css `:root`），单点可调。**消费点统一**：① `mobile-primary-nav` pb = var；② 四个 session composer（Claude / Codex / Acp / Chat）pb = `max(var(--shell-floating-bottom-inset), calc(var(--shell-mobile-bottom-nav-space,0px) + 0.25rem))`——有 nav 时落 nav 顶上方 4px（nav 测高已含其自身底距，不再叠加 env），无 nav 时 21px；③ `SessionInputDrawer`（终端输入抽屉）同式；④ 旧 `--composer-gap`（env 抵消项）退役。**边界（刻意不统一）**：底部模态 sheet `.msheet`（`bottom: 10px + env`）语义为「贴底弹层避让」、markdown 内容尾部留白 `max(env, 0.75rem)`、全屏层（AuthGate / file preview）的 `env()` 均保留——它们不是浮动导航/输入区的对齐口径。
 
 **真机验证清单（交用户，PWA 双跳后）**：①玻璃质感（frost + rim）深浅两态；②Tab 切换 spring 滑动 + 按压 lift；③胶囊底距与 iOS 原生浮动 tab bar 一致（约 21px）、滚动避让空间随之收敛；④project scope 会话现场与桌面端无 tab bar；⑤折射缺席可接受（WebKit 已知折扣）；⑥文件页滚动时列表内容从玻璃胶囊背后经过（透视与项目/插件页一致）、滚到底最后一条完整可见不被遮挡；⑦聚焦态 composer 距屏幕底同口径（21px），键盘弹起后卡片与键盘间距正常。
+
+### §6.22 移动端顶部导航 iOS 26 化（glisse Glass，2026-12-01）
+
+**背景与拍板**：底部导航换 glisse TabBar（§6.21）后，顶部同一诉求落地——PWA 无 iOS 原生控件，但需 iOS 质感。用户拍板：**全部移动端顶部行一次到位**；**复用 glisse `Button` / `Glass`**（不自绘玻璃）；**large title 滚动收缩一起做**；返回保留 iOS 文字返回（‹ + label），并补边缘手势返回。
+
+**glisse 组件面复核**（`dist/index.d.ts`，1.0.1）：`Glass`（variant regular/clear、interactive、tint）、`Button`（glass/filled、sm 28 / md 32 / lg 40、icon-only 圆形）、`Toolbar`（按钮自动收成共享玻璃胶囊组）、`ToolbarTitle`、`SegmentedControl`。**无 iOS navbar / large title 组件** → 以 `Glass` 为材质原语组装；`Toolbar` 是 macOS 窗口工具栏语义（36px 胶囊、title 左对齐），不直接作为 iOS 导航行使用，但其「按钮组共享一块玻璃」的形态被沿用到动作组。
+
+**现状收敛（改造前 → 后）**：5 种顶栏形态（工作台行 1 `.nav`、L1 `LargeTitleRow`、4 套手写 `h-11` 页头、`PluginNav`、检视面板 `.nav`）→ **1 个 primitive**（`MobileNavBar` + `LargeTitleHeader`）：44px 行、统一文字返回（Lucide chevron-left + label）、1–3 个动作共享玻璃胶囊、玻璃背景按滚动浮现。返回图标 3 套实现 / 高度 3 套（44 / 36 / ~49）/ padding 两套（12 / 16）一并收敛。
+
+**形态决策**：
+- 动作组 = `Glass`（regular）胶囊容器 + 组内原生图标按钮（32×32）——不用 glisse `Button` 逐个玻璃（双玻璃叠加浑浊），也不用 `Toolbar`（macOS 语义）；Radix 菜单触发器可直接作为组内子元素，`asChild` 契约不变。
+- 返回 = 纯文字（‹ + label，15/600 主色），无玻璃底（iOS 惯例；玻璃只属于动作组）。
+- 材质浮现：L1 大标题页滚过 44px 后导航行玻璃浮现 + inline 标题淡入；无大标题页滚动区在导航行之下、保持透明。
+- 手势返回：左缘 ≤20px 起手、水平位移 >64px 且水平主导 → `history.back()`；可横滚祖先内不接管（防与 diff/代码横滚冲突）；真机专项验证。
+
+**规格与 token**：`design_spec.md` §7.6（结构/返回/标题/动作组/材质/收缩/手势）；`tokens.json` 新增 `space.navBarHeight = 44px`、`space.navBarCollapseAt = 44px`；玻璃材质色不新增平行 token（由 glisse 承担，`[data-theme]` 同源）。
+
+**已知折扣**：背景折射仅 Chromium（同 §6.21）；WebKit 的 frost / rim / 按压物理均可用。bundle 不新增（glisse 已在）；`Toolbar` / `Button` 未额外引入（树摇保留）。
+
+**验证**：`scripts/probe-mobile-nav-header.mjs`（导航行 44px / 文字返回 / 玻璃组 / 大标题收缩前后 / 详情与插件页同构 / safe-area 单点）；e2e `mobile-nav` + `file-browser` + 工作台 spec；真机清单见交付说明（手势返回与横滚冲突专项）。

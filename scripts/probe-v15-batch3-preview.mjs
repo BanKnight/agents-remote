@@ -282,9 +282,11 @@ ok(
   `⑤ fmeta 文本 = 类型·行数·更新时间（${fmetaText.trim().slice(0, 40)}）`,
 );
 ok((await fileBody.locator(".fmeta .segc").count()) === 0, "⑥ .ts 非 md/html → 无 segc 切换");
-const pencil = page.locator('[data-inspection-panel="open"] .nav [aria-label="编辑"]');
+const pencil = page.locator('[data-inspection-panel="open"] [data-nav-bar] [aria-label="编辑"]');
 ok((await pencil.count()) === 0, "⑦ v1.6 pencil 退役 → nav 无编辑钮");
-const dotsBtn = page.locator('[data-inspection-panel="open"] .nav [aria-label="更多操作"]');
+const dotsBtn = page.locator(
+  '[data-inspection-panel="open"] [data-nav-bar] [aria-label="更多操作"]',
+);
 ok((await dotsBtn.count()) === 1, "⑨ nav [⋯] 存在");
 await dotsBtn.click();
 await page.waitForTimeout(400);
@@ -350,7 +352,9 @@ await page.waitForTimeout(700);
 await pane.locator(".emeta .fact button:not(.giveup)").click();
 await page.waitForTimeout(500);
 ok(
-  (await page.locator('[data-inspection-panel="open"] .nav [aria-label="编辑"]').count()) === 0,
+  (await page
+    .locator('[data-inspection-panel="open"] [data-nav-bar] [aria-label="编辑"]')
+    .count()) === 0,
   "⑪ 完成 → 回预览态（nav 无 pencil）",
 );
 
@@ -491,7 +495,9 @@ const zipFmeta = (await zipBody.locator(".fmeta").textContent()) ?? "";
 ok(/Binary · /.test(zipFmeta), `⑤ fmeta = Binary · 大小（${zipFmeta.trim().slice(0, 24)}）`);
 ok(!/更新 /.test(zipFmeta), "⑥ 非 text 无 mtimeMs → fmeta 无「更新」段");
 ok(
-  (await page.locator('[data-inspection-panel="open"] .nav [aria-label="编辑"]').count()) === 0,
+  (await page
+    .locator('[data-inspection-panel="open"] [data-nav-bar] [aria-label="编辑"]')
+    .count()) === 0,
   "⑦ unsupported → nav 无编辑钮（v1.6 pencil 退役恒无）",
 );
 
@@ -513,14 +519,14 @@ ok(fabPlusColor !== "", `③ .plus 可取色（${fabPlusColor}）`);
 console.log("Part 6 push 容器（files-global-preview）");
 await page.goto(`${ORIGIN}/files/file/proj1/src/index.ts`);
 await page.waitForTimeout(1500);
-const navBack = page.locator("main .nav .back").first();
+const navBack = page.locator("main [data-nav-bar] button[aria-label]").first();
 ok(/src/.test((await navBack.textContent()) ?? ""), "① back = 父目录名（src）");
-const navH1 = (await page.locator("main .nav h1").textContent()) ?? "";
+const navH1 = (await page.locator("main [data-nav-bar] h1").textContent()) ?? "";
 ok(/index\.ts/.test(navH1), "② h1 = 文件名（index.ts）");
 ok((await page.locator('nav[aria-label="移动端主导航"]').count()) === 0, "③ push 页无 tabbar");
-const pushPencil = page.locator("main .nav [aria-label='编辑']");
+const pushPencil = page.locator("main [data-nav-bar] [aria-label='编辑']");
 ok((await pushPencil.count()) === 0, "④ v1.6 pencil 退役 → push nav 无编辑钮");
-await page.locator("main .nav [aria-label='更多操作']").click();
+await page.locator("main [data-nav-bar] [aria-label='更多操作']").click();
 await page.waitForTimeout(400);
 const pushMenu = (await page.locator('[role="menu"]').textContent()) ?? "";
 ok(
@@ -533,14 +539,21 @@ await page.waitForTimeout(700);
 // push 编辑态 nav [放弃][完成]；v1.6 进编辑 = 点正文任意处。
 await page.locator('[data-role="file-preview-pane"] .cm-content').click();
 await page.waitForTimeout(700);
-const pushFact = (await page.locator("main .nav .fact").textContent()) ?? "";
-ok(/放弃/.test(pushFact) && /完成/.test(pushFact), "⑥ 编辑态 nav .fact = 放弃/完成");
+// 顶部导航换代（2026-12-01）：`.nav .fact` 退役，编辑态文字对 = MobileNavBar 内 utility
+// 形制（放弃 text-callout/text-error、完成 text-subhead/font-semibold/text-primary）。
+const pushDiscard = page.locator("main [data-nav-bar] button").filter({ hasText: "放弃" });
+const pushDoneBtn = page.locator("main [data-nav-bar] button").filter({ hasText: "完成" });
+ok(
+  (await pushDiscard.count()) === 1 && (await pushDoneBtn.count()) === 1,
+  "⑥ 编辑态 nav = 放弃/完成",
+);
 // 字号档（files-global-preview-edit 页私规格）：放弃 15px 次级 / 完成 14px-600 主色
 //——与面板 .emeta .fact（13px 同档）刻意不同，防两态被合并成一套。
 const pushFactGeo = await page.evaluate(() => {
-  const fact = document.querySelector("main .nav .fact");
-  const gi = fact?.querySelector(".giveup");
-  const done = fact?.querySelector("button:not(.giveup)");
+  const bar = document.querySelector("main [data-nav-bar]");
+  const btns = [...(bar?.querySelectorAll("button") ?? [])];
+  const gi = btns.find((b) => b.textContent?.trim() === "放弃");
+  const done = btns.find((b) => b.textContent?.trim() === "完成");
   const st = (el) => (el ? getComputedStyle(el) : null);
   return {
     giveupFs: st(gi)?.fontSize,
@@ -557,12 +570,13 @@ ok(
     pushFactGeo.doneColor === "rgb(0, 122, 255)",
   `⑥b push fact 字号档 放弃15/完成14-600 主色（got ${JSON.stringify(pushFactGeo)}）`,
 );
-await page.locator("main .nav .fact .giveup").click();
+await pushDiscard.click();
 await page.waitForTimeout(400);
 // 根文件 back = 服务器根。
 await page.goto(`${ORIGIN}/files/file/proj1/README.md`);
 await page.waitForTimeout(1500);
-const rootBack = (await page.locator("main .nav .back").first().textContent()) ?? "";
+const rootBack =
+  (await page.locator("main [data-nav-bar] button[aria-label]").first().textContent()) ?? "";
 ok(/服务器根/.test(rootBack), `⑦ 根文件 back = 服务器根（${rootBack}）`);
 
 // ───────────────────────── Part 7 wikiread 标签 ─────────────────────────
@@ -597,7 +611,9 @@ ok(
   `⑥ actbtn 高 ≈28px（实测 ${actBtnBox?.height.toFixed(1)}）`,
 );
 // P1-2（wiki 复审）：wikiread nav ⋯ = 复制内容/查看 diff（wiki-reader 原型 pin②），无复制链接。
-const wikiDots = page.locator('[data-inspection-panel="open"] .nav [aria-label="更多操作"]');
+const wikiDots = page.locator(
+  '[data-inspection-panel="open"] [data-nav-bar] [aria-label="更多操作"]',
+);
 ok((await wikiDots.count()) === 1, "⑦ wikiread nav [⋯] 存在");
 await wikiDots.click();
 // §18：sheet 450ms 全程升起 enter——动画播完前 menuitem boundingBox 落屏外，click 不命中。
