@@ -290,7 +290,7 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
           {scope === "project" && !lastProject ? (
             /* 空态引导（编号⑥）：从未选项目时本项目段为引导卡 */
             <div className="flex flex-col items-center gap-2 p-6 text-center">
-              <p className="text-subhead font-semibold text-ink-2">{t("plugins.pickProject")}</p>
+              <p className="text-title font-semibold text-ink-1">{t("plugins.pickProject")}</p>
               <p className="text-footnote text-ink-2">{t("plugins.pickProjectHint")}</p>
             </div>
           ) : (
@@ -456,10 +456,9 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
                   <span className="ml-auto flex items-center gap-3">
                     {hasUpdateNames.size > 0 ? (
                       <button
-                        className={`r cursor-pointer${updates.isFetching ? " inline-flex items-center gap-1.5" : ""}`}
+                        className={`r cursor-pointer${updates.isFetching ? " inline-flex items-center gap-1.5" : ""} text-warning-text`}
                         onClick={() => void navigate({ to: "/plugins/updates" })}
                         type="button"
-                        style={{ color: "var(--c-warning-text)" }}
                       >
                         {updates.isFetching ? (
                           <>

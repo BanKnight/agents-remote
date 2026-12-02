@@ -436,9 +436,11 @@ export function McpInstallAuditSheet({
     >
       <div className="pb-2">
         <div className="flex items-center gap-2 pt-2">
-          <span className="truncate font-mono text-subhead font-bold text-ink-1">{entry.name}</span>
+          <span className="truncate font-mono text-subhead font-semibold text-ink-1">
+            {entry.name}
+          </span>
           {entry.version ? (
-            <span className="shrink-0 rounded-full bg-elevated2 px-2.5 py-0.5 text-micro font-semibold text-ink-2">
+            <span className="shrink-0 rounded-full bg-elevated2 px-2.5 py-0.5 text-chip font-semibold text-ink-2">
               v{entry.version}
             </span>
           ) : null}
@@ -639,7 +641,7 @@ export function MobileMarketSources() {
               {source.label || source.repo || source.path || source.id}
               <span className="tag builtin">{t("plugins.customSourceTag")}</span>
               <button
-                className="ml-auto cursor-pointer text-micro font-semibold text-error"
+                className="ml-auto cursor-pointer text-footnote font-semibold text-error"
                 disabled={removeSource.isPending}
                 onClick={() => removeSource.mutate(source.id)}
                 type="button"
@@ -663,28 +665,28 @@ export function MobileMarketSources() {
           <div className="mx-4 mt-3 space-y-2 rounded-xl border border-sep bg-elevated p-3">
             <input
               aria-label={t("skills.repo")}
-              className="h-10 w-full rounded-lg border border-sep bg-elevated2 px-3 text-sm text-ink-1 outline-none placeholder:text-ink-2 focus:border-primary"
+              className="h-10 w-full rounded-lg border border-sep bg-elevated2 px-3 text-subhead text-ink-1 outline-none placeholder:text-ink-2 focus:border-primary"
               onChange={(e) => setRepo(e.target.value)}
               placeholder={t("skills.repo")}
               value={repo}
             />
             <input
               aria-label={t("skills.branch")}
-              className="h-10 w-full rounded-lg border border-sep bg-elevated2 px-3 text-sm text-ink-1 outline-none placeholder:text-ink-2 focus:border-primary"
+              className="h-10 w-full rounded-lg border border-sep bg-elevated2 px-3 text-subhead text-ink-1 outline-none placeholder:text-ink-2 focus:border-primary"
               onChange={(e) => setBranch(e.target.value)}
               placeholder={t("skills.branch")}
               value={branch}
             />
             <input
               aria-label={t("skills.labelField")}
-              className="h-10 w-full rounded-lg border border-sep bg-elevated2 px-3 text-sm text-ink-1 outline-none placeholder:text-ink-2 focus:border-primary"
+              className="h-10 w-full rounded-lg border border-sep bg-elevated2 px-3 text-subhead text-ink-1 outline-none placeholder:text-ink-2 focus:border-primary"
               onChange={(e) => setLabel(e.target.value)}
               placeholder={t("skills.labelField")}
               value={label}
             />
             <div className="flex justify-end gap-2">
               <button
-                className="h-9 cursor-pointer rounded-full px-4 text-sm text-ink-2"
+                className="h-9 cursor-pointer rounded-full px-4 text-subhead text-ink-2"
                 onClick={() => {
                   setAdding(false);
                   setRepo("");
@@ -696,7 +698,7 @@ export function MobileMarketSources() {
                 {t("cancel")}
               </button>
               <button
-                className="h-9 cursor-pointer rounded-full bg-primary/15 px-4 text-sm font-semibold text-primary disabled:opacity-45"
+                className="h-9 cursor-pointer rounded-full bg-primary/15 px-4 text-subhead font-semibold text-primary disabled:opacity-45"
                 disabled={!repo.trim() || addSource.isPending}
                 onClick={() => {
                   // 成功才清字段关表单；失败保留表单显示 error（reviewer P2：失败静默 + unhandled rejection）。
@@ -770,12 +772,14 @@ export function InstallAuditSheet({
     >
       <div className="pb-2">
         <div className="flex items-center gap-2 pt-2">
-          <span className="truncate font-mono text-subhead font-bold text-ink-1">{entry.name}</span>
-          <span className="shrink-0 rounded-full bg-elevated2 px-2.5 py-0.5 text-micro font-semibold text-ink-2">
+          <span className="truncate font-mono text-subhead font-semibold text-ink-1">
+            {entry.name}
+          </span>
+          <span className="shrink-0 rounded-full bg-elevated2 px-2.5 py-0.5 text-chip font-semibold text-ink-2">
             {entry.source}
           </span>
         </div>
-        <div className="mt-1.5 text-micro text-ink-2">
+        <div className="mt-1.5 text-footnote text-ink-2">
           {t("skills.installs", { n: entry.installs })}
         </div>
         <div className="skrow">

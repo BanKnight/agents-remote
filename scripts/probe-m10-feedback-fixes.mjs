@@ -934,9 +934,9 @@ async function run() {
       };
     });
     if (record(h6.r1Lh !== null, "pcard r1 渲染")) {
-      record(h6.r1Fs === "14.5px", `r1 字号 14.5px（got ${h6.r1Fs}）`);
-      record(h6.r1Lh === "20.3px", `r1 行高 1.4→20.3px（got ${h6.r1Lh}）`);
-      record(h6.d2Lh === "16.1px", `d2 行高 1.4→16.1px（got ${h6.d2Lh}）`);
+      record(h6.r1Fs === "15px", `r1 字号 15px（2026-12-02 反馈③：14.5 散值退役；got ${h6.r1Fs}）`);
+      record(h6.r1Lh === "21px", `r1 行高 1.4→21px（got ${h6.r1Lh}）`);
+      record(h6.d2Lh === "18.2px", `d2 行高 1.4→18.2px（13px 副行；got ${h6.d2Lh}）`);
       record(h6.psectLh === "18.2px", `psect 行高 1.4→18.2px（got ${h6.psectLh}）`);
     }
   } finally {

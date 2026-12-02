@@ -2015,6 +2015,23 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 
 **验证**:新增 `scripts/probe-control-metrics.mjs`(开关 51×31/27、搜索 36/10/17 + clear 钮、桌面 32/13、RenderModeToggle 32/28 + radiogroup、例外守卫);`probe-optical-alignment`/`probe-v2-m8-gaps`/`probe-v2-m9-d`/`probe-v15-batch13` 的 `.psearch` → `.app-search` 机械迁移(38/12 断言 → 36/10);`probe-v15-batch3-preview`/`probe-v2-m4-tools-l3` 的 `.segc.mini`/`button.on` → `.lg-segmented[role=radiogroup]`/`[aria-checked]`(glisse lens 副本同类名,选真实分段须带 `[role=radiogroup]`)。
 
+### §6.25 插件域字号层次批 A（2026-12-02，真机反馈③）
+
+**背景**：用户真机反馈「像 2 中这种组件/字体大小没有按层次变化问题，在插件那里非常明显，再就是，很多组件的圆角矩形半径很明显也不符合苹果设计的规范」。分两批：批 A = 字号/字重/颜色层次（本节）；批 B = 圆角半径族收敛（待实施）。
+
+**核心问题（诊断 TOP）**：①行主标题 14.5px 掉出 HIG 档（应 15 = subhead）；②`.mrow .c` 无 CSS 规则、继承 16px 反超主标题——层次倒挂；③副行 11.5px 散值群；④徽章 10–11px 破 11px 下限；⑤组头 12/600 与 13/600 双档且过粗（iOS grouped header = 13 regular）；⑥ink-3 被当正文色（应为 tertiary 元信息，正文副行 = ink-2）；⑦按钮 13.5/14.5 散档。
+
+**收敛规则（插件域 `v2-primitives.css` + 三个组件文件）**：
+
+- **两档正文层次**：行主标题统一 **15/600**（`.pcard .r1`、`.mrow .n`、`.mcard .r1`、`.cta`、`.kbtns .c/.p`）；副行/元信息统一 **13**（`.pcard .d2`、`.mrow .c`〔新增规则，消除继承反超〕、`.dmeta`、`.scard .d/.url`、`.skrow/.v`、`.cfg .v`、`.mfoot`、`.hint`、`.mchips .mg`）。
+- **组头单档**：`.psect`/`.dsect` = **13/400 + uppercase**（原 13/600 与 12/600 双档收一；汉字 no-op，英文 locale 生效）。
+- **徽章**：`.upd`/`.dchip`/`.scard .tag`/`.mcard .src`/`.mcard .pct` → **11.5**（chip 档下限，tokens typography.chip）。
+- **颜色**：正文副行/元信息 `ink-3` → `ink-2`（`.mfoot`、`.spop .grp`；`.mrow .c` 新增规则直接 ink-2）；**chevron 例外保留 ink-3**（`.mrow .ar` 是披露指示 = tertiaryLabel，不是正文）；`mobile-plugins-home.tsx` 橙 chip 的内联 `style={{color:var(--c-warning-text)}}` → `text-warning-text` utility（token 物化类，与同类状态钮统一）。
+- **按钮**：`.cta`/`.kfield`/`.kbtns .c/.p` 13.5–14.5 → **15**；`.rm` 危险钮同步 **15/600 + 44h + r22 capsule**（与 `.cta` 同族；原 42h + h-auto 差 2px 底缘）；`.dtitle` 700→**600**。
+- **组件面**：`mobile-plugins-detail.tsx` toggle 行主标题 `text-sm font-semibold`（14/600）→ `text-subhead`（15/400，iOS 列表行标题不加重）；副行 `text-caption leading-5` → `text-footnote`；`mobile-plugins-market.tsx` 审计 sheet 名 `font-bold`→`font-semibold`、表单/取消/主钮 → `text-subhead`。
+
+**验证**：新增 `scripts/probe-plugin-type-scale.mjs`（20 断言，全 mock 只读）——Part 1 `/plugins`：组头 13/400 + uppercase、动作链接 13/600 且 `text-transform: none`（不被 uppercase 级联）、行主标题 15/600、副行 13、徽章 11.5、市场 chips 13、融合行 `.n/.c/.ar` 15/13/13（`.c` = ink-2、`.ar` = ink-3）、更新链出结果后组头动作链接 = `--c-warning-text`；Part 2 技能详情：`.dtitle` 600、`.dmeta` 13、`.dsect` 13/400 uppercase、toggle 行 15/400 + 副行 13、`.cta` 15/600 44h/r22、`.rm` 15/600 44h/r22。**颜色断言一律页面内解析 CSS 变量后与 computed color 等值比对**（写死 rgb 会随主题漂移成恒真）。**更新检测走任务链****更新检测走任务链**（POST `/api/skills/updates` 秒回 taskId → SSE `/api/skills/task/<id>/events` 终态帧带 `updates`），`.cta` 只在 `hasUpdate=true` 渲染——探针须 mock 两段，且 preview mock 必须带 `content`（缺失触发 parseFrontmatter 读 undefined `.match` 崩溃）。
+
 ## 附录：v1→v2 token 映射表（M0 交付，M1 施工图）
 
 > v2 CSS 变量命名以设计包 `assets/tokens.css` 为准（kebab-case 直译 tokens.json）。

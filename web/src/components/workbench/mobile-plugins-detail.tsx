@@ -159,7 +159,7 @@ export function MobileSkillDetail({ name, projectName }: { name: string; project
             )
           ) : null}
           <button
-            className="rm m-0 h-11 min-w-0 flex-1 cursor-pointer leading-[42px]"
+            className="rm m-0 min-w-0 flex-1 cursor-pointer"
             disabled={uninstall.isPending}
             onClick={() => {
               void confirm({
@@ -216,12 +216,11 @@ export function MobileSkillDetail({ name, projectName }: { name: string; project
           type="button"
         >
           <span className="min-w-0">
-            <span className="block text-sm font-semibold text-on-surface">
-              {t("plugins.enabledToggle")}
-            </span>
-            <span className="block text-caption leading-5 text-on-surface-muted">
-              {t("plugins.enabledToggleNote")}
-            </span>
+            {/* 行主标题 subhead 15 regular（2026-12-02 反馈③：text-sm 14 非 iOS 档 +
+               600 过粗——iOS 列表行标题不加重，层次靠字号与颜色拉开）。 */}
+            <span className="block text-subhead text-ink-1">{t("plugins.enabledToggle")}</span>
+            {/* 行副标题 footnote 13（caption 12 升档贴 Apple 副标题）。 */}
+            <span className="block text-footnote text-ink-2">{t("plugins.enabledToggleNote")}</span>
           </span>
           {/* on 态 = success 绿（对齐原型 12 toggle）；开关几何单源在 shell-primitives
               helper（UISwitch 51×31 实测档，redesign-v2 §6.24）。 */}
@@ -353,12 +352,11 @@ export function MobileMcpDetail({ name }: { name: string }) {
           type="button"
         >
           <span className="min-w-0">
-            <span className="block text-sm font-semibold text-on-surface">
-              {t("plugins.enabledToggle")}
-            </span>
-            <span className="block text-caption leading-5 text-on-surface-muted">
-              {t("plugins.enabledToggleNote")}
-            </span>
+            {/* 行主标题 subhead 15 regular（2026-12-02 反馈③：text-sm 14 非 iOS 档 +
+               600 过粗——iOS 列表行标题不加重，层次靠字号与颜色拉开）。 */}
+            <span className="block text-subhead text-ink-1">{t("plugins.enabledToggle")}</span>
+            {/* 行副标题 footnote 13（caption 12 升档贴 Apple 副标题）。 */}
+            <span className="block text-footnote text-ink-2">{t("plugins.enabledToggleNote")}</span>
           </span>
           <span className={toggleSwitchTrackClasses(!entry?.disabled, "primary")}>
             <span className={toggleSwitchKnobClasses(!entry?.disabled)} />
