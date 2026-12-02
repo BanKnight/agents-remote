@@ -2032,6 +2032,23 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 
 **验证**：新增 `scripts/probe-plugin-type-scale.mjs`（20 断言，全 mock 只读）——Part 1 `/plugins`：组头 13/400 + uppercase、动作链接 13/600 且 `text-transform: none`（不被 uppercase 级联）、行主标题 15/600、副行 13、徽章 11.5、市场 chips 13、融合行 `.n/.c/.ar` 15/13/13（`.c` = ink-2、`.ar` = ink-3）、更新链出结果后组头动作链接 = `--c-warning-text`；Part 2 技能详情：`.dtitle` 600、`.dmeta` 13、`.dsect` 13/400 uppercase、toggle 行 15/400 + 副行 13、`.cta` 15/600 44h/r22、`.rm` 15/600 44h/r22。**颜色断言一律页面内解析 CSS 变量后与 computed color 等值比对**（写死 rgb 会随主题漂移成恒真）。**更新检测走任务链****更新检测走任务链**（POST `/api/skills/updates` 秒回 taskId → SSE `/api/skills/task/<id>/events` 终态帧带 `updates`），`.cta` 只在 `hasUpdate=true` 渲染——探针须 mock 两段，且 preview mock 必须带 `content`（缺失触发 parseFrontmatter 读 undefined `.match` 崩溃）。
 
+### §6.26 插件域圆角半径批 B（2026-12-02，真机反馈③）
+
+**背景**：同一条真机反馈的后半句「很多组件的圆角矩形半径很明显也不符合苹果设计的规范」。标尺 = `tokens.json` `radius`：**card 16 / menu 14 / input 12 / segmented 10 / segmentedThumb 8 / pill 999 / sheet 20**。
+
+**核心问题（DOM computed 盘点）**：①卡片族三档并存——`.pcard` 16、`.mcard/.scard/.cfg/.addsrc` **14**（menu 档错位）、`.scope` **12**（input 档）；②徽章族 9/10px 方圆角与同排胶囊 chips 混搭（`.upd/.dchip/.tag/.src`）；③chips/pill 散写 15px（非 token 档，30 高上虽近似胶囊）；④按钮族 13/17/18/20 各自为政（`.btn2/.kbtns .c/.kbtns .p.solid/.cbtn`，其中 3 个恰为半高、视觉等价于 capsule）；⑤输入字段 10px（segmented 档）→ `.kfield/.cmsgin`；⑥`.kbtns .c` 34h 非档。
+
+**收敛（`v2-primitives.css`）**：
+
+- **卡片 = 16**：`.mcard`/`.scard`/`.cfg`/`.addsrc` 14→16、`.scope` 12→16（与 `.pcard`/`.mrow`/`.sgroup`/`.logout` 同族）。
+- **徽章 = pill 999**：`.pcard .upd`/`.scard .tag`/`.mcard .src`/`.dchip` 9–10→999。
+- **chips/pill = 999**：`.quick .q`/`.chip2` 15→999；同值散写一并统一（`.pill`/`.gitchip`/`.wsearch`/`.ptab`/`.fc`——视觉等价，只归 token）。
+- **按钮 = pill**：`.btn2` 13→999；`.kbtns .c` 34h/r17 → **36h**/999；`.kbtns .p.solid` 18→999、`.cbtn` 20→999（后两者原值即半高，视觉零变化，仅归 token）。
+- **输入 = 12**：`.kfield`/`.cmsgin` 10→12；顺带 `.cmsgin` 输入文字 13.5→15、`.cbtn` 14→15（批 A 漏网散值）。
+- **明示例外（不改，记档）**：`.obtn` 30×30 图标钮 r9（03o 原型 1:1，与 44 命中区无关的小控件）；`.dcode` r10（0 消费方、死类，随清理批处理）；`.awarn` r8 行内警示条；`.cb` r5 18px checkbox；详情 toggle 行 `rounded-lg`=12（行内按压高亮面，非组件表面）。
+
+**验证**：新增 `scripts/probe-plugin-radii.mjs`（12 断言，全 mock 只读）——主页 `.pcard` 16 / `.upd` pill / `.quick .q` pill / `.mrow` 16；`/plugins/sources` `.scard` 16 / `.tag` pill / `.addsrc` 16；技能详情 `.cta` 22 / `.dchip` pill / `.rm` 22；MCP 详情 `.cfg` 16 / `.scope` 16。探针导航统一走「卡片点入」（详情页直链依赖路由 param 解析，点入 = 真实用户路径）。**验证方法**：改 CSS 后先 `touch web/src/main.tsx` 触发完整 rebuild 再跑探针（增量 watch 漏 emit 时 computed 仍是旧值——本轮实测首发读数 9px/15px 即此因，`ar-verify-css` 只验落盘/content-type 不验新鲜度）。
+
 ## 附录：v1→v2 token 映射表（M0 交付，M1 施工图）
 
 > v2 CSS 变量命名以设计包 `assets/tokens.css` 为准（kebab-case 直译 tokens.json）。

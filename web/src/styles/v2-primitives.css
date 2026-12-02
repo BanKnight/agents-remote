@@ -60,7 +60,7 @@
     gap: 6px;
     height: 30px;
     padding: 0 12px;
-    border-radius: 15px;
+    border-radius: 999px;
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
     font-size: 12px;
@@ -1552,7 +1552,7 @@
     display: inline-flex;
     align-items: center;
     height: 30px;
-    border-radius: 15px;
+    border-radius: 999px;
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
     padding: 0 12px;
@@ -1674,7 +1674,7 @@
     display: inline-flex;
     align-items: center;
     height: 30px;
-    border-radius: 15px;
+    border-radius: 999px;
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
     padding: 0 10px;
@@ -1742,7 +1742,7 @@
     gap: 6px;
     height: 30px;
     padding: 0 12px;
-    border-radius: 15px;
+    border-radius: 999px;
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
     font-size: 12px;
@@ -2879,7 +2879,7 @@
   }
   .fc {
     padding: 5px 14px;
-    border-radius: 15px;
+    border-radius: 999px;
     font-size: 12px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
@@ -3260,7 +3260,8 @@
     font-weight: 600;
     color: var(--c-primary);
     background: var(--tint-blue);
-    border-radius: 9px;
+    /* 徽章 pill（tokens radius.pill；9px 方圆混在胶囊行里不成族——2026-12-02 圆角批）。 */
+    border-radius: 999px;
     padding: 2px 10px;
     /* 来源 chip（2026-10-04）文案是锁 slug（owner/repo，可达 20+ 字符）——比「有更新/
        已停用」短词长一个量级，防长 slug 在窄屏挤爆 r1（与 .r1/.d2 anywhere 同族防溢出，
@@ -3427,7 +3428,7 @@
     gap: 5px;
     height: 30px;
     padding: 0 12px;
-    border-radius: 15px;
+    border-radius: 999px;
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
     font-size: 13px;
@@ -3578,7 +3579,8 @@
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
-    border-radius: 10px;
+    /* 徽章 pill（tokens radius.pill，2026-12-02 圆角批；同 .upd/.src/.tag）。 */
+    border-radius: 999px;
     padding: 3px 10px;
   }
   .dchip.up {
@@ -3619,7 +3621,8 @@
     margin: 0 16px;
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
-    border-radius: 14px;
+    /* 卡片 = tokens radius.card 16（2026-12-02 圆角批，卡片族统一）。 */
+    border-radius: 16px;
     padding: 2px 14px;
   }
   .cfg .krow {
@@ -3653,7 +3656,9 @@
     margin: 0 16px;
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
-    border-radius: 12px;
+    /* 注入范围卡 = tokens radius.card 16（2026-12-02 圆角批；原 12 是 input 档，
+       与相邻 .cfg 卡同形不同径）。 */
+    border-radius: 16px;
     padding: 12px 14px;
     font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
@@ -3725,7 +3730,8 @@
     margin: 12px 16px 0;
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
-    border-radius: 14px;
+    /* 卡片 = tokens radius.card 16（2026-12-02 圆角批，卡片族统一）。 */
+    border-radius: 16px;
     padding: 10px 14px;
   }
   .scard .r1 {
@@ -3753,7 +3759,8 @@
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
-    border-radius: 9px;
+    /* 徽章 pill（tokens radius.pill，2026-12-02 圆角批）。 */
+    border-radius: 999px;
     padding: 2px 9px;
   }
   .scard .tag.builtin {
@@ -3782,7 +3789,8 @@
     width: -webkit-fill-available;
     width: stretch;
     border: 1.5px dashed var(--sep-strong);
-    border-radius: 14px;
+    /* 添加卡 = tokens radius.card 16（2026-12-02 圆角批，卡片族统一）。 */
+    border-radius: 16px;
     height: 46px;
     display: flex;
     align-items: center;
@@ -3846,7 +3854,7 @@
     line-height: var(--line-height-ui);
     font-weight: 600;
     padding: 5px 14px;
-    border-radius: 15px;
+    border-radius: 999px;
     cursor: pointer;
     border: 1px solid var(--sep);
     color: var(--ink-2);
@@ -3876,7 +3884,9 @@
     margin: 10px 16px 0;
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
-    border-radius: 14px;
+    /* 卡片 = tokens radius.card 16（2026-12-02 圆角批：14 是 menu 档，与 .pcard 16 同页
+       却差 2px，卡片族统一 16）。 */
+    border-radius: 16px;
     padding: 10px 14px;
   }
   .mcard .r1 {
@@ -3901,7 +3911,8 @@
     line-height: var(--line-height-ui);
     color: var(--ink-2);
     background: var(--bg-elevated2);
-    border-radius: 9px;
+    /* 徽章 pill（tokens radius.pill，2026-12-02 圆角批）。 */
+    border-radius: 999px;
     padding: 3px 10px;
   }
   .mcard .installed {
@@ -3932,7 +3943,8 @@
     line-height: var(--line-height-ui);
     font-weight: 600;
     padding: 5px 18px;
-    border-radius: 13px;
+    /* 卡内按钮 pill（tokens radius.pill，2026-12-02 圆角批；与 .cta/.rm 胶囊族一致）。 */
+    border-radius: 999px;
     cursor: pointer;
     background: var(--c-primary);
     color: var(--on-accent);
@@ -4005,7 +4017,8 @@
   }
   .kfield {
     height: 38px;
-    border-radius: 10px;
+    /* 输入字段 = tokens radius.input 12（2026-12-02 圆角批；10 是 segmented 档错位）。 */
+    border-radius: 12px;
     background: var(--bg-elevated2);
     border: 1px solid color-mix(in srgb, var(--c-primary) 60%, transparent);
     display: flex;
@@ -4061,8 +4074,10 @@
   }
   .kbtns .c {
     width: 110px;
-    height: 34px;
-    border-radius: 17px;
+    /* 36h 触屏控件下限档（HIG 控件最小 28、iOS 常用 44 命中；34 非档），pill 由
+       tokens radius.pill 承接（2026-12-02 圆角批；原 17 = 34/2 等价但非 token 档）。 */
+    height: 36px;
+    border-radius: 999px;
     border: 1px solid var(--sep-strong);
     display: flex;
     align-items: center;
@@ -4090,7 +4105,8 @@
     flex: 1;
     margin-left: 10px;
     height: 36px;
-    border-radius: 18px;
+    /* pill（tokens radius.pill；18 = 36/2 等价、统一 token 档——2026-12-02 圆角批）。 */
+    border-radius: 999px;
     background: var(--c-primary);
     justify-content: center;
     color: var(--on-accent);
@@ -4221,10 +4237,11 @@
   .cmsgin {
     margin-top: 12px;
     min-height: 58px;
-    border-radius: 10px;
+    /* 输入字段 = tokens radius.input 12（原 10 = segmented 档错位）+ 输入文字 15。 */
+    border-radius: 12px;
     background: var(--bg-elevated2);
     padding: 9px 12px;
-    font-size: 13.5px;
+    font-size: 15px;
     line-height: 1.45;
     color: var(--ink-1);
     border: 1.5px solid var(--c-primary);
@@ -4232,12 +4249,14 @@
   .cbtn {
     margin-top: 12px;
     height: 40px;
-    border-radius: 20px;
+    /* pill（tokens radius.pill；20 = 40/2 等价、统一 token 档——2026-12-02 圆角批）。 */
+    border-radius: 999px;
     background: var(--c-primary);
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 14px;
+    /* 主钮 15/600（14 非 iOS 档散值退役，与 .cta/.kbtns 同族）。 */
+    font-size: 15px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档） */
     line-height: var(--line-height-ui);
     font-weight: 600;
