@@ -56,6 +56,22 @@
      v2-primitives.css .spop。2026-12-02 优化点④「小浮层在苹果设计中也是玻璃材质」。 */
   --shell-overlay-material-blur: 16px;
   --shell-overlay-material-saturate: 1.5;
+  /* 面密度档（tokens.json size 组）：同一组组件在不同「面」上的行高 / 图标 / 字段高。
+     page = L1 全屏页 / 手机全屏面 / 桌面 /files 主页面（根容器 [data-density="page"]）；
+     panel = 桌面侧栏 / 面板（默认）；compact = 检视器（[data-desktop-inspector]）。
+     字号不进变量——走 text-* 档位与 v2-primitives 的按面规则。见 design_spec §7.9。 */
+  --size-row-page: 44px;
+  --size-row-pad-page: 11px;
+  --size-icon-page: 22px;
+  --size-field-page: 36px;
+  --size-row-panel: 36px;
+  --size-row-pad-panel: 8px;
+  --size-icon-panel: 20px;
+  --size-field-panel: 32px;
+  --size-row-compact: 31px;
+  --size-row-pad-compact: 7px;
+  --size-icon-compact: 17px;
+  --size-field-compact: 28px;
   /* viewport 收缩补偿（2026-11-27 Android pad IME 瞬时占位）：--viewport-shrink 仅在
      「同宽缩高」占位瞬态由 viewport-shrink.ts 写入（差值），常态未定义 → var fallback
      0px = 100dvh 原样，两平台常态逐字节不变（第二套 px 钉死方案因 iPhone clientHeight
@@ -408,6 +424,26 @@ body {
      margin)——width:auto 让盒退回常规流(margin 吃掉宽度)= 358 视口-32。本区规则
      会赢过 utilities:调用方用 margin/flex(min-w-0 flex-1)定宽,勿传 w-full。 */
   width: auto;
+  /* Apple 搜索框 = 平铺填充（--fill-search），不是 Liquid Glass（frontend-notes §42）。
+     glisse 默认材质（半透明底 + blur/saturate + rim 背景图 + inset 高光 + 0.5px 描边）
+     在实底页面上只剩灰雾与边框。这里把材质变量全部拉平，几何不动。 */
+  --lg-field-glass: var(--fill-search);
+  --lg-field-glass-active: var(--fill-search);
+  --lg-field-saturate: 1;
+  --lg-field-gain: 1;
+  --lg-field-shine: 0;
+  --lg-field-outline: transparent;
+  --lg-field-shade: transparent;
+  --lg-field-inner: transparent;
+  --lg-drop: transparent;
+  background-image: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+/* glisse `.lg-input.lg-glass[data-rim]` 的 box-shadow 是 0,3,0——同层更高 specificity
+   才能压掉（frontend-notes §38 层叠规则）。 */
+.lg-input.app-search.lg-glass[data-rim] {
+  box-shadow: none;
 }
 .lg-input.app-search[data-size="sm"] {
   --lg-control-size: 28px;
