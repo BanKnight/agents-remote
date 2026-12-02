@@ -66,7 +66,7 @@ type MobileNavScrollAreaProps = ComponentPropsWithoutRef<"div"> & {
  * §39）。WebKit 下本组件退回原生 `overflow-y-auto`（惯性恢复，栏下过渡由导航行玻璃
  * 材质本体承担 = iOS 标准形态）；Chromium 走 glisse progressive blur 不受影响。
  */
-const IS_WEBKIT =
+export const IS_WEBKIT =
   /AppleWebKit\//.test(navigator.userAgent) && !/Chrom(?:e|ium)\//.test(navigator.userAgent);
 
 /**

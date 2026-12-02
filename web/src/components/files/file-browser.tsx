@@ -37,6 +37,7 @@ import {
   shellSurfaceClasses,
 } from "../shell/shell-primitives";
 import { ShellIcon } from "../shell/icons";
+import { IS_WEBKIT } from "../shell/mobile-nav-bar";
 import { ActionMenu, type ActionMenuItem, useRowContextMenu } from "../ui/action-menu";
 import type { CardDragStartHandler } from "../workbench/drag-source";
 import { relativeTime } from "../workbench/history-list";
@@ -51,6 +52,41 @@ const CodeEditor = lazy(() => import("./CodeEditor").then((m) => ({ default: m.C
 // 只读预览的占位 onChange：引用必须稳定——@uiw/react-codemirror 的 reconfigure effect
 // 依赖 onChange，每渲染新箭头函数会触发 CodeMirror 全量 reconfigure（perf review 2026-09-22）。
 const NOOP = () => {};
+
+/**
+ * 文件列表面板滚动容器。Chromium = glisse ScrollArea（内容滚到导航栏下时由
+ * progressive-blur 软化）；WebKit = 原生 overflow-y-auto——glisse ScrollEdges 在 WebKit
+ * 把整片 SVG filter 挂到滚动容器的**祖先**上，会吞掉触摸滚动的原生惯性（frontend-notes
+ * §39）。2026-12-02 真机反馈「/files 没有惯性、工作台侧栏文件正常」正是此形态：桌面
+ * Chromium 不受 filter 祖先影响，移动 PWA（WebKit）命中。原生回退手动补 bar 深度 =
+ * glisse `.lg-scroll-view` 的 padding-top，配合调用方的 bleed 负外边距，几何与
+ * Chromium 一致（内容仍从导航栏玻璃背后穿过、起点仍在行底）。
+ */
+function FilesScrollArea({
+  bar,
+  className,
+  children,
+}: {
+  bar: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  if (IS_WEBKIT) {
+    return (
+      <div
+        className={cn("min-h-0 flex-1 overflow-y-auto", className)}
+        style={bar === "0px" ? undefined : { paddingTop: bar }}
+      >
+        {children}
+      </div>
+    );
+  }
+  return (
+    <ScrollArea bar={bar} className={cn("flex flex-1 min-h-0", className)}>
+      {children}
+    </ScrollArea>
+  );
+}
 
 // ── Utilities ────────────────────────────────────────────────────
 
@@ -1366,11 +1402,11 @@ export function FilesPanel({
           「内容高落入（净区, 容器高）窗口 → 尾行被遮 + 零滚动量」死角（取代此前
           父容器 pb 截断滚动链的方案，该方案让内容永远到不了胶囊背后 = 玻璃不透视）。
           桌面 / 项目 scope（无 nav，var=0）行为不变。 */}
-      {/* 滚动容器 = glisse ScrollArea（skill 规则：内容滚到栏下必须走 ScrollArea）。
-          scrollerClassName 落在外层（尺寸/负外边距），内容 padding 落在视图内首层
-          （滚动条贴缘）；bar 由调用方给（移动 L1 = 导航栏深度，默认 0 无软化）。
+      {/* 滚动容器 = FilesScrollArea（Chromium 走 glisse ScrollArea，WebKit 退原生滚动，
+          见组件注释）。scrollerClassName 落在外层（尺寸/负外边距），内容 padding 落在
+          视图内首层（滚动条贴缘）；bar 由调用方给（移动 L1 = 导航栏深度，默认 0 无软化）。
           className 经 cn 合并：与 base 同属性类冲突时按调用方覆盖（frontend-notes §11/§20）。 */}
-      <ScrollArea bar={scrollerBar} className={cn("flex flex-1 min-h-0", scrollerClassName)}>
+      <FilesScrollArea bar={scrollerBar} className={scrollerClassName}>
         <div className={cn("pb-3", scrollerContentClassName)}>
           {leading}
           <UploadQueueCard />
@@ -1417,7 +1453,7 @@ export function FilesPanel({
             className="max-lg:h-[var(--shell-mobile-bottom-nav-space,0px)] max-lg:shrink-0"
           />
         </div>
-      </ScrollArea>
+      </FilesScrollArea>
     </aside>
   );
 
