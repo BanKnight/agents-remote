@@ -258,8 +258,29 @@ L3 深层详情（移动端顶部返回式；桌面 = 右栏对应分段）
 ### 7.0 Apple HIG 基线
 系统字体（SF Pro + 苹方）调系统 API，禁止捆绑字体；SF Symbols rounded；优先原生控件（Tab Bar/Nav/Segmented/Sheet/Context Menu），禁止自绘；材质毛玻璃（tokens HEX 为降级示意）；系统手势交给系统。
 
-### 7.1 字阶 ↔ Text Style
-tokens.typography = **HIG 默认档（Large / iOS 17pt 基准）逐档对齐**：largeTitle 34/700 → Large Title（HIG 34/41，emphasized Bold）；title 17/600 → Headline（17/22 Semibold，导航 inline 标题同源）；body 17 → Body；callout 16；subhead 15；footnote 13；caption 12 → Caption 1；micro 11 → Caption 2（**iOS 最小字号，任何文本不得更小**）；chip 11.5 → 徽标/chips/紧凑辅助元数据专用（非 HIG 档：仅限徽标类短文本，正文、错误文案与可交互项禁用——错误文案下限 footnote 13）。Web 端用 rem（16px=1rem）等价 Dynamic Type。行高 UI 1.4；终端/代码 mono 栈。**字重档位只用 400/600/700**（HIG 无 800；大标题不再使用特粗）。
+### 7.1 字阶 ↔ Text Style（2026-12-02 iOS 26 重建）
+
+tokens.typography = **HIG 完整阶梯（11 档 + 桌面紧凑档）**。每档固定 size/leading/tracking（HIG 原文数值），不再全站统一 1.4 行高——此前缺 Title 1/2/3，全站被 12–15px 主导、层次被压平。
+
+| token | size/leading | 字重 | 角色 |
+| --- | --- | --- | --- |
+| `large-title` | 34/41 | 700 | L1 页面大标题 |
+| `title-1` | 28/34 | 700 | 大卡片 / 空态主标题 |
+| `title-2` | 22/28 | 700 | 页面内大段标题 |
+| `title-3` | 20/25 | 600 | **段标题 SectionTitle**（页面级二级：项目页「全局活跃 / 项目」、插件页分组、设置页段） |
+| `title`（headline） | 17/22 | 600 | 行标题强调 / inline 导航标题 |
+| `body` | 17/22 | 400 | **列表行主文本默认** |
+| `callout` | 16/21 | 400 | 紧凑正文 |
+| `subhead` | 15/20 | 400 | 副行 / 次要说明 |
+| `footnote` | 13/18 | 400 | 元信息 / 组内小标题 GroupLabel；错误文案下限 |
+| `caption`（caption-1） | 12/16 | 400 | 真 caption（少数） |
+| `micro`（caption-2） | 11/13 | 400 | 徽章 / 极小辅助（**iOS 最小字号，任何文本不得更小**） |
+
+- **字距**按 HIG tracking 表（15px −0.016em / 17px −0.024em / 20px −0.023em / 22px −0.012em / 28px −0.019em / 34px −0.012em）。
+- **两个标题角色必须分开**：段标题 SectionTitle = 页面级二级（20/600，sentence case，项目页 / 插件页组 / 设置段）与组内标签 GroupLabel = 卡内小标题（13/400，ink-2，如详情页 SKILL.md）。iOS 26 起两者都**不用全大写**（list title 改 sentence case 并加大字号）；同一语义只允许一个共享实现（`SectionTitle`）。
+- **徽章并入 `micro`**：旧 `chip 11.5` 非 HIG 档，已删除；徽章类短文本用 caption-2，可交互项不得使用。
+- **桌面紧凑档**（macOS HIG）：`large-title-compact` 26/32、`title-1-compact` 22/26、`title-2-compact` 17/22、`title-3-compact` 15/20、`title-compact`/`body-compact` 13/16、`callout-compact` 12/15、`subhead-compact` 11/14、`footnote-compact` 10/13。桌面密度面（`.side` / 中栏 / 设置弹窗）显式消费；共享原语用 `text-body sm:text-body-compact` 双档（`sm` = 1024px）。`@theme inline` 把值内联进 utility，禁止用 media query 覆盖 `--text-*` 做全局切换（frontend-notes §40）。
+- Web 端用 rem（16px=1rem）等价 Dynamic Type；终端/代码 mono 栈。**字重档位只用 400/600/700**（HIG 无 800）。
 
 ### 7.2 横向标签条 · 指针设备规范（v1.5 新增；适用：检视器 ptabs / 中栏 tabstrip / 附件 chips 行等所有横向滚动条）
 - **滚轮映射**：指针悬停横向标签条时，滚轮纵向增量自动映射为横向滚动（deltaY → scrollLeft）——解决鼠标（无触摸/无滚轮横轴）无法滚动视野外标签的问题；
@@ -310,6 +331,26 @@ HIG 只公开 44×44 命中区,不公开控件几何——本节取 **UIKit / Fl
 **实现单源**:Switch = `shell-primitives.tsx` `toggleSwitchTrackClasses/KnobClasses`(自绘,glisse Switch 长宽比 2.52 不可主题化);RenderModeToggle = glisse `SegmentedControl`(容器类 `.lg-segmented`,`role=radiogroup`);搜索 = `shell/app-search-field.tsx` `AppSearchField`(glisse `SearchField`,容器类 `.lg-input.app-search`,几何覆写在 index.css **unlayered** 区——glisse 无 layer,@layer 内声明永远输,frontend-notes §38)。
 
 **例外清单(明示保留自绘)**:满宽等分分段(设置详情 / quick-keys / project-setup / new-item-sheet `.segc`)与插件域段内 ▾——glisse 分段只有固定段宽(`--lg-tab-width`)且不支持段内子按钮;原型 `.toggle` 44×26 旧档、`.psearch`/`.msearch` 38/12/14 已按实测档退役(实现档 36/32 覆盖原型 38)。
+
+### 7.8 圆角与间距档（iOS 26，2026-12-02）
+
+iOS 26 基线 =「everything's rounder and more spacious」+ Apple **concentric**（同心）圆角：内层圆角 = 外层圆角 − 内边距。全站圆角只允许以下 7 档 + `full/pill`：
+
+| token | 值 | 用途 | 旧值 |
+| --- | --- | --- | --- |
+| `thumb`（=数字档 sm） | 10 | 分段滑块 / 小控件 / 行内高亮 | 8 |
+| `segmented`（md） | 12 | 分段容器 | 10 |
+| `input`（lg） | 14 | 输入 / 搜索 / 表单字段 / 菜单内行 | 12 |
+| `menu` | 18 | 锚定浮层 / 上下文菜单 / popover | 14 |
+| `card`（xl） | 20 | 卡片 / 列表组 / 气泡 | 16 |
+| `sheet`（2xl） | 28 | sheet / modal / dialog | 20 |
+| `pill` | 999 | 按钮 / 徽章 / chips / 分段胶囊 | 999 |
+
+- **数字档已重映射**：`rounded-sm/md/lg/xl/2xl` → 10/12/14/20/28，既有调用点自动获得新值；新代码按角色用语义类 `rounded-card / rounded-input / rounded-menu / rounded-sheet / rounded-segmented / rounded-thumb / rounded-pill`。
+- **同心规则**：卡片 20 内放输入/行高亮 = 14；弹层 28 内放卡片 = 20。禁止「外层 20、内层也是 20」的平行圆角。
+- **连续圆角**：`corner-shape: superellipse(2)` 仅 Chromium 139+（Safari / iOS 26 未实现）→ 只做 `@supports` 渐进增强，Safari 靠更圆的值档承担观感；不引 JS squircle。
+- **glisse 浮层**（sheet/dialog 自带半径 36/26）当前无消费点（移动浮层走 Radix `MobileSheet`）；若接入，须在 index.css unlayered 区覆写 `--lg-sheet-radius` / `--lg-dialog-radius` 对齐 28（frontend-notes §38 层叠规则）。
+- **间距节奏**（tokens.space）：段间距 24（`sectionGap`）、段标题上 24（`sectionTitleTop`）、标题→首行 8（`sectionTitleBottom`）、行高 ≥44（`rowPaddingY` 11）、卡片内距 16（`cardPadding`）、卡间距 12（`cardGap`）。
 
 ## 8. 数据模型与实现要点
 
@@ -423,7 +464,7 @@ Skill      { id, scope, name, desc, source, version, installed }
 - **.search 搜索框**：38px / r12 / fill-search / 14px，放大镜由 CSS 伪元素统一绘制；**任何页面不得本地重定义**（Mac 侧栏 34px/elevated2 为文档化桌面变体）。
 - **.gacts Git 底部操作行（单源）**：三钮 flex 等宽 32px/r9/elevated——历史列表/提交…/分支，03m（iPhone）/ 04d（iPad）/ 05i（Mac）同一组件同序；旧「文字链接行」退役。图集嵌入规则：Mac 页（stagewin）一律 .fit 1288×scale0.84，iPhone 页（stage）一律 width:100%——混嵌是图集横滚/裁切的根因。
 - **.segc 分段控件**：32px / r10-8 / padding 3 / 13px——作用域切换、表单二选一、市场双 tab 同一规格；sheet 表单内仅允许覆写轨道底色（elevated2）。
-- **卡片**：统一 radius 16（pcard/mcard/fcard/scard）；文件行统一 17px 图标 + mono 名 + 时间/Git 徽（03o 与 10 同规格）。
+- **卡片**：统一 radius 20（pcard/mcard/fcard/scard，§7.8）；文件行统一 17px 图标 + mono 名 + 时间/Git 徽（03o 与 10 同规格）。
 - 页面本地 CSS 只允许：margin 等上下文差异、本页独有组件。
 - **图标系统(统一管理)**：图标源 = Lucide(ISC 协议)。scripts/build-icons.mjs 从 lucide-static 生成 src/assets/icons.js(注册表+水合器),页面经 data-symbol(存量)/data-icon(新增)引用,加载即水合;笔画统一 2(24 网格);**禁止手绘 SVG 图标与 CSS 伪元素图标**;状态栏设备图形(信号/Wi-Fi/电池)为设备 chrome 例外。增删图标 → 改 ALIAS → node build-icons.mjs。
 - **品牌件（provider 身份图标，2026-11-02 批）**：源 = `@lobehub/icons-static-svg`（MIT devDep，构建期抽取 runtime 零依赖）——build-icons.mjs 品牌白名单（claude=claude-color / codex=codex-color / omp=pi 单色染 warning）生成 `src/assets/brand-icons.ts`（生成物进 git）；消费统一 `<ProviderIcon>`（shell/icons/provider-icon.tsx，provider→品牌件映射单源），**彩色 fill 落 path attr、单色 fill:currentColor 走 inline style + svg `stroke:none`**（压过容器层 `.dicon svg`/`.tile svg` 等 Lucide stroke 型规格——CSS 胜 presentation attribute，inline 永胜 CSS）；替代手绘 BRAND_SVG（anthropic/openai 2026-11-02 退役）。增删品牌件 → 改 BRAND_ICONS 白名单重跑脚本。

@@ -423,3 +423,23 @@
 **标准做法**:组件层按 UA 分支(Webkit 回退原生)——`IS_WEBKIT`(UA 正则,与 glisse 同式)时渲染裸 `div.overflow-y-auto`(穿透 `bleed` 负边距 + `pt` 栏深手动补齐,替代 glisse 的 `bar`+`.lg-scroll-view` padding),Chromium 才走 `ScrollArea`;栏下过渡由导航行玻璃材质本体承担(iOS 标准形态,无软边但原生惯性完整)。**代价**:WebKit 无 progressive-blur 软边(玻璃材质下缘硬边被 iOS 导航栏惯例掩盖,可接受);**探针法**:A/B UA 断言——改 `navigator.userAgent` 前后断 DOM 结构分支(Chromium → `.lg-scroll` 在场;WebKit UA → 原生容器 + `overflow-y: auto`),不需要真 WebKit 引擎。
 
 **来源**:2026-12-02 真机反馈①惯性滚动批(`mobile-nav-bar.tsx` `MobileNavScrollArea` IS_WEBKIT 回退);与 §38 同族「glisse 基础设施改变环境」(§3 家族)。
+
+## 40. iOS 26 字阶 / 层次：HIG 固定行高 + tracking，桌面档必须显式双写（@theme inline 内联值）
+
+**现象**：段标题（页面二级）只有 13px 全大写，全站被 12–15px 主导；同一「段标题」在项目页 / 插件页 / 设置页三套实现三种视觉；标题到列表 14px、上一内容到标题 32px（头重脚轻）。用户判词：「token 化没有符合苹果设计规范」。
+
+**机制**：`tokens.typography` 缺 HIG 的 Title 1/2/3（28/22/20），档位间没有「页面二级」角色；所有档位行高统一 1.4 而非 HIG 固定 leading（41/34/28/25/22/22/21/20/18/16/13）；iOS 26 已把 list title 改为 **sentence case + 更大字号**。另：`@theme inline` 会把 token 值**内联**进 utility（编译产物 `font-size:1.0625rem` 而非 `var(--text-body)`），所以不能靠 `@media (min-width:1024px){:root{--text-body:13px}}` 全局切换桌面档。
+
+**标准做法**：① 字阶 11 档 + 每档 HIG 固定行高 + tracking（15px −0.016em / 17px −0.024em / 20px −0.023em / 22px −0.012em）；② 标题角色二分——**SectionTitle** 20/600 sentence case（页面级二级，共享组件单源）vs **GroupLabel** 13/400 ink-2（卡内小标题），都不用全大写；③ 段节奏 token：标题上 24 / 标题→首行 8 / 段间 24；④ **桌面紧凑档显式双写** `text-body sm:text-body-compact`（`sm`=1024px），桌面专属面直接 `text-*-compact`，禁止 media query 改 `--text-*`；⑤ 新字号 token 必须同步注册进 `utils.ts` 的 `extendTailwindMerge` font-size 组（§37）。
+
+**来源**：2026-12-02 真机反馈④；`docs/design/redesign-v2.md` §6.27；`docs/design/design_spec.md` §7.1；designfornative「iOS 26 list titles → sentence case + increased size」。
+
+## 41. 圆角：数字档重映射是最小风险的全站迁移（+ corner-shape 支持矩阵）
+
+**现象**：圆角被反复要求「更圆、符合苹果」，但每次只改了几个散点，用户感知「毫无变化」；实测 `v2-primitives.css` 109 处 `border-radius` 15 种值约 26% 离档，TSX ~379 处 raw `rounded-*`，同一语义跨档（卡片 16 vs 12、按钮 999 vs 13、菜单 14 vs 弹窗 16）。
+
+**机制**：圆角档在 `@theme inline` 里以 `--radius-*` 暴露，Tailwind 生成 `border-radius` 时取该变量值——**改 token 值 = 全站同档 utility 同时变化**，无需逐点改调用方；而逐点改写 265 处 TSX 才是回归风险最大、又最容易漏的路径。`corner-shape: superellipse()`（连续圆角 / squircle）目前仅 Chromium 139+，Safari / iOS 26 不支持。
+
+**标准做法**：① 先**重映射数字档**（sm/md/lg/xl/2xl → thumb/segmented/input/card/sheet 的新值，2026-12 起 = 10/12/14/20/28），全站立即生效；② 新代码按角色用语义类 `rounded-card/-input/-menu/-sheet/-segmented/-thumb/-pill`（twMerge rounded 组注册）；③ 同心规则：内层 = 外层 − 内边距（卡片 20 内输入 14、弹层 28 内卡片 20）；④ 连续圆角只做 `@supports (corner-shape: superellipse(2))` 渐进增强，Safari 靠更圆的值档承担观感，不引 JS squircle；⑤ glisse 浮层自带半径在 unlayered 区覆写其 `--lg-*-radius`（§38 层叠规则）。
+
+**来源**：2026-12-02 真机反馈④；`docs/design/tokens.json` radius；`docs/design/design_spec.md` §7.8；MDN / caniuse `corner-shape`（2026-12）。

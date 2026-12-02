@@ -8,9 +8,13 @@ import { extendTailwindMerge } from "tailwind-merge";
 const twMerge = extendTailwindMerge({
   extend: {
     classGroups: {
-      // @theme 自定义圆角档（--radius-menu = 14px）同样要注册，否则 cn() 里
-      // rounded-menu 与 base 的 rounded-* 不同组、不互相覆盖（frontend-notes §11 家族）。
-      rounded: [{ rounded: ["menu"] }],
+      // @theme 自定义圆角档同样要注册，否则 cn() 里 rounded-card/-menu/… 与 base 的
+      // rounded-* 不同组、不互相覆盖（frontend-notes §11 家族）。
+      rounded: [
+        {
+          rounded: ["card", "input", "menu", "sheet", "segmented", "thumb", "pill", "glyph"],
+        },
+      ],
       "font-size": [
         {
           text: [
@@ -22,7 +26,19 @@ const twMerge = extendTailwindMerge({
             "footnote",
             "caption",
             "micro",
-            "chip",
+            // iOS 26 字阶重建新增（Title 1/2/3）+ 桌面紧凑档（frontend-notes §40）
+            "title-1",
+            "title-2",
+            "title-3",
+            "large-title-compact",
+            "title-1-compact",
+            "title-2-compact",
+            "title-3-compact",
+            "title-compact",
+            "body-compact",
+            "callout-compact",
+            "subhead-compact",
+            "footnote-compact",
           ],
         },
       ],

@@ -447,29 +447,62 @@ body {
     "Microsoft YaHei", sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
 
-  /* v2 字号档（tokens.json typography）— 每档绑定 line-height 1.4（typography.line-height-ui，
-     UI 文本默认）。正文编辑区 2.0（line-height-body，16px/32px）由具体组件显式设，不进全局档。*/
-  /* v2-primitives 裸字号原语类统一引用（M10 第五轮用户拍板方案 A：对齐 tokens 档，
-     纠正 Tailwind preflight 的 1.5 继承——原型无行高设定，tokens 1.4 是唯一数值源）。 */
+  /* v2 字号档（tokens.json typography，2026-12-02 iOS 26 字阶重建）— 逐档绑定 HIG 固定
+     行高 + tracking（此前全站统一 1.4，层次被压平；HIG 是 41/34/28/25/22/22/21/20/18/
+     16/13 的固定值）。正文编辑区 2.0（line-height-body）由具体组件显式设，不进全局档。
+     compact 档 = 桌面密度面（macOS HIG）显式消费 text-*-compact；@theme inline 把值
+     内联进 utility，不能用 media query 全局切换（frontend-notes §40）。 */
   --line-height-ui: 1.4;
-  --text-large-title: 2.125rem; /* 34px/700 iOS Large Title（HIG 默认档） */
-  --text-large-title--line-height: 1.4;
-  --text-title: 1.0625rem; /* 17px/600 Headline */
-  --text-title--line-height: 1.4;
-  --text-body: 1.0625rem; /* 17px Body */
-  --text-body--line-height: 1.4;
-  --text-callout: 1rem; /* 16px Callout */
-  --text-callout--line-height: 1.4;
-  --text-subhead: 0.9375rem; /* 15px Subheadline */
-  --text-subhead--line-height: 1.4;
-  --text-footnote: 0.8125rem; /* 13px Footnote */
-  --text-footnote--line-height: 1.4;
-  --text-caption: 0.75rem; /* 12px Caption 1 */
-  --text-caption--line-height: 1.4;
-  --text-micro: 0.6875rem; /* 11px Caption 2（iOS 最小字号） */
-  --text-micro--line-height: 1.4;
-  --text-chip: 0.71875rem; /* 11.5px 05c chips/展开钮页私档 */
-  --text-chip--line-height: 1.4;
+  --text-large-title: 2.125rem; /* 34/41 Large Title */
+  --text-large-title--line-height: 2.5625rem;
+  --text-large-title--letter-spacing: -0.012em;
+  --text-title-1: 1.75rem; /* 28/34 Title 1 */
+  --text-title-1--line-height: 2.125rem;
+  --text-title-1--letter-spacing: -0.019em;
+  --text-title-2: 1.375rem; /* 22/28 Title 2 */
+  --text-title-2--line-height: 1.75rem;
+  --text-title-2--letter-spacing: -0.012em;
+  --text-title-3: 1.25rem; /* 20/25 Title 3 — 段标题 SectionTitle */
+  --text-title-3--line-height: 1.5625rem;
+  --text-title-3--letter-spacing: -0.023em;
+  --text-title: 1.0625rem; /* 17/22 Headline（600）— 行标题强调 / inline 导航 */
+  --text-title--line-height: 1.375rem;
+  --text-title--letter-spacing: -0.024em;
+  --text-body: 1.0625rem; /* 17/22 Body — 列表行主文本默认 */
+  --text-body--line-height: 1.375rem;
+  --text-body--letter-spacing: -0.024em;
+  --text-callout: 1rem; /* 16/21 Callout */
+  --text-callout--line-height: 1.3125rem;
+  --text-callout--letter-spacing: -0.02em;
+  --text-subhead: 0.9375rem; /* 15/20 Subhead — 副行 / 次要说明 */
+  --text-subhead--line-height: 1.25rem;
+  --text-subhead--letter-spacing: -0.016em;
+  --text-footnote: 0.8125rem; /* 13/18 Footnote — 元信息 / GroupLabel */
+  --text-footnote--line-height: 1.125rem;
+  --text-footnote--letter-spacing: -0.006em;
+  --text-caption: 0.75rem; /* 12/16 Caption 1 */
+  --text-caption--line-height: 1rem;
+  --text-micro: 0.6875rem; /* 11/13 Caption 2（iOS 最小字号） */
+  --text-micro--line-height: 0.8125rem;
+  /* 桌面紧凑档（macOS HIG：26/22/17/15/13/13/12/11/10） */
+  --text-large-title-compact: 1.625rem;
+  --text-large-title-compact--line-height: 2rem;
+  --text-title-1-compact: 1.375rem;
+  --text-title-1-compact--line-height: 1.625rem;
+  --text-title-2-compact: 1.0625rem;
+  --text-title-2-compact--line-height: 1.375rem;
+  --text-title-3-compact: 0.9375rem;
+  --text-title-3-compact--line-height: 1.25rem;
+  --text-title-compact: 0.8125rem; /* headline / body 同档 13/16 */
+  --text-title-compact--line-height: 1rem;
+  --text-body-compact: 0.8125rem;
+  --text-body-compact--line-height: 1rem;
+  --text-callout-compact: 0.75rem;
+  --text-callout-compact--line-height: 0.9375rem;
+  --text-subhead-compact: 0.6875rem;
+  --text-subhead-compact--line-height: 0.875rem;
+  --text-footnote-compact: 0.625rem;
+  --text-footnote-compact--line-height: 0.8125rem;
 
   /* shadcn theme color mappings — values driven by :root/[data-theme="light"] above. */
   --color-sidebar-ring: var(--sidebar-ring);
@@ -569,15 +602,49 @@ body {
   --color-permission: var(--permission);
   --color-permission-soft: var(--permission-soft);
 
-  /* Radius — v2 语义档（tokens.json radius；映射见 redesign-v2.md 附录）。
-     旧档值换新：sm=segmentedThumb 8 / md=segmented 10 / lg=input 12 / xl=card 16 / 2xl=sheet 20。*/
-  --radius-sm: 8px;
-  --radius-md: 10px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
-  --radius-2xl: 20px;
-  /* 菜单/popover 14px 无 Tailwind 默认档，单独暴露（tokens.json radius.menu）。 */
-  --radius-menu: 14px;
+  /* Radius — v2 语义档（tokens.json radius，2026-12-02 iOS 26 全站 +2~+8 更圆）。
+     数字档重映射（既有 ~380 处 raw rounded-* 自动获得新值，无需逐点改）：
+     sm=thumb 10 / md=segmented 12 / lg=input 14 / xl=card 20 / 2xl=sheet 28。
+     语义别名供新代码按角色选择（concentric：内层 = 外层 − 内边距）。*/
+  --radius-sm: 10px;
+  --radius-md: 12px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-2xl: 28px;
+  --radius-card: 20px;
+  --radius-input: 14px;
+  --radius-menu: 18px;
+  --radius-sheet: 28px;
+  --radius-segmented: 12px;
+  --radius-thumb: 10px;
+  --radius-pill: 999px;
+  /* 内嵌字形档（stop 方块 / 复选框 / kbd 键 / 指示条等 ≤20px 的非 surface 元素）——
+     不属于 surface 圆角阶梯，单列一档避免被机检误判为离档散值。 */
+  --radius-glyph: 4px;
+
+  /* 层次与间距语义档（tokens.json space）— 段节奏单源：sectionGap 24 / titleTop 24 /
+     titleBottom 8。消费点 = SectionTitle（shell-primitives）+ 各页段。 */
+  --spacing-section-gap: 1.5rem;
+  --spacing-section-title-top: 1.5rem;
+  --spacing-section-title-bottom: 0.5rem;
+  --spacing-card-gap: 0.75rem;
+  --spacing-card-pad: 1rem;
+  --spacing-row-pad-y: 0.6875rem;
+  --spacing-row-min: 2.75rem;
+}
+
+/* iOS 26 连续圆角（Apple concentric / squircle）：`corner-shape: superellipse(2)` 目前
+   仅 Chromium 139+ 支持，Safari / iOS 26 尚未实现（MDN / caniuse 2026-12）——只作渐进
+   增强：支持时卡片 / 弹层获得连续曲率，Safari 侧圆角值照常生效（更圆的值档承担观感）。
+   不用 JS squircle（性能 + 复杂度不值，见 redesign-v2 §6.27）。 */
+@supports (corner-shape: superellipse(2)) {
+  .rounded-card,
+  .rounded-menu,
+  .rounded-sheet,
+  .rounded-xl,
+  .rounded-2xl {
+    corner-shape: superellipse(2);
+  }
 }
 
 @layer base {

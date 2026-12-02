@@ -2284,3 +2284,21 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 **边距与光学对齐审查（同收尾批，`scripts/probe-optical-alignment.mjs` 13 断言）**：L1 四页（项目/文件/插件/设置）内容边距一致 16px（margin（mx-4）或 padding（scrollerContentClassName px-4）两种承担方式皆合规，tokens.screenEdge HTML 档 16-20px）、大标题文字与内容同边距、跨页搜索框统一（左 16 / 上距 10px）、段标题与折叠 chevron 铅垂居中、chevron 在命中圆内居中、项目行 30×30 徽标与行内容块（两行整体）居中、行尾 badge 贴卡内衬——**实测全合规，无需修正**。project-row 副行 `pl-[24px]` 注释「行首品牌件 16px+gap8」是活动行语境（品牌件 16px），项目行（30px 徽标 + gap 10）无此结构，不适用。
 
 **仍留债（待设计裁决）**：输入控件 5 档散写（触屏表单 ≥16 防 iOS 聚焦缩放、紧凑搜索 footnote 下限）；主操作按钮 4 档（主钮 subhead 起、紧凑态 footnote 下限）；text-sm 102 处（桌面密集区与移动共用，两端取舍需逐面裁决）；markdown h1 text-lg / h3 text-sm 同文件混档。
+
+### §6.27 字阶 / 间距 / 圆角 token 体系重建（iOS 26，2026-12-02，真机反馈④）
+
+**用户反馈**：「token 化没有符合苹果设计规范，例如项目页，两个列表的标题作为 2 级标题，不应该这么小的，再有就是间距，标题和列表之间的距离过大了……有非常多的这种细节问题。所以我们要重建字体以及组件的层次 token 化规范，然后应用到项目中」+「圆角矩形半径，我强调了这么多次，也是毫无变化」。
+
+**诊断（不是散值问题，是体系问题）**：①tokens.typography 缺 HIG 的 Title 1/2/3（28/22/20），全站被 12–15px 主导（caption 175 处 / footnote 95 / micro 80 vs title 22）；②所有档位行高统一 1.4，与 HIG 的固定 leading（41/34/28/25/22/22/21/20/18/16/13）不符；③段标题三套并行实现（项目页 13/400、插件 `.psect` 13/400、设置 `.sect` 12/600），iOS 26 已把 list title 改为 **sentence case + 加大字号**；④圆角：TSX ~379 处 raw `rounded-*`、`v2-primitives.css` 109 处 `border-radius` 15 种值约 26% 离档，同一语义跨档（卡片 16 vs 12、按钮 999 vs 13、菜单 14 vs 弹窗 16）。
+
+**决策**：
+1. **字阶 11 档 + 桌面紧凑档**：large-title 34/41、title-1 28/34、title-2 22/28、title-3 20/25（段标题）、headline 17/22、body 17/22、callout 16/21、subhead 15/20、footnote 13/18、caption-1 12/16、caption-2 11/13；每档绑定 HIG 固定行高 + tracking。删除非 HIG 的 `chip 11.5`（并入 caption-2）。
+2. **两个标题角色分离**：SectionTitle（页面级二级 20/600 sentence case，共享单源组件）vs GroupLabel（卡内小标题 13/400 ink-2）；不再全大写。
+3. **桌面紧凑档**（macOS HIG）：`*-compact` 一套，共享原语 `text-body sm:text-body-compact`。**不能用 media query 覆盖 `--text-*`**——`@theme inline` 把值内联进 utility（产物是 `font-size:1.0625rem` 不是 var），见 frontend-notes §40。
+4. **间距语义档**：sectionGap 24 / sectionTitleTop 24 / sectionTitleBottom 8 / rowPaddingY 11 / cardPadding 16 / cardGap 12。段标题「上 24 / 下 8」取代此前 `mt-[18px] mb-1.5 py-2` 的头重脚轻。
+5. **圆角全站 +2~+8**：thumb 10 / segmented 12 / input 14 / menu 18 / card 20 / sheet 28 / pill 999。**数字档直接重映射**（`rounded-sm/md/lg/xl/2xl` → 10/12/14/20/28），既有 ~380 处调用点自动生效，避免 265 处 TSX 机械改写的高风险；新代码按角色用语义类（`rounded-card/-input/-menu/-sheet/-segmented/-thumb/-pill`，twMerge 已注册）。同心规则：内层 = 外层 − 内边距。
+6. **连续圆角**：`corner-shape: superellipse(2)` 仅 Chromium 139+，Safari / iOS 26 未实现（MDN / caniuse 2026-12）→ `@supports` 渐进增强（卡片/弹层），不引 JS squircle。
+
+**已完成的滚动修复**（同批反馈「/files 滚动问题还在」）：`FilesPanel` 无条件用 glisse `ScrollArea` → WebKit `ScrollEdges` filter-祖先吞惯性；新增 `FilesScrollArea` 按 `IS_WEBKIT` 回退原生滚动（`probe-files-scroll-webkit.mjs` 6/6，commit `a14fd38e`）。
+
+**证据**：`probe-files-scroll-webkit.mjs`；`probe-type-hierarchy.mjs`（段标题 20/600 + sentence case + 8/24 间距）；`probe-radius-scale.mjs`（卡片 20 / 菜单 18 / 输入 14 / 按钮 pill）。

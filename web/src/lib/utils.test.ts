@@ -12,13 +12,24 @@ test("cn keeps custom @theme font sizes alongside text colors", () => {
   expect(cn("text-subhead font-semibold text-primary")).toBe(
     "text-subhead font-semibold text-primary",
   );
+  // iOS 26 字阶重建：Title 1/2/3 与桌面紧凑档同样不得被 text-color 组吃掉。
+  expect(cn("text-title-1 text-ink-title")).toBe("text-title-1 text-ink-title");
+  expect(cn("text-title-2", "text-ink-2")).toBe("text-title-2 text-ink-2");
+  expect(cn("text-title-3 font-semibold text-ink-1")).toBe("text-title-3 font-semibold text-ink-1");
+  expect(cn("text-body sm:text-body-compact")).toBe("text-body sm:text-body-compact");
+  expect(cn("text-title-3 sm:text-title-3-compact", "text-ink-2")).toBe(
+    "text-title-3 sm:text-title-3-compact text-ink-2",
+  );
 });
 
-// 自定义圆角档（--radius-menu = 14px）同一回归面：rounded-menu 必须与 base 的
-// rounded-* 同组互覆盖，否则弹出层圆角会按 CSS 源序随机胜出。
+// 自定义圆角档同一回归面：rounded-card/-menu/… 必须与 base 的 rounded-* 同组互覆盖，
+// 否则弹出层圆角会按 CSS 源序随机胜出。
 test("cn merges custom @theme radius with base radius utilities", () => {
   expect(cn("rounded-xl rounded-menu")).toBe("rounded-menu");
   expect(cn("rounded-menu", "rounded-2xl")).toBe("rounded-2xl");
+  expect(cn("rounded-xl", "rounded-card")).toBe("rounded-card");
+  expect(cn("rounded-card", "rounded-sheet")).toBe("rounded-sheet");
+  expect(cn("rounded-input", "rounded-pill")).toBe("rounded-pill");
 });
 
 test("cn still merges same-group utilities (surgical override)", () => {

@@ -5,9 +5,14 @@
 // （bg-cyan-300、text-slate-400）= 未被设计系统管理的色相，会绕过双主题换底——v1 时代
 // 累计 ~250 处的教训（frontend-notes §2）。
 //
-// 检查两 类违例：
+// 检查四类违例：
 //   1. 散落 HEX：源码里的 #RGB/#RRGGBB(AA)（组件类名、样式字符串、svg fill 等）；
-//   2. 裸 Tailwind 色阶：{bg,text,border,...}-{色名}-{档位}（含 /透明度 后缀）。
+//   2. 裸 Tailwind 色阶：{bg,text,border,...}-{色名}-{档位}（含 /透明度 后缀）；
+//   3. 字阶/圆角散值（2026-12-02 iOS 26 字阶与圆角重建）：
+//      - v2-primitives.css 的 font-size 必须 ∈ 11/12/13/15/16/17/20/22/28/34 档；
+//      - border-radius 必须 ∈ {0, 10, 12, 14, 18, 20, 28, 999, 50%, inherit, var(--radius-*)}
+//        （--radius-glyph 专供 ≤20px 内嵌字形，不属 surface 阶梯）；
+//      - TSX 禁止 text-[NNpx] / rounded-[NNpx] 任意值（走 text-title-3 / rounded-card 语义档）。
 //
 // 白名单：web/src/styles/（token 物化层，HEX 的唯一合法驻地）、*.test.*（测试断言
 // getComputedStyle 对比 token HEX 是合法用途）、brand-icons.ts（生成物：品牌件原色是品牌
@@ -40,6 +45,38 @@ const HEX_RE = /#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{8}\b|#[0-9a-fA-F]{3,4}\b/g;
 const SCALE_RE =
   /\b(?:bg|text|fill|stroke|from|to|via|shadow|decoration|accent|caret|placeholder|border(?:-[trblxyse])?|divide(?:-[xy])?|ring(?:-offset)?|outline)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)(?:-\d{2,3})?(?:\/\d{1,3})?(?![\w-])/g;
 
+// 2026-12-02 iOS 26 字阶 / 圆角档（tokens.json typography / radius）。
+const FONT_SIZE_SCALE = new Set([
+  "11px",
+  "12px",
+  "13px",
+  "15px",
+  "16px",
+  "17px",
+  "20px",
+  "22px",
+  "28px",
+  "34px",
+]);
+const RADIUS_SCALE = new Set([
+  "0",
+  "10px",
+  "12px",
+  "14px",
+  "18px",
+  "20px",
+  "28px",
+  "999px",
+  "50%",
+  "inherit",
+]);
+const FONT_SIZE_RE = /font-size:\s*([^;]+);/g;
+const RADIUS_RE = /border-radius:\s*([^;]+);/g;
+// TSX 任意值（px）绕过语义档：text-[13px] / rounded-[18px] 一律报。
+const TSX_FONT_ARBITRARY_RE = /\btext-\[\d+(?:\.\d+)?px\]/g;
+const TSX_RADIUS_ARBITRARY_RE = /\brounded-\[\d+(?:\.\d+)?(?:px|rem)\]/g;
+const V2_PRIMITIVES = join(WEB_SRC, "styles", "v2-primitives.css");
+
 function* walkFiles(dir) {
   let entries;
   try {
@@ -58,6 +95,38 @@ function* walkFiles(dir) {
 function isWhitelisted(file) {
   if (WHITELIST_FILES.includes(file)) return true; // 生成物品牌原色豁免（文件级）。
   return WHITELIST_DIRS.some((d) => file.startsWith(d + sep)); // sep 防前缀误伤（styles2 ≠ styles）。
+}
+
+/** v2-primitives.css 的字阶 / 圆角散值检查（该文件因色值白名单被主循环跳过，单列一遍）。 */
+function scanScaleValues(rel, violations) {
+  const lines = readFileSync(V2_PRIMITIVES, "utf8").split("\n");
+  lines.forEach((line, i) => {
+    const t = line.trim();
+    if (t.startsWith("/*") || t.startsWith("*")) return; // 块注释续行不查
+    for (const m of line.matchAll(FONT_SIZE_RE)) {
+      const v = m[1].trim();
+      if (v.startsWith("var(--text-") || v === "inherit") continue;
+      if (!FONT_SIZE_SCALE.has(v))
+        violations.push({
+          file: rel,
+          line: i + 1,
+          kind: "字号散值",
+          text: `font-size: ${v}`,
+          snippet: t.slice(0, 100),
+        });
+    }
+    for (const m of line.matchAll(RADIUS_RE)) {
+      const v = m[1].trim();
+      if (v.startsWith("var(--radius-") || RADIUS_SCALE.has(v)) continue;
+      violations.push({
+        file: rel,
+        line: i + 1,
+        kind: "圆角散值",
+        text: `border-radius: ${v}`,
+        snippet: t.slice(0, 100),
+      });
+    }
+  });
 }
 
 function scan() {
@@ -92,8 +161,26 @@ function scan() {
           text: m[0],
           snippet: line.trim().slice(0, 100),
         });
+      // TSX/TS 任意像素值绕过语义档（CSS 文件走 scanScaleValues 的档位集合）。
+      for (const m of line.matchAll(TSX_FONT_ARBITRARY_RE))
+        violations.push({
+          file: rel,
+          line: i + 1,
+          kind: "字号散值",
+          text: m[0],
+          snippet: line.trim().slice(0, 100),
+        });
+      for (const m of line.matchAll(TSX_RADIUS_ARBITRARY_RE))
+        violations.push({
+          file: rel,
+          line: i + 1,
+          kind: "圆角散值",
+          text: m[0],
+          snippet: line.trim().slice(0, 100),
+        });
     });
   }
+  scanScaleValues(relative(process.cwd(), V2_PRIMITIVES), violations);
   return { scanned, violations };
 }
 
@@ -104,13 +191,17 @@ if (!existsSync(WEB_SRC)) {
 }
 const { scanned, violations } = scan();
 const hexCount = violations.filter((v) => v.kind === "HEX").length;
-const scaleCount = violations.length - hexCount;
+const scaleCount = violations.filter((v) => v.kind === "色阶").length;
+const sizeCount = violations.filter((v) => v.kind === "字号散值").length;
+const radiusCount = violations.filter((v) => v.kind === "圆角散值").length;
 
 console.log(
   `${strict && violations.length ? "✗" : "✓"} 散落 token 机检（mode: ${strict ? "strict" : "report"}）`,
 );
 console.log(`  扫描: web/src ${scanned} 文件（白名单: web/src/styles/、*.test.*、brand-icons.ts）`);
-console.log(`  违例: HEX ${hexCount} 处 / 裸色阶 ${scaleCount} 处`);
+console.log(
+  `  违例: HEX ${hexCount} 处 / 裸色阶 ${scaleCount} 处 / 字号散值 ${sizeCount} 处 / 圆角散值 ${radiusCount} 处`,
+);
 const byFile = new Map();
 for (const v of violations) {
   if (!byFile.has(v.file)) byFile.set(v.file, []);
