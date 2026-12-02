@@ -287,20 +287,30 @@ export function InstanceRowTrail({
 }
 
 /**
- * iOS toggle 开关形态（v1.6 components.css `.toggle` 单源，:27-30）：on = `--c-success` 绿轨、
- * off = `--bg-elevated3` 灰轨、knob 恒白（`--on-accent`）。三处消费：settings 1M 开关 /
- * 实例信息自动重试行 / retry 编辑器——同一 helper 收口防「双标」漂移（v1.6 design review）。
- * 轨 44×26 r13、knob 20px；调用方 button（role="switch"）包 track，knob 位移由 on/off
- * utility（`translate-x-[1.375rem]` / `translate-x-0.5`）表达。
+ * iOS toggle 开关形态（apple-design 控件度量批，2026-12-02）：按 UISwitch 实测档校准——
+ * 轨 51×31 r15.5、knob 27、内缩 2（p-0.5）、行程 20（51 − 27 − 2×2）。on = `--c-success` 绿轨
+ * （tone="primary" 时 `--c-primary`，MCP 停用开关）、off = `--bg-elevated3` 灰轨、knob 恒白
+ * （`--on-accent`）。glisse `Switch` 是 62×26 扁轨（可见轨 53×21，长宽比 2.52 vs Apple 1.65，
+ * 行程是源码常量），CSS 主题化到不了 51×31——刻意保留自绘（redesign-v2 §6.24）。
+ * 同一 helper 收口防「双标」漂移（v1.6 design review）；调用方 button（role="switch"）包 track，
+ * knob 位移已并入 knob helper（translate 20 / 0），调用方不再手写位移串。
  */
-export function toggleSwitchTrackClasses(on: boolean): string {
-  return `relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition ${
-    on ? "bg-success" : "bg-elevated3"
+export function toggleSwitchTrackClasses(
+  on: boolean,
+  tone: "success" | "primary" = "success",
+): string {
+  // pill = rounded-full(9999px 渲染 clamp 到 15.5 = h/2,视觉等价;半径档收敛后不走
+  // rounded-[15.5px] 散写)。行程 = 51 − knob27 − 2×inset2 = 20。
+  return `relative inline-flex h-[31px] w-[51px] shrink-0 items-center rounded-full p-0.5 transition ${
+    on ? (tone === "primary" ? "bg-primary" : "bg-success") : "bg-elevated3"
   }`;
 }
 
-export const toggleSwitchKnobClasses =
-  "inline-block size-5 transform rounded-full bg-on-accent shadow transition";
+export function toggleSwitchKnobClasses(on: boolean): string {
+  return `inline-block size-[27px] transform rounded-full bg-on-accent shadow transition ${
+    on ? "translate-x-[20px]" : "translate-x-0"
+  }`;
+}
 
 type ActionButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   tone?: ShellTone;

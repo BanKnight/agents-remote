@@ -302,9 +302,7 @@ function DiagPanel({ lines }: { lines: string[] }) {
       >
         <span className="text-caption text-on-surface-muted">Diagnostic log</span>
         <span aria-hidden="true" className={`shrink-0 ${toggleSwitchTrackClasses(diagOn)}`}>
-          <span
-            className={`${toggleSwitchKnobClasses} ${diagOn ? "translate-x-[1.375rem]" : "translate-x-0.5"}`}
-          />
+          <span className={toggleSwitchKnobClasses(diagOn)} />
         </span>
       </button>
       <pre className="max-h-[50vh] overflow-y-auto whitespace-pre-wrap break-all rounded-lg bg-surface-inset p-2.5 text-caption text-on-surface-muted">

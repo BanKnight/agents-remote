@@ -188,6 +188,7 @@ export const en = {
   "files.backToFiles": "Back to files",
   "files.sourceMode": "Source",
   "files.renderMode": "Render",
+  "files.renderModeAria": "Rendered or source",
   "files.upload": "Upload",
   "files.uploadTooltip": "Upload file to current directory",
   "files.add": "Add",

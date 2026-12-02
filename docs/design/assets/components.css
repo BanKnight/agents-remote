@@ -23,11 +23,13 @@ body{background:var(--backdrop);color:var(--ink-1);padding:24px;
 .nav{display:flex;align-items:center;justify-content:space-between;padding:6px 16px}
 .nav h1,.nv-t{font-size:17px;font-weight:600}
 .tticn{width:15px;height:15px;flex:none;display:inline-block;vertical-align:-2px;margin-right:1px;color:var(--ink-2);fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}  /* 行1 标题类型图标：Agent=sparkles · 终端=terminal · Chat=message · 空态项目=folder（对齐 iPad 页头/侧栏/tabstrip 行首先例——区分标题对象类型，零额外空间） */
-/* ---- 开关（iOS toggle，浮层表单行内用：实例信息自动重试 / 编辑 sheet / MCP 开关） ---- */
-.toggle{display:inline-block;width:44px;height:26px;border-radius:13px;background:var(--c-success);position:relative;flex:none}
-.toggle::after{content:'';position:absolute;top:3px;right:3px;width:20px;height:20px;border-radius:50%;background:#fff}
+/* ---- 开关（iOS toggle，浮层表单行内用：实例信息自动重试 / 编辑 sheet / MCP 开关） ----
+   2026-12-02 控件度量批：按 UISwitch 实测档 51×31 重定（旧 44×26 退役；thumb 27、内缩 2、
+   行程 20；依据 = UIKit 常量 + Flutter CupertinoSwitch 51/31/14 交叉验证，redesign-v2 §6.24）。 */
+.toggle{display:inline-block;width:51px;height:31px;border-radius:15.5px;background:var(--c-success);position:relative;flex:none}
+.toggle::after{content:'';position:absolute;top:2px;right:2px;width:27px;height:27px;border-radius:50%;background:#fff}
 .toggle.off{background:var(--bg-elevated3)}
-.toggle.off::after{right:auto;left:3px}
+.toggle.off::after{right:auto;left:2px}
 .ebtn{font-size:11px;font-weight:700;color:var(--c-primary);border:1px solid color-mix(in srgb,var(--c-primary) 55%,transparent);border-radius:7px;padding:3px 9px;margin-left:8px;cursor:pointer}  /* 行内「编辑」小钮（描边式，截图产品同款） */
 /* ---- 置顶会话条（工作台行1 之下，24px 常驻占位；置顶数 0 时整行不出现） ---- */
 .pinned{display:flex;align-items:center;gap:14px;height:24px;padding:0 16px}

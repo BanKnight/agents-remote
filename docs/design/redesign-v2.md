@@ -1997,6 +1997,24 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 
 **方案终态与二轮 review 消化（2026-10-17，`c2a1cb3` + `2195d29` + `672e970`）**：换域名修复被用户否决（「任何硬编码域名都无法代表任意部署者的地址」）→ 终态 = **sub 完全不声明**（RFC 8292 可选声明，无 sub 实测 201；web-push 库 subject 强制非空，vapidDetails 传占位值仅为过校验，Authorization 由自实现 ES256 JWT 覆盖）+ **PUSH_TTL 顶格 24h**（APNs 上限；用户拍板「错过代价 > 过时提醒代价」）。二轮 review（TUI 链落库后）P1×1 + P2×2 + P3×3 全修：GUI blocked 双通知（status 出口仅 done/error，gate 放行 blocked 是 terminal 采集源所需）；resolveTuiSpawn 进 try 防切换半态；hydrate per-session 容错防 watch() 同步抛 ENOENT 连坐；runDir 单引号构造期 fail-fast；JWK 导入按 VapidKeys 对象身份 WeakMap 缓存；DER readInt 边界断言（防御性，sign() 产物恒合法）。
 
+### §6.24 控件 Apple 度量校正 + glisse 原生控件替换(2026-12-02)
+
+**背景**:§6.23 曾判「自绘开关 / RenderModeToggle / 搜索框不换玻璃」——那是按 glisse **实现几何**得出的结论;用户纠正:目标是 **Apple 的真实控件度量**,先定 Apple 档再决定谁交给 glisse。HIG 只公开 44×44 命中区,控件尺寸取 **UIKit / Flutter 交叉实测档**(tokens.json `component` 组新增 switch/segmented/searchField 五个度量,`$description` 注明非 HIG 原文)。
+
+**Apple 实测档**:Switch 轨 **51×31**(UISwitch 常量 51/31;Flutter `CupertinoSwitch` 同值)、thumb 27、内缩 2、行程 20;Segmented 标准 **32** 高 / 标签 13(UISegmentedControl 默认)、紧凑 **28**(HIG 控件最小 28×28,iOS 无 mini 档);Search 移动 **36** 高 / r10 / 正文 17(UISearchTextField;Flutter search_field 交叉)、桌面 ≥1024 **32** 高 / 13。
+
+**glisse 可替换性判定(读 `web/node_modules/glisse/dist` 源码)**:
+
+- **Switch 不可换**:`.lg-switch` 固有长宽比 2.52(Apple 1.65)、thumb 行程是 JS/CSS 常量——任何 `--lg-*` 主题化都到不了 51×31。→ **保留自绘**,按实测档重做(`shell-primitives.tsx` 新 helper `toggleSwitchTrackClasses/KnobClasses` 单源,9 个调用点 + mobile-plugins-detail 两处手写开关收编;`.toggle` 原型 CSS 同步)。
+- **Segmented 可换(仅固定段宽场景)**:`.lg-segmented` 高走 `--lg-control-size`、每段宽 `--lg-tab-width` 固定、thumb 位移 = 宽×index、语义 `role=radiogroup`——**不支持满宽等分、不支持段内子按钮(▾)**。→ RenderModeToggle(渲染/源码两段)换 glisse(标准档 md=32、`.fmeta` 紧凑档 sm=28,段宽 `--lg-tab-width` 56/52px 收到标签宽);满宽等分(设置详情 / quick-keys / project-setup / new-item-sheet)与插件域 ▾ 分段**保留自绘**,作为明示例外。旧 `.segc.mini`(26/12px,唯一消费点即本组件)退役;`.seg4.mini` 26→**28**、`.seg4` 标签 12.5→**13**、`.seg4.mini` 12→**13**、`.seg4 em.n` 10→**11**(全仓 CSS 字号 <11px 清零)。
+- **SearchField 可换**:`.lg-input` 高/圆角/字号全由 `--lg-control-size/pad/font` 派生,className 落 root、ref 落 input、自带放大镜与清空钮。→ 全部页面级搜索壳(8 处)换 `AppSearchField`(glisse `SearchField` 包装单源),用 **unlayered CSS**(index.css `.lg-input.app-search`)校到 36/r10/17 + 桌面 32/13 + 紧凑 `data-size=sm` 28/13。旧 `.psearch`/`.msearch`(38/12/14)CSS 退役;实现档 36/32 覆盖原型 38(spec 记档)。
+
+**关键机制(frontend-notes §38)**:glisse 样式表**无 layer** 注入,本仓 `v2-primitives.css` 主体在 `@layer components`——`@layer` 内规则永远输给 unlayered,覆盖 glisse 几何的 `.app-search` 规则必须 unlayered,且只声明与 glisse 冲突的属性(尺寸变量/圆角/max-width),不声明 width/flex/margin(否则吞掉调用方 utilities)。
+
+**修正 §6.23 的「不换玻璃」结论**:该结论在「Apple 度量优先」语境下部分撤回——glisse 的 glass 材质在本仓搜索框上呈磨砂轮廓(实底页面无 backdrop 屈折),是原生优先的接受取舍;给列表挂 `data-glisse-backdrop` 不可取(那是浮动层用法)。
+
+**验证**:新增 `scripts/probe-control-metrics.mjs`(开关 51×31/27、搜索 36/10/17 + clear 钮、桌面 32/13、RenderModeToggle 32/28 + radiogroup、例外守卫);`probe-optical-alignment`/`probe-v2-m8-gaps`/`probe-v2-m9-d`/`probe-v15-batch13` 的 `.psearch` → `.app-search` 机械迁移(38/12 断言 → 36/10);`probe-v15-batch3-preview`/`probe-v2-m4-tools-l3` 的 `.segc.mini`/`button.on` → `.lg-segmented[role=radiogroup]`/`[aria-checked]`(glisse lens 副本同类名,选真实分段须带 `[role=radiogroup]`)。
+
 ## 附录：v1→v2 token 映射表（M0 交付，M1 施工图）
 
 > v2 CSS 变量命名以设计包 `assets/tokens.css` 为准（kebab-case 直译 tokens.json）。

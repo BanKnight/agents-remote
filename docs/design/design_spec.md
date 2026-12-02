@@ -295,6 +295,22 @@ tokens.json：`light.$value` + `$extensions["mode.dark"]`；语义名两态同�
 - **双主题**：导航行材质底色 = glisse `--lg-glass` 两态一致（浅 `rgb(255 255 255 / 0.6)` / 深 `rgb(40 40 40 / 0.62)`），两态必须成立；玻璃胶囊的 frost / rim / 按压物理全引擎可用，背景折射仅 Chromium（WebKit 已知折扣，见 §6.21）。
 - **滚动容器贴缘**（2026-12-02 真机反馈「文件列表滚动条偏内侧」）：overlay 滚动条画在滚动盒 border-box 右缘，容器自身 padding 不内缩它、**外层容器 padding 才会**——滚动容器应通铺到屏幕 / 面板缘，内容边距移到滚动内容侧。消费点：移动 /files（`GlobalFilesOverview` 移动档无横向 padding，16px 内距由 `FilesPanel scrollerClassName="px-4"` **单点**承担——大标题传 `px-0`、地址栏行无 px，随滚动内容吃同一内距；勿再给标题/地址栏补 px-4，会叠成 32px）；桌面工作台侧栏 `.side`（横向 padding 提为 `--side-pad-x` 单源，栏内 4 个滚动容器——项目列表 / `#side-instance-panel` / `HistoryList` / `ChatOverview`——`mx-[calc(var(--side-pad-x,0px)*-1)]` 出血贴栏缘 + `px-[var(--side-pad-x,0px)]` 补偿，内容缩进逐像素不变；嵌套自滚层各自出血互恰。**特例**：`ChatOverview` 原 `p-3` 横向 12px 并入补偿列 = `px-[calc(var(--side-pad-x,0px)+12px)]`；它同时在移动 `/projects?mode=chat`（`MobileChatOverview`）复用，无 `.side` 语境时 fallback 0px → margin 0 / padding 12 = 原形，带 fallback 是硬契约）。
 
+### 7.7 控件度量(Apple 实测档,2026-12-02)
+
+HIG 只公开 44×44 命中区,不公开控件几何——本节取 **UIKit / Flutter 常量交叉实测档**(tokens.json `component` 组 switch/segmented/searchField;非 HIG 原文)。决策与 glisse 可替换性判定见 `redesign-v2.md` §6.24。
+
+| 控件 | 数值 | 依据 |
+| --- | --- | --- |
+| Switch | 轨 51×31、r15.5、thumb 27、内缩 2、行程 20 | UISwitch 常量 51/31;Flutter `CupertinoSwitch` `_kTrackWidth/Height` 同值 |
+| Segmented(标准) | 高 32、标签 13、thumb 内缩 2、等宽段 | UISegmentedControl 默认高 ≈32、标签 13;iOS 26 选中形更圆 |
+| Segmented(紧凑) | 高 28、标签 13 | HIG 控件最小 28×28;iOS 无 mini 档,28 是下限档 |
+| Search(移动) | 高 36、r10、文本 17 | UISearchTextField 36;Flutter `search_field.dart` 8+20+8 交叉 |
+| Search(桌面 ≥1024) | 高 32、r10、文本 13 | macOS 控件常规档 28–32、正文 13 |
+
+**实现单源**:Switch = `shell-primitives.tsx` `toggleSwitchTrackClasses/KnobClasses`(自绘,glisse Switch 长宽比 2.52 不可主题化);RenderModeToggle = glisse `SegmentedControl`(容器类 `.lg-segmented`,`role=radiogroup`);搜索 = `shell/app-search-field.tsx` `AppSearchField`(glisse `SearchField`,容器类 `.lg-input.app-search`,几何覆写在 index.css **unlayered** 区——glisse 无 layer,@layer 内声明永远输,frontend-notes §38)。
+
+**例外清单(明示保留自绘)**:满宽等分分段(设置详情 / quick-keys / project-setup / new-item-sheet `.segc`)与插件域段内 ▾——glisse 分段只有固定段宽(`--lg-tab-width`)且不支持段内子按钮;原型 `.toggle` 44×26 旧档、`.psearch`/`.msearch` 38/12/14 已按实测档退役(实现档 36/32 覆盖原型 38)。
+
 ## 8. 数据模型与实现要点
 
 ```

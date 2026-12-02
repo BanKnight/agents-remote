@@ -1047,7 +1047,7 @@ export function usePanelToolChip({
       filesSearchOpen ? (
         // 03x ①「行2 内容头变搜索框」：v1.6 真机反馈同构收敛——原 .wsearch chip 内嵌形态
         // 与全局文件/插件页展开态宽度样式不同，统一 CollapsibleSearchRow 单源
-        //（.psearch + .obtn.srch ✕）。
+        //（AppSearchField + .obtn.srch ✕）。
         <CollapsibleSearchRow
           onChange={setFilesSearchQuery}
           onClose={() => {

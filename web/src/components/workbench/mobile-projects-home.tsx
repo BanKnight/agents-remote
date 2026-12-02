@@ -12,6 +12,7 @@ import {
   PROJECT_ROW_TRIGGER_RING,
   useProjectRowFlow,
 } from "../shell/project-row-actions";
+import { AppSearchField } from "../shell/app-search-field";
 import { ShellIcon } from "../shell/icons";
 import {
   InstanceRowTrail,
@@ -404,21 +405,17 @@ export function MobileProjectsHome() {
         <div className="pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]">
           <LargeTitleHeading>{t("nav.projects")}</LargeTitleHeading>
 
-          {/* 搜索框（原型 .search）：.psearch 单源（与插件/全局文件页同一搜索框，第十一轮复验
+          {/* 搜索框（原型 .search）：AppSearchField 单源（与插件/全局文件页同一搜索框，第十一轮复验
            跨页统一）。margin-top 统一 10px（2026-09-29 真机反馈：三页原型页私值 8/12/10 各异，
            切换底部导航时搜索框跳动——跨页一致优先，三页统一 mt-2.5，文件页同为 10px）。
            搜索随大标题一起滚出（iOS 大标题页 hidesSearchBarWhenScrolling 默认行为）。 */}
-          <div className="psearch mx-4 mt-2.5">
-            <ShellIcon className="size-4 flex-none text-ink-2" name="magnifyingglass" />
-            <input
-              aria-label={t("home.searchPlaceholder")}
-              className="w-full bg-transparent text-callout text-ink-1 outline-none placeholder:text-ink-2"
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={t("home.searchPlaceholder")}
-              type="search"
-              value={query}
-            />
-          </div>
+          <AppSearchField
+            ariaLabel={t("home.searchPlaceholder")}
+            className="mx-4 mt-2.5"
+            onValueChange={setQuery}
+            placeholder={t("home.searchPlaceholder")}
+            value={query}
+          />
           {!isLoaded && isError ? (
             // 错误态（批 2 收敛）：overview 失败原永驻骨架（isLoaded success-only 语义）——
             // 用户只看到无限加载。轮询 refetchInterval 在场，错误自愈后自动回内容，不加重试钮。

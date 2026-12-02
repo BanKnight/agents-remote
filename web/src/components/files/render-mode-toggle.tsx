@@ -1,13 +1,17 @@
+import type { CSSProperties } from "react";
+
+import { SegmentedControl, type SegmentedControlItem } from "glisse";
+
 import { useT } from "../../i18n";
 
 /**
- * md/html 预览「渲染/源码」分段 toggle（03q3:13-15,51 `.mseg` 原型单源；2026-10-01
- * reviewer 补审抽取——此前桌面 FilePreviewPanel / 移动 MobileL3FilePreview 两处逐字
- * 复制非单源，on 态 bg-primary/10 还绕开了 segmented-thumb 语义 token）。容器 24px 高
- * bg-elevated3 无描边轨、段 13px（= .segc 原语同档；spec §7.1 可交互文本禁 chip 档）、
- * on 态 bg-segmented-thumb + text-on-surface 600；
- * 渲染段在前（原型 :51）。位置（桌面 grid 居中 / 移动 meta 行靠右）由调用方 className
- * 注入。触屏默认扩热区（touch:after 伪元素，frontend-notes §7 点击区口径）。
+ * md/html 预览「渲染/源码」分段 toggle(03q3:13-15,51 `.mseg` 原型单源;2026-10-01
+ * reviewer 补审抽取)。2026-12-02 控件度量批换 glisse `SegmentedControl`(iOS 26 分段:
+ * 胶囊轨 + 内缩 2 thumb + lens 动效):标准档 `size="md"`(32,Apple 分段默认高)、
+ * `.fmeta` 紧凑档 `size="sm"`(28,HIG 控件最小档)——旧自绘 24 / `.segc.mini` 26 均低于
+ * 28×28 最小命中,退役。段宽按标签收窄(`--lg-tab-width`,glisse 默认 84 太宽),渲染段
+ * 在前(原型 :51)。glisse 语义 = role=radiogroup(段 radio),受控 `value`/`onValueChange`。
+ * 满宽等分分段与段内子按钮(▾)glisse 不支持,仍走 `.segc` 自绘(spec §7.7 例外清单)。
  */
 export function RenderModeToggle({
   mode,
@@ -17,47 +21,28 @@ export function RenderModeToggle({
 }: {
   mode: "source" | "render";
   onChange: (mode: "source" | "render") => void;
-  /** 调用方语境定位（桌面 justify-self-center / 移动 ml-auto）。 */
+  /** 调用方语境定位(桌面 grid 居中 / 移动 ml-auto)。 */
   className?: string;
-  /** v1.5 批3：.fmeta 右端内嵌变体（.segc.mini CSS 原语单源，h26 轨 + 12px 段）。 */
+  /** `.fmeta` 右端内嵌变体(紧凑 28 档;桌面独立形态 32 档)。 */
   mini?: boolean;
 }) {
   const { t } = useT();
-  if (mini) {
-    return (
-      <div className={`segc mini ${className ?? ""}`} role="group">
-        {(["render", "source"] as const).map((m) => (
-          <button
-            className={mode === m ? "on" : ""}
-            key={m}
-            type="button"
-            onClick={() => onChange(m)}
-          >
-            {m === "source" ? t("files.sourceMode") : t("files.renderMode")}
-          </button>
-        ))}
-      </div>
-    );
-  }
+  const items: SegmentedControlItem[] = [
+    { label: t("files.renderMode"), value: "render" },
+    { label: t("files.sourceMode"), value: "source" },
+  ];
+  // 段宽按 13px 两字标签收窄(渲染|源码 ≈ 26px 文本 + 内距)。命中区:段宽 52/56 ≥ 44;
+  // 高 28/32 < 44,触屏下由 index.css unlayered 的伪元素 ±6px 纵向扩热补足(§7 点击区口径)。
+  const tabWidth = mini ? "52px" : "56px";
   return (
-    <div
-      className={`inline-flex h-6 shrink-0 items-center rounded-lg bg-elevated3 p-0.5 ${className ?? ""}`}
-      role="group"
-    >
-      {(["render", "source"] as const).map((m) => (
-        <button
-          key={m}
-          className={`relative flex h-full cursor-pointer items-center rounded-md px-2.5 text-footnote leading-none transition ${
-            mode === m
-              ? "bg-segmented-thumb font-semibold text-on-surface"
-              : "text-on-surface-muted hover:text-on-surface"
-          } touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-1.5 touch:after:content-['']`}
-          type="button"
-          onClick={() => onChange(m)}
-        >
-          {m === "source" ? t("files.sourceMode") : t("files.renderMode")}
-        </button>
-      ))}
-    </div>
+    <SegmentedControl
+      aria-label={t("files.renderModeAria")}
+      className={className}
+      items={items}
+      size={mini ? "sm" : "md"}
+      style={{ "--lg-tab-width": tabWidth } as CSSProperties}
+      value={mode}
+      onValueChange={(v) => onChange(v as "source" | "render")}
+    />
   );
 }

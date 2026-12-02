@@ -386,6 +386,58 @@ body {
   min-width: 320px;
 }
 
+/* ===== glisse SearchField 校到 Apple 度量(.app-search;2026-12-02 控件度量批,
+   redesign-v2 §6.24)===== */
+/* ⚠️ 必须 unlayered(不得放进 @layer components):glisse 样式表无 layer 注入,
+   @layer 内规则永远输给 unlayered——覆盖 glisse 几何只有本区声明才生效。
+   只声明与 glisse 冲突的属性(尺寸变量 / 圆角 / max-width),不声明 flex/margin
+   (unlayered 会赢过 utilities,声明即吞掉调用方的布局类)。唯一 width 例外 =
+   下面显式 width:auto,理由是覆写 glisse 自带的 width:100%(它不减 margin,与
+   调用方 margin 并存即溢出)——勿照「不声明 width」的口诀把这条删掉。
+   度量(HIG 无公开值,UISearchTextField/Flutter 交叉实测档):移动 36 高 / r10 / 17px,
+   桌面 ≥1024 32 高 / 13px;紧凑档 size="sm"(28/13,侧栏 / 聊天头)。
+   glisse 基础态:高 = --lg-control-size、r = size/2、max-width:360px——r10 与
+   max-width:none 在此覆写。字体不吃 .lg-input 本体(在 input 上),由 --lg-control-font 派生。 */
+.lg-input.app-search {
+  --lg-control-size: 36px;
+  --lg-control-pad: 12px;
+  --lg-control-font: 17px;
+  border-radius: 10px;
+  max-width: none;
+  /* glisse 基础态 width:100%(unlayered)与 margin 并存会溢出容器(width 100% 不减
+     margin)——width:auto 让盒退回常规流(margin 吃掉宽度)= 358 视口-32。本区规则
+     会赢过 utilities:调用方用 margin/flex(min-w-0 flex-1)定宽,勿传 w-full。 */
+  width: auto;
+}
+.lg-input.app-search[data-size="sm"] {
+  --lg-control-size: 28px;
+  --lg-control-font: 13px;
+}
+/* 程序化 focus(autoFocus / ⌘F)glisse 会挂 [data-focus-ring] 2px outline(旧 input
+   outline-none 零环)——搜索框的聚焦指示由 caret + 展开动画承担,消环保持替换前行为
+   等价(取舍记 redesign-v2 §6.24)。 */
+.lg-input.app-search[data-focus-ring] {
+  outline: none;
+}
+@media (min-width: 1024px) {
+  .lg-input.app-search {
+    --lg-control-size: 32px;
+    --lg-control-font: 13px;
+  }
+}
+
+/* glisse 分段触屏扩热区(±6px 纵向,frontend-notes §7 点击区口径):分段高 28/32 低于
+   HIG 44 命中下限,伪元素外扩补足(仅触屏;水平不外扩避免段间误触)。.lg-tab 自身
+   position:relative(伪元素锚定按钮本体,glisse 源码 styles.css:604 核实),glisse
+   未占用 button 伪元素。 */
+@media (hover: none) and (pointer: coarse) {
+  .lg-segmented button[role="radio"]::after {
+    content: "";
+    position: absolute;
+    inset: -6px 0;
+  }
+}
+
 @theme inline {
   --breakpoint-sm: 1024px;
   /* v2 字体栈（typography.web-stack / mono-stack，禁捆绑字体 D15）*/
@@ -499,7 +551,9 @@ body {
   --color-code-text: var(--ink-1);
   --color-code-muted: var(--ink-2);
   --color-success: var(--c-success);
-  --color-on-success: var(--on-success); /* 实心成功面文字/图符（toggle on thumb 等） */
+  --color-on-success: var(
+    --on-success
+  ); /* 实心成功面文字/图符（开关 knob 已改恒白 --on-accent,勿改回绿底黑字） */
   --color-warning: var(--c-warning);
   --color-error: var(--c-danger);
   --color-secondary: var(--c-pin); /* v1 violet 渐变终点 → v2 pin 紫 */

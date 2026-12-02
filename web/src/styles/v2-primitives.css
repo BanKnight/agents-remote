@@ -941,7 +941,9 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 12.5px;
+    /* Apple 分段标签 13px(2026-12-02 控件度量批,redesign-v2 §6.24;HIG 无公开值,
+       取 UISegmentedControl 默认标签实测档) */
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-2);
@@ -958,14 +960,14 @@
     font-weight: 600;
   }
   .seg4.mini {
-    height: 26px;
+    height: 28px;
     border: 0;
-    font-size: 12px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
   } /* Sidebar 内轻量变体：视图切换用，无描边 */
   .seg4.mini span {
-    font-size: 12px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     border-radius: 6px;
@@ -973,7 +975,9 @@
   /* seg4 段内嵌计数（05c :59 .fseg .cnt 桌面专属形态：10px / ml 3px，无 on 提亮——
      移动 03n 的 .segc em.n 形态（10.5px/ml1/on 提亮）不混用。design review P1-1。 */
   .seg4 em.n {
-    font-size: 10px;
+    /* 11px = HIG 最小字号,2026-12-02 控件度量批从 10px 升档(分段原语域 <11px 清零;
+       仓内其余 9–10.5px 散点属徽章/装饰字形,归 HIG 排版债另批收敛)。 */
+    font-size: 11px;
     margin-left: 3px;
   }
 
@@ -1792,38 +1796,6 @@
     /* 实心主色底上的白＋（.plus 基类主色蓝在蓝底不可见；原型 tool-files :62 同款覆写） */
     color: var(--on-accent);
   }
-  /* 09m/10m 一级页搜索框单源（第十一轮复验：桌面 /files 用 .wsearch 30 胶囊、/plugins 内联
-     38/r12——跨页尺寸不统一）。移动 = 09-tab/10-tab .search（38 / r12 / fill-search / 14px，
-     v1.4 单源 .search :219 对齐——真机反馈批次纠正页私 15px）；桌面 ≥1024 = 09-mac/10-mac
-     .search（34 / r10 / elevated2 / 边框 / 13px）。margin 由调用方承担（文件页需叠
-     FilesPanel px-3 对齐 28px 内容线；插件页 mx-4）。全局文件页 = .psearch 消费（真机
-     反馈 2026-09-29：搜索与其他页面理应一致——.sfield 页私 30px 退役，diverge 记档：
-     原型 10-tab 页私 .sfield 30px vs 实现 .psearch 38px，用户拍板跨页一致性优先）。 */
-  .psearch {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    height: 38px;
-    border-radius: 12px;
-    background: var(--fill-search);
-    padding: 0 12px;
-    font-size: 14px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    color: var(--ink-2);
-  }
-  /* 图标尺寸由调用方在 ShellIcon 的 span 上定（size-4 契约，svg = size-full 跟随 span）。
-     勿写 .psearch svg 约束——components layer 会被 svg 的 size-full（utilities）反超，静默失效
-     （2026-09-25 项目/插件搜索图标撑爆输入框复验）。 */
-  @media (min-width: 1024px) {
-    .psearch {
-      height: 34px;
-      border-radius: 10px;
-      background: var(--bg-elevated2);
-      border: 1px solid var(--sep);
-      font-size: 13px;
-    }
-  }
   .sect {
     font-size: 12px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
@@ -2474,13 +2446,10 @@
     gap: 12px;
     flex: none;
   }
-  .fmeta .fright .segc {
-    flex: none;
-  }
   /* 分段控件（components.css :227-235 单源镜像；子代选择器 > span/> button——实现层 toggle
      用 button 保 a11y，原型为 span；按钮内嵌套 span（truncate/caret）不再吃 flex:1）。
-     mini = .fmeta 右端内嵌变体（渲染⇄源码）。基础块无 margin——页边距由消费点 utility
-     承担（批13 真机反馈④ margin 语境化，原型「页内只补 margin」同语义）。 */
+     旧 .segc.mini(26/12px)已退役:唯一消费点 RenderModeToggle
+     2026-12-02 换 glisse SegmentedControl(redesign-v2 §6.24),glisse 容器类 = .lg-segmented。 */
   .segc {
     display: flex;
     height: 32px;
@@ -2512,18 +2481,6 @@
     color: var(--ink-1);
     font-weight: 600;
     border-radius: 8px;
-  }
-  .segc.mini {
-    height: 26px;
-    border-radius: 8px;
-    padding: 2px;
-  }
-  .segc.mini span,
-  .segc.mini button {
-    font-size: 12px;
-    border-radius: 6px;
-    flex: none;
-    padding: 0 14px;
   }
   /* 编辑态元信息行（7b 合并后行内 = 工具钮组 + dirty 未保存 + fact 收尾动作组；
      原「底部 aux 工具条」已随 2026-10-11 反馈⑦b 退役上移本行）。 */
@@ -3466,7 +3423,7 @@
 
   /* 桌面 mainPage 边距提档（真机反馈 2026-10-11 边距统筹）：三类仅插件一级页消费（市场组
      头 / quick chips / 卡行），桌面随 overview 复用进 mainPage——16px 是移动档，桌面 mainPage
-     内容线统一 20px（对齐全局文件页 px-5 与 header px-5），与 .psearch 的 1024px 分档同模式。 */
+     内容线统一 20px（对齐全局文件页 px-5 与 header px-5），与搜索框的 1024px 分档同模式。 */
   @media (min-width: 1024px) {
     .psect,
     .quick,
@@ -3868,22 +3825,6 @@
     margin-top: -6px;
     margin-right: -8px;
     margin-bottom: -6px;
-  }
-
-  /* 18 市场搜索 */
-  .msearch {
-    margin: 12px 16px 0;
-    height: 38px;
-    border-radius: 12px;
-    background: var(--fill-search);
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 0 12px;
-    font-size: 14px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    color: var(--ink-2);
   }
 
   /* 18 市场卡（mono 名 + src 章 + 副行 + 右对齐动作/进度） */

@@ -237,7 +237,7 @@ async function run() {
     record((await readPath(page)).last === "D", "文件树停在 D（breadcrumb 最后段 = D）");
 
     console.log("\n===== 1b. 工具 chip 搜索展开同构（v1.6 真机反馈④）=====");
-    // 展开态 = CollapsibleSearchRow 单源：.psearch 全宽 + .obtn.srch ✕（与全局文件/插件页
+    // 展开态 = CollapsibleSearchRow 单源：.app-search 全宽 + .obtn.srch ✕（与全局文件/插件页
     // 同构，非旧 .wsearch chip 内嵌）。
     await page
       .locator('[data-inspection-panel="open"] button[aria-label="搜索文件"]')
@@ -247,17 +247,17 @@ async function run() {
     const searchForm = await page.evaluate(() => {
       const panel = document.querySelector('[data-inspection-panel="open"]');
       return {
-        psearch: panel?.querySelector(".psearch") != null,
+        psearch: panel?.querySelector(".app-search") != null,
         wsearch: panel?.querySelector(".wsearch") != null,
         close: panel?.querySelector('button[aria-label="关闭搜索"]') != null,
       };
     });
     record(
       searchForm.psearch && !searchForm.wsearch && searchForm.close,
-      `工具 chip 搜索展开 = .psearch + ✕ 单源（wsearch=${searchForm.wsearch}）`,
+      `工具 chip 搜索展开 = .app-search + ✕ 单源（wsearch=${searchForm.wsearch}）`,
     );
     // 输入过滤词生效（FilesToolTab searchQuery 透传链）后关闭回 crumb。
-    await page.locator('[data-inspection-panel="open"] .psearch input').fill("file1");
+    await page.locator('[data-inspection-panel="open"] .app-search input').fill("file1");
     await page.waitForTimeout(300);
     await page.locator('[data-inspection-panel="open"] button[aria-label="关闭搜索"]').click();
     await page.waitForTimeout(300);

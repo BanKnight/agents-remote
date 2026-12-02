@@ -17,6 +17,7 @@ import {
   useSkillSources,
 } from "../../hooks/skills";
 import { useAddMcpServer, useMcpMarketSearch, useMcpServers } from "../../hooks/mcp";
+import { AppSearchField } from "../shell/app-search-field";
 import { ShellIcon } from "../shell/icons";
 import { MobileNavBar, NavActionButton, NavActionGroup } from "../shell/mobile-nav-bar";
 import { MobileSheet } from "../shell/mobile-sheet";
@@ -196,18 +197,14 @@ function SkillMarketTab() {
         </button>
       </div>
 
-      {/* 搜索（原型 .msearch） */}
-      <div className="msearch">
-        <ShellIcon className="size-4 flex-none" name="magnifyingglass" />
-        <input
-          aria-label={t("skills.searchPlaceholder")}
-          className="w-full bg-transparent text-callout text-ink-1 outline-none placeholder:text-ink-2"
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={t("skills.searchPlaceholder")}
-          type="search"
-          value={query}
-        />
-      </div>
+      {/* 搜索(原型 .search 形态,AppSearchField 单源;旧 38/12/14 自绘壳退役) */}
+      <AppSearchField
+        ariaLabel={t("skills.searchPlaceholder")}
+        className="mx-4 mt-3"
+        onValueChange={setQuery}
+        placeholder={t("skills.searchPlaceholder")}
+        value={query}
+      />
 
       <div className="min-h-0 flex-1 overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]">
         {showHint ? (
@@ -319,17 +316,13 @@ function McpMarketTab() {
         <span className="chip2 on">{t("plugins.officialRegistry")}</span>
       </div>
 
-      <div className="msearch">
-        <ShellIcon className="size-4 flex-none" name="magnifyingglass" />
-        <input
-          aria-label={t("plugins.mcpSearchPlaceholder")}
-          className="w-full bg-transparent text-callout text-ink-1 outline-none placeholder:text-ink-2"
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={t("plugins.mcpSearchPlaceholder")}
-          type="search"
-          value={query}
-        />
-      </div>
+      <AppSearchField
+        ariaLabel={t("plugins.mcpSearchPlaceholder")}
+        className="mx-4 mt-3"
+        onValueChange={setQuery}
+        placeholder={t("plugins.mcpSearchPlaceholder")}
+        value={query}
+      />
 
       <div className="min-h-0 flex-1 overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]">
         {showHint ? (

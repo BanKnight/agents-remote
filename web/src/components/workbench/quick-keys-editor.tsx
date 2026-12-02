@@ -255,9 +255,7 @@ export function QuickKeysEditor({
       <span className="min-w-0 flex-1 truncate">{opts.label}</span>
       {opts.descKey ? <span className="v shrink-0">{t(opts.descKey)}</span> : null}
       <span aria-hidden="true" className={`shrink-0 ${toggleSwitchTrackClasses(opts.checked)}`}>
-        <span
-          className={`${toggleSwitchKnobClasses} ${opts.checked ? "translate-x-[1.375rem]" : "translate-x-0.5"}`}
-        />
+        <span className={toggleSwitchKnobClasses(opts.checked)} />
       </span>
     </button>
   );
@@ -320,9 +318,7 @@ export function QuickKeysEditor({
                   aria-hidden="true"
                   className={`shrink-0 ${toggleSwitchTrackClasses(visible)}`}
                 >
-                  <span
-                    className={`${toggleSwitchKnobClasses} ${visible ? "translate-x-[1.375rem]" : "translate-x-0.5"}`}
-                  />
+                  <span className={toggleSwitchKnobClasses(visible)} />
                 </span>
               </button>
             </li>

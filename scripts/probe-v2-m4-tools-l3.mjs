@@ -554,7 +554,7 @@ const fileTab = page.locator('.ptabs .ptab[aria-label="README.md"]');
 ok((await fileTab.count()) === 1, "file 标签新增（README.md）");
 ok((await fileTab.getAttribute("aria-selected")) === "true", "file 标签新增即激活");
 // 预览在激活叠层（PanelFileTabBody 单源）：v1.5 批3 起顶部 = .fmeta（类型·度量·更新）+
-// .fright>.segc.mini（md/html 渲染⇄源码），nav 右端 ⋯（v1.6 pencil 退役）。
+// .fright>.lg-segmented（md/html 渲染⇄源码），nav 右端 ⋯（v1.6 pencil 退役）。
 const previewBody = page.locator(
   '[data-panel-tab-body="file:proj1/README.md"] [data-role="file-preview-pane"]',
 );
@@ -562,13 +562,10 @@ ok(
   await previewBody.locator("h1", { hasText: "probe title" }).isVisible(),
   "md 打开即渲染态（h1 默认渲染，预览优先）",
 );
-const segc = previewBody.locator(".fmeta .fright .segc.mini");
-ok((await segc.count()) === 1, ".fmeta 右端 .segc.mini（批3 单源）");
-const renderBtn = segc.getByRole("button", { name: "渲染" });
-ok(
-  (await renderBtn.getAttribute("class"))?.includes("on") === true,
-  "segc.mini「渲染」on 态（默认渲染）",
-);
+const segc = previewBody.locator('.fmeta .fright .lg-segmented[role="radiogroup"]');
+ok((await segc.count()) === 1, ".fmeta 右端 .lg-segmented（批3 单源）");
+const renderBtn = segc.getByRole("radio", { name: "渲染" });
+ok((await renderBtn.getAttribute("aria-checked")) === "true", "渲染段 aria-checked(默认渲染)");
 ok(
   (await previewBody.locator(".cm-editor").count()) === 0,
   "渲染态无源码画布（CodeMirror 不在场）",

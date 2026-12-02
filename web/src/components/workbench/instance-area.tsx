@@ -1692,9 +1692,7 @@ function AutoRetrySheetAction({
         type="button"
       >
         <span className={toggleSwitchTrackClasses(on)}>
-          <span
-            className={`${toggleSwitchKnobClasses} ${on ? "translate-x-[1.375rem]" : "translate-x-0.5"}`}
-          />
+          <span className={toggleSwitchKnobClasses(on)} />
         </span>
       </button>
       {/* 「编辑」小钮 = 原型 .ebtn 描边式（11px/700/primary + 主色 55% 描边 r7 透明底；
@@ -1783,9 +1781,7 @@ function AutoRetryEditorControls({
           type="button"
         >
           <span className={toggleSwitchTrackClasses(config.enabled)}>
-            <span
-              className={`${toggleSwitchKnobClasses} ${config.enabled ? "translate-x-[1.375rem]" : "translate-x-0.5"}`}
-            />
+            <span className={toggleSwitchKnobClasses(config.enabled)} />
           </span>
         </button>
       </div>

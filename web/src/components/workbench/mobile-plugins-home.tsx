@@ -27,6 +27,7 @@ import {
   useSkillSearch,
   useUninstallSkill,
 } from "../../hooks/skills";
+import { AppSearchField } from "../shell/app-search-field";
 import { ShellIcon } from "../shell/icons";
 import { CollapsibleSearchRow } from "../shell/collapsible-search";
 import { LucideIcon } from "../shell/lucide-icon";
@@ -85,7 +86,7 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
   const [lastProject] = useAtom(workbenchLastProjectAtom);
   const [addMcpOpen, setAddMcpOpen] = useState(false);
   // v1.6 搜索收缩（plugins-tab ①：收缩钮落域行右端，独立常驻搜索行退役——03x 同模式；
-  // 桌面 mainPage（hideTitle）保持常驻 .psearch 不变）。
+  // 桌面 mainPage（hideTitle）保持常驻 AppSearchField 不变）。
   const [searchOpen, setSearchOpen] = useState(false);
   // iOS 26 顶部导航（design_spec §7.6）：移动分支大标题入滚动内容，滚过导航行后收缩。
   // 桌面 mainPage（hideTitle）不渲染导航行，hook 仍安全（结果不被消费）。双阈值同 projects。
@@ -240,17 +241,13 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
       {/* 桌面 mainPage 复用态：内容线 20px / 顶距 12px（边距统筹 2026-10-11，对齐全局文件页
           lg:px-5 lg:pt-3 与 header px-5）；移动分支搜索/作用域行入滚动内容（下方）。 */}
       {hideTitle ? (
-        <div className="psearch mx-5 mt-3 flex-none">
-          <ShellIcon className="size-4 flex-none text-ink-2" name="magnifyingglass" />
-          <input
-            aria-label={t("plugins.searchPlaceholder")}
-            className="w-full bg-transparent text-callout text-ink-1 outline-none placeholder:text-ink-2"
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={t("plugins.searchPlaceholder")}
-            type="search"
-            value={query}
-          />
-        </div>
+        <AppSearchField
+          ariaLabel={t("plugins.searchPlaceholder")}
+          className="mx-5 mt-3 flex-none"
+          onValueChange={setQuery}
+          placeholder={t("plugins.searchPlaceholder")}
+          value={query}
+        />
       ) : null}
 
       {/* 滚动容器 = glisse ScrollArea（bar 深度 = 导航行 + safe-area，滚动内容在栏下由
@@ -264,7 +261,7 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
             重）。margin-top 统一 10px（2026-09-29 真机反馈：跨页一致优先统一 mt-2.5）。
             随大标题一起滚出（iOS 大标题页 hidesSearchBarWhenScrolling 默认行为）。 */}
           {hideTitle ? null : searchOpen ? (
-            /* 展开态 = CollapsibleSearchRow 单源（与全局文件行2 同构同源——此前 psearch+✕ 形态
+            /* 展开态 = CollapsibleSearchRow 单源（与全局文件行2 同构同源——此前搜索框+✕ 形态
               已一致，仅容器 gap/placeholder 色微差，一并收敛）。 */
             <div className="mx-4 mt-2.5 flex items-center gap-1.5">
               <CollapsibleSearchRow

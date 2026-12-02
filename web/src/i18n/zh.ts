@@ -188,6 +188,7 @@ export const zh: Record<TranslationKey, string> = {
   "files.backToFiles": "返回文件列表",
   "files.sourceMode": "源码",
   "files.renderMode": "渲染",
+  "files.renderModeAria": "渲染或源码",
   "files.upload": "上传",
   "files.uploadTooltip": "上传文件到当前目录",
   "files.add": "添加",

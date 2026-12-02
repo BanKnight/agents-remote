@@ -3,7 +3,7 @@
 // MobileSheet Description / 03n 单一管道）。
 //
 // 覆盖单测验不到的真实浏览器行为（DOM 几何硬数据，禁截图）：
-//   Part 1 03x 文件搜索：files 工具 magnifyingglass → .psearch（CollapsibleSearchRow 单源，
+//   Part 1 03x 文件搜索：files 工具 magnifyingglass → .app-search（CollapsibleSearchRow 单源，
 //     v1.6 同构收敛替代 .wsearch chip 内嵌）→ 输入 query → 命中 /files/search?q=（记录 URL）→
 //     点击进预览 + ✕ 清空回 .crumb；空结果走 .res「0 个结果」。
 //   Part 2 03y 移动到：目录行 ActionMenu「移动到…」→ prompt 预填当前父目录 → 改路径确认 →
@@ -260,27 +260,27 @@ await setupMocks(page);
 await login(page);
 
 // ── Part 1: 03x 文件搜索 ──────────────────────────────────────────────────────
-console.log("Part 1: 03x 文件搜索（.psearch 两态 + .res 计数 + .xrow 结果）");
+console.log("Part 1: 03x 文件搜索（.app-search 两态 + .res 计数 + .xrow 结果）");
 await page.goto(`${ORIGIN}/projects/${projectName}?tab=files`);
 await page.waitForSelector('[data-mobile-tool="files"]', { timeout: 10000 });
 ok((await page.locator(".crumb").count()) === 1, "默认态 = .crumb 面包屑");
 // magnifyingglass 按钮（03o 渐进披露：独立 .obtn.srch chip 在 .crumb 胶囊右侧——非胶囊内
 // 子元素，地址栏单源修复后为兄弟节点）。
 await page.locator('button.obtn.srch[aria-label="搜索文件"]').click();
-await page.waitForSelector(".psearch", { timeout: 5000 });
+await page.waitForSelector(".app-search", { timeout: 5000 });
 ok(
-  (await page.locator(".psearch").count()) === 1,
-  "点放大镜 → .psearch 搜索框（v1.6 同构收敛 CollapsibleSearchRow 单源）",
+  (await page.locator(".app-search").count()) === 1,
+  "点放大镜 → .app-search 搜索框（v1.6 同构收敛 CollapsibleSearchRow 单源）",
 );
 ok((await page.locator(".crumb").count()) === 0, "搜索态无 .crumb（两态互斥）");
-const fieldGeom = await page.locator(".psearch").evaluate((el) => {
+const fieldGeom = await page.locator(".app-search").evaluate((el) => {
   const r = el.getBoundingClientRect();
   const cs = getComputedStyle(el);
   return { h: Math.round(r.height * 10) / 10, radius: cs.borderRadius, border: cs.borderColor };
 });
-ok(fieldGeom.h === 38, `.psearch 高度 = 38（单源 38px/r12；实测 ${fieldGeom.h}）`);
-ok(fieldGeom.radius === "12px", `.psearch 圆角 = 12px（实测 ${fieldGeom.radius}）`);
-await page.locator(".psearch input").fill("readme");
+ok(fieldGeom.h === 36, `.app-search 高度 = 36（Apple 搜索实测档 36/r10；实测 ${fieldGeom.h}）`);
+ok(fieldGeom.radius === "10px", `.app-search 圆角 = 10px（实测 ${fieldGeom.radius}）`);
+await page.locator(".app-search input").fill("readme");
 await page.waitForTimeout(700);
 ok(searchUrls.length >= 1, `输入触发 /files/search（${searchUrls.length} 次）`);
 ok(
@@ -297,12 +297,12 @@ ok(xrowPath === "src/readme-helper.ts", `.xrow 显示项目内相对路径（${x
 const dirIconText = await page.locator(".xrow").nth(1).locator(".ic svg").count();
 ok(dirIconText === 1, "目录命中含 .ic 图标（project/file 分派）");
 // 空结果 → 0 个结果（诚实计数，不伪造）。
-await page.locator(".psearch input").fill("zzz-nothing");
+await page.locator(".app-search input").fill("zzz-nothing");
 await page.waitForTimeout(600);
 const emptyRes = await page.locator(".res").textContent();
 ok(emptyRes?.includes("0 个结果") === true, `无命中 → 「0 个结果」（实际「${emptyRes?.trim()}」）`);
 // 点结果进预览（03x pin④）——预览是 L3 焦点层（nav back 回工具页）。
-await page.locator(".psearch input").fill("readme");
+await page.locator(".app-search input").fill("readme");
 await page.waitForTimeout(600);
 await page.locator(".xrow").first().click();
 await page.waitForTimeout(900);
@@ -325,13 +325,13 @@ ok(
 await page.goto(`${ORIGIN}/projects/${projectName}?tab=files`);
 await page.waitForSelector('[data-mobile-tool="files"]', { timeout: 10000 });
 await page.locator('button.obtn.srch[aria-label="搜索文件"]').click();
-await page.waitForSelector(".psearch", { timeout: 5000 });
-await page.locator(".psearch input").fill("readme");
+await page.waitForSelector(".app-search", { timeout: 5000 });
+await page.locator(".app-search input").fill("readme");
 await page.waitForTimeout(500);
 await page.locator('button.obtn.srch[aria-label="关闭搜索"]').click();
 await page.waitForTimeout(400);
 ok((await page.locator(".crumb").count()) === 1, "✕ 清空回 .crumb（03x pin③）");
-ok((await page.locator(".psearch").count()) === 0, "清空后 .psearch 卸载");
+ok((await page.locator(".app-search").count()) === 0, "清空后 .app-search 卸载");
 
 // ── Part 2: 03y 移动到… ───────────────────────────────────────────────────────
 console.log("Part 2: 03y 移动到（ActionMenu → MoveSheet 目录浏览 → rename 带 targetDir）");

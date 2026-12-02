@@ -561,7 +561,7 @@ export type FilePreviewPaneProps = {
 
 /**
  * v1.5 预览矩阵·移动：文件预览主体单源（面板标签 / push 容器共用）。预览态 = .fmeta
- *（左 = 类型·度量·更新时间；右端 = MD/HTML 渲染⇄源码 segc.mini）+ CodeEditor 只读源码
+ *（左 = 类型·度量·更新时间；右端 = MD/HTML 渲染⇄源码 RenderModeToggle（glisse .lg-segmented 紧凑档）+ CodeEditor 只读源码
  * / PreviewBody 渲染 / ImageViewer 图片 / .unsupported 空态；编辑态 = .emeta
  *（工具钮组撤销/重做/收起键盘 + ● 未保存变更 + fact 放弃/完成，7b 合并行）+ CodeEditor。
  * finish = dirty 即保存并退出编辑（留源码态，原路返回）；discard =

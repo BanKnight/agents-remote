@@ -401,3 +401,15 @@
 **标准做法**：`web/src/lib/utils.ts` 用 `extendTailwindMerge({ extend: { classGroups: { "font-size": [{ text: ["large-title","title","body","callout","subhead","footnote","caption","micro","chip"] }] } } })` 注册全部自定义字号到 font-size 组；`utils.test.ts` 回归断言「字号与颜色共存 + 同组覆盖语义不变」。**新增 `--text-*` token 时同步加进该白名单**。判定：className 传了字号但 computed fontSize 是继承值 → 先查该调用是否走 `cn()`。
 
 **来源**：commit `94294da0`；探针 `probe-mobile-nav-header.mjs` 实抓（h1 className 缺类）；与 §11/§20/§34 同族「封装/合并层悄悄吞掉调用方意图」。
+
+## 38. glisse 样式表无 layer:覆盖其几何必须 unlayered(@layer 内规则永远输)
+
+**现象**:想用 CSS 把 glisse `SearchField` 校到 Apple 度量(36/r10/17),把 `.lg-input.app-search { --lg-control-size: 36px }` 写进 `v2-primitives.css` 的 `@layer components`——完全无效,高度仍是 glisse 默认 40。
+
+**机制**:glisse 样式表(`import "glisse"` 自动注入,**无 layer**),而项目组件样式主体在 `@layer components`。CSS 规范:**layered 规则永远输给 unlayered,无论 specificity**——哪怕写 `.lg-input.app-search[data-foo]` 三重选择器,只要在 layer 里就赢不了 glisse 的裸 `.lg-input`。
+
+**标准做法**:覆盖 glisse 几何的规则放 **unlayered 区**(index.css 顶部 token 区附近,`.lg-input.app-search` 现例);且**只声明与 glisse 冲突的属性**(尺寸变量 `--lg-control-size/pad/font` / `border-radius` / `max-width`),不声明 width/flex/margin——unlayered 会赢过 utilities,声明即吞掉调用方的布局类;唯一 width 例外 = 显式 `width:auto` 覆写 glisse 自带 `width:100%`(它不减 margin,与调用方 margin 并存即溢出)。glisse `Input` 尺寸派生链:高 = `--lg-control-size`、圆角 = size/2、字体在 input 上 = `--lg-control-font`;`size` prop 生成 `[data-size]`(0,2,0)——与 `.lg-input.app-search`(0,2,0)同特异性、源序在先,compact 场景需显式写 `[data-size="sm"]` 覆盖(现例)。
+
+**glisse 固定几何速查(可替换性判定,读 `web/node_modules/glisse/dist` 源码)**:1 `.lg-switch` 元素 160×67 × scale → 实为 62×26,长宽比 2.52(Apple 1.65)、thumb 行程 JS/CSS 常量——**任何主题化都到不了 Apple 51×31,开关保留自绘**;2 `.lg-segmented` 每段宽 = `--lg-tab-width` 固定、thumb 位移 = 宽×index、`role=radiogroup`——**不支持满宽等分、不支持段内子按钮**,只适合固定宽度少段场景(消费方要满宽等分仍走自绘 `.segc`);3 `.lg-input`(SearchField)全几何由 `--lg-control-*` 派生 + `max-width:360px`——**可主题化**,但覆写必须 unlayered。控件度量本体见 spec §7.7 / redesign-v2 §6.24。
+
+**来源**:2026-12-02 控件度量批(redesign-v2 §6.24);index.css `.lg-input.app-search` unlayered 区为现例;与 §11/§20 同族「层叠/封装层悄悄吞掉意图」。

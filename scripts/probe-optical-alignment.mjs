@@ -5,7 +5,7 @@
 //           HTML 档 16-20px 的实现档）、右缘对称；跨页切换边距零跳变。
 //   Part 2  项目页光学对齐：段标题文字与折叠 chevron 铅垂居中；chevron 在命中圆内居中；
 //           项目行 30×30 徽标与行名铅垂居中；行尾 badge 右缘贴卡内衬；活动行状态点与行名居中。
-//   Part 3  搜索框跨页统一（.psearch 左缘 = 16px，mt-2.5 = 10px 三页一致）。
+//   Part 3  搜索框跨页统一（.app-search 左缘 = 16px，mt-2.5 = 10px 三页一致）。
 //
 // 只读探针：不创建/删除任何数据（导航与展开均为纯客户端 state）。
 // 密码自读（config.yaml → api environ），不进 agent 上下文、不打印值。
@@ -74,7 +74,7 @@ console.log("Part 1: L1 页内容边距一致性（16px 实现档，屏边 token
 const inset = await page.evaluate(() => {
   const vw = document.documentElement.clientWidth;
   // 已知内容块：搜索框 / 段标题容器 / 卡片（取视口内在场的）。
-  const sels = [".psearch"];
+  const sels = [".app-search"];
   const boxes = [];
   for (const sel of sels) {
     for (const el of document.querySelectorAll(sel)) {
@@ -201,8 +201,8 @@ async function searchBoxMetrics(path) {
   await page.goto(`${ORIGIN}${path}`);
   await page.waitForSelector("h1", { timeout: 15000 });
   return page.evaluate(() => {
-    // 项目页 = .psearch；文件/插件页 = mx-4 mt-2.5 的搜索行（CollapsibleSearchRow 同构）。
-    const box = document.querySelector(".psearch") ?? document.querySelector("main .mt-2\\.5");
+    // 项目页 = .app-search；文件/插件页 = mx-4 mt-2.5 的搜索行（CollapsibleSearchRow 同构）。
+    const box = document.querySelector(".app-search") ?? document.querySelector("main .mt-2\\.5");
     if (!box) return null;
     const r = box.getBoundingClientRect();
     const cs = getComputedStyle(box);

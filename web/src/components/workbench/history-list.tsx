@@ -28,6 +28,7 @@ import {
   useRowContextMenu,
   type ActionMenuItem,
 } from "../ui/action-menu";
+import { AppSearchField } from "../shell/app-search-field";
 import { ShellIcon } from "../shell/icons";
 import { useHistoryQuery } from "./use-history-query";
 
@@ -363,17 +364,14 @@ export function HistoryList({ focusId, projectName }: HistoryListProps) {
           ))}
         </div>
         {/* 搜索（05c :60 search mini 30px 变体；受控 input，防抖在管道层 use-history-query）。 */}
-        <div className="mx-2 mb-1.5 flex h-7.5 items-center gap-1.5 rounded-md bg-elevated2 px-2.5">
-          <ShellIcon aria-hidden className="size-3 flex-none text-ink-3" name="magnifyingglass" />
-          <input
-            aria-label={t("workbench.historySearchPlaceholder")}
-            className="w-full bg-transparent text-caption text-ink-1 outline-none placeholder:text-ink-3"
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder={t("workbench.historySearchPlaceholder")}
-            type="search"
-            value={search}
-          />
-        </div>
+        <AppSearchField
+          ariaLabel={t("workbench.historySearchPlaceholder")}
+          className="mx-2 mb-1.5"
+          compact
+          onValueChange={setSearch}
+          placeholder={t("workbench.historySearchPlaceholder")}
+          value={search}
+        />
         {isLoading ? (
           // 骨架不包 px-3：真实行容器（ListGroup 全宽 + ListRow 自带 px-3）零外层缩进，
           // 包裹层会叠成 24px 双重缩进，加载完文字左缘跳 12px。

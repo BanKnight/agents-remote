@@ -23,7 +23,6 @@ import {
   ListGroup,
   ListRow,
   ListRowSkeleton,
-  ShellInput,
 } from "../shell/shell-primitives";
 import {
   ActionMenu,
@@ -32,6 +31,7 @@ import {
   type ActionMenuItem,
 } from "../ui/action-menu";
 import { relativeTime } from "./history-list";
+import { AppSearchField } from "../shell/app-search-field";
 import { ShellIcon } from "../shell/icons";
 
 const CHAT_SESSIONS_QUERY_KEY = ["chat-sessions"] as const;
@@ -288,11 +288,11 @@ export function ChatOverview() {
       {/* header chrome（对齐 §12.1 总览/列表 header 行）：搜索框 + 新建按钮，shrink-0 不滚。 */}
       <div className="flex shrink-0 items-center gap-1.5 border-b border-on-surface/5 px-2 py-1.5">
         <div className="min-w-0 flex-1">
-          <ShellInput
-            aria-label={t("chat.searchPlaceholder")}
-            onChange={(e) => setSearch(e.target.value)}
+          <AppSearchField
+            ariaLabel={t("chat.searchPlaceholder")}
+            compact
+            onValueChange={setSearch}
             placeholder={t("chat.searchPlaceholder")}
-            type="search"
             value={search}
           />
         </div>

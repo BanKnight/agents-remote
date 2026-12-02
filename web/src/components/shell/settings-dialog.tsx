@@ -571,9 +571,7 @@ function DiagnosticsSection() {
             aria-hidden="true"
             className={`ml-auto shrink-0 ${toggleSwitchTrackClasses(diagOn)}`}
           >
-            <span
-              className={`${toggleSwitchKnobClasses} ${diagOn ? "translate-x-[1.375rem]" : "translate-x-0.5"}`}
-            />
+            <span className={toggleSwitchKnobClasses(diagOn)} />
           </span>
         </button>
       </div>
@@ -672,9 +670,7 @@ function NotificationsSection() {
           ) : null}
         </span>
         <span aria-hidden="true" className={`ml-auto shrink-0 ${toggleSwitchTrackClasses(on)}`}>
-          <span
-            className={`${toggleSwitchKnobClasses} ${on ? "translate-x-[1.375rem]" : "translate-x-0.5"}`}
-          />
+          <span className={toggleSwitchKnobClasses(on)} />
         </span>
       </button>
     );
@@ -709,9 +705,7 @@ function NotificationsSection() {
             aria-hidden="true"
             className={`ml-auto shrink-0 ${toggleSwitchTrackClasses(subscribed === true)}`}
           >
-            <span
-              className={`${toggleSwitchKnobClasses} ${subscribed === true ? "translate-x-[1.375rem]" : "translate-x-0.5"}`}
-            />
+            <span className={toggleSwitchKnobClasses(subscribed === true)} />
           </span>
         </button>
       </div>
@@ -914,9 +908,7 @@ function ClaudeRuntimeContent({
             aria-hidden="true"
             className={`ml-auto shrink-0 ${toggleSwitchTrackClasses(enable1m)}`}
           >
-            <span
-              className={`${toggleSwitchKnobClasses} ${enable1m ? "translate-x-[1.375rem]" : "translate-x-0.5"}`}
-            />
+            <span className={toggleSwitchKnobClasses(enable1m)} />
           </span>
         </button>
 

@@ -8,7 +8,7 @@
 //    （clean 直接退 / dirty 弹确认）。
 //   Part 2b 编辑态工具钮联动（2026-10-12 反馈①③重修）：撤销/重做 disabled→输入→enabled
 //     联动（undoDepth/redoDepth）+ tap 光标行级/列级落点击处 + giveup = --c-danger 红。
-//   Part 3 MD 文件：.fmeta = 「Markdown · …」+ .fright>.segc.mini「渲染|源码」（几何 ≈28px）。
+//   Part 3 MD 文件：.fmeta = 「Markdown · …」+ .fright>.lg-segmented「渲染|源码」（几何 ≈28px）。
 //   Part 4 unsupported 空态：.unsupported(.big+.t+.d 两行 pre-line) + fmeta = Binary（无
 //     「更新」段——preview 非 text 分支无 mtimeMs，不伪造）+ nav 无编辑钮。
 //   Part 5 FAB 实心主色：computed background = c-primary + .plus 白。
@@ -281,7 +281,10 @@ ok(
   /TypeScript · \d+ 行 · 更新 /.test(fmetaText),
   `⑤ fmeta 文本 = 类型·行数·更新时间（${fmetaText.trim().slice(0, 40)}）`,
 );
-ok((await fileBody.locator(".fmeta .segc").count()) === 0, "⑥ .ts 非 md/html → 无 segc 切换");
+ok(
+  (await fileBody.locator(".fmeta .lg-segmented").count()) === 0,
+  "⑥ .ts 非 md/html → 无 segc 切换",
+);
 const pencil = page.locator('[data-inspection-panel="open"] [data-nav-bar] [aria-label="编辑"]');
 ok((await pencil.count()) === 0, "⑦ v1.6 pencil 退役 → nav 无编辑钮");
 const dotsBtn = page.locator(
@@ -437,8 +440,8 @@ const notesBody = page.locator('[data-panel-tab-body="file:proj1/notes.md"]');
 const notesFmeta = notesBody.locator(".fmeta");
 const notesText = (await notesFmeta.textContent()) ?? "";
 ok(/Markdown · /.test(notesText), `① fmeta 类型 = Markdown（${notesText.trim().slice(0, 30)}）`);
-const segc = notesFmeta.locator(".segc.mini");
-ok((await segc.count()) > 0, "② .fright>.segc.mini 存在");
+const segc = notesFmeta.locator('.lg-segmented[role="radiogroup"]');
+ok((await segc.count()) > 0, "② .fright>.lg-segmented 存在");
 const segcBox = await segc.boundingBox();
 ok(
   segcBox !== null && segcBox.height >= 24 && segcBox.height <= 34,
@@ -446,7 +449,7 @@ ok(
 );
 const segcText = (await segc.textContent()) ?? "";
 ok(/渲染/.test(segcText) && /源码/.test(segcText), "④ segc.mini = 渲染|源码 两钮");
-const onBtn = segc.locator("button.on");
+const onBtn = segc.locator(`button[role="radio"][aria-checked="true"]`);
 ok(
   (await onBtn.count()) === 1 && /渲染/.test((await onBtn.textContent()) ?? ""),
   "⑤ md 默认渲染态（.on = 渲染）",
@@ -458,7 +461,9 @@ await renderBody.click();
 await page.waitForTimeout(700);
 const notesPane = page.locator('[data-role="file-preview-pane"]');
 ok((await notesPane.locator(".emeta").count()) === 0, "⑥ 渲染态点正文不进编辑（7a：阅读交互优先）");
-await notesPane.locator(".fmeta .segc button", { hasText: "源码" }).click();
+await notesPane
+  .locator('.fmeta .lg-segmented[role="radiogroup"] button', { hasText: "源码" })
+  .click();
 await page.waitForTimeout(400);
 await renderBody.click();
 await page.waitForTimeout(700);

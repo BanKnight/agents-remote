@@ -244,7 +244,7 @@ const browser = await chromium.launch();
   console.log("== ③ 全局文件页 crumb 对齐两侧 ==");
   const crumb = await page.evaluate(() => {
     const r = document.querySelector(".crumb")?.getBoundingClientRect();
-    const p = document.querySelector(".psearch")?.getBoundingClientRect();
+    const p = document.querySelector(".app-search")?.getBoundingClientRect();
     return r && p
       ? {
           dx: +(r.x - p.x).toFixed(1),
@@ -255,12 +255,12 @@ const browser = await chromium.launch();
       : null;
   });
   check(
-    "3a crumb 与 .psearch 左缘对齐",
+    "3a crumb 与 .app-search 左缘对齐",
     !!crumb && Math.abs(crumb.dx) <= 1.5,
     crumb ? `dx=${crumb.dx}` : "n/a",
   );
   check(
-    "3b crumb 与 .psearch 右缘对齐",
+    "3b crumb 与 .app-search 右缘对齐",
     !!crumb && Math.abs(crumb.dr) <= 1.5,
     crumb ? `dr=${crumb.dr}` : "n/a",
   );
@@ -330,7 +330,9 @@ const browser = await chromium.launch();
     );
     if (!activeBody) return null;
     const fm = activeBody.querySelector(".fmeta").getBoundingClientRect();
-    const sg = activeBody.querySelector(".fmeta .segc")?.getBoundingClientRect();
+    const sg = activeBody
+      .querySelector('.fmeta .lg-segmented[role="radiogroup"]')
+      ?.getBoundingClientRect();
     return sg
       ? {
           off: +(sg.y + sg.height / 2 - (fm.y + fm.height / 2)).toFixed(1),
@@ -343,7 +345,7 @@ const browser = await chromium.launch();
     !!center && Math.abs(center.off) <= 1.5,
     center ? `offset=${center.off}px` : "n/a",
   );
-  await page.locator(".segc.mini button", { hasText: "源码" }).click();
+  await page.locator(".lg-segmented button[role=radio]", { hasText: "源码" }).click();
   await page.waitForSelector('[data-inspection-panel="open"] .cm-editor', { timeout: 8000 });
   const src = await page.evaluate(() => {
     const body = [...document.querySelectorAll("[data-panel-tab-body]")].find(

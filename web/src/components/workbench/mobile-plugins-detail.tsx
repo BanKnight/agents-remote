@@ -6,6 +6,7 @@ import { useT } from "../../i18n";
 import { DEFAULT_SKILL_AGENT, parseEnvLines } from "../../routes/plugins-shared";
 import { useWorkbenchBack } from "../../routes/workbench-model";
 import { useSwipeBack } from "../../hooks/use-swipe-back";
+import { toggleSwitchKnobClasses, toggleSwitchTrackClasses } from "../shell/shell-primitives";
 import {
   useAddMcpServer,
   useMcpServers,
@@ -222,14 +223,10 @@ export function MobileSkillDetail({ name, projectName }: { name: string; project
               {t("plugins.enabledToggleNote")}
             </span>
           </span>
-          {/* on 态 = success 绿（对齐原型 12 toggle；thumb 用三元互斥，不同时挂两个 bg 类
-              ——Tailwind 生成顺序赌注，frontend-notes §11 同族）。 */}
-          <span
-            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition ${!skillDisabled ? "bg-success" : "bg-surface-inset"}`}
-          >
-            <span
-              className={`inline-block size-5 transform rounded-full shadow transition ${!skillDisabled ? "translate-x-[1.375rem] bg-on-success" : "translate-x-0.5 bg-on-surface"}`}
-            />
+          {/* on 态 = success 绿（对齐原型 12 toggle）；开关几何单源在 shell-primitives
+              helper（UISwitch 51×31 实测档，redesign-v2 §6.24）。 */}
+          <span className={toggleSwitchTrackClasses(!skillDisabled)}>
+            <span className={toggleSwitchKnobClasses(!skillDisabled)} />
           </span>
         </button>
         {setDisabled.error ? (
@@ -363,12 +360,8 @@ export function MobileMcpDetail({ name }: { name: string }) {
               {t("plugins.enabledToggleNote")}
             </span>
           </span>
-          <span
-            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition ${!entry?.disabled ? "bg-primary" : "bg-surface-inset"}`}
-          >
-            <span
-              className={`inline-block size-5 transform rounded-full bg-on-primary shadow transition ${!entry?.disabled ? "translate-x-[1.375rem]" : "translate-x-0.5"} ${!entry?.disabled ? "" : "bg-on-surface"}`}
-            />
+          <span className={toggleSwitchTrackClasses(!entry?.disabled, "primary")}>
+            <span className={toggleSwitchKnobClasses(!entry?.disabled)} />
           </span>
         </button>
 

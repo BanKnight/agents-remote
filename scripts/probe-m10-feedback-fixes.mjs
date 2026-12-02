@@ -524,8 +524,8 @@ async function run() {
     await page.waitForTimeout(900);
     const pgeo = await page.evaluate(() => {
       const h1 = document.querySelector("h1");
-      // 搜索框已从内联 utility 换 .psearch 单源（第十一轮复验跨页统一），选择器跟随。
-      const search = document.querySelector(".psearch");
+      // 搜索框 = .app-search 单源（glisse SearchField，Apple 度量批换装），选择器跟随。
+      const search = document.querySelector(".app-search");
       const segc = document.querySelector(".segc");
       const d2 = document.querySelector(".pcard .d2");
       const style = (el) => (el ? getComputedStyle(el) : null);
@@ -544,8 +544,8 @@ async function run() {
         `h1 30px/800（got ${pgeo.h1.fontSize}/${pgeo.h1.fontWeight}）`,
       );
       record(
-        pgeo.search?.borderRadius === "12px" && pgeo.search?.height === "38px",
-        `搜索框 38px r12（got ${pgeo.search?.height}/${pgeo.search?.borderRadius}）`,
+        pgeo.search?.borderRadius === "10px" && pgeo.search?.height === "36px",
+        `搜索框 36px r10（got ${pgeo.search?.height}/${pgeo.search?.borderRadius}）`,
       );
       record(pgeo.segc?.height === "32px", `segc 32px（got ${pgeo.segc?.height}）`);
       record(pgeo.d2ow === "anywhere", `d2 overflow-wrap:anywhere（got ${pgeo.d2ow}）`);

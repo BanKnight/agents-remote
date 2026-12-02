@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { listRootFiles } from "../../api/client";
 import { useIsMobile } from "../../lib/use-is-mobile";
 import { useT } from "../../i18n";
+import { AppSearchField } from "../shell/app-search-field";
 import { ShellIcon } from "../shell/icons";
 import { MOBILE_NAV_SCROLLER_BAR, MOBILE_NAV_SCROLLER_BLEED } from "../shell/mobile-nav-bar";
 import { countsAsRunning } from "../shell/shell-primitives";
@@ -129,7 +130,7 @@ export function GlobalFilesOverview({
   const { data: rootListing } = useQuery({ queryKey: ["root", "files"], queryFn: listRootFiles });
   const [filter, setFilter] = useState("");
   // v1.6 移动搜索收缩（files-global-tab ①：行2 = 地址框 + 收缩搜索钮单行，不再常驻展开
-  // 搜索行；点按展开 = 03x 全宽过滤）。桌面（panel/page）保持常驻 .psearch 不变。
+  // 搜索行；点按展开 = 03x 全宽过滤）。桌面（panel/page）保持常驻 AppSearchField 不变。
   const [searchOpen, setSearchOpen] = useState(false);
   // ⌘F（spec §10.2，10m pin④）聚焦搜索框：计数器信号递增即 focus（桌面 main 整页态由
   // use-workbench-shortcuts gate 后 bump；移动/其他入口不 bump）。
@@ -158,7 +159,7 @@ export function GlobalFilesOverview({
     isMobile && !pageMode ? (
       <div className="mt-2.5 flex items-center gap-1.5">
         {searchOpen ? (
-          /* 展开态 = CollapsibleSearchRow 单源（.psearch + ✕；与插件页/工具 chip 同构）。
+          /* 展开态 = CollapsibleSearchRow 单源（AppSearchField + ✕；与插件页/工具 chip 同构）。
               ⌘F 聚焦为桌面 gate（移动不 bump），searchInputRef 留在下方桌面常驻分支；
               移动展开态 autoFocus 即满足聚焦。 */
           <CollapsibleSearchRow
@@ -196,7 +197,7 @@ export function GlobalFilesOverview({
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* 搜索：移动 = 地址栏 + 收缩搜索钮行（v1.6 files-global-tab ①），随大标题滚走（见
-          mobileHeaderRow）；桌面 = 常驻 .psearch（38px/r12 移动档 / 34px/r10 桌面档）+ page
+          mobileHeaderRow）；桌面 = 常驻 AppSearchField（38px/r12 移动档 / 34px/r10 桌面档）+ page
           态 ⌘F 角标不变。容器与卡片同边距（移动 px-4 16 / 桌面 px-5 20），lg gap 12 接管
           gfcard 桌面档归零的 margin（mbody gap 语义）。 */}
       {/* nav 避让移交 FilesPanel 滚动内容末尾 spacer（v1.6.2）：此前本容器 max-lg pb 在 nav
@@ -215,27 +216,21 @@ export function GlobalFilesOverview({
           （左栏 250px 内无 overlay 滚动条贴缘诉求）。 */}
       <div className="flex min-h-0 flex-1 flex-col lg:gap-3 lg:px-5 lg:pt-3">
         {isMobile && !pageMode ? null : (
-          <div className="psearch shrink-0">
-            <ShellIcon
-              aria-hidden="true"
-              className="size-4 flex-none text-ink-2"
-              name="magnifyingglass"
-            />
-            <input
-              aria-label={t("files.searchPlaceholder")}
-              className="w-full bg-transparent text-callout text-ink-1 outline-none"
-              onChange={(e) => setFilter(e.target.value)}
-              placeholder={t("files.searchPlaceholder")}
-              ref={searchInputRef}
-              type="search"
-              value={filter}
-            />
-            {pageMode ? (
-              <span aria-hidden="true" className="flex-none text-micro text-ink-3">
-                ⌘F
-              </span>
-            ) : null}
-          </div>
+          <AppSearchField
+            ariaLabel={t("files.searchPlaceholder")}
+            className="shrink-0"
+            onValueChange={setFilter}
+            placeholder={t("files.searchPlaceholder")}
+            ref={searchInputRef}
+            trailing={
+              pageMode ? (
+                <span aria-hidden="true" className="flex-none text-micro text-ink-3">
+                  ⌘F
+                </span>
+              ) : undefined
+            }
+            value={filter}
+          />
         )}
         <FilesPanel
           filter={filter}
