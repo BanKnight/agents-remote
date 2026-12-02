@@ -6,8 +6,8 @@
 //           .upd 徽章 11.5、.quick .q chips 13；.mrow .n 15/600、.c = ink-2、.ar = ink-3；
 //           更新链出结果后组头动作链接 = --c-warning-text。
 //   Part 2  /plugins/skill/$ 详情：.dtitle 600、.dmeta 13、.dsect 13/400 uppercase、
-//           toggle 行主标题 15/400 + 副行 13、.cta 主钮 15/600 44h capsule r22、
-//           .rm 危险钮同族 15/600 44h/r22。
+//           toggle 行主标题 15/400 + 副行 13、.cta 主钮 15/600 44h capsule（pill）、
+//           .rm 危险钮同族 15/600 44h/pill。
 //
 // 颜色断言一律「页面内解析 CSS 变量 → 与元素 computed color 等值比对」——写死 rgb
 // 会随主题/调色板漂移，等于恒真。
@@ -230,9 +230,10 @@ try {
   );
 
   // 更新链（本批唯一颜色改动）：点「检查更新」→ POST taskId + SSE 终态帧（mock 见上）→
-  // 技能组动作链接带 .text-warning-text。断言色 == 运行时解析的 --c-warning-text 且 != primary。
+  // 技能组动作链接变「n 个更新」并带 warning 文本色。用 role 定位（不拿被断言的 class 当
+  // 选择器——class 一改会先超时而非给出明确断言，review P3-7）。
   await page.getByRole("button", { name: "检查更新" }).click();
-  const warnBtn = page.locator(".psect .r.text-warning-text").first();
+  const warnBtn = page.getByRole("button", { name: /个更新/ }).first();
   await warnBtn.waitFor({ state: "visible", timeout: 10_000 });
   const warn = await warnBtn.evaluate((el) => {
     const varColor = (name) => {
@@ -247,11 +248,12 @@ try {
       color: getComputedStyle(el).color,
       warningText: varColor("--c-warning-text"),
       primary: varColor("--c-primary"),
+      hasWarningClass: el.classList.contains("text-warning-text"),
     };
   });
   ok(
-    warn.color === warn.warningText && warn.color !== warn.primary,
-    `有更新时组头动作链接 = warning 文本色（got ${warn.color} vs ${warn.warningText}）`,
+    warn.color === warn.warningText && warn.color !== warn.primary && warn.hasWarningClass,
+    `有更新时组头动作链接 = warning 文本色（got ${warn.color} vs ${warn.warningText}，class ${warn.hasWarningClass}）`,
   );
 
   console.log("Part 2: 技能详情页字号层次");
@@ -285,11 +287,12 @@ try {
 
   ok(detail.dtitle?.fontWeight === "600", `dtitle 字重 600（got ${detail.dtitle?.fontWeight}）`);
   ok(detail.dmeta?.fontSize === "13px", `dmeta 13（got ${detail.dmeta?.fontSize}）`);
+  // 技能详情首个 .dsect = "SKILL.md"（字面量文件名）——13/400 但不 uppercase（review P2-1）。
   ok(
     detail.dsect?.fontSize === "13px" &&
       detail.dsect?.fontWeight === "400" &&
-      detail.dsect?.textTransform === "uppercase",
-    `dsect 13/400 uppercase（got ${detail.dsect?.fontSize}/${detail.dsect?.fontWeight}/${detail.dsect?.textTransform}）`,
+      detail.dsect?.textTransform === "none",
+    `SKILL.md 组头 13/400 保字面量（got ${detail.dsect?.fontSize}/${detail.dsect?.fontWeight}/${detail.dsect?.textTransform}）`,
   );
   ok(
     detail.toggleLabel?.fontSize === "15px" && detail.toggleLabel?.fontWeight === "400",
@@ -304,15 +307,15 @@ try {
     `主钮 15/600（got ${detail.cta?.fontSize}/${detail.cta?.fontWeight}）`,
   );
   ok(
-    (detail.cta?.height ?? "").startsWith("44") && detail.cta?.borderRadius === "22px",
-    `主钮 capsule 44h/r22（got ${detail.cta?.height}/${detail.cta?.borderRadius}）`,
+    (detail.cta?.height ?? "").startsWith("44") && detail.cta?.borderRadius === "999px",
+    `主钮 capsule 44h/pill（got ${detail.cta?.height}/${detail.cta?.borderRadius}）`,
   );
   ok(
     detail.rm?.fontSize === "15px" &&
       detail.rm?.fontWeight === "600" &&
       (detail.rm?.height ?? "").startsWith("44") &&
-      detail.rm?.borderRadius === "22px",
-    `危险钮 15/600 44h capsule r22 同族（got ${detail.rm?.fontSize}/${detail.rm?.fontWeight}/${detail.rm?.height}/${detail.rm?.borderRadius}）`,
+      detail.rm?.borderRadius === "999px",
+    `危险钮 15/600 44h capsule 同族（got ${detail.rm?.fontSize}/${detail.rm?.fontWeight}/${detail.rm?.height}/${detail.rm?.borderRadius}）`,
   );
 
   const pass = failCount === 0;

@@ -3512,7 +3512,8 @@
   }
   .spop .ar {
     margin-left: auto;
-    font-size: 12px;
+    /* 披露 glyph 13，与 .mrow .ar 对齐（review P3-4）。 */
+    font-size: 13px;
     color: var(--ink-3);
   }
   .spop .sep {
@@ -3548,7 +3549,8 @@
     margin-top: 4px;
     padding: 7px 14px 4px;
     width: 100%;
-    font-size: 12px;
+    /* 可交互文本 footnote 13（12 与 .psect .r/.mchips .mg 的 13 两档——review P3-4）。 */
+    font-size: 13px;
     font-weight: 600;
     color: var(--c-primary);
     cursor: pointer;
@@ -3615,6 +3617,11 @@
     color: var(--ink-2);
     margin: 16px 16px 6px;
   }
+  /* 字面量标题（如 "SKILL.md" 文件名）不参与 uppercase——uppercase 会把它渲染成
+     "SKILL.MD"，改写事实（2026-12-02 design review P2-1）。 */
+  .dsect.plain {
+    text-transform: none;
+  }
 
   /* 13 配置键值卡（相邻行分隔线；值右对齐 mono） */
   .cfg {
@@ -3676,7 +3683,8 @@
     width: -webkit-fill-available;
     width: stretch;
     height: 44px;
-    border-radius: 22px;
+    /* 胶囊 = tokens radius.pill（22 = 44/2 等价；归 token 防后续改高后失配——review P2-3）。 */
+    border-radius: 999px;
     background: var(--c-primary);
     line-height: 44px;
     text-align: center;
@@ -3704,7 +3712,8 @@
     width: -webkit-fill-available;
     width: stretch;
     height: 44px;
-    border-radius: 22px;
+    /* 胶囊 = tokens radius.pill（22 = 44/2 等价；归 token 防后续改高后失配——review P2-3）。 */
+    border-radius: 999px;
     border: 1px solid color-mix(in srgb, var(--c-danger) 60%, transparent);
     line-height: 42px;
     text-align: center;
@@ -3796,7 +3805,8 @@
     align-items: center;
     justify-content: center;
     gap: 8px;
-    font-size: 13.5px;
+    /* 添加卡主文案 15（13.5 散值退役；按钮语义取 15 档与 .cta/.btn2 同族）。 */
+    font-size: 15px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--c-primary);
@@ -4009,7 +4019,8 @@
      按钮组（14 = 描边取消 + 文字主钮；16 审计 = 实底 .p.solid）/ 脚注。
      无横向 margin——sheet 容器自带 padding。 */
   .klabel {
-    font-size: 12px;
+    /* 表单字段标签 footnote 13（与同 sheet 的 .cfg .k / 副行 13 同档——review P3-5）。 */
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-2);
@@ -4074,9 +4085,10 @@
   }
   .kbtns .c {
     width: 110px;
-    /* 36h 触屏控件下限档（HIG 控件最小 28、iOS 常用 44 命中；34 非档），pill 由
+    /* 36h 视觉档 + 44 命中（::after 上下各扩 4px；HIG 44×44——review P3-6），pill 由
        tokens radius.pill 承接（2026-12-02 圆角批；原 17 = 34/2 等价但非 token 档）。 */
     height: 36px;
+    position: relative;
     border-radius: 999px;
     border: 1px solid var(--sep-strong);
     display: flex;
@@ -4098,13 +4110,26 @@
     color: var(--c-primary);
     display: flex;
     align-items: center;
+    /* 纯文字钮视觉高度随行高（~21px）→ min-height 44 抬到 HIG 命中下限，行高随之
+       = 44（review P3-6）。 */
+    min-height: 44px;
     cursor: pointer;
+  }
+  /* 描边/实底钮视觉 36 + 伪元素上下各扩 4 = 44 命中（行高已 44，扩区不出行）。 */
+  .kbtns .c::after,
+  .kbtns .p.solid::after {
+    content: "";
+    position: absolute;
+    inset: -4px 0;
   }
   /* 16 审计变体：主钮实底占满（14 的 .p 是纯文字） */
   .kbtns .p.solid {
     flex: 1;
     margin-left: 10px;
     height: 36px;
+    /* 视觉保持 36（与 .c 同排等高），命中由下方 ::after 补到 44。 */
+    min-height: 0;
+    position: relative;
     /* pill（tokens radius.pill；18 = 36/2 等价、统一 token 档——2026-12-02 圆角批）。 */
     border-radius: 999px;
     background: var(--c-primary);

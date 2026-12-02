@@ -519,7 +519,7 @@ export function McpInstallAuditSheet({
         ))}
 
         {add.error ? (
-          <p className="mt-2 rounded-lg bg-error/10 px-3 py-2 text-caption text-error">
+          <p className="mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
             {add.error.message}
           </p>
         ) : null}
@@ -631,7 +631,7 @@ export function MobileMarketSources() {
             ))}
           </>
         ) : sources.isLoadingError ? (
-          <p className="mx-4 mt-2 rounded-lg bg-error/10 px-3 py-2 text-caption text-error">
+          <p className="mx-4 mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
             {t("plugins.sourcesLoadFailed")}
           </p>
         ) : null}
@@ -655,7 +655,7 @@ export function MobileMarketSources() {
           </div>
         ))}
         {removeSource.error ? (
-          <p className="mx-4 mt-2 rounded-lg bg-error/10 px-3 py-2 text-caption text-error">
+          <p className="mx-4 mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
             {removeSource.error.message}
           </p>
         ) : null}
@@ -724,7 +724,7 @@ export function MobileMarketSources() {
               </button>
             </div>
             {addSource.error ? (
-              <p className="rounded-lg bg-error/10 px-3 py-2 text-caption text-error">
+              <p className="rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
                 {addSource.error.message}
               </p>
             ) : null}
@@ -787,7 +787,7 @@ export function InstallAuditSheet({
           <span className="v">{t("plugins.scopeGlobal")}</span>
         </div>
         {error ? (
-          <p className="mt-2 rounded-lg bg-error/10 px-3 py-2 text-caption text-error">{error}</p>
+          <p className="mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">{error}</p>
         ) : null}
         <div className="kbtns">
           <button

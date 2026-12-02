@@ -1,76 +1,68 @@
 # 当前状态（current.md — 滚动更新）
 
-> 最后更新：2026-12-02 12:40（**控件 Apple 度量批落地**：Switch 51×31 + RenderModeToggle/
-> 搜索换 glisse + 文档三件套同步 + 新探针 28/28。全门禁绿。真机反馈 3 条已记录待下批。）
+> 最后更新：2026-12-02 14:55（**插件域字号/圆角反馈③两批落地**：批A 30babbe7、批B
+> a039dd79；全门禁 + 探针 + e2e 绿；design review 进行中。）
 
 ## 一句话状态
 
-控件 Apple 度量批完成：自绘开关 51×31/r15.5/knob27/行程20、`RenderModeToggle` 换 glisse
-`SegmentedControl`（radiogroup，md 32 / sm 28 两档）、8 处页面级搜索壳换 glisse
-`SearchField`（`.app-search`，移动 36/r10/17、桌面 32/13，unlayered 覆写）；glisse Switch
-长宽比 2.52 不可主题化 → 明示不换（自绘按 Apple 档重做）。design/code 双 reviewer 审查全部
-消化（P1 漏迁移 3 探针已补 + P2 触屏扩热/focus ring + P3 注释文档 8 项）。
+用户真机反馈③（插件页字号无层次、圆角不符苹果规范）拆两批全部落地：批 A 字号/字重/颜色
+层次（行主标题 15/600、副行 13、组头 13/400 uppercase、徽章 11.5、chevron ink-3），批 B
+圆角按 tokens.json 归族（卡片 16、徽章/按钮/chips pill 999、输入 12、`.kbtns .c` 36h）；
+新增两个只读探针共 32 断言全绿。反馈①②已在前两个 commit 完成。
 
-## 本 session 焦点（控件度量批，接 HIG 排版批）
+## 本 session 焦点（插件域反馈③）
 
-1. **实施 A**：`shell-primitives.tsx` `toggleSwitchTrack/KnobClasses` 重写（51×31、pill=
-   rounded-full、knob 27、行程 20）；11 调用点收 helper（含 mobile-plugins-detail 两处手写
-   开关）；`instance-area` 32×32 图标钮例外未动。
-2. **实施 B**：`render-mode-toggle.tsx` → glisse `SegmentedControl`（`--lg-tab-width`
-   56/52px、i18n `files.renderModeAria`）；`.segc.mini` 退役；`.seg4` 32 / `.seg4.mini` 28、
-   标签 13、`em.n` 11。
-3. **实施 C**：新 `shell/app-search-field.tsx`（forwardRef 受控包装）替换 8 站点搜索壳；
-   `.psearch`/`.msearch` 删除；`index.css` unlayered 区 `.lg-input.app-search` 几何 + sm 档 +
-   桌面 media + **触屏伪元素 ±6px 扩热** + **程序化 focus 消环**。
-4. **文档**：tokens.json `component` 组 5 度量、spec §7.7、redesign-v2 §6.24、frontend-notes
-   §38（glisse 无 layer / 固定几何速查 / width 例外）。
-5. **验证**：新 `probe-control-metrics.mjs` 28/28（开关几何/翻转/复原、三页搜索、两档分段、
-   例外守卫、focus 零环）；迁移探针 optical 13/13、m9-d 68/68；design/code reviewer 报告消化。
+1. **批 A（30babbe7）**：`v2-primitives.css` 插件段散值收敛 + `mobile-plugins-detail/
+   market/home.tsx` 字号档替换；新增 `probe-plugin-type-scale.mjs` 20 断言。
+2. **批 B（a039dd79）**：卡片 14/12→16、徽章 9/10→999、chips 15→999、按钮 pill、
+   输入 10→12、`.kbtns .c` 34h→36h；新增 `probe-plugin-radii.mjs` 12 断言。
+3. **review 修复已消化**：`.psect .r` `text-transform:none`（防 uppercase 级联）、
+   `.mrow .c` 新增规则（原继承 16px 反超主标题）、`.mcard .r1` overflow-wrap、颜色断言
+   改为页面内解析 CSS 变量等值比对、探针补 toggle 副行/.cta 几何/.dtitle 字重。
 
 ## 关键决策（不可丢）
 
-1. **档位真相**：桌面中栏 file tab / 检视面板 / 移动面板预览共用 `FilePreviewPane`
-   （v1.5 双端同一主体）→ 一律 `mini` → **紧凑档 sm 28**；md 32 档只由
-   `MobileL3FilePreview`（移动 session focus 栏内预览）与 FilesPanel 检视预览消费。
-   探针按真实档位断言（计划「桌面 32」前提与实现不符，已按实现修正）。
-2. **glisse 可替换性判定**（读 dist 源码实锤）：Switch 长宽比 2.52 不可主题化 → 自绘；
-   Segmented 固定段宽/无满宽/无段内子按钮 → 只换 RenderModeToggle；SearchField 全几何
-   `--lg-control-*` 派生 → 可主题化。满宽 `.segc` / 插件 ▾ 段明示保留自绘。
-3. **unlayered 纪律**：glisse 无 layer，覆盖必须 unlayered（frontend-notes §38）；
-   唯一 width 例外 = `width:auto` 覆写 glisse `width:100%`（文档已写明防误删）。
-4. **glisse 分段 lens 副本**带同类名 `.lg-segmented`（aria-hidden、无 role）——探针选择器
-   必须带 `[role=radiogroup]` 排除；触屏扩热 ±6px 伪元素（`.lg-tab` position:relative 核实）。
-5. **rounded-full pill**：51×31 轨用 `rounded-full`（clamp 渲染 = 15.5），不走
-   `rounded-[15.5px]` 散写（圆角档收敛纪律）；探针断言接受 pill 的 3.35544e+07px 计算值。
+1. **字号档**：行主标题 15/600、副行/元信息 13、组头 13/400 + uppercase、徽章 chip
+   11.5、按钮 15/600。toggle 行主标题 15/400（iOS 列表行不加重）；`.mrow .ar` 保留
+   ink-3（chevron = tertiaryLabel，不是正文）。
+2. **圆角档**（tokens.json radius）：card 16 / menu 14 / input 12 / segmented 10 /
+   thumb 8 / pill 999。例外记档：`.obtn` r9、`.dcode` r10（0 消费）、`.awarn` r8、
+   `.cb` r5、详情 toggle 行 rounded-lg=12。
+3. **探针颜色断言**必须页面内建临时 span 解析 CSS 变量再与 computed color 等值比对；
+   写死 rgb 会随主题漂移 = 恒真。
+4. **CSS 新鲜度**：改 `v2-primitives.css` 后先 `touch web/src/main.tsx` 触发完整 rebuild
+   再跑探针——增量 watch 漏 emit 时 computed 仍是旧值（本轮首发读数 9px/15px 实锤）；
+   `ar-verify-css` 只验落盘/content-type，不验新鲜度。
+5. **详情页探针导航**用「卡片点入」，直链 `/plugins/skill/<name>` 依赖路由 param 解析。
+6. **`.cfg/.scope` 在 MCP 详情**，不在技能详情（批B 探针已按此修正）。
 
 ## 进度 / 下一步
 
-- 本批一个 commit 待提交（全门禁 + 探针已绿）。
-- **用户真机反馈 3 条（2026-12-02，待下批处理）**：
-  1. 有一级导航（MobileNavBar）的页面**滚动无惯性**——疑似 L1 穿透滚动容器改挂 glisse
-     `MobileNavScrollArea`（ScrollArea）后吞掉原生惯性滚动，需诊断（最高优先）。
-  2. 项目页两个列表：标题字体/颜色不符苹果规范，且应**点击整行切换展开/折叠**。
-  3. 插件页层次字号/圆角不符苹果规范最明显（与 HIG 字号债 text-sm 102 处 + 圆角债相关）。
-- **挂账：存量探针退役选择器债**（基线同败已核验两次，非本批引入）：m8×2（nav 断言/sheet
-  段数）、batch3×4（nav back×2/fact 字号旧档/emeta 工具条）、m4+batch13+cwd-memory（`.nav
-  .back`/`.crumb` 双实例崩溃）、m10（置顶断言过期）、tree-bugs（滚动容器锚点查空）。
+- 两个 commit 已提交（30babbe7 / a039dd79），工作区干净。
+- design-reviewer 正在审两批 diff（后台）；收到报告后消化 P0-P2，再决定补 commit。
+- **真机验证清单（交用户，PWA 双跳两次后）**：
+  ① 反馈①：有一级导航的页面滚动恢复惯性（WebKit 回退原生滚动，b46a9bd7）；
+  ② 反馈②：项目页两个列表整行点击可展开/折叠 + 段标题 13/400 灰；
+  ③ 反馈③：插件页行主标题/副行/徽章层次、卡片 16 圆角、徽章与按钮胶囊、组头大写灰。
+- 挂账：`probe-m10-feedback-fixes.mjs` 仍因缺 sessions-stream WS mock 被真实会话顶掉
+  （基线同败，非本批引入；A 段置顶断言看到真实项目，B 段点击被遮挡）；存量探针退役选择
+  器债同前（m8/batch3/m4/batch13/cwd-memory/tree-bugs）。
 
 ## 阻塞 / 风险
 
-- 无阻塞。
-- 真机观感（36 搜索密度 / 28 分段热度 / 51×31 开关）待用户 PWA 双跳验证。
+- 无阻塞。真机观感（15 副行密度、13 组头大写、pill 徽章、16 卡片）待用户确认。
 
 ## 易丢的关键上下文
 
-- **PWA SW 双跳**：真机验证前提醒用户重开两次。
-- e2e：`systemd-run --scope --user -p MemoryMax=4G bun run e2e <spec>`；bun test cgroup 2G。
-- web 跑 prod preview（ar-dev-web.sh）；改 web 后必跑 `node scripts/ar-verify-css.mjs`；
-  watch 漏 emit 先 `touch web/src/main.tsx`。
-- 探针用 `bun scripts/X.mjs`；密码自读 `readAppPassword()` 不打印；探针串行跑（并发干扰时序）。
-- commit 尾行 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`；标准
-  `git add && git commit`（禁 `--git-dir` / `git commit <paths>`）。
-- 基线对照法（本批两次使用）：`git stash push` → touch main.tsx → 等 ar-verify-css →
-  基线跑探针 → `git stash pop` → 重建——判定「既有债 vs 本批引入」的唯一硬手段。
+- web 跑 prod preview（ar-dev-web.sh，端口 43012）；api dev 43011。
+- 门禁：format/lint/typecheck/test（cgroup 2G）；e2e 4G；改 web 后 `ar-verify-css`；
+  tokens 机检 0 违例。
+- 探针 `bun scripts/X.mjs`；密码自读不打印；串行跑。
+- commit 标准 `git add && git commit`，尾行 Co-Authored-By。
+- 基线对照法：`git stash push` → touch main.tsx → 跑探针 → `git stash pop` → 重建。
+- 用户三条反馈原文见下（防丢）：「1 有一级导航组件的页面，滚动效果被改了，竟然没有
+  惯性效果了 2 项目页的两个列表，标题字体样式不符合苹果设计规范，颜色也不对，然后理应
+  是点击整一行都可以切换展开和折叠。3 像2中，这种组件/字体大小没有按层次变化问题，在
+  插件那里非常明显，再就是，很多组件的圆角矩形半径很明显也不符合苹果设计的规范。」
 
-最后更新：2026-12-02 12:40 / 触发原因：控件度量批收尾（reviewer 消化 + 探针 28/28 + 真
-机反馈 3 条记录）。
+最后更新：2026-12-02 14:55 / 触发原因：反馈③两批落地 + 真机清单待交付。

@@ -173,11 +173,11 @@ try {
   const cta = page.locator(".cta").first();
   await cta.waitFor({ state: "visible", timeout: 10_000 });
   const ctaR = await radiusOf(cta);
-  ok(ctaR === "22px", `主钮 capsule r22（got ${ctaR}）`);
+  ok(ctaR === PILL, `主钮 capsule pill（got ${ctaR}）`);
   const dchipR = await radiusOf(page.locator(".dchip").first());
   ok(dchipR === PILL, `详情徽章 pill（got ${dchipR}）`);
   const rmR = await radiusOf(page.locator(".rm").first());
-  ok(rmR === "22px", `危险钮 capsule r22（got ${rmR}）`);
+  ok(rmR === PILL, `危险钮 capsule pill（got ${rmR}）`);
 
   console.log("Part 4: MCP 详情注入范围卡");
   await page.goto(`${ORIGIN}/plugins`);

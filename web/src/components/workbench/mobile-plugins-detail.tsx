@@ -121,7 +121,7 @@ export function MobileSkillDetail({ name, projectName }: { name: string; project
           updates.isFetching ? (
             <p className="px-4 pb-1 text-caption text-ink-2">{t("skills.checking")}</p>
           ) : updates.error ? (
-            <p className="mx-4 mb-1 break-all rounded-lg bg-error/10 px-3 py-2 text-caption text-error">
+            <p className="mx-4 mb-1 break-all rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
               {updates.error.message}
             </p>
           ) : updates.data ? (
@@ -185,7 +185,7 @@ export function MobileSkillDetail({ name, projectName }: { name: string; project
         </div>
         {showUpdateCta ? (
           update.error ? (
-            <p className="mx-4 mt-2 rounded-lg bg-error/10 px-3 py-2 text-caption text-error">
+            <p className="mx-4 mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
               {update.error.message}
             </p>
           ) : update.isSuccess && !hasUpdate ? null : (
@@ -194,7 +194,7 @@ export function MobileSkillDetail({ name, projectName }: { name: string; project
         ) : null}
         <div className="rmnote">{t("skills.uninstallNote")}</div>
         {uninstall.error ? (
-          <p className="mx-4 mt-2 rounded-lg bg-error/10 px-3 py-2 text-caption text-error">
+          <p className="mx-4 mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
             {uninstall.error.message}
           </p>
         ) : null}
@@ -229,20 +229,21 @@ export function MobileSkillDetail({ name, projectName }: { name: string; project
           </span>
         </button>
         {setDisabled.error ? (
-          <p className="mx-4 mt-2 rounded-lg bg-error/10 px-3 py-2 text-caption text-error">
+          <p className="mx-4 mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
             {setDisabled.error.message}
           </p>
         ) : null}
 
-        {/* SKILL.md 正文（有据扩展：本地只读预览，原型 12 无此段） */}
-        <div className="dsect">
+        {/* SKILL.md 正文（有据扩展：本地只读预览，原型 12 无此段）。plain = 文件名事实
+            不做 uppercase（review P2-1）。 */}
+        <div className="dsect plain">
           <span>{t("skills.skillMdSection")}</span>
         </div>
         {preview.isLoading ? (
           // 详情层（§6.12o）单源 LoadingBlock（与桌面同语义 SkillTabPreview 同款），替换「…」残留。
           <LoadingBlock className="px-4 py-4" label={t("skills.previewLoading")} />
         ) : preview.error ? (
-          <p className="mx-4 rounded-lg bg-error/10 px-3 py-2 text-caption text-error">
+          <p className="mx-4 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
             {preview.error.message}
           </p>
         ) : preview.data ? (
@@ -303,7 +304,7 @@ export function MobileMcpDetail({ name }: { name: string }) {
           <LoadingBlock className="px-4 py-4" label={t("mcp.loading")} />
         ) : servers.isLoadingError ? (
           // 错误态（批 2 收敛）：原落「暂无服务器」伪空态（深链直达时失败被当成没配置）。
-          <p className="mx-4 rounded-lg bg-error/10 px-3 py-2 text-caption text-error">
+          <p className="mx-4 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
             {t("api.mcpListFailed")}
           </p>
         ) : entry ? (
@@ -389,7 +390,7 @@ export function MobileMcpDetail({ name }: { name: string }) {
         </button>
         <div className="rmnote">{t("mcp.removeNote")}</div>
         {removeServer.error ? (
-          <p className="mx-4 mt-2 rounded-lg bg-error/10 px-3 py-2 text-caption text-error">
+          <p className="mx-4 mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
             {removeServer.error.message}
           </p>
         ) : null}
@@ -543,7 +544,7 @@ export function MobileAddMcpSheet({
         </div>
 
         {addServer.error ? (
-          <p className="mt-2 rounded-lg bg-error/10 px-3 py-2 text-caption text-error">
+          <p className="mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
             {addServer.error.message}
           </p>
         ) : null}
