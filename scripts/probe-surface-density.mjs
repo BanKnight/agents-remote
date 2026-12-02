@@ -1,0 +1,249 @@
+// 面密度档（page / panel / compact）+ 搜索框平铺材质探针（2026-12-03，redesign-v2 §6.28）。
+//
+// 覆盖单测验不到的真实浏览器行为（DOM 几何 / computed 硬数据，禁截图）：
+//   A. 移动 390：/files 根层 .gfrow（page 档 17 / 13）+ 进目录 .frow（17 / 行高 ≥44 / 图标 22）；
+//      首页 .app-search 材质 = 平铺 --fill-search（无 backdrop / 无阴影），几何 36 / r10 / 17。
+//   B. 桌面 1440：/files 主页面 .gfrow / .frow 同为 page 档；/projects 搜索框桌面档 32 / 13；
+//      工作台左栏 panel 档（.srow2 15 / 36、.srow2.inst 13、live 12）；右栏检视器仍 compact。
+//   C. 深色：搜索框填充 = --fill-search 深色值（#1c1c1e），无玻璃残留。
+//
+// 只读探针：不创建 / 删除任何数据。密码自读（config.yaml → api environ），不打印。
+// 用法：bun scripts/probe-surface-density.mjs
+import { chromium } from "@playwright/test";
+import { readAppPassword } from "./lib/deploy-config.mjs";
+
+const ORIGIN = process.env.AR_WEB_ORIGIN ?? "http://127.0.0.1:43012";
+
+let passCount = 0;
+let failCount = 0;
+function ok(cond, msg) {
+  if (cond) {
+    passCount++;
+    console.log(`  ✓ ${msg}`);
+  } else {
+    failCount++;
+    console.error(`  ✗ ${msg}`);
+  }
+}
+
+/** hex (#rgb/#rrggbb) → "rgb(r, g, b)"（token hex ↔ computed 对照；双主题通用）。 */
+function hexToRgb(hex) {
+  const m = /^#([0-9a-f]+)$/i.exec(hex.trim());
+  if (!m) return hex.trim();
+  const v = m[1];
+  const full =
+    v.length === 3
+      ? v
+          .split("")
+          .map((c) => c + c)
+          .join("")
+      : v;
+  const n = parseInt(full, 16);
+  return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
+}
+
+async function login(page) {
+  await page.goto(`${ORIGIN}/`);
+  await page.waitForSelector('input[type="password"]', { timeout: 15000 });
+  await page.getByLabel("访问密码").fill(await readAppPassword());
+  await page.getByRole("button", { name: "登录" }).click();
+  await page.waitForTimeout(1500);
+}
+
+/** 读搜索框（glisse .lg-input.app-search）几何 + 材质 computed。 */
+function readSearchField() {
+  const input = document.querySelector(".app-search input");
+  const box = input?.closest(".lg-input");
+  if (!box) return null;
+  const cs = getComputedStyle(box);
+  const ics = getComputedStyle(input);
+  const root = getComputedStyle(document.documentElement);
+  return {
+    height: Math.round(box.getBoundingClientRect().height),
+    radius: cs.borderRadius,
+    bg: cs.backgroundColor,
+    bgImage: cs.backgroundImage,
+    backdrop: cs.backdropFilter,
+    shadow: cs.boxShadow,
+    font: ics.fontSize,
+    fill: root.getPropertyValue("--fill-search").trim(),
+  };
+}
+
+const browser = await chromium.launch();
+
+// ── A. 移动 390 ──────────────────────────────────────────────────────────────
+console.log("Part 1: 移动 390 · page 档 + 搜索框材质");
+const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "zh-CN" });
+const mp = await mobile.newPage();
+await login(mp);
+
+await mp.goto(`${ORIGIN}/projects`);
+await mp.waitForSelector(".app-search input", { timeout: 15000 });
+const mSearch = await mp.evaluate(readSearchField);
+ok(mSearch?.height === 36, `搜索框高 36（实际 ${mSearch?.height}）`);
+ok(mSearch?.radius === "10px", `搜索框圆角 10（实际 ${mSearch?.radius}）`);
+ok(mSearch?.font === "17px", `搜索框正文 17（实际 ${mSearch?.font}）`);
+ok(
+  mSearch?.bg === hexToRgb(mSearch?.fill ?? ""),
+  `搜索框底 = --fill-search（${mSearch?.fill} → ${mSearch?.bg}）`,
+);
+ok(mSearch?.backdrop === "none", `搜索框无 backdrop-filter（实际 ${mSearch?.backdrop}）`);
+ok(mSearch?.bgImage === "none", `搜索框无 rim 背景图（实际 ${mSearch?.bgImage}）`);
+ok(mSearch?.shadow === "none", `搜索框无阴影 / 描边（实际 ${mSearch?.shadow}）`);
+
+await mp.goto(`${ORIGIN}/files`);
+await mp.waitForSelector(".gfrow", { timeout: 15000 });
+const mRoot = await mp.evaluate(() => {
+  const n = document.querySelector(".gfrow .n");
+  const d = document.querySelector(".gfrow .d");
+  return n ? { n: getComputedStyle(n).fontSize, d: d ? getComputedStyle(d).fontSize : null } : null;
+});
+ok(mRoot?.n === "17px", `/files 根层卡标题 17（实际 ${mRoot?.n}）`);
+ok(!mRoot?.d || mRoot.d === "13px", `/files 根层卡副行 13（实际 ${mRoot?.d}）`);
+
+const enteredDir = await mp.evaluate(() => {
+  const btn = document.querySelector(".gfrow button");
+  if (!btn) return false;
+  btn.click();
+  return true;
+});
+ok(enteredDir, "/files 根层有可进入的项目目录行");
+if (enteredDir) {
+  await mp.waitForSelector(".frow", { timeout: 15000 });
+  const mDir = await mp.evaluate(() => {
+    const row = document.querySelector(".frow");
+    const p = row?.querySelector(".p");
+    const ic = row?.querySelector(".ic");
+    return row
+      ? {
+          font: p ? getComputedStyle(p).fontSize : null,
+          h: Math.round(row.getBoundingClientRect().height),
+          ic: ic ? Math.round(ic.getBoundingClientRect().width) : null,
+        }
+      : null;
+  });
+  ok(mDir?.font === "17px", `子目录行主文本 17（实际 ${mDir?.font}）`);
+  ok((mDir?.h ?? 0) >= 44, `子目录行高 ≥ 44（实际 ${mDir?.h}）`);
+  ok(!mDir?.ic || mDir.ic === 22, `子目录行图标 22（实际 ${mDir?.ic}）`);
+}
+
+// ── B. 桌面 1440 ─────────────────────────────────────────────────────────────
+console.log("Part 2: 桌面 1440 · 页面 / 侧栏 / 检视器分档");
+const desktop = await browser.newContext({
+  viewport: { width: 1440, height: 900 },
+  locale: "zh-CN",
+});
+const dp = await desktop.newPage();
+await login(dp);
+
+await dp.goto(`${ORIGIN}/files`);
+await dp.waitForSelector(".gfrow", { timeout: 15000 });
+await dp.waitForSelector(".app-search input", { timeout: 15000 });
+const dSearch = await dp.evaluate(readSearchField);
+ok(dSearch?.height === 32, `桌面搜索框高 32（实际 ${dSearch?.height}）`);
+ok(dSearch?.font === "13px", `桌面搜索框正文 13（实际 ${dSearch?.font}）`);
+ok(
+  dSearch?.bg === hexToRgb(dSearch?.fill ?? ""),
+  `桌面搜索框同样平铺 --fill-search（${dSearch?.fill} → ${dSearch?.bg}）`,
+);
+ok(dSearch?.backdrop === "none" && dSearch?.shadow === "none", "桌面搜索框无玻璃残留");
+
+const dRoot = await dp.evaluate(() => {
+  const n = document.querySelector(".gfrow .n");
+  return n ? getComputedStyle(n).fontSize : null;
+});
+ok(dRoot === "17px", `桌面 /files 主页面卡标题 17（实际 ${dRoot}）`);
+const firstProject = await dp.evaluate(() => {
+  const row = document.querySelector(".gfrow");
+  return row?.textContent?.trim().split("\n")[0] ?? null;
+});
+const dEntered = await dp.evaluate(() => {
+  const btn = document.querySelector(".gfrow button");
+  if (!btn) return false;
+  btn.click();
+  return true;
+});
+if (dEntered) {
+  await dp.waitForSelector(".frow", { timeout: 15000 });
+  const dDir = await dp.evaluate(() => {
+    const p = document.querySelector(".frow .p");
+    return p ? getComputedStyle(p).fontSize : null;
+  });
+  ok(dDir === "17px", `桌面子目录行主文本 17（page 档，实际 ${dDir}）`);
+}
+
+if (firstProject) {
+  await dp.goto(`${ORIGIN}/projects/${encodeURIComponent(firstProject)}`);
+  await dp.waitForSelector(".side", { timeout: 15000 });
+  await dp.waitForTimeout(1200);
+  const side = await dp.evaluate(() => {
+    const pick = (sel) => [...document.querySelectorAll(sel)].find((el) => el.offsetHeight > 0);
+    const row = pick(".side .srow2");
+    const inst = pick(".side .srow2.inst");
+    const live = pick(".side .srow2 .live");
+    const glabel = pick(".side .glabel, .side .ghead .tt");
+    const micro = pick(".side .microlabel");
+    const px = (el) => (el ? getComputedStyle(el).fontSize : null);
+    const h = (el) => (el ? Math.round(el.getBoundingClientRect().height) : null);
+    // 右栏检视器（有则断）：compact 档不得被 page 档污染。
+    const inspector = pick("[data-desktop-inspector]");
+    const insRow = inspector?.querySelector(".frow, .crow");
+    return {
+      rowFont: px(row),
+      rowH: h(row),
+      instFont: px(inst),
+      liveFont: px(live),
+      glabelFont: px(glabel),
+      microFont: px(micro),
+      inspectorRowFont: px(insRow),
+    };
+  });
+  ok(side.rowFont === "15px", `侧栏行主文本 15（panel 档，实际 ${side.rowFont}）`);
+  ok(side.rowH === 36, `侧栏行高 36（实际 ${side.rowH}）`);
+  ok(!side.instFont || side.instFont === "13px", `侧栏实例试点行 13（实际 ${side.instFont}）`);
+  ok(!side.liveFont || side.liveFont === "12px", `侧栏 live 计数 12（实际 ${side.liveFont}）`);
+  ok(!side.glabelFont || side.glabelFont === "13px", `侧栏组头 13（实际 ${side.glabelFont}）`);
+  ok(!side.microFont || side.microFont === "12px", `侧栏 microlabel 12（实际 ${side.microFont}）`);
+  ok(
+    !side.inspectorRowFont || side.inspectorRowFont === "13px",
+    `检视器行仍 compact 13（实际 ${side.inspectorRowFont}）`,
+  );
+}
+
+// ── C. 深色搜索框 ────────────────────────────────────────────────────────────
+console.log("Part 3: 深色 · 搜索框填充");
+const dark = await browser.newContext({
+  viewport: { width: 390, height: 844 },
+  locale: "zh-CN",
+  colorScheme: "dark",
+});
+const dkp = await dark.newPage();
+await login(dkp);
+await dkp.goto(`${ORIGIN}/projects`);
+await dkp.waitForSelector(".app-search input", { timeout: 15000 });
+const darkSearch = await dkp.evaluate(() => {
+  document.documentElement.setAttribute("data-theme", "dark");
+  const input = document.querySelector(".app-search input");
+  const box = input?.closest(".lg-input");
+  const cs = getComputedStyle(box);
+  const root = getComputedStyle(document.documentElement);
+  return {
+    bg: cs.backgroundColor,
+    backdrop: cs.backdropFilter,
+    fill: root.getPropertyValue("--fill-search").trim(),
+  };
+});
+ok(
+  darkSearch.bg === hexToRgb(darkSearch.fill),
+  `深色搜索框填充 = --fill-search（${darkSearch.fill} → ${darkSearch.bg}）`,
+);
+ok(darkSearch.fill === "#1c1c1e", `深色 --fill-search = #1c1c1e（实际 ${darkSearch.fill}）`);
+ok(darkSearch.backdrop === "none", `深色搜索框无玻璃残留（实际 ${darkSearch.backdrop}）`);
+
+await mobile.close();
+await desktop.close();
+await dark.close();
+await browser.close();
+console.log(`\n${passCount} pass, ${failCount} fail`);
+if (failCount > 0) process.exit(1);

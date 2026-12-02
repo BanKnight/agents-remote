@@ -1491,6 +1491,9 @@ function MobileProjectWorkbench({
     <>
       <div
         className="relative flex h-full min-h-0 flex-col pt-[var(--shell-safe-area-top)]"
+        /* 面密度档（design_spec §7.9）：手机工作台 = 全屏面，工具页（文件 / Git / Wiki）与
+           L3 列表统一 page 档；桌面侧栏 / 面板仍为默认 panel 档。 */
+        data-density="page"
         key={scope.key}
         ref={setSwipeBackNode}
       >

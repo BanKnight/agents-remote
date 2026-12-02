@@ -195,7 +195,12 @@ export function GlobalFilesOverview({
     ) : null;
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div
+      className="flex h-full min-h-0 flex-col"
+      /* 面密度档（design_spec §7.9）：L1 全屏页 / 手机全屏面 = page；桌面左栏 panel 态不挂，
+         保持面板档。根层卡、子目录行、散文件行同档——避免同屏跨档混排。 */
+      data-density={pageMode || isMobile ? "page" : undefined}
+    >
       {/* 搜索：移动 = 地址栏 + 收缩搜索钮行（v1.6 files-global-tab ①），随大标题滚走（见
           mobileHeaderRow）；桌面 = 常驻 AppSearchField（38px/r12 移动档 / 34px/r10 桌面档）+ page
           态 ⌘F 角标不变。容器与卡片同边距（移动 px-4 16 / 桌面 px-5 20），lg gap 12 接管
