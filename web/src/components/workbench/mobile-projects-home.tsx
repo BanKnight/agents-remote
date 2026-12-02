@@ -17,6 +17,7 @@ import { ShellIcon } from "../shell/icons";
 import {
   InstanceRowTrail,
   isSettledView,
+  SectionTitle,
   sessionMarker,
   statusToV2DotClass,
 } from "../shell/shell-primitives";
@@ -55,11 +56,10 @@ type ActivityRow = {
 };
 
 /**
- * 列表段标题行（iOS grouped section header）：13 regular 灰（ink-2）+ uppercase（英文
- * locale 生效，汉字 no-op）。2026-12-02 真机反馈② 修正——原 semibold 字重 + 蓝色 chevron
- * 钮不符规范（iOS 折叠指示是灰、标题不加重）；折叠入口扩到**整行**（DisclosureGroup 行
- * 语义），chevron 只是视觉（15px，向下旋转 90° = 展开中）。行高 py-2 ≈ 34px ≥ HIG 命中
- * 下限 28×28；搜索中/空列表 = 非交互（无 chevron），占位不变防切换跳动。
+ * 列表段标题行 = 共享 SectionTitle（iOS 26 list title：20/600 sentence case ink-1，
+ * 2026-12-02 字阶重建——此前 13/400 uppercase 因缺 Title 3 档被压平）；折叠入口扩到
+ * **整行**（DisclosureGroup 行语义），chevron 只是视觉（灰 ink-2，向下旋转 90° = 展开中）。
+ * 行高 ≥44（HIG 命中区）；搜索中/空列表 = 非交互（无 chevron），占位不变防切换跳动。
  */
 function SectionHeader({
   expanded,
@@ -72,35 +72,24 @@ function SectionHeader({
   label: string;
   onToggle: () => void;
 }) {
-  const inner = (
-    <>
-      <span className="text-footnote uppercase text-ink-2">{label}</span>
-      {interactive ? (
-        <ShellIcon
-          className={`size-[15px] shrink-0 text-ink-2 transition-[rotate] duration-200 motion-reduce:transition-none ${
-            expanded ? "rotate-90" : ""
-          }`}
-          name="chevron-right"
-        />
-      ) : null}
-    </>
-  );
   return (
-    <div className="mx-4 mb-1.5 mt-[18px]">
-      {interactive ? (
-        <button
-          aria-expanded={expanded}
-          className="flex w-full cursor-pointer items-center justify-between py-2 text-left transition-opacity duration-[var(--duration-fast)] active:opacity-60"
-          data-list-collapse=""
-          onClick={onToggle}
-          type="button"
-        >
-          {inner}
-        </button>
-      ) : (
-        <div className="flex items-center justify-between py-2">{inner}</div>
-      )}
-    </div>
+    <SectionTitle
+      action={
+        interactive ? (
+          <ShellIcon
+            className={`size-4 shrink-0 text-ink-2 transition-[rotate] duration-200 motion-reduce:transition-none ${
+              expanded ? "rotate-90" : ""
+            }`}
+            name="chevron-right"
+          />
+        ) : null
+      }
+      aria-expanded={interactive ? expanded : undefined}
+      data-list-collapse={interactive}
+      onClick={interactive ? onToggle : undefined}
+    >
+      {label}
+    </SectionTitle>
   );
 }
 
@@ -316,7 +305,7 @@ export function MobileProjectsHome() {
             }`}
           >
             <span className="min-w-0 flex-1 truncate">{row.candidate.subtitle}</span>
-            <span className="flex-none rounded-[9px] bg-elevated2 px-2 py-0.5 text-micro font-semibold text-ink-2">
+            <span className="flex-none rounded-pill bg-elevated2 px-2 py-0.5 text-micro font-semibold text-ink-2">
               {row.candidate.ref.projectName}
             </span>
           </span>
@@ -365,17 +354,17 @@ export function MobileProjectsHome() {
           </span>
         </span>
         {row.running > 0 ? (
-          <span className="ml-auto flex-none rounded-[9px] bg-tint-green px-2 py-0.5 text-micro font-semibold text-success-text">
+          <span className="ml-auto flex-none rounded-pill bg-tint-green px-2 py-0.5 text-micro font-semibold text-success-text">
             ● {row.running}/{row.instances.length}
           </span>
         ) : row.instances.length > 0 ? (
           // 0 working 也显示 x/y（用户拍板 2026-10-15）：灰 x/y 保持总数可见。
-          <span className="ml-auto flex-none rounded-[9px] bg-fill-search px-2 py-0.5 text-micro font-semibold text-ink-2">
+          <span className="ml-auto flex-none rounded-pill bg-fill-search px-2 py-0.5 text-micro font-semibold text-ink-2">
             ● 0/{row.instances.length}
           </span>
         ) : (
           // 0 实例：— 优于 0/0（用户反馈 2026-10-15）。
-          <span className="ml-auto flex-none rounded-[9px] bg-fill-search px-2 py-0.5 text-micro font-semibold text-ink-2">
+          <span className="ml-auto flex-none rounded-pill bg-fill-search px-2 py-0.5 text-micro font-semibold text-ink-2">
             —
           </span>
         )}
@@ -475,7 +464,7 @@ export function MobileProjectsHome() {
                         <span className="skeleton-shimmer block h-4 w-32 rounded" />
                         <span className="skeleton-shimmer mt-0.5 block h-3.5 w-40 rounded" />
                       </span>
-                      <span className="skeleton-shimmer h-4 w-9 shrink-0 rounded-[9px]" />
+                      <span className="skeleton-shimmer h-4 w-9 shrink-0 rounded-pill" />
                     </div>
                   </div>
                 ))}

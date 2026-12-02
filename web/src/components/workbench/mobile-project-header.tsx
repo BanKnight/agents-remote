@@ -506,7 +506,7 @@ function InstanceSwitchMenu({
             className="h-[42px] min-h-[42px] justify-start gap-[9px] rounded-none px-3.5 text-footnote font-semibold text-primary focus:bg-on-surface/5"
             onSelect={onCreateInstance}
           >
-            <span className="w-4 shrink-0 text-center text-[15px] font-bold leading-none">＋</span>
+            <span className="w-4 shrink-0 text-center text-subhead font-bold leading-none">＋</span>
             {t("workbench.menuNewInstance")}
           </DropdownMenuItem>
           {projectCandidates.length === 0 ? null : (
@@ -514,7 +514,9 @@ function InstanceSwitchMenu({
               className="h-[42px] min-h-[42px] justify-start gap-[9px] rounded-none px-3.5 text-footnote font-semibold text-primary focus:bg-on-surface/5"
               onSelect={onOpenHistory}
             >
-              <span className="w-4 shrink-0 text-center text-[15px] font-bold leading-none">⟲</span>
+              <span className="w-4 shrink-0 text-center text-subhead font-bold leading-none">
+                ⟲
+              </span>
               {t("workbench.resumeHistory")}
             </DropdownMenuItem>
           )}

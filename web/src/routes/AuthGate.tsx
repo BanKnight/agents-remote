@@ -269,11 +269,11 @@ function AuthFrame({ children, description, title }: AuthFrameProps) {
   return (
     <main className="relative flex h-[var(--app-viewport-height)] flex-col overflow-y-auto bg-canvas px-5 pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] text-on-surface">
       <div className="mx-auto flex w-full max-w-sm flex-1 flex-col">
-        <div className="mx-auto mt-[clamp(48px,18vh,150px)] flex size-[72px] items-center justify-center rounded-[18px] bg-primary">
+        <div className="mx-auto mt-[clamp(48px,18vh,150px)] flex size-[72px] items-center justify-center rounded-menu bg-primary">
           <ShellIcon className="size-10 text-on-accent" name="terminal" />
         </div>
         <div className="mt-[18px] text-center">
-          <h1 className="text-[22px] font-bold text-ink-title">{t("auth.brand")}</h1>
+          <h1 className="text-title-2 font-bold text-ink-title">{t("auth.brand")}</h1>
           <p className="mt-1 text-footnote text-ink-2">{t("auth.tagline")}</p>
         </div>
         <section className="mt-14">

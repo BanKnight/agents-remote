@@ -31,7 +31,7 @@ export const plainTextFormatter: Unstable_DirectiveFormatter = {
  * 隐藏不改变行为：空面板态下 Enter 本就被 popover 键盘处理器吞掉。
  */
 export const triggerPopoverPanelClasses =
-  "absolute bottom-full left-0 right-0 z-20 mb-1 max-h-56 overflow-auto rounded-xl border border-on-surface/10 bg-surface-inset/95 p-1 shadow-2xl backdrop-blur [&:not(:has([role='option']))]:hidden";
+  "absolute bottom-full left-0 right-0 z-20 mb-1 max-h-56 overflow-auto rounded-menu border border-on-surface/10 bg-surface-inset/95 p-1 shadow-2xl backdrop-blur [&:not(:has([role='option']))]:hidden";
 
 /**
  * VS Code-style：键盘高亮项保持滚入视野。assistant-ui 的 trigger popover 没有

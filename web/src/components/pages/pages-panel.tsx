@@ -188,7 +188,7 @@ export function PagesPanel({ createRequest, projectName }: PagesPanelProps) {
                     <ShellIcon className="h-4 w-4" name="pages-nav" />
                   </IconMarker>
                 }
-                subtitle={<span className="font-mono text-chip">→ {root.fsDir}</span>}
+                subtitle={<span className="font-mono text-micro">→ {root.fsDir}</span>}
                 title={
                   <>
                     {/* 主标题 = 完整访问 URL（§6.17 二轮收敛）：urlPath 已内含在 URL 里，

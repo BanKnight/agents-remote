@@ -1298,7 +1298,7 @@ export function L3GitCommit({ projectName, hash }: L3GitCommitProps) {
                   </span>
                 ) : null}
                 <span className="ar">
-                  <span className="text-[14px]">{open ? "▾" : "▸"}</span>
+                  <span className="text-subhead">{open ? "▾" : "▸"}</span>
                 </span>
               </button>
               {open ? (

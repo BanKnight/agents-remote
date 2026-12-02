@@ -76,7 +76,7 @@ export const SelectorTrigger = forwardRef<
       <span className={`ipill ${accent}${lvl}`}>
         {badge ?? (pillIcon ? <LucideIcon name={pillIcon} /> : null)}
         <span className="min-w-0 truncate">{rest.children as React.ReactNode}</span>
-        <span aria-hidden="true" className="text-[9px] opacity-75">
+        <span aria-hidden="true" className="text-micro opacity-75">
           ▾
         </span>
       </span>

@@ -1409,7 +1409,7 @@ function Notice({ children, tone = "default" }: NoticeProps) {
       ? `${shellSurfaceClasses.danger} text-error`
       : "border border-primary/20 bg-primary/10 text-primary";
 
-  return <p className={`rounded-2xl px-4 py-3 text-sm ${classes}`}>{children}</p>;
+  return <p className={`rounded-card px-4 py-3 text-subhead ${classes}`}>{children}</p>;
 }
 
 function parseStreamMessage(data: unknown) {

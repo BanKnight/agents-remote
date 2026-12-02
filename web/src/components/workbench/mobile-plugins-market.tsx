@@ -440,7 +440,7 @@ export function McpInstallAuditSheet({
             {entry.name}
           </span>
           {entry.version ? (
-            <span className="shrink-0 rounded-full bg-elevated2 px-2.5 py-0.5 text-chip font-semibold text-ink-2">
+            <span className="shrink-0 rounded-full bg-elevated2 px-2.5 py-0.5 text-micro font-semibold text-ink-2">
               v{entry.version}
             </span>
           ) : null}
@@ -775,7 +775,7 @@ export function InstallAuditSheet({
           <span className="truncate font-mono text-subhead font-semibold text-ink-1">
             {entry.name}
           </span>
-          <span className="shrink-0 rounded-full bg-elevated2 px-2.5 py-0.5 text-chip font-semibold text-ink-2">
+          <span className="shrink-0 rounded-full bg-elevated2 px-2.5 py-0.5 text-micro font-semibold text-ink-2">
             {entry.source}
           </span>
         </div>
