@@ -1,7 +1,7 @@
 # 当前状态（current.md — 滚动更新）
 
-> 最后更新：2026-12-02 14:55（**插件域字号/圆角反馈③两批落地**：批A 30babbe7、批B
-> a039dd79；全门禁 + 探针 + e2e 绿；design review 进行中。）
+> 最后更新：2026-12-02 15:10（**插件域反馈③ 全部收口**：批A 30babbe7、批B a039dd79、
+> review 收尾 46dfe211；全门禁 + 两探针 32 断言绿；三条真机清单已交用户待验。）
 
 ## 一句话状态
 
@@ -16,9 +16,12 @@
    market/home.tsx` 字号档替换；新增 `probe-plugin-type-scale.mjs` 20 断言。
 2. **批 B（a039dd79）**：卡片 14/12→16、徽章 9/10→999、chips 15→999、按钮 pill、
    输入 10→12、`.kbtns .c` 34h→36h；新增 `probe-plugin-radii.mjs` 12 断言。
-3. **review 修复已消化**：`.psect .r` `text-transform:none`（防 uppercase 级联）、
-   `.mrow .c` 新增规则（原继承 16px 反超主标题）、`.mcard .r1` overflow-wrap、颜色断言
-   改为页面内解析 CSS 变量等值比对、探针补 toggle 副行/.cta 几何/.dtitle 字重。
+3. **review 修复（46dfe211 已提交）**：`.dsect.plain`（SKILL.md 文件名免 uppercase）、
+   `.addsrc` 13.5→15、`.cta/.rm` r22→999、`.spop .newp/.ar` 与 `.klabel` 12→13、
+   `.kbtns` 44 命中区（伪元素 ±4 + `.p` min-height）、更新链探针改 role 定位、
+   插件域 error 文案 text-caption→text-footnote（17 处）；docs §6.25/§6.26 口径修正。
+   早前批内 review 修复：`.psect .r` text-transform:none、`.mrow .c` 新增规则、
+   `.mcard .r1` overflow-wrap、颜色断言改页面内解析 CSS 变量等值比对。
 
 ## 关键决策（不可丢）
 
@@ -38,9 +41,9 @@
 
 ## 进度 / 下一步
 
-- 两个 commit 已提交（30babbe7 / a039dd79），工作区干净。
-- design-reviewer 正在审两批 diff（后台）；收到报告后消化 P0-P2，再决定补 commit。
-- **真机验证清单（交用户，PWA 双跳两次后）**：
+- 三个 commit 均已提交（30babbe7 / a039dd79 / 46dfe211），工作区干净。
+- design review 报告 P2/P3 全部消化完毕；两探针复跑 20/20 + 12/12 全绿。
+- **真机验证清单已交付用户（PWA 双跳两次后）**，等待用户反馈：
   ① 反馈①：有一级导航的页面滚动恢复惯性（WebKit 回退原生滚动，b46a9bd7）；
   ② 反馈②：项目页两个列表整行点击可展开/折叠 + 段标题 13/400 灰；
   ③ 反馈③：插件页行主标题/副行/徽章层次、卡片 16 圆角、徽章与按钮胶囊、组头大写灰。
@@ -65,4 +68,4 @@
   是点击整一行都可以切换展开和折叠。3 像2中，这种组件/字体大小没有按层次变化问题，在
   插件那里非常明显，再就是，很多组件的圆角矩形半径很明显也不符合苹果设计的规范。」
 
-最后更新：2026-12-02 14:55 / 触发原因：反馈③两批落地 + 真机清单待交付。
+最后更新：2026-12-02 15:10 / 触发原因：review 收尾 46dfe211 提交，三条真机清单交付用户。
