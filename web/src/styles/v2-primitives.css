@@ -823,14 +823,14 @@
     margin: 8px 0;
   } /* 原型 05:35 统一上下 8px */
   .glabel {
-    font-size: 12px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
     color: var(--ink-2);
   }
   .microlabel {
-    font-size: 11px;
+    font-size: 12px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-3);
@@ -865,7 +865,7 @@
     display: block;
   }
   .ghead .tt {
-    font-size: 12px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
@@ -1012,9 +1012,10 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    height: 34px;
+    /* panel 档（tokens.json size.panel）：行高 36 / 主文本 15（HIG subhead） */
+    height: var(--size-row-panel);
     padding: 0 8px;
-    font-size: 13px;
+    font-size: 15px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-1);
@@ -1027,7 +1028,7 @@
   } /* 侧栏行用主文字色；term-ink 仅限终端正文 */
   .srow2 .live {
     margin-left: auto;
-    font-size: 11px;
+    font-size: 12px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
@@ -1038,8 +1039,8 @@
     font-weight: 400;
   }
   .srow2.inst {
-    height: 34px;
-    font-size: 13px;
+    height: var(--size-row-panel);
+    font-size: 13px; /* 档内二级：实例试点行 */
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
   }
@@ -1052,7 +1053,7 @@
   /* .aprow 审批橙行已退役（v1.5 批 7，spec §9:328「Sidebar 审批行退役」）：审批入口 =
      状态栏审批段（.sbar 内 ApprovalPopover，Mac/iPad 同构）。 */
   .otherlbl {
-    font-size: 11px;
+    font-size: 12px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
@@ -4856,5 +4857,80 @@
       url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='%23ffffff' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 11 5-5 5 5'/%3E%3Cpath d='m7 13 5 5 5-5'/%3E%3C/g%3E%3Cg fill='none' stroke='%23000000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 11 5-5 5 5'/%3E%3Cpath d='m7 13 5 5 5-5'/%3E%3C/g%3E%3C/svg%3E")
         12 12,
       row-resize;
+  }
+}
+
+/* ---- 面密度档 page（tokens.json size.page）：L1 全屏页 / 手机全屏面 / 桌面 /files 主页面。
+   根容器挂 [data-density="page"]（语义属性，不按设备）；默认 = panel 档；
+   检视器 compact 档由既有 [data-desktop-inspector] 承担。同一屏禁止跨档混排
+   （design_spec §7.9 / redesign-v2 §6.28）。横向 padding 保留各端现有档。 ---- */
+@layer components {
+  [data-density="page"] .frow {
+    padding: 11px 16px;
+    font-size: 17px;
+  }
+  [data-density="page"] .frow .ic {
+    width: var(--size-icon-page);
+    height: var(--size-icon-page);
+  }
+  [data-density="page"] .frow .p,
+  [data-density="page"] .frow .p.dir {
+    font-size: 17px;
+  }
+  [data-density="page"] .frow .tm {
+    font-size: 13px;
+  }
+  [data-density="page"] .frow .ar svg {
+    width: 16px;
+    height: 16px;
+  }
+  [data-density="page"] .crow {
+    padding: 10px 16px 0;
+    font-size: 15px;
+  }
+  [data-density="page"] .crow .t {
+    font-size: 13px;
+  }
+  [data-density="page"] .tgrp {
+    padding: 10px 16px 4px;
+    font-size: 15px;
+  }
+  [data-density="page"] .tgrp .tw,
+  [data-density="page"] .tgrp .c {
+    font-size: 13px;
+  }
+  [data-density="page"] .grplabel {
+    font-size: 13px;
+  }
+  [data-density="page"] .wsearch {
+    height: 34px;
+    font-size: 13px;
+  }
+  [data-density="page"] .wsearch svg {
+    width: 15px;
+    height: 15px;
+  }
+  [data-density="page"] .gfrow {
+    padding-block: var(--size-row-pad-page);
+  }
+  [data-density="page"] .gfrow .n {
+    font-size: 17px;
+  }
+  [data-density="page"] .gfrow .d,
+  [data-density="page"] .gfrow .live {
+    font-size: 13px;
+  }
+  [data-density="page"] .gfile {
+    padding-block: var(--size-row-pad-page);
+  }
+  [data-density="page"] .gfile .p {
+    font-size: 17px;
+  }
+  [data-density="page"] .gfile .tm {
+    font-size: 13px;
+  }
+  [data-density="page"] .gfile .ic {
+    width: var(--size-icon-page);
+    height: var(--size-icon-page);
   }
 }

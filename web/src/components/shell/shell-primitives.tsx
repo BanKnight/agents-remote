@@ -656,8 +656,9 @@ export function listRowClasses({
     // 按压统一（移动端动效批）：行按下 scale 0.98（§19 独立 scale 属性——transition
     // 必须显式列 scale 才有插值，写 transform 零作用）。selected 态同样参与按压。
     "flex h-auto w-full min-w-0 cursor-pointer items-center justify-start px-3 py-row-pad-y text-left transition-[scale,background-color] duration-[var(--duration-fast)] interactive-row active:scale-[0.98]",
-    // sm = 侧栏行档（设计包 .srow2.inst 13px——桌面左栏行规格；默认档继承全局字号不动）。
-    size === "sm" && "text-footnote",
+    // sm = 侧栏行档（panel 档：主文本 15 = HIG subhead / tokens.size.panel.label；
+    // 默认档继承全局字号不动）。
+    size === "sm" && "text-subhead",
     selected ? "bg-primary/10" : "hover:bg-on-surface/5",
     className,
   );
@@ -687,7 +688,11 @@ export function ListRow({
         {marker}
         <span className="min-w-0">
           <span
-            className="block truncate text-body font-semibold text-on-surface sm:text-body-compact"
+            className={cn(
+              "block truncate font-semibold text-on-surface",
+              // sm = panel 档：15（subhead）；默认档 = page 17 / 桌面紧凑 13。
+              size === "sm" ? "text-subhead" : "text-body sm:text-body-compact",
+            )}
             data-list-row-title
             title={typeof title === "string" ? title : undefined}
           >
@@ -696,7 +701,7 @@ export function ListRow({
           {subtitle ? (
             <span
               className={`mt-0.5 block truncate text-on-surface-muted ${
-                size === "sm" ? "text-micro" : "text-subhead sm:text-subhead-compact"
+                size === "sm" ? "text-caption" : "text-subhead sm:text-subhead-compact"
               }`}
               title={typeof subtitle === "string" ? subtitle : undefined}
             >
