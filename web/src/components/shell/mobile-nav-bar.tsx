@@ -59,21 +59,52 @@ type MobileNavScrollAreaProps = ComponentPropsWithoutRef<"div"> & {
 };
 
 /**
- * L1 大标题页的滚动容器 = glisse `ScrollArea`（skill 规则：内容滚到栏下必须走 ScrollArea，
- * 不自绘 blur/fade mask）。`bar` = 导航栏深度，内容滚过栏下时由 glisse 软化：WebKit 走
- * 4 层递减 mask 的 backdrop blur（2/4/6/10px）+ 内容 0.4→1 渐隐，Chromium 走内容侧渐隐 +
- * SVG 渐进模糊——栏下缘不再是硬边（2026-12-02 用户「过渡还是不自然」）。
- * `className` 与 ref 仍是滚动视图的（尺寸/滚动监听照旧）。
+ * WebKit 判定（与 glisse 内部 `boxUnits()` 同式，styles.js:403）：iOS PWA standalone /
+ * 真机 Safari 都命中。glisse `ScrollEdges` 在 WebKit 走 `within` 模式——把整片 SVG
+ * progressive-blur `filter` 挂在滚动容器的**祖先**上（`around.style.filter = url(#…)`），
+ * WebKit 的 filter-祖先会吞掉触摸滚动的原生惯性（rubber-band/动量消失，frontend-notes
+ * §39）。WebKit 下本组件退回原生 `overflow-y-auto`（惯性恢复，栏下过渡由导航行玻璃
+ * 材质本体承担 = iOS 标准形态）；Chromium 走 glisse progressive blur 不受影响。
+ */
+const IS_WEBKIT =
+  /AppleWebKit\//.test(navigator.userAgent) && !/Chrom(?:e|ium)\//.test(navigator.userAgent);
+
+/**
+ * L1 大标题页的滚动容器：Chromium = glisse `ScrollArea`（skill 规则：内容滚到栏下必须走
+ * ScrollArea，不自绘 blur/fade mask）。`bar` = 导航栏深度，内容滚过栏下时由 glisse 软化——
+ * 栏下缘不再是硬边（2026-12-02 用户「过渡还是不自然」）。`className` 与 ref 仍是滚动视图的
+ * （尺寸/滚动监听照旧）。WebKit 回退见 `IS_WEBKIT` 注释。
  */
 export const MobileNavScrollArea = forwardRef<HTMLDivElement, MobileNavScrollAreaProps>(
-  function MobileNavScrollArea({ className, underNav = true, ...rest }, ref) {
+  function MobileNavScrollArea({ className, underNav = true, children, ...rest }, ref) {
+    if (IS_WEBKIT) {
+      return (
+        <div
+          className={cn(
+            "min-h-0 flex-1 overflow-y-auto",
+            // 穿透 + 栏深让位：glisse 模式由 bleed 负边距 + .lg-scroll-view 的
+            // padding-top(--lg-edge-top-size) 承担；原生回退两者手动补齐（同一深度），
+            // 内容仍从导航行玻璃背后穿过、起点仍在导航行底。
+            underNav && MOBILE_NAV_SCROLLER_BLEED,
+            underNav && "pt-[calc(2.75rem+var(--shell-safe-area-top,0px))]",
+            className,
+          )}
+          ref={ref}
+          {...rest}
+        >
+          {children}
+        </div>
+      );
+    }
     return (
       <ScrollArea
         bar={underNav ? MOBILE_NAV_SCROLLER_BAR : "0px"}
         className={cn("min-h-0 flex-1", underNav && MOBILE_NAV_SCROLLER_BLEED, className)}
         ref={ref}
         {...rest}
-      />
+      >
+        {children}
+      </ScrollArea>
     );
   },
 );

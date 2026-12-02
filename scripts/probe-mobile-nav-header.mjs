@@ -375,9 +375,9 @@ ok(
 );
 ok(s.glassPillInHeader, "导航行内 .lg-glass 玻璃胶囊在场");
 
-// ── Part 1b: 项目页两段列表折叠（2026-12-02 四轮优化点②）────────────────────
+// ── Part 1b: 项目页两段列表折叠（2026-12-02 四轮优化点②；真机反馈②整行化迁移）──
 let c = await collapseState(page);
-ok(c.activity !== null && c.projects !== null, "两段标题行折叠 chevron 在场（aria-label 定位）");
+ok(c.activity !== null && c.projects !== null, "两段标题行折叠行在场（data-list-collapse 定位）");
 ok(
   c.activity.expanded === "false" && c.projects.expanded === "false",
   `初始两段均折叠（aria-expanded ${c.activity.expanded}/${c.projects.expanded}）`,
@@ -386,13 +386,16 @@ const isBlue = (color) => {
   const [r, g, b] = (color.match(/\d+/g) ?? []).map(Number);
   return b > r + 20 && b > g;
 };
+// 2026-12-02 真机反馈②：iOS 折叠指示是灰（secondaryLabel），蓝 chevron 退役——
+// 按钮前景色（含 chevron currentColor）非蓝即合规。
 ok(
-  isBlue(c.activity.color) && isBlue(c.projects.color),
-  `折叠钮为主色蓝（activity ${c.activity.color} / projects ${c.projects.color}）`,
+  !isBlue(c.activity.color) && !isBlue(c.projects.color),
+  `折叠行非主色蓝（activity ${c.activity.color} / projects ${c.projects.color}）`,
 );
+// 整行按钮：宽 = 内容宽（≥300 = 全行命中），高 ≥28（HIG 控件下限）。
 ok(
-  c.activity.w === 32 && c.activity.h === 32,
-  `折叠钮视觉 32×32（::after 扩 44 命中区；got ${c.activity.w}×${c.activity.h}）`,
+  c.activity.w >= 300 && c.activity.h >= 28 && c.projects.h >= 28,
+  `折叠行整行宽 + 命中高 ≥28（got ${c.activity.w}×${c.activity.h} / ${c.projects.w}×${c.projects.h}）`,
 );
 ok(
   (c.activity.rotate === "none" || c.activity.rotate === "0deg") &&
@@ -406,11 +409,11 @@ ok(
 ok(!c.legacySeeAll, "原卡片底部「查看全部 X ›」文字按钮已删除");
 // 段标题行仅剩标题文案：右侧统计（「● N 进行中」/「项目 · N」计数）已删除。
 const headerTexts = await page.evaluate(() => {
-  const pick = (label) => {
-    const btn = document.querySelector(`button[aria-label="${label}"]`);
-    return btn?.parentElement?.textContent?.trim() ?? null;
+  const btns = [...document.querySelectorAll("button[data-list-collapse]")];
+  return {
+    activity: btns[0]?.textContent?.trim() ?? null,
+    projects: btns[1]?.textContent?.trim() ?? null,
   };
-  return { activity: pick("查看全部活动"), projects: pick("查看全部项目") };
 });
 ok(
   headerTexts.activity === "全局活动" && headerTexts.projects === "项目",

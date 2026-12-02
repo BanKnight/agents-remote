@@ -165,7 +165,7 @@ async function collapseState(page) {
     return {
       wraps,
       expanded: btns.map((b) => b.getAttribute("aria-expanded")),
-      labels: btns.map((b) => b.getAttribute("aria-label")),
+      texts: btns.map((b) => b.textContent.trim()),
     };
   });
 }
@@ -188,9 +188,9 @@ try {
     `expanded=${JSON.stringify(c.expanded)}`,
   );
   check(
-    "1c 折叠钮可访问名 = 查看全部文案",
-    c.labels[0]?.includes("查看全部") && c.labels[1]?.includes("查看全部"),
-    `labels=${JSON.stringify(c.labels)}`,
+    "1c 折叠行可访问名 = 段标题文字（整行 DisclosureGroup）",
+    c.texts[0] === "全局活动" && c.texts[1] === "项目",
+    `texts=${JSON.stringify(c.texts)}`,
   );
   check(
     "1d 原底部「查看全部 ›」文字按钮绝迹",
@@ -198,8 +198,11 @@ try {
       (await page.getByText("查看全部项目 ›").count()) === 0,
   );
 
-  // 2. 活动展开 + reload 记忆
-  await page.getByRole("button", { name: /查看全部活动/ }).click();
+  // 2. 活动展开（点击标题行**左侧文字区** = 整行命中，2026-12-02 真机反馈②）+ reload 记忆
+  await page
+    .locator("button[data-list-collapse]")
+    .nth(0)
+    .click({ position: { x: 24, y: 10 } });
   await page.waitForFunction(
     () => document.querySelector("[data-collapsible-rows]")?.getBoundingClientRect().height > 0,
     { timeout: 5000 },
@@ -222,10 +225,12 @@ try {
   );
   c = await collapseState(page);
   check("2c reload 后活动仍展开（高度 > 0）", c.wraps[0] > 0 && c.expanded[0] === "true");
-  check("2d reload 后按钮文案 = 收起活动", c.labels[0] === "收起活动", `got=${c.labels[0]}`);
 
-  // 3. 项目展开 + reload 记忆
-  await page.getByRole("button", { name: /查看全部项目/ }).click();
+  // 3. 项目展开（同样点击文字区）+ reload 记忆
+  await page
+    .locator("button[data-list-collapse]")
+    .nth(1)
+    .click({ position: { x: 24, y: 10 } });
   await page.waitForFunction(
     () => {
       const wraps = [...document.querySelectorAll("[data-collapsible-rows]")];
@@ -254,11 +259,16 @@ try {
   );
   c = await collapseState(page);
   check("3c reload 后项目仍展开（高度 > 0）", c.wraps[2] > 0 && c.expanded[1] === "true");
-  check("3d reload 后按钮文案 = 收起项目", c.labels[1] === "收起项目", `got=${c.labels[1]}`);
 
   // 4. 双收起 + reload 记忆（收起态同样持久化）
-  await page.getByRole("button", { name: "收起活动" }).click();
-  await page.getByRole("button", { name: "收起项目" }).click();
+  await page
+    .locator("button[data-list-collapse]")
+    .nth(0)
+    .click({ position: { x: 24, y: 10 } });
+  await page
+    .locator("button[data-list-collapse]")
+    .nth(1)
+    .click({ position: { x: 24, y: 10 } });
   await page.waitForFunction(
     () => {
       const wraps = [...document.querySelectorAll("[data-collapsible-rows]")];
@@ -281,11 +291,41 @@ try {
     c.wraps[0] === 0 && c.wraps[2] === 0 && c.expanded.every((v) => v === "false"),
     `wraps=${JSON.stringify(c.wraps)}`,
   );
+
+  // 5. iOS grouped section header 规范样式（2026-12-02 真机反馈②）：
+  //    13 regular 灰 + uppercase，chevron 同灰 15px，行命中高 ≥28（HIG 下限）。
+  const s = await page.evaluate(() => {
+    const btn = document.querySelector("button[data-list-collapse]");
+    const label = btn?.querySelector("span");
+    const icon = btn?.querySelector("svg");
+    const cs = label ? getComputedStyle(label) : null;
+    return {
+      fontSize: cs?.fontSize,
+      weight: cs?.fontWeight,
+      transform: cs?.textTransform,
+      color: cs?.color,
+      iconColor: icon ? getComputedStyle(icon).color : null,
+      iconW: icon ? Math.round(icon.getBoundingClientRect().width) : null,
+      rowH: btn ? Math.round(btn.getBoundingClientRect().height) : null,
+    };
+  });
   check(
-    "4b 两按钮回到查看全部文案",
-    c.labels[0]?.includes("查看全部") && c.labels[1]?.includes("查看全部"),
-    `labels=${JSON.stringify(c.labels)}`,
+    "5a 段标题 13px regular（semibold 退役）",
+    s.fontSize === "13px" && s.weight === "400",
+    `got=${s.fontSize}/${s.weight}`,
   );
+  check(
+    "5b 段标题 uppercase（英文 locale 生效，汉字 no-op）",
+    s.transform === "uppercase",
+    `got=${s.transform}`,
+  );
+  check(
+    "5c 标题与 chevron 同灰（蓝色 chevron 退役）",
+    s.iconColor === s.color && s.color !== "rgb(10, 132, 255)",
+    `label=${s.color} icon=${s.iconColor}`,
+  );
+  check("5d chevron 15px", s.iconW === 15, `got=${s.iconW}`);
+  check("5e 标题行命中高 ≥28（HIG 控件下限）", s.rowH >= 28, `got=${s.rowH}`);
 
   // 还原探针写入的 keys（只动自己的两个 key）
   await page.evaluate(() => {

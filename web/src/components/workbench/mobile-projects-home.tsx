@@ -55,36 +55,52 @@ type ActivityRow = {
 };
 
 /**
- * 段标题行折叠钮（2026-12-02 四轮优化点②）：蓝色 chevron-right——向下旋转 90° = 展开中，
- * 向右 = 折叠中（iOS DisclosureGroup 语义）；取代原卡片底部「查看全部 ›」文字按钮。
- * 视觉 32px，::after 扩到 44px 命中区（frontend-notes §31 命中区 ⊇ 视觉）；列表非空即渲染
- * （折叠态整卡收起、一行不留——用户确认「折叠是完全折叠」）。
+ * 列表段标题行（iOS grouped section header）：13 regular 灰（ink-2）+ uppercase（英文
+ * locale 生效，汉字 no-op）。2026-12-02 真机反馈② 修正——原 semibold 字重 + 蓝色 chevron
+ * 钮不符规范（iOS 折叠指示是灰、标题不加重）；折叠入口扩到**整行**（DisclosureGroup 行
+ * 语义），chevron 只是视觉（15px，向下旋转 90° = 展开中）。行高 py-2 ≈ 34px ≥ HIG 命中
+ * 下限 28×28；搜索中/空列表 = 非交互（无 chevron），占位不变防切换跳动。
  */
-function CollapseToggle({
-  ariaLabel,
+function SectionHeader({
   expanded,
+  interactive,
+  label,
   onToggle,
 }: {
-  ariaLabel: string;
   expanded: boolean;
+  interactive: boolean;
+  label: string;
   onToggle: () => void;
 }) {
+  const inner = (
+    <>
+      <span className="text-footnote uppercase text-ink-2">{label}</span>
+      {interactive ? (
+        <ShellIcon
+          className={`size-[15px] shrink-0 text-ink-2 transition-[rotate] duration-200 motion-reduce:transition-none ${
+            expanded ? "rotate-90" : ""
+          }`}
+          name="chevron-right"
+        />
+      ) : null}
+    </>
+  );
   return (
-    <button
-      aria-expanded={expanded}
-      aria-label={ariaLabel}
-      className="relative -mr-1.5 flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-primary transition-colors duration-[var(--duration-fast)] after:absolute after:-inset-1.5 after:rounded-full after:content-[''] active:bg-primary/10"
-      data-list-collapse=""
-      onClick={onToggle}
-      type="button"
-    >
-      <ShellIcon
-        className={`size-[18px] transition-[rotate] duration-200 motion-reduce:transition-none ${
-          expanded ? "rotate-90" : ""
-        }`}
-        name="chevron-right"
-      />
-    </button>
+    <div className="mx-4 mb-1.5 mt-[18px]">
+      {interactive ? (
+        <button
+          aria-expanded={expanded}
+          className="flex w-full cursor-pointer items-center justify-between py-2 text-left transition-opacity duration-[var(--duration-fast)] active:opacity-60"
+          data-list-collapse=""
+          onClick={onToggle}
+          type="button"
+        >
+          {inner}
+        </button>
+      ) : (
+        <div className="flex items-center justify-between py-2">{inner}</div>
+      )}
+    </div>
   );
 }
 
@@ -476,22 +492,14 @@ export function MobileProjectsHome() {
             收进标题行右侧 chevron） */}
           {projectNames.length > 0 ? (
             <>
-              <div className="mx-4 mb-1.5 mt-[18px] flex items-center justify-between">
-                <span className="text-footnote font-semibold text-ink-2">
-                  {t("home.globalActivity")}
-                </span>
-                {/* 展开/收起入口（2026-12-02 四轮优化点②）：标题行右侧蓝色 chevron 取代
-                  原底部「查看全部活动 ›」文字按钮，右侧统计删除。搜索中强制展开、不出钮。 */}
-                {activityRows.length > 0 && !searching ? (
-                  <CollapseToggle
-                    ariaLabel={
-                      activityExpanded ? t("home.collapseActivity") : t("home.seeAllActivity")
-                    }
-                    expanded={activityExpanded}
-                    onToggle={() => setShowAllActivity((prev) => !prev)}
-                  />
-                ) : null}
-              </div>
+              {/* 展开/收起入口在标题行整行（2026-12-02 真机反馈②）；搜索中强制展开、
+                无 chevron。expanded 含 pending 审批常驻展开态，chevron 旋转随实际状态。 */}
+              <SectionHeader
+                expanded={activityExpanded || approvals.length > 0}
+                interactive={activityRows.length > 0 && !searching}
+                label={t("home.globalActivity")}
+                onToggle={() => setShowAllActivity((prev) => !prev)}
+              />
               {/* 卡片外层也参与折叠：无审批行且收起时整卡（含边框）完全消失，不留一条空框。
                 有 pending 审批时审批行常驻——action-required 警报不随列表折叠隐藏。 */}
               <CollapsibleRows expanded={activityExpanded || approvals.length > 0}>
@@ -528,18 +536,12 @@ export function MobileProjectsHome() {
             展开/收起收进右侧蓝色 chevron（2026-12-02 四轮优化点②）。 */}
           {projectNames.length > 0 ? (
             <>
-              <div className="mx-4 mb-1.5 mt-[18px] flex items-center justify-between">
-                <span className="text-footnote font-semibold text-ink-2">{t("nav.projects")}</span>
-                {projectRows.length > 0 && !searching ? (
-                  <CollapseToggle
-                    ariaLabel={
-                      projectsExpanded ? t("home.collapseProjects") : t("home.seeAllProjects")
-                    }
-                    expanded={projectsExpanded}
-                    onToggle={() => setShowAllProjects((prev) => !prev)}
-                  />
-                ) : null}
-              </div>
+              <SectionHeader
+                expanded={projectsExpanded}
+                interactive={projectRows.length > 0 && !searching}
+                label={t("nav.projects")}
+                onToggle={() => setShowAllProjects((prev) => !prev)}
+              />
               {/* 行操作失败呈现（onSettled invalidate 后仍以此卡表达失败态；project-setup 同款）。 */}
               {rowActionError ? (
                 <p className="mx-4 mb-3 rounded-2xl border border-error/30 bg-error/10 px-4 py-3 text-sm text-error">

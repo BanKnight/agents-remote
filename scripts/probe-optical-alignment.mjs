@@ -120,32 +120,20 @@ ok(
 console.log("Part 2: 项目页光学对齐");
 const optical = await page.evaluate(() => {
   const out = {};
-  // 段标题行：文字 vs 折叠 chevron 铅垂居中。
-  const header = [...document.querySelectorAll("main div")].find((d) =>
-    [...d.children].some(
-      (c) =>
-        c.tagName === "SPAN" &&
-        c.textContent.trim() === "项目" &&
-        c.className.includes("text-footnote"),
-    ),
-  );
+  // 段标题行：文字 vs 折叠 chevron 铅垂居中（2026-12-02 真机反馈②整行化：button 全行，
+  // label span 与 chevron svg 同在行 flex items-center 内）；chevron 在整行内垂直居中
+  // （原「命中圆内居中」随独立折叠钮退役）。
+  const header = document.querySelector("button[data-list-collapse]");
   if (header) {
-    const label = [...header.children].find((c) => c.tagName === "SPAN");
-    const toggle = header.querySelector("[data-list-collapse]");
-    if (label && toggle) {
+    const label = header.querySelector("span");
+    const svg = header.querySelector("svg");
+    if (label && svg) {
       const lr = label.getBoundingClientRect();
-      const tr = toggle.getBoundingClientRect();
-      out.headerDeltaY = Math.abs(lr.top + lr.height / 2 - (tr.top + tr.height / 2));
+      const sr = svg.getBoundingClientRect();
+      out.headerDeltaY = Math.abs(lr.top + lr.height / 2 - (sr.top + sr.height / 2));
+      const br = header.getBoundingClientRect();
+      out.chevronDy = Math.abs(br.top + br.height / 2 - (sr.top + sr.height / 2));
     }
-  }
-  // chevron 在命中圆内居中。
-  const toggle = document.querySelector("[data-list-collapse]");
-  if (toggle) {
-    const svg = toggle.querySelector("svg");
-    const br = toggle.getBoundingClientRect();
-    const ir = svg.getBoundingClientRect();
-    out.chevronDx = Math.abs(br.left + br.width / 2 - (ir.left + ir.width / 2));
-    out.chevronDy = Math.abs(br.top + br.height / 2 - (ir.top + ir.height / 2));
   }
   // 项目行：30×30 徽标与行内容块铅垂居中（两行内容块整体居中，非与首行名对齐）；
   // badge 右缘贴卡内衬。
@@ -182,8 +170,8 @@ ok(
   `段标题与折叠 chevron 铅垂居中 Δy≤1（got ${optical.headerDeltaY}）`,
 );
 ok(
-  optical.chevronDx !== undefined && optical.chevronDx <= 0.5 && optical.chevronDy <= 0.5,
-  `chevron 在命中圆内居中 Δ≤0.5（got dx=${optical.chevronDx} dy=${optical.chevronDy}）`,
+  optical.chevronDy !== undefined && optical.chevronDy <= 0.5,
+  `chevron 在标题整行内垂直居中 Δy≤0.5（got ${optical.chevronDy}）`,
 );
 ok(
   optical.rowDeltaY !== undefined && optical.rowDeltaY <= 1.5,

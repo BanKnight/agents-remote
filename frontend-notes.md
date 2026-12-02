@@ -413,3 +413,13 @@
 **glisse 固定几何速查(可替换性判定,读 `web/node_modules/glisse/dist` 源码)**:1 `.lg-switch` 元素 160×67 × scale → 实为 62×26,长宽比 2.52(Apple 1.65)、thumb 行程 JS/CSS 常量——**任何主题化都到不了 Apple 51×31,开关保留自绘**;2 `.lg-segmented` 每段宽 = `--lg-tab-width` 固定、thumb 位移 = 宽×index、`role=radiogroup`——**不支持满宽等分、不支持段内子按钮**,只适合固定宽度少段场景(消费方要满宽等分仍走自绘 `.segc`);3 `.lg-input`(SearchField)全几何由 `--lg-control-*` 派生 + `max-width:360px`——**可主题化**,但覆写必须 unlayered。控件度量本体见 spec §7.7 / redesign-v2 §6.24。
 
 **来源**:2026-12-02 控件度量批(redesign-v2 §6.24);index.css `.lg-input.app-search` unlayered 区为现例;与 §11/§20 同族「层叠/封装层悄悄吞掉意图」。
+
+## 39. glisse ScrollEdges 在 WebKit 把 SVG filter 挂滚动容器祖先：触摸惯性滚动被吞
+
+**现象**(2026-12-02 真机):换 glisse `ScrollArea` 后,有 MobileNavBar 的 L1 页(PWA standalone/Safari)滚动**完全无惯性**(rubber-band/动量消失,像安卓原生非弹性滚动);Chromium 桌面/探针完全无感。
+
+**机制**:glisse `ScrollEdges`(styles.js)按 `boxUnits()`(UA 判定,与 `IS_WEBKIT` 同式)分流——WebKit 走 `within` 模式:把整片 SVG progressive-blur `filter`(软边效果)挂在**滚动容器的祖先**上(`around.style.filter = url(#…)`);WebKit 里 filter 祖先会创建新的合成层上下文并**吞掉后代触摸滚动的原生惯性**(Chromium 的 filter 祖先不受此影响)。`.lg-scroll-view` 本身是原生 `overflow:auto`,scroller(自绘滚动条)不是问题——**问题只在 WebKit 的 filter-祖先**。
+
+**标准做法**:组件层按 UA 分支(Webkit 回退原生)——`IS_WEBKIT`(UA 正则,与 glisse 同式)时渲染裸 `div.overflow-y-auto`(穿透 `bleed` 负边距 + `pt` 栏深手动补齐,替代 glisse 的 `bar`+`.lg-scroll-view` padding),Chromium 才走 `ScrollArea`;栏下过渡由导航行玻璃材质本体承担(iOS 标准形态,无软边但原生惯性完整)。**代价**:WebKit 无 progressive-blur 软边(玻璃材质下缘硬边被 iOS 导航栏惯例掩盖,可接受);**探针法**:A/B UA 断言——改 `navigator.userAgent` 前后断 DOM 结构分支(Chromium → `.lg-scroll` 在场;WebKit UA → 原生容器 + `overflow-y: auto`),不需要真 WebKit 引擎。
+
+**来源**:2026-12-02 真机反馈①惯性滚动批(`mobile-nav-bar.tsx` `MobileNavScrollArea` IS_WEBKIT 回退);与 §38 同族「glisse 基础设施改变环境」(§3 家族)。
