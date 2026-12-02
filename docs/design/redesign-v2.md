@@ -2302,3 +2302,20 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 **已完成的滚动修复**（同批反馈「/files 滚动问题还在」）：`FilesPanel` 无条件用 glisse `ScrollArea` → WebKit `ScrollEdges` filter-祖先吞惯性；新增 `FilesScrollArea` 按 `IS_WEBKIT` 回退原生滚动（`probe-files-scroll-webkit.mjs` 6/6，commit `a14fd38e`）。
 
 **证据**：`probe-files-scroll-webkit.mjs`；`probe-type-hierarchy.mjs`（段标题 20/600 + sentence case + 8/24 间距）；`probe-radius-scale.mjs`（卡片 20 / 菜单 18 / 输入 14 / 按钮 pill）。
+
+### §6.28 面密度档（page / panel / compact）+ 搜索框材质（2026-12-03，真机反馈⑤）
+
+**用户反馈**：「1 为什么搜索框看起来和苹果的不一样 2 组件大小也理应遵循层次，类似于标题的字号等 3 工作台的侧边栏，看起来组件字号等等整体偏小，同时一级导航『文件』由于同构原因，也显得层次不对劲了」。
+
+**诊断（computed 实测）**：①搜索框**几何已对、材质错**——`.lg-input.app-search` 36 高 / r10 / input 17 已生效，但 glisse 默认材质是 Liquid Glass（`background rgba(252,252,252,.5)`、`backdrop-filter blur(3px) saturate(1.95)`、rim 背景图 + inset 高光 + 0.5px 描边）；Apple 搜索框是**平铺填充**（`--fill-search`：浅 #e9e9eb / 深 #1c1c1e），设计包 `.search` 与 token 都在，只是没被消费。②**组件尺寸无层次**——tokens 只有 typography / space / radius，没有「面 → 行高 / 字号 / 图标 / 字段高」档位；HIG `sidebars.md`：「A sidebar's row height, text, and glyph size depend on its overall size, which can be small, medium, or large.」③桌面侧栏 `.srow2` = 13/34（设计包 14）、`ListRow size="sm"` = 13 / meta 11，与 17 正文对比明显偏小。④L1「文件」混排——根层 `.gfrow` 17/600 + 30 图标（page 档），子目录 `.frow` 13/36、散文件 `.gfile` 13/11（panel 档）同屏并存 = 用户说的「层次不对劲」。
+
+**决策**：
+1. tokens 新增 `size` 组（page / panel / compact）：rowHeight / rowPaddingY / label / meta / icon / fieldHeight（label / meta 为 typography 档名引用）；规格 = design_spec §7.9。
+2. **按面选档，不按设备**：`[data-density="page"]` 语义属性挂根容器（L1 `/files` 根 + 手机工作台根）；桌面侧栏 / 面板默认 panel；`[data-desktop-inspector]` 保持 compact（本批不动）。
+3. 侧栏 panel 档 = 15/36（HIG subhead，不是设计包旧 14——14 不在 HIG 字阶）；组头 / `.glabel` 13、live 12、microlabel 12、实例试点行 13 保留档内二级。
+4. 搜索框只换材质：`--lg-field-glass/-active = var(--fill-search)`、saturate / gain 1、shine 0、outline / shade / inner / drop transparent、`background-image:none`、`backdrop-filter:none`、`.lg-input.app-search.lg-glass[data-rim]{box-shadow:none}`；几何 36/r10/17、桌面 32/13、紧凑 28/13 不变。
+5. 桌面 `/files` 主页面与移动 L1 同档（page）；桌面左栏 panel 态不挂。
+
+**风险与回退**：侧栏 15 → 长项目名更早截断，回退点 `size.panel.label`（footnote）；page 档 17 → 行更长，回退点 `size.page.label`（15）。深色搜索框去玻璃后与背景反差变小是 Apple 原生形态；若边界过弱只补 0.5px `--fill-search` 边框，不加回阴影。
+
+**证据**：`probe-surface-density.mjs`（移动 390 / 桌面 1440 / 深色；搜索框 computed 材质 + 行几何）；`_diag-search-field.mjs` / `_diag-density.mjs` 一次性诊断（入库前删除）。

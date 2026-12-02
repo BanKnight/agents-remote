@@ -352,6 +352,23 @@ iOS 26 基线 =「everything's rounder and more spacious」+ Apple **concentric*
 - **glisse 浮层**（sheet/dialog 自带半径 36/26）当前无消费点（移动浮层走 Radix `MobileSheet`）；若接入，须在 index.css unlayered 区覆写 `--lg-sheet-radius` / `--lg-dialog-radius` 对齐 28（frontend-notes §38 层叠规则）。
 - **间距节奏**（tokens.space）：段间距 24（`sectionGap`）、段标题上 24（`sectionTitleTop`）、标题→首行 8（`sectionTitleBottom`）、行高 ≥44（`rowPaddingY` 11）、卡片内距 16（`cardPadding`）、卡间距 12（`cardGap`）。
 
+### 7.9 面密度档（page / panel / compact，2026-12-03）
+
+组件尺寸不是一组全局常量，而是随「面（surface）」的层级变化——与字阶同样分档（HIG `sidebars.md`：sidebar 的行高、文字与字形随其整体尺寸档 small / medium / large 变化）。唯一数值源 = tokens.json `size` 组；样式物化 = index.css `:root --size-*` + `.frow` / `.srow2` 等原语按面消费。
+
+| 档 | 面 | 行高 | 主文本 | 次文本 | 图标 | 字段高 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `page` | L1 全屏页 / 手机全屏面（工作台工具页、L3 列表）/ 桌面 `/files` 主页面 | ≥44（padding-y 11） | `body` 17/22 | `footnote` 13/18 | 22 | 36（桌面页 32） |
+| `panel` | 桌面工作台侧栏 / 面板 | 36（padding-y 8） | `subhead` 15/20 | `caption-1` 12/16 | 20 | 32 |
+| `compact` | 检视器窄栏（`[data-desktop-inspector]`） | 31（padding-y 7） | `footnote` 13/18 | `caption-2` 11/13 | 17 | 28 |
+
+规则：
+
+- **按面的角色选档，不按设备**。同一组件（如文件行 `.frow`）在手机全屏工具页是 page 档、在桌面侧栏是 panel 档、在桌面右栏检视器是 compact 档——差异由所在面的语义属性表达：`[data-density="page"]`（根容器声明）、`[data-desktop-inspector]`（检视器既有作用域），其余默认 panel。
+- **同一屏不得跨档混排**。L1 `/files` 根层卡、子目录行、散文件行必须同档（此前根层 `.gfrow` 17、子目录 `.frow` 13 = 用户反馈「层次不对劲」的根因）。
+- **档内保留二级层次**：同档内主文本 / 次文本仍按上表拉开（如侧栏 15 主文本 / 13 实例试点行 / 12 live 计数 / 13 组头）。
+- 档位取舍见 redesign-v2 §6.28；`panel.label` 取 HIG subhead（15）而非设计包旧值 14——14 不在 HIG 字阶内，回退只需改 token 一处。
+
 ## 8. 数据模型与实现要点
 
 ```

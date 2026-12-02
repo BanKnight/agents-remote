@@ -218,11 +218,11 @@ body{background:var(--backdrop);color:var(--ink-1);padding:24px;
 .sidewin{background:var(--bg-sidebar)}          /* Sidebar 材质底 */
 .selrow{background:var(--fill-selected);border-radius:9px}  /* Sidebar 选中行 */
 .dsep{border-top:1px solid var(--sep-row)}
-.glabel{font-size:12px;font-weight:600;color:var(--ink-2)}
-.microlabel{font-size:10.5px;color:var(--ink-3);letter-spacing:.3px}
+.glabel{font-size:13px;font-weight:600;color:var(--ink-2)}
+.microlabel{font-size:12px;color:var(--ink-3);letter-spacing:.3px}
 /* 桌面 Sidebar 分组头（左图标 + 标题 + 右 ＋）与行图标 */
 .ghead{display:flex;align-items:center;gap:6px;margin:8px 4px}
-.ghead .tt{font-size:12px;font-weight:600;color:var(--ink-2)}
+.ghead .tt{font-size:13px;font-weight:600;color:var(--ink-2)}
 .ghead .clk{width:14px;height:14px;stroke:var(--c-primary);fill:none;stroke-width:2;stroke-linecap:round;flex:none}
 .ghead .plus{width:18px;height:18px;color:var(--ink-2)}  /* macOS 侧栏 ＋ 灰；间距档 6px，禁双 auto 分离 */
 .ghead .tt + .plus{margin-left:auto}  /* 仅"标题+＋"型组头才右推；与时钟成对时紧邻 */
@@ -238,9 +238,9 @@ body{background:var(--backdrop);color:var(--ink-1);padding:24px;
 
 /* ---- 共享：移动端搜索框（09/17/18/10/03o…通用；页内只补 margin，禁本地重定义） ----
    放大镜图标由统一图标系统提供（DOM 放 <i data-icon="search"></i>，Lucide search），不在 CSS 手绘。 */
-.search{height:38px;border-radius:12px;background:var(--fill-search);display:flex;
-        align-items:center;gap:8px;padding:0 12px 0 12px;font-size:14px;color:var(--ink-2)}
-.search .sic{width:14px;height:14px;flex:none;color:var(--ink-2)}
+.search{height:36px;border-radius:10px;background:var(--fill-search);display:flex;
+        align-items:center;gap:8px;padding:0 12px 0 12px;font-size:17px;color:var(--ink-2)}
+.search .sic{width:16px;height:16px;flex:none;color:var(--ink-2)}
 
 /* ---- 共享：移动端分段控件（作用域/表单二选一/市场双 tab 同一规格；页内只补 margin） ---- */
 .segc{display:flex;height:32px;border-radius:10px;background:var(--fill-segmented);padding:3px}
@@ -262,12 +262,12 @@ body{background:var(--backdrop);color:var(--ink-1);padding:24px;
 /* ---- 桌面共享组件（Mac/iPad = 同一 UI 的响应式；页面只留列宽与页私布局） ---- */
 .icn{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .side{flex:none;background:var(--bg-sidebar);border-right:1px solid var(--sep);padding:8px 10px;position:relative}  /* 宽度页自定：Mac 250 / iPad 260 */
-.srow2{display:flex;align-items:center;gap:8px;height:34px;padding:0 8px;font-size:14px;color:var(--ink-1)}  /* 侧栏行用主文字色；term-ink 仅限终端正文 */
-.srow2 .live{margin-left:auto;font-size:11px;font-weight:600;color:var(--c-success-text)}
+.srow2{display:flex;align-items:center;gap:8px;height:36px;padding:0 8px;font-size:15px;color:var(--ink-1)}  /* panel 档（tokens.size.panel）：15/36；侧栏行用主文字色，term-ink 仅限终端正文 */
+.srow2 .live{margin-left:auto;font-size:12px;font-weight:600;color:var(--c-success-text)}
 .srow2 .live.off{color:var(--ink-2);font-weight:400}
-.srow2.inst{height:34px;font-size:13px}
+.srow2.inst{height:36px;font-size:13px}  /* 实例试点行留档内二级：13 */
 .dot2{width:7px;height:7px;border-radius:50%;flex:none}
-.otherlbl{font-size:10.5px;font-weight:600;color:var(--c-warning-text);margin:10px 6px 2px}
+.otherlbl{font-size:12px;font-weight:600;color:var(--c-warning-text);margin:10px 6px 2px}
 .others{display:flex;align-items:center;gap:8px;height:30px;padding:0 8px;font-size:13px;color:var(--ink-1)}
 .others .ar{margin-left:auto;font-size:10.5px;color:var(--ink-3)}
 .footnav{position:absolute;left:10px;bottom:12px;font-size:13.5px;color:var(--ink-1);display:flex;flex-direction:column;gap:14px}
@@ -351,3 +351,29 @@ body{background:var(--backdrop);color:var(--ink-1);padding:24px;
 .panel ol{list-style:none;display:flex;flex-direction:column;gap:6px}
 .panel li{font-size:13px;color:var(--ink-2);display:flex;gap:8px;align-items:baseline}
 .panel li b{color:var(--c-primary);font-weight:700;flex:none}
+
+/* ---- 面密度档：page（L1 全屏页 / 手机全屏面 / 桌面 /files 主页面；tokens.size.page） ----
+   由根容器 [data-density="page"] 声明；panel 档为默认，compact 档由 [data-desktop-inspector] 承担。
+   横向 padding 保留各容器现有档（移动 0 / 桌面 14），此块只调 block 方向与字号 / 图标。 */
+[data-density="page"] .frow{padding:11px 16px;font-size:17px}
+[data-density="page"] .frow .ic{width:22px;height:22px}
+[data-density="page"] .frow .p,
+[data-density="page"] .frow .p.dir{font-size:17px}
+[data-density="page"] .frow .tm{font-size:13px}
+[data-density="page"] .frow .ar svg{width:16px;height:16px}
+[data-density="page"] .crow{padding:10px 16px 0;font-size:15px}
+[data-density="page"] .crow .t{font-size:13px}
+[data-density="page"] .tgrp{padding:10px 16px 4px;font-size:15px}
+[data-density="page"] .tgrp .tw,
+[data-density="page"] .tgrp .c{font-size:13px}
+[data-density="page"] .grplabel{font-size:13px}
+[data-density="page"] .wsearch{height:34px;font-size:13px}
+[data-density="page"] .wsearch svg{width:15px;height:15px}
+[data-density="page"] .gfrow{padding-block:11px}
+[data-density="page"] .gfrow .n{font-size:17px}
+[data-density="page"] .gfrow .d,
+[data-density="page"] .gfrow .live{font-size:13px}
+[data-density="page"] .gfile{padding-block:11px}
+[data-density="page"] .gfile .p{font-size:17px}
+[data-density="page"] .gfile .tm{font-size:13px}
+[data-density="page"] .gfile .ic{width:22px;height:22px}

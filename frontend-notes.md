@@ -443,3 +443,23 @@
 **标准做法**：① 先**重映射数字档**（sm/md/lg/xl/2xl → thumb/segmented/input/card/sheet 的新值，2026-12 起 = 10/12/14/20/28），全站立即生效；② 新代码按角色用语义类 `rounded-card/-input/-menu/-sheet/-segmented/-thumb/-pill`（twMerge rounded 组注册）；③ 同心规则：内层 = 外层 − 内边距（卡片 20 内输入 14、弹层 28 内卡片 20）；④ 连续圆角只做 `@supports (corner-shape: superellipse(2))` 渐进增强，Safari 靠更圆的值档承担观感，不引 JS squircle；⑤ glisse 浮层自带半径在 unlayered 区覆写其 `--lg-*-radius`（§38 层叠规则）。
 
 **来源**：2026-12-02 真机反馈④；`docs/design/tokens.json` radius；`docs/design/design_spec.md` §7.8；MDN / caniuse `corner-shape`（2026-12）。
+
+## 42. 搜索框材质 = 平铺填充，不是 Liquid Glass（glisse `--lg-field-*` 覆写清单）
+
+**现象**：搜索框几何已对（36 高 / r10 / input 17），但真机看上去「和苹果的不一样」——发虚、有磨砂轮廓与描边，而 Apple 的搜索框是一块安静的实色圆角矩形。
+
+**机制**：glisse `SearchField` 的 `.lg-input` 默认吃 Liquid Glass 材质——`--lg-field-glass`（半透明）、`--lg-field-saturate`（1.95）、`--lg-field-gain`、`--lg-field-shine`（rim 背景图）、`.lg-glass` 的 inset 高光 + 0.5px 描边 + 投影，再加 `backdrop-filter: blur(3px)`。玻璃在实底页面上没有可折射的内容，只剩「灰雾 + 边框」= 与 Apple 平铺填充明显不同。更深一层：`.lg-input.lg-glass[data-rim]` 的 box-shadow 规则 specificity 0,3,0，且 glisse 样式表 unlayered（§38）。
+
+**标准做法**：几何不动，只把材质拉平——在 index.css unlayered 区给 `.lg-input.app-search` 设 `--lg-field-glass` / `--lg-field-glass-active: var(--fill-search)`、`--lg-field-saturate/gain: 1`、`--lg-field-shine: 0`、`--lg-field-outline/-shade/-inner` 与 `--lg-drop` 透明、`background-image: none`、`-webkit-backdrop-filter/backdrop-filter: none`；再以同层更高 specificity 的 `.lg-input.app-search.lg-glass[data-rim] { box-shadow: none }` 压掉 0,3,0 那条。**判定**：搜索框「看起来不像苹果」但几何断言全过 → 先量 computed 的 `background-color / backdrop-filter / box-shadow`，不要改尺寸。深色下平铺填充（#1c1c1e）与背景反差小是原生形态，不加回阴影。
+
+**来源**：2026-12-03 真机反馈「为什么搜索框看起来和苹果的不一样」；`docs/design/redesign-v2.md` §6.28；token `--fill-search`（浅 #e9e9eb / 深 #1c1c1e）。
+
+## 43. 同构组件必须按面分档：page / panel / compact（尺寸也有层次）
+
+**现象**：桌面工作台侧栏「整体偏小」；L1「文件」页因复用同构组件，根层是 17px 大行、进入子目录却掉成 13px 小行，同屏两种密度——用户判词「层次不对劲」。
+
+**机制**：字阶有档，组件尺寸却没有档——没有「面（surface）→ 行高 / 字号 / 图标 / 字段高」的映射，各组件各写各的。而同构（一套组件多端复用）会把某个面的尺寸带到另一个面：L1 根层是页面档，子目录行却沿用了桌面面板的 13/36。HIG `sidebars.md` 明确 sidebar 的行高、文字与字形随其整体尺寸档变化，即尺寸本就该跟面走。
+
+**标准做法**：① tokens `size` 组三档——page（行 ≥44 / 17 / 13 / 图标 22 / 字段 36）、panel（36 / 15 / 12 / 20 / 32）、compact（31 / 13 / 11 / 17 / 28）；② **按面的角色选档，不按设备**：根容器挂 `data-density="page"`（L1 全屏页、手机全屏面、桌面 `/files` 主页面），桌面侧栏 / 面板默认 panel，检视器 `[data-desktop-inspector]` 保持 compact；③ **同一屏禁止跨档混排**——根层、子目录、散文件必须同档，否则同构组件会把层次撕裂；④ 档内保留二级（侧栏 15 主文本 / 13 实例行 / 12 live / 13 组头），层次不等于全部拉大；⑤ 档位值进 token，真机觉得大只改一处（`size.panel.label` / `size.page.label`），不改页面结构。
+
+**来源**：2026-12-03 真机反馈②③；`docs/design/tokens.json` `size`；`docs/design/design_spec.md` §7.9；`docs/design/redesign-v2.md` §6.28；HIG `sidebars.md`。
