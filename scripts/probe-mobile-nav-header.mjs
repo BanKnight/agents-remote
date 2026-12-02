@@ -337,6 +337,22 @@ async function ensureScrollable(page) {
       );
     }
   }
+  // 展开动画 300ms 播完后才真正溢出：等滚动容器达标，避免几何断言赶在动画中段落空。
+  await page.waitForFunction(
+    () => {
+      const large = [...document.querySelectorAll("h1")].find((h) =>
+        h.className.includes("text-large-title"),
+      );
+      let el = large?.parentElement;
+      while (el && el !== document.body) {
+        if (el.scrollHeight > el.clientHeight + 1 && getComputedStyle(el).overflowY !== "visible")
+          return true;
+        el = el.parentElement;
+      }
+      return false;
+    },
+    { timeout: 5000 },
+  );
 }
 
 // Chromium（本机 WebKit 缺系统依赖起不来；WebKit 分支 = data-soften=backdrop 的 4 层

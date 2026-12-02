@@ -288,8 +288,8 @@ function seedTwoAgents(socket) {
       };
     });
     ok(
-      sendGeo.radius === "12px" && sendGeo.bg !== "rgba(0, 0, 0, 0)" && sendGeo.svg === true,
-      `P1-7d send2 r12 实心底 + svg 图标（${JSON.stringify(sendGeo)}）`,
+      sendGeo.radius === "999px" && sendGeo.bg !== "rgba(0, 0, 0, 0)" && sendGeo.svg === true,
+      `P1-7d send2 pill 实心底 + svg 图标（${JSON.stringify(sendGeo)}）`,
     );
     const hasDollar = await p1.evaluate(() => {
       const row = document.querySelector("textarea#session-input")?.parentElement;

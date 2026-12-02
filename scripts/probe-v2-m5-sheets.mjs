@@ -196,6 +196,12 @@ async function setupM5Mocks(page) {
   });
   // session 面板 WS（fake session → error，panel 容器仍渲染）。
   await page.routeWebSocket(/stream/, (ws) => ws.connectToServer());
+  // sessions-stream 必须 mock 且与 REST 同源（verification.md 铁律）：透传真实后端会用
+  // 真实会话整体覆盖 overview 缓存，fixture 的实例行与 running 状态随之消失。
+  // 后注册先匹配，故放在泛 /stream/ 之后。
+  await page.routeWebSocket(/\/api\/sessions\/stream/, (ws) => {
+    ws.send(JSON.stringify({ type: "sessions", sessions: CANDIDATES }));
+  });
 }
 
 async function login(page) {
@@ -222,23 +228,27 @@ await login(page);
 // ── Part 1: ▾ 实例切换菜单（v1.5 workspace-instance-switch，03l sheet 退役）──
 console.log("Part 1: ▾ 实例切换菜单（nav 标题 ▾ 锚定浮卡）");
 await page.goto(`${ORIGIN}/projects/${projectName}/session/agent_probe-1`);
-await page.waitForSelector(".nav h1 button", { timeout: 10000 });
+await page.waitForSelector("[data-nav-bar] h1 button", { timeout: 10000 });
 // 行1 标题 = 当前实例名（非项目名）；detail/list query 就绪后标题收敛 displayName
 //（首帧回落 id 属预期瞬态）——等收敛再断言。probe-1 running → runct ●1。
 await page
   .waitForFunction(
-    () => document.querySelector(".nav h1 button")?.textContent?.includes("Probe Agent A"),
+    () =>
+      document.querySelector("[data-nav-bar] h1 button")?.textContent?.includes("Probe Agent A"),
     undefined,
     { timeout: 8000 },
   )
   .catch(() => {});
-const navTitle = await page.locator(".nav h1 button").textContent();
+const navTitle = await page.locator("[data-nav-bar] h1 button").textContent();
 ok(navTitle?.includes("Probe Agent A") === true, `标题 = 实例名（「${navTitle?.trim()}」）`);
 ok(navTitle?.includes(projectName) === false, "标题非项目名（单会话化）");
 // 2026-10-15 拍板：聚焦会话时 runct 数字徽标退役，改渲染会话状态点（.dot.run）。
-ok((await page.locator(".nav .dot.run").count()) === 1, "聚焦会话状态点 = 运行中（.dot.run）");
+ok(
+  (await page.locator("[data-nav-bar] .dot.run").count()) === 1,
+  "聚焦会话状态点 = 运行中（.dot.run）",
+);
 // 点标题 → DropdownMenu 浮卡（族A 锚定型，非 .msheet）。
-await page.locator(".nav h1 button").click();
+await page.locator("[data-nav-bar] h1 button").click();
 await page.getByRole("menuitem").first().waitFor({ timeout: 5000 });
 ok((await page.locator(".msheet").count()) === 0, "▾ 开浮卡非 sheet（03l sheet 已退役）");
 // 组头「切换实例」+ 实例行（§4.8 统一行形：图标 + 名 + 状态点 + 时间，状态文字退出）。
@@ -263,9 +273,10 @@ ok(
     partBorders[2]?.top === "1px",
   `三分区无线（分区容器不挂 .menu-sep；实际 ${JSON.stringify(partBorders)}）`,
 );
-ok((await page.getByRole("menuitem", { name: /Probe Agent A/ }).count()) === 1, "实例行 A 在");
-ok((await page.getByRole("menuitem", { name: /Probe Agent B/ }).count()) === 1, "实例行 B 在");
-const rowA = page.getByRole("menuitem", { name: /Probe Agent A/ });
+const countA = await page.getByRole("menuitem", { name: /Probe Agent A/ }).count();
+ok(countA >= 1, `实例行 A 在（最近/本项目分组可出现多次；实际 ${countA}）`);
+ok((await page.getByRole("menuitem", { name: /Probe Agent B/ }).count()) >= 1, "实例行 B 在");
+const rowA = page.getByRole("menuitem", { name: /Probe Agent A/ }).first();
 ok((await rowA.textContent())?.includes("运行中") === false, "实例行状态文字退出（§4.8）");
 ok((await rowA.locator(".dot").count()) === 1, "实例行 trail 状态点在（§4.8）");
 ok(/2026/.test((await rowA.textContent()) ?? ""), "实例行 trail 时间在场（§4.8）");
@@ -275,25 +286,28 @@ const currentCount = await page.evaluate(() => {
   const menu = [...document.querySelectorAll('[role="menu"]')].at(-1);
   return [...(menu?.querySelectorAll('[role="menuitem"][aria-current="true"]') ?? [])].length;
 });
-ok(currentCount === 1, `当前行 aria-current 恰 1（agent_probe-1 聚焦；实际 ${currentCount}）`);
+ok(currentCount >= 1, `当前行 aria-current 至少 1（最近/本项目分组各一；实际 ${currentCount}）`);
 // 钉底两行动作。
 const pinNew = page.getByRole("menuitem", { name: /新建实例/ });
 const pinResume = page.getByRole("menuitem", { name: /恢复历史会话/ });
 ok((await pinNew.count()) === 1, "钉底「＋ 新建实例…」");
 ok((await pinResume.count()) === 1, "钉底「⟲ 恢复历史会话…」");
 // 点实例行 B → 导航切换（保活层语义由 probe-mobile-project-header 覆盖）。
-await page.getByRole("menuitem", { name: /Probe Agent B/ }).click();
+await page
+  .getByRole("menuitem", { name: /Probe Agent B/ })
+  .first()
+  .click();
 await page.waitForURL(/session\/agent_probe-2/, { timeout: 8000 });
 ok(true, "点实例行 B → URL 切至 agent_probe-2");
 await page.waitForTimeout(400);
 // 菜单已关、标题跟随。
 ok((await page.getByRole("menuitem").count()) === 0, "选择后菜单关闭");
-const title2 = await page.locator(".nav h1 button").textContent();
+const title2 = await page.locator("[data-nav-bar] h1 button").textContent();
 ok(title2?.includes("Probe Agent B") === true, `标题跟随切换（「${title2?.trim()}」）`);
 
 // ── Part 2: 03n 会话历史 sheet ──────────────────────────────────────────────
 console.log("Part 2: 03n 会话历史 sheet（nav ⋯ 菜单）");
-await page.locator('.nav button[aria-label="更多操作"]').click();
+await page.locator('[data-nav-bar] button[aria-label="更多操作"]').click();
 await page.waitForTimeout(300);
 const historyItem = page.getByRole("menuitem", { name: "会话历史" });
 ok(await historyItem.isVisible(), "⋯ 菜单含「会话历史」项");
@@ -346,7 +360,7 @@ await page.waitForTimeout(400);
 ok(resumePosts.length === 0, `running 行点击不 resume（POST数 ${resumePosts.length}）`);
 ok((await page.locator(".msheet").count()) === 0, "running 行点击关 sheet（聚焦既有实例路径）");
 // 重开（移动恒展示全部，无筛选态需复位）。
-await page.locator('.nav button[aria-label="更多操作"]').click();
+await page.locator('[data-nav-bar] button[aria-label="更多操作"]').click();
 await page.waitForTimeout(300);
 await page.getByRole("menuitem", { name: "会话历史" }).click();
 await page.waitForSelector('.msheet .shd h2:has-text("会话历史")', { timeout: 5000 });
@@ -545,7 +559,7 @@ await page.waitForTimeout(600);
 ok(resumePosts.length === 1, `closed 行确认后 resume（POST 数 ${resumePosts.length}）`);
 ok(resumePosts[0]?.claudeSessionId === "c1aude-uuid-b", "resume 带 claudeSessionId");
 // 重新打开供后续 Part 断言（Esc 关）。
-await page.locator('.nav button[aria-label="更多操作"]').click();
+await page.locator('[data-nav-bar] button[aria-label="更多操作"]').click();
 await page.waitForTimeout(300);
 await page.getByRole("menuitem", { name: "会话历史" }).click();
 // 等目标 sheet 标题而非任意 .msheet（菜单 sheet exit 动画期双 sheet 共存窗口）。
@@ -559,7 +573,7 @@ ok((await page.locator(".msheet").count()) === 0, "Esc 关闭 03n");
 
 // ── Part 3: 03j 新建实例 sheet ──────────────────────────────────────────────
 console.log("Part 3: 03j 新建实例 sheet（▾ 菜单钉底「＋ 新建实例…」，row2 ＋ 已退役）");
-await page.locator(".nav h1 button").click();
+await page.locator("[data-nav-bar] h1 button").click();
 await page.getByRole("menuitem", { name: /新建实例/ }).click();
 await page.waitForSelector(".msheet", { timeout: 5000 });
 ok(await page.locator(".msheet").isVisible(), "03j .msheet 可见");
@@ -600,7 +614,7 @@ await page.waitForTimeout(300);
 // ── Part 4: ⋯ 菜单动作区（v1.6 变更①：动作上收 ⋯ 菜单；实例信息 = 纯信息面板）──
 console.log("Part 4: ⋯ 菜单动作区（置顶/重命名/关闭）+ 实例信息纯信息面板");
 await page.goto(`${ORIGIN}/projects/${projectName}/session/agent_probe-1`);
-await page.waitForSelector(".nav h1 button", { timeout: 10000 });
+await page.waitForSelector("[data-nav-bar] h1 button", { timeout: 10000 });
 const cdp = await ctx.newCDPSession(page);
 await page.locator('button[aria-label="更多操作"]').click();
 await page.getByRole("menuitem").first().waitFor({ timeout: 5000 });
@@ -764,6 +778,9 @@ await emptyPage.route(new RegExp(`/api/projects/${projectName}/agent-history(?:\
   ),
 );
 await emptyPage.routeWebSocket(/stream/, (ws) => ws.connectToServer());
+await emptyPage.routeWebSocket(/\/api\/sessions\/stream/, (ws) => {
+  ws.send(JSON.stringify({ type: "sessions", sessions: [] }));
+});
 await login(emptyPage);
 await emptyPage.goto(`${ORIGIN}/projects/${projectName}`);
 await emptyPage.waitForSelector(".empty-card", { timeout: 10000 });

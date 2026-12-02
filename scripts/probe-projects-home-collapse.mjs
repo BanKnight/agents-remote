@@ -292,40 +292,88 @@ try {
     `wraps=${JSON.stringify(c.wraps)}`,
   );
 
-  // 5. iOS grouped section header 规范样式（2026-12-02 真机反馈②）：
-  //    13 regular 灰 + uppercase，chevron 同灰 15px，行命中高 ≥28（HIG 下限）。
+  // 5. iOS 26 段标题（SectionTitle 单源，2026-12-02 字阶重建）：title-3 20/600
+  //    sentence case ink-1，chevron 同灰 15px，整行 44px 触控高。
   const s = await page.evaluate(() => {
     const btn = document.querySelector("button[data-list-collapse]");
     const label = btn?.querySelector("span");
     const icon = btn?.querySelector("svg");
     const cs = label ? getComputedStyle(label) : null;
+    // 页面内解析 CSS 变量（写死 rgb 会随主题漂移 = 恒真断言）。
+    const varColor = (name) => {
+      const probe = document.createElement("span");
+      probe.style.color = `var(${name})`;
+      document.body.appendChild(probe);
+      const v = getComputedStyle(probe).color;
+      probe.remove();
+      return v;
+    };
     return {
       fontSize: cs?.fontSize,
       weight: cs?.fontWeight,
       transform: cs?.textTransform,
       color: cs?.color,
+      ink1: varColor("--ink-1"),
+      ink2: varColor("--ink-2"),
       iconColor: icon ? getComputedStyle(icon).color : null,
       iconW: icon ? Math.round(icon.getBoundingClientRect().width) : null,
       rowH: btn ? Math.round(btn.getBoundingClientRect().height) : null,
     };
   });
   check(
-    "5a 段标题 13px regular（semibold 退役）",
-    s.fontSize === "13px" && s.weight === "400",
+    "5a 段标题 20px semibold（title-3 档）",
+    s.fontSize === "20px" && s.weight === "600",
     `got=${s.fontSize}/${s.weight}`,
   );
   check(
-    "5b 段标题 uppercase（英文 locale 生效，汉字 no-op）",
-    s.transform === "uppercase",
+    "5b 段标题 sentence case（iOS 26 起 list title 不再 uppercase）",
+    s.transform === "none",
     `got=${s.transform}`,
   );
   check(
-    "5c 标题与 chevron 同灰（蓝色 chevron 退役）",
-    s.iconColor === s.color && s.color !== "rgb(10, 132, 255)",
-    `label=${s.color} icon=${s.iconColor}`,
+    "5c 标题 ink-1 / chevron ink-2 层次分离（蓝色 chevron 退役）",
+    s.color === s.ink1 && s.iconColor === s.ink2 && s.iconColor !== "rgb(10, 132, 255)",
+    `label=${s.color} icon=${s.iconColor} vs ink1=${s.ink1} ink2=${s.ink2}`,
   );
-  check("5d chevron 15px", s.iconW === 15, `got=${s.iconW}`);
+  check("5d chevron 16px（size-4 Lucide）", s.iconW === 16, `got=${s.iconW}`);
   check("5e 标题行命中高 ≥28（HIG 控件下限）", s.rowH >= 28, `got=${s.rowH}`);
+
+  // 6. 段节奏几何（tokens.space.sectionTitleTop 24 / sectionTitleBottom 8；硬数据量
+  //    文字边到文字边，不量按钮盒——按钮 min-h-11 的空隙不算视觉间距）。
+  await page.locator("button[data-list-collapse]").nth(1).click(); // 展开「项目」段
+  await page.waitForTimeout(400);
+  const rhythm = await page.evaluate(() => {
+    const btns = [...document.querySelectorAll("button[data-list-collapse]")];
+    const btn = btns[1];
+    const label = btn?.querySelector("span");
+    const card = btn?.nextElementSibling;
+    const firstRow = card?.querySelector("button");
+    const lr = label?.getBoundingClientRect();
+    const fr = firstRow?.getBoundingClientRect();
+    // 上一段（活动）底部：第一个标题行之前的兄弟容器
+    const prev = btn?.previousElementSibling;
+    const pr = prev?.getBoundingClientRect();
+    return {
+      titleToRow: lr && fr ? Math.round((fr.top - lr.bottom) * 10) / 10 : null,
+      prevToTitle: pr && lr ? Math.round((lr.top - pr.bottom) * 10) / 10 : null,
+      lineHeight: label ? getComputedStyle(label).lineHeight : null,
+    };
+  });
+  check(
+    "6a 标题文字 → 首行 ≈ 8（允许卡片内衬 8–14）",
+    rhythm.titleToRow !== null && rhythm.titleToRow >= 7 && rhythm.titleToRow <= 14,
+    `got=${rhythm.titleToRow}px`,
+  );
+  check(
+    "6b 上一段 → 标题文字 ≈ 24（h2 节奏，20–28）",
+    rhythm.prevToTitle !== null && rhythm.prevToTitle >= 20 && rhythm.prevToTitle <= 28,
+    `got=${rhythm.prevToTitle}px`,
+  );
+  check(
+    "6c 标题行高 = HIG 25px（20/25 title-3）",
+    rhythm.lineHeight === "25px",
+    `got=${rhythm.lineHeight}`,
+  );
 
   // 还原探针写入的 keys（只动自己的两个 key）
   await page.evaluate(() => {

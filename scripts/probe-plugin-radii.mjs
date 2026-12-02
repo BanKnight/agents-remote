@@ -135,7 +135,7 @@ try {
   const card = page.locator(".pcard", { hasText: "demo-skill" }).first();
   await card.waitFor({ state: "visible", timeout: 10_000 });
   const pcardR = await radiusOf(card);
-  ok(pcardR === "16px", `技能卡 radius 16（got ${pcardR}）`);
+  ok(pcardR === "20px", `技能卡 radius 20（tokens radius.card，iOS 26 更圆）（got ${pcardR}）`);
 
   const upd = card.locator(".upd").first();
   // .upd 只在 hasUpdate 渲染——先触发更新链（home 手动检测入口）。
@@ -152,18 +152,18 @@ try {
   const mrow = page.locator(".mrow").first();
   await mrow.waitFor({ state: "visible", timeout: 10_000 });
   const mrowR = await radiusOf(mrow);
-  ok(mrowR === "16px", `搜索融合行 radius 16（got ${mrowR}）`);
+  ok(mrowR === "20px", `搜索融合行 radius 20（card 档）（got ${mrowR}）`);
 
   console.log("Part 2: /plugins/sources 圆角");
   await page.goto(`${ORIGIN}/plugins/sources`);
   const scard = page.locator(".scard").first();
   await scard.waitFor({ state: "visible", timeout: 10_000 });
   const scardR = await radiusOf(scard);
-  ok(scardR === "16px", `源卡 radius 16（got ${scardR}）`);
+  ok(scardR === "20px", `源卡 radius 20（card 档）（got ${scardR}）`);
   const tagR = await radiusOf(scard.locator(".tag").first());
   ok(tagR === PILL, `源卡徽章 pill（got ${tagR}）`);
   const addsrcR = await radiusOf(page.locator(".addsrc").first());
-  ok(addsrcR === "16px", `添加源虚线卡 radius 16（got ${addsrcR}）`);
+  ok(addsrcR === "20px", `添加源虚线卡 radius 20（card 档）（got ${addsrcR}）`);
 
   console.log("Part 3: 技能详情圆角");
   // 卡片点入（直达 URL 依赖路由 param 解析，点入 = 真实用户路径且探针已在 type-scale 验证过）。
@@ -186,11 +186,11 @@ try {
   const cfg = page.locator(".cfg").first();
   await cfg.waitFor({ state: "visible", timeout: 10_000 });
   const cfgR = await radiusOf(cfg);
-  ok(cfgR === "16px", `MCP 配置卡 radius 16（got ${cfgR}）`);
+  ok(cfgR === "20px", `MCP 配置卡 radius 20（card 档）（got ${cfgR}）`);
   const scope = page.locator(".scope").first();
   await scope.waitFor({ state: "visible", timeout: 10_000 });
   const scopeR = await radiusOf(scope);
-  ok(scopeR === "16px", `注入范围卡 radius 16（got ${scopeR}）`);
+  ok(scopeR === "20px", `注入范围卡 radius 20（card 档）（got ${scopeR}）`);
 
   const pass = failCount === 0;
   console.log(`\n${pass ? "ALL PASS" : "FAIL"}（${passCount}/${passCount + failCount}）`);

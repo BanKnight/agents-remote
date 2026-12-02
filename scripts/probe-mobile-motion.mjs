@@ -1,7 +1,8 @@
 // 移动端动效批探针（sheet 升起 + 逐项入场 + 触屏按压统一）：
-//   Part 1（移动 390×844）：project scope ⋯ ActionMenu sheet——role="menu" 容器挂
-//     .animate-stagger-rows，菜单项 animation-name = stagger-row-enter、delay 按
-//     nth-child 递增（0/28/56ms）、fill backwards（frontend-notes §17）。
+//   Part 1（移动 390×844）：/files 项目文件行长按 ActionMenu sheet（2026-12-02 起
+//     项目头部 ⋯ 改 anchored popper，sheet 形态入口 = 行右键/长按同一 ctx.openAt）——
+//     role="menu" 容器挂 .animate-stagger-rows，菜单项 animation-name =
+//     stagger-row-enter、delay 按 nth-child 递增（0/28/56ms）、fill backwards（§17）。
 //   Part 1b（移动）：「打开即下拉」——enter 升起中拖拽即时接管（视觉跟手 + inline
 //     驱动 + 接管即定格），慢速松手回弹（非 dismiss），exit 类串仍在。enter 已换
 //     motion rAF 弹簧（CSS enter 类串删除）——getAnimations/pause 拿不到实例，
@@ -13,10 +14,11 @@
 //   Part 1b6（移动）：回弹弹簧收敛（接管后启动采样，逐帧收敛到 0、inline 清空）。
 //   Part 1b7（移动）：慢拖过阈值即收起（投影判定）。
 //   Part 1c（移动）：关闭后重开——enter 弹簧重播（inline 起点/中途非空且在升起）。
-//   Part 2（移动）：/projects 全部会话行（.srow2 CSS 单源）按住 scale 0.98——
-//     中段 rAF 采样有中间值（真插值非瞬切，§19）+ transitionrun 派发 + 松手释放。
-//   Part 3（移动）：底 nav 项（NavItemContent）按住 scale 0.98 + transition 收窄
-//     [scale, background-color] + fast 档时长。
+//   Part 2（移动）：/projects 全局活动段会话行按住 scale 0.98——先展开折叠段（0fr 裁剪
+//     态下行被段标题压住，命中测试不生效），中段 rAF 采样有中间值（真插值非瞬切，§19）
+//     + transitionrun 派发 + 松手释放。
+//   Part 3（移动）：底 nav ＝ glisse TabBar（三 Tab / SPA 链接 / 选中态 / 固定底距 21px）；
+//     自绘 NavItemContent 按压原语已随 glisse 迁移退役，不再断言 scale 过渡。
 //   Part 4（桌面 1440×900，共享行原语）：侧栏 srow2.inst 行（CSS 单源）按住 scale 0.98。
 //   Part 5（桌面 1440×900，共享行原语）：文件树 .frow 行（批 11 后原语，原 ListRow）按住
 //     scale 0.98——行按压两端同构（多端同构原则）。
@@ -34,8 +36,11 @@ const AGENT = {
   projectName: PROJECT,
   provider: "claude",
   displayName: "Probe Mobile 1",
-  status: "idle",
-  createdAt: "2026-07-26T00:00:00.000Z",
+  status: "running",
+  // 活动行（Part 2）要求近期活动：createdAt/updatedAt 取当前时间，避免落入"已了结"折叠组。
+  createdAt: new Date(Date.now() - 3_600_000).toISOString(),
+  updatedAt: new Date(Date.now() - 60_000).toISOString(),
+  subtitle: "probe activity subtitle",
 };
 
 const json = (body) => ({
@@ -85,6 +90,17 @@ async function setupMocks(page) {
     ),
   );
   await page.routeWebSocket(/stream/, (ws) => ws.connectToServer());
+  // sessions-stream 必须 mock 且与 REST overview 同源（verification.md 铁律）：透传真实后端
+  // 会用真实会话整体覆盖 ["overview"] 缓存（Part 2 曾实抓 5 条真实会话行顶掉 fixture）。
+  // 后注册先匹配，故放在泛 /stream/ 之后。
+  await page.routeWebSocket(/\/api\/sessions\/stream/, (ws) => {
+    ws.send(
+      JSON.stringify({
+        type: "sessions",
+        sessions: [{ type: "agent", sessionId: AGENT.id, ...AGENT }],
+      }),
+    );
+  });
 }
 
 async function login(page) {
@@ -93,6 +109,44 @@ async function login(page) {
   await page.getByLabel("访问密码").fill(await readAppPassword());
   await page.getByRole("button", { name: "登录" }).click();
   await page.waitForTimeout(700);
+}
+
+/** 打开移动底部 action sheet（fixture = 文件行长按）。
+ *  2026-12-02 起项目头部 ⋯ 改 `mobilePlacement="anchored"`（Radix popper），不再是 sheet；
+ *  真正 sheet 形态的入口 = 行/卡长按（ActionMenu 默认 mobilePlacement="sheet"）。移动
+ *  /files 项目文件行（FileTreeRows 的 button.frow）长按 = sheet，菜单项 3 项 + 取消，
+ *  stagger、拖拽物理、渐入重播全部照常可测。长按阈值 500ms（useLongPressActions），
+ *  pointerType 必须 touch 否则 hook 直接 return。 */
+async function openRowSheet(page) {
+  // 首次调用前可能还在 /projects；统一落到 /files → proj1 文件列表（已在该页则复用）。
+  if (!(await page.locator('[aria-label="Project files"]').count())) {
+    await page.goto(`${WEB_ORIGIN}/files`);
+    const proj = page.locator(".gfrow button", { hasText: PROJECT }).first();
+    await proj.waitFor({ state: "visible", timeout: 15000 });
+    await proj.click();
+    await page.locator('[aria-label="Project files"]').waitFor({ timeout: 15000 });
+  }
+  const row = page.locator("button.frow", { hasText: "README.md" }).first();
+  await row.waitFor({ state: "visible", timeout: 10000 });
+  const box = await row.boundingBox();
+  if (!box) throw new Error("文件行无 boundingBox，无法长按开 sheet");
+  const seq = {
+    bubbles: true,
+    clientX: box.x + box.width / 2,
+    clientY: box.y + box.height / 2,
+    isPrimary: true,
+    pointerId: 11,
+    pointerType: "touch",
+  };
+  // 长按（useLongPressActions 500ms 计时）与右键共享同一 ctx.openAt 入口；探针取右键
+  // 事件作确定性触发（长按计时路径由 probe-projects-home-row-menu 覆盖），打开的仍是
+  // 同一 MobileSheet（mobilePlacement="sheet"）——stagger / 拖拽物理 / 渐入重播不受影响。
+  await row.dispatchEvent("contextmenu", {
+    bubbles: true,
+    clientX: seq.clientX,
+    clientY: seq.clientY,
+  });
+  await page.locator('.msheet[data-state="open"]').waitFor({ timeout: 8000 });
 }
 
 let passCount = 0;
@@ -128,7 +182,19 @@ async function pressAssert(page, sel, locator, label) {
   const box = await locator.boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
-  await page.waitForTimeout(350); // 覆盖 120ms 过渡 + 余量（rAF 采样已在页内自持）
+  // Chromium 在触屏 context 下 :active 有 ~100ms 延迟（实测 scale 在按下后 100–150ms
+  // 才离开 1），固定等待 350ms 在慢帧下会读到 0.981 级中间值假 fail——按终态轮询，
+  // 上限 1.2s；真正的插值证据由页内 rAF 采样断言承担（不靠这里的等待时长）。
+  await page
+    .waitForFunction(
+      (s) => {
+        const el = document.querySelector(s);
+        return el != null && getComputedStyle(el).scale === "0.98";
+      },
+      sel,
+      { timeout: 1200 },
+    )
+    .catch(() => {});
   const press = await page.evaluate(() => ({
     run: window.__pressRun,
     samples: window.__pressSamples,
@@ -214,12 +280,10 @@ async function waitStillTop(page) {
   await setupMocks(m);
   await login(m);
 
-  // Part 1：ActionMenu 移动 sheet 逐项交错入场
+  // Part 1：ActionMenu 移动 sheet 逐项交错入场（文件行长按 = sheet 形态入口）
   console.log("Part 1: ActionMenu sheet stagger 逐项入场");
-  await m.goto(`${WEB_ORIGIN}/projects/${PROJECT}`);
-  await m.locator('[aria-label="更多操作"]').waitFor({ timeout: 10000 });
-  await m.locator('[aria-label="更多操作"]').click();
-  await m.locator('.msheet[data-state="open"]').waitFor({ timeout: 8000 });
+  await m.goto(`${WEB_ORIGIN}/files`);
+  await openRowSheet(m);
   const menuAnim = await m.evaluate(() => {
     const s = (i) => {
       const el = document.querySelector(`[role="menu"] > :nth-child(${i})`);
@@ -262,8 +326,7 @@ async function waitStillTop(page) {
   // 压过 inline → 拖不动；motion 时代 stop 即死、无重建面。
   console.log("Part 1b: 打开即下拉（enter 播放中拖拽即时接管）");
   await slowEnter(m);
-  await m.locator('[aria-label="更多操作"]').click();
-  await m.locator('.msheet[data-state="open"]').waitFor({ timeout: 8000 });
+  await openRowSheet(m);
   await waitSheetRising(m);
   const sheetBox = await m.locator(".msheet").boundingBox();
   const cx = sheetBox.x + sheetBox.width / 2;
@@ -334,8 +397,7 @@ async function waitStillTop(page) {
   // 拖 30px 应即时接管（真机取证定的真根因在「播完后窄热区拒绝」段，见 1b3）。
   console.log("Part 1b2: 升起中按内容区（非热区）也即时接管");
   await slowEnter(m);
-  await m.locator('[aria-label="更多操作"]').click();
-  await m.locator('.msheet[data-state="open"]').waitFor({ timeout: 8000 });
+  await openRowSheet(m);
   await waitSheetRising(m);
   const sheetBox2 = await m.locator(".msheet").boundingBox();
   const cx2 = sheetBox2.x + sheetBox2.width / 2;
@@ -387,8 +449,7 @@ async function waitStillTop(page) {
   //（近瞬时档 120ms 下更是）；现在按内容可滚性分档，ActionMenu 菜单不可滚 → 整面可拖。
   // 拖成功同时证明 hasScrollableContent 对菜单判 false）。
   console.log("Part 1b3: 播完后内容区仍可拖（不可滚 sheet 整面起拖）");
-  await m.locator('[aria-label="更多操作"]').click();
-  await m.locator('.msheet[data-state="open"]').waitFor({ timeout: 8000 });
+  await openRowSheet(m);
   await m.waitForTimeout(350); // 等 120ms enter 播完 + 余量（§18）
   const grab3 = await m.locator(".msheet .grab").boundingBox();
   const top3 = await m.evaluate(
@@ -429,8 +490,7 @@ async function waitStillTop(page) {
   // Part 1b4：可滚内容区保窄热区——列表类 sheet 的原生滚动不被拖拽劫持。页内给菜单容器
   // 人为造溢出（max-height + overflow-y:auto）作可滚 fixture，播完后按内容区拖 → 拒绝。
   console.log("Part 1b4: 可滚内容区仍走窄热区拒绝");
-  await m.locator('[aria-label="更多操作"]').click();
-  await m.locator('.msheet[data-state="open"]').waitFor({ timeout: 8000 });
+  await openRowSheet(m);
   await m.waitForTimeout(350); // 等 120ms enter 播完 + 余量（§18）
   await m.evaluate(() => {
     const menu = document.querySelector('[role="menu"]');
@@ -461,8 +521,7 @@ async function waitStillTop(page) {
   // Part 1b5：内容区上滑 = 放弃手势（向上是滚动/选择方向，不劫持；回 idle 后菜单项
   // 照常可点）。
   console.log("Part 1b5: 内容区上滑放弃手势");
-  await m.locator('[aria-label="更多操作"]').click();
-  await m.locator('.msheet[data-state="open"]').waitFor({ timeout: 8000 });
+  await openRowSheet(m);
   await m.waitForTimeout(350); // 等 120ms enter 播完 + 余量（§18）
   const grab5 = await m.locator(".msheet .grab").boundingBox();
   await m.mouse.move(grab5.x + grab5.width / 2, grab5.y + 80);
@@ -475,6 +534,9 @@ async function waitStillTop(page) {
     inline: document.querySelector(".msheet").style.transform,
   }));
   ok(during5.inline === "", `上滑: 放弃手势、inline 恒空（实测 "${during5.inline}"）`);
+  // 放弃手势 = 未 capture；原地松手会把 click 合成到手指下的菜单项（打开文件 → 导航）。
+  // 移出 sheet 再松手（1b4 同法），只验证手势语义、不触发业务动作。
+  await m.mouse.move(grab5.x + grab5.width / 2, 10);
   await m.mouse.up();
   await m.waitForTimeout(250);
   await m.getByRole("menuitem", { name: "取消" }).click();
@@ -486,8 +548,7 @@ async function waitStillTop(page) {
   // 启动，采样窗口 = 纯回弹段（放慢的 enter 已被 stop，不占采样窗口）。
   console.log("Part 1b6: 回弹弹簧收敛");
   await slowEnter(m);
-  await m.locator('[aria-label="更多操作"]').click();
-  await m.locator('.msheet[data-state="open"]').waitFor({ timeout: 8000 });
+  await openRowSheet(m);
   await waitSheetRising(m);
   const sheetBox6 = await m.locator(".msheet").boundingBox();
   const cx6 = sheetBox6.x + sheetBox6.width / 2;
@@ -531,8 +592,7 @@ async function waitStillTop(page) {
   // 慢速拖（5 步 ×140ms → v ≈ 拖距/700 → 投影 = 拖距 + v×300 ≈ 拖距 ×1.43 ≥ 阈值）即收起，
   // 不要求高速度（「慢拖都有回弹」的修复）。
   console.log("Part 1b7: 慢拖过阈值即收起（投影判定）");
-  await m.locator('[aria-label="更多操作"]').click();
-  await m.locator('.msheet[data-state="open"]').waitFor({ timeout: 8000 });
+  await openRowSheet(m);
   await m.waitForTimeout(350); // 等 120ms enter 播完 + 余量（§18）
   // 拖距按 sheet 实时高度自适应（阈值 = max(64, h×25%) 会随菜单项增删漂移——曾按
   // h≈214 取 70px，菜单长到 h=390 后 70px 落回弹区，慢拖 70px 假挂）。
@@ -556,8 +616,7 @@ async function waitStillTop(page) {
   // 播放期内（120ms 自然窗口对 CDP 往返太窄）。
   console.log("Part 1c: 关闭重开后 enter 弹簧重播");
   await slowEnter(m);
-  await m.locator('[aria-label="更多操作"]').click();
-  await m.locator('.msheet[data-state="open"]').waitFor({ timeout: 8000 });
+  await openRowSheet(m);
   const reopened = await m.evaluate(() => {
     const el = document.querySelector(".msheet");
     const computed = getComputedStyle(el).transform;
@@ -577,29 +636,54 @@ async function waitStillTop(page) {
   // Part 2：移动 /projects 首页活动行（mobile-projects-home，触屏按压统一三处之一）
   console.log("Part 2: 首页活动行按住 scale 0.98");
   await m.goto(`${WEB_ORIGIN}/projects`);
-  await m.locator("button.flex-col").first().waitFor({ timeout: 10000 });
+  // 活动段默认折叠（持久化 showAllActivity=false）：折叠态行在 0fr 裁剪容器里，
+  // getBoundingClientRect 仍有自然位置但被段标题行压住（命中测试拿不到行 = :active 永不
+  // 生效）。先按段标题行 aria-expanded 展开，再等行自己成为命中目标（折叠动画 150ms）。
+  const activityHeader = m
+    .locator('button[class*="section-title-top"]', { hasText: "全局活动" })
+    .first();
+  await activityHeader.waitFor({ timeout: 10000 });
+  if ((await activityHeader.getAttribute("aria-expanded")) === "false") {
+    await activityHeader.click();
+  }
+  await m
+    .waitForFunction(
+      () => {
+        const el = document.querySelector("button.flex-col");
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return hit != null && (hit === el || el.contains(hit));
+      },
+      null,
+      { timeout: 5000 },
+    )
+    .catch(() => {});
   await pressAssert(m, "button.flex-col", m.locator("button.flex-col").first(), "首页活动行");
 
-  // Part 3：底 nav 项（NavItemContent）按压
-  console.log("Part 3: 底 nav 项按住 scale 0.98");
-  const navA = m.locator('nav[aria-label="移动端主导航"] a').nth(2);
-  await navA.waitFor({ timeout: 8000 });
-  const navTp = await navA.evaluate((el) => {
-    const s = getComputedStyle(el.querySelector("span"));
-    return { tp: s.transitionProperty, dur: s.transitionDuration };
-  });
-  const navProps = new Set(navTp.tp.split(",").map((p) => p.trim()));
+  // Part 3：底 nav ＝ glisse TabBar 浮动胶囊（2026-12-02 起取代自绘 .tabbar 按压原语，
+  // 原「按住 scale 0.98 / transition 含 scale」断言已随实现退役——glisse 内部承担选中
+  // 滑动与按压反馈，不是我们的样式契约）。这里断当前契约：三 Tab、SPA 链接、选中态、
+  // 固定底距 21px（浮动层不叠加 safe-area，frontend-notes §36）。
+  console.log("Part 3: 底 nav glisse TabBar（三 Tab + 选中态 + 固定底距）");
+  const navA = m.locator('nav[aria-label="移动端主导航"] a');
+  await navA.first().waitFor({ timeout: 8000 });
+  ok((await navA.count()) === 3, `底 nav 三 Tab（实测 ${await navA.count()}）`);
+  const navHrefs = await navA.evaluateAll((els) =>
+    els.map((el) => new URL(el.href).pathname).sort(),
+  );
   ok(
-    navProps.has("scale") && navProps.has("background-color"),
-    `nav 项 transition 含 scale/background-color（实测 ${navTp.tp}）`,
+    navHrefs.join(",") === "/files,/plugins,/projects",
+    `底 nav href = /projects /files /plugins（实测 ${navHrefs.join(" ")}）`,
   );
-  ok(navTp.dur === "0.12s", `nav 项 duration = fast 档 120ms（实测 ${navTp.dur}）`);
-  await pressAssert(
-    m,
-    'nav[aria-label="移动端主导航"] a:nth-child(3) > span',
-    navA.locator("span").first(),
-    "nav 项",
-  );
+  const activeHref = await m
+    .locator('nav[aria-label="移动端主导航"] a[aria-current="page"]')
+    .evaluate((el) => new URL(el.href).pathname);
+  ok(activeHref === "/projects", `选中态跟随路径（当前 /projects，实测 ${activeHref}）`);
+  const navPadBottom = await m
+    .locator('nav[aria-label="移动端主导航"]')
+    .evaluate((el) => getComputedStyle(el).paddingBottom);
+  ok(navPadBottom === "21px", `胶囊固定底距 21px、不叠加 safe-area（实测 ${navPadBottom}）`);
 
   await mob.close();
 

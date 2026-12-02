@@ -231,10 +231,10 @@ await page.getByRole("button", { name: "Sign in" }).click();
 await page.waitForSelector("nav[aria-label]", { timeout: 10000 });
 
 // 桌面 ActivityBar 设置按钮（aria-label = nav.settings = "Settings"）→ 居中 SettingsDialog。
-// Dialog 是两层结构：root view = section 列表（Claude runtime / General），先点 General 进 detail。
+// Dialog 两层结构（决策 48）：root view = 设置行列表，点「Appearance」行进外观 detail。
 await page.getByRole("button", { name: "Settings", exact: true }).click();
-await page.getByRole("button", { name: "General" }).click();
-const seg = page.getByRole("group", { name: "Appearance" });
+await page.getByRole("button", { name: /^Appearance/ }).click();
+const seg = page.getByRole("tablist", { name: "Appearance" });
 await seg.waitFor({ timeout: 5000 });
 
 const dualTrack = () =>
@@ -243,16 +243,16 @@ const dualTrack = () =>
     dark: document.documentElement.classList.contains("dark"),
   }));
 
-await seg.getByRole("button", { name: "Light" }).click();
+await seg.getByRole("tab", { name: "Light" }).click();
 await page.waitForFunction(() => document.documentElement.dataset.theme === "light");
 ok(!(await dualTrack()).dark, "设置点 Light → data-theme=light 且无 .dark");
 
-await seg.getByRole("button", { name: "Dark" }).click();
+await seg.getByRole("tab", { name: "Dark" }).click();
 await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
 ok((await dualTrack()).dark, "设置点 Dark → data-theme=dark 且有 .dark");
 
 // System：切系统偏好（emulateMedia colorScheme）→ 双轨实时跟随（matchMedia change）。
-await seg.getByRole("button", { name: "System" }).click();
+await seg.getByRole("tab", { name: "System" }).click();
 await page.emulateMedia({ colorScheme: "dark" });
 await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
 ok((await dualTrack()).dark, "设置点 System + 系统切 dark → 双轨实时 dark");

@@ -461,10 +461,10 @@ await page.waitForTimeout(700); // SHEET_UNMOUNT_DELAY_MS 延迟卸载
 ok((await page.locator(".msheet").count()) === 0, "取消后 Alert 关闭");
 // 返回 09（.back 设计语言：‹ + 可见返回文字）。
 ok(
-  (await page.locator("header .back").textContent())?.includes("已安装技能") === true,
-  ".back 返回文字 = 已安装技能",
+  (await page.locator('[data-nav-bar] button[aria-label="已安装技能"]').count()) === 1,
+  ".back 返回 = 已安装技能（icon-only aria-label）",
 );
-await page.locator("header .back").first().click();
+await page.locator("[data-nav-bar] button[aria-label]").first().click();
 await page.waitForTimeout(500);
 ok(page.url().endsWith("/plugins"), "‹ 返回 /plugins");
 
@@ -490,7 +490,7 @@ ok(
   (await page.locator(".stcard, .trow").count()) === 0,
   "stcard 连接态/工具清单不画（§6.6 能力边界）",
 );
-await page.locator("header .back").first().click();
+await page.locator("[data-nav-bar] button[aria-label]").first().click();
 await page.waitForTimeout(500);
 
 // ── Part 4: 14 添加 sheet ──────────────────────────────────────────────────
@@ -606,9 +606,24 @@ await page
   .locator('header button[aria-label*="源"], header button[aria-label*="管理"]')
   .first()
   .click();
-await page.waitForSelector(".scard", { timeout: 5000 });
+// 自定义源加载期垫 aria-hidden 骨架 .scard ×2（mobile-plugins-market 加载分支）；等骨架
+// 退场再数真实卡，否则会把占位壳读成源卡。
+await page
+  .locator('.scard[aria-hidden="true"]')
+  .first()
+  .waitFor({ state: "detached", timeout: 8000 })
+  .catch(() => {});
+await page.locator(".scard").nth(2).waitFor({ timeout: 8000 });
 ok(page.url().endsWith("/plugins/sources"), "URL /plugins/sources");
-ok((await page.locator(".scard").count()) === 3, "scard = 3（精选 + skills.sh + 自定义）");
+{
+  const cards = await page
+    .locator('.scard:not([aria-hidden="true"])')
+    .evaluateAll((els) => els.map((el) => el.textContent.replace(/\s+/g, " ").trim().slice(0, 40)));
+  ok(
+    cards.length === 3,
+    `scard = 3（精选 + skills.sh + 自定义；实际 ${cards.length}: ${cards.join(" | ")}）`,
+  );
+}
 ok(
   (await page.locator(".scard .tag.builtin").count()) === 2,
   "builtin 章 = 2（精选 + 自定义章复用）",
@@ -624,10 +639,10 @@ ok((await page.locator(".addsrc").count()) === 0, "addsrc 点击后切换为表�
 ok((await page.locator('input[aria-label="owner/repo"]').count()) === 1, "repo 字段可见");
 // 返回层级（2026-10-24 bug③ 端到端）：切过市场 tab 后 sources ‹ → 市场页 ‹ → /plugins，各一层。
 {
-  await page.locator("header .back").first().click();
+  await page.locator("[data-nav-bar] button[aria-label]").first().click();
   await page.waitForTimeout(500);
   ok(page.url().includes("/plugins/market"), "sources ‹ 返回市场页（一层）");
-  await page.locator("header .back").first().click();
+  await page.locator("[data-nav-bar] button[aria-label]").first().click();
   await page.waitForTimeout(500);
   ok(page.url().endsWith("/plugins"), "市场页 ‹ 返回 /plugins（切过 tab 仍只一层）");
 }
@@ -726,7 +741,7 @@ ok(
   (await page.locator('[role="switch"]').first().getAttribute("aria-checked")) === "false",
   "MCP 详情页「已启用」toggle 反映停用态",
 );
-await page.locator("header .back").first().click();
+await page.locator("[data-nav-bar] button[aria-label]").first().click();
 await page.waitForTimeout(500);
 
 // 搜索融合 → 审计 sheet 处理（编号①安装链路）。docs-writer 已在 Part 5 装过（已装去重是
@@ -811,7 +826,7 @@ await dpage2.locator(".pcard", { hasText: "code-review" }).click();
 await dpage2.waitForSelector(".dmeta", { timeout: 5000 });
 ok(dpage2.url().includes("/plugins/skill/code-review"), "D1 桌面 URL /plugins/skill/code-review");
 ok(
-  (await dpage2.locator("header button.back").count()) === 1,
+  (await dpage2.locator("[data-nav-bar] button[aria-label]").count()) === 1,
   "D2 返回钮在场（PluginNav back——SkillTabPreview 时代缺失）",
 );
 ok(
@@ -821,6 +836,25 @@ ok(
 // 可滚动性硬数据：从滚动区内锚点（.dsect）向上找真正的滚动祖先（详情内容容器）——
 // 布局重排（Apple Store 式）后 .rm 已移固定头区，不能再当滚动区锚点；且不能裸扫
 // .overflow-y-auto 取首个可滚元素（会命中左栏列表 306/303，非正文）。
+// 正文异步加载：.dsect 先于长正文到场，直接量会读到短内容（scrollHeight == clientHeight）。
+// 等滚动祖先真的溢出再取几何。
+await dpage2
+  .waitForFunction(
+    () => {
+      const anchor = document.querySelector(".dsect");
+      if (!anchor) return false;
+      let el = anchor.parentElement;
+      while (el) {
+        const overflowY = getComputedStyle(el).overflowY;
+        if (overflowY === "auto" || overflowY === "scroll") break;
+        el = el.parentElement;
+      }
+      return el != null && el.scrollHeight > el.clientHeight + 20;
+    },
+    null,
+    { timeout: 8000 },
+  )
+  .catch(() => {});
 const scrollGeo = await dpage2.evaluate(() => {
   const anchor = document.querySelector(".dsect");
   if (!anchor) return { found: false, reason: "no .dsect" };
@@ -890,7 +924,7 @@ const ctaAutoAppeared = await dpage2
 ok(ctaAutoAppeared, "D5 进详情自动检测 → 更新 CTA 自动出现（无需手动检查更新）");
 ok((await dpage2.locator('button[role="switch"]').count()) === 1, "D6 停用开关在场（role=switch）");
 // D7 先返回（更新流程放到最后——更新成功会乐观清掉 hasUpdate，列表 chip 断言依赖它在场）。
-await dpage2.locator("header button.back").click();
+await dpage2.locator("[data-nav-bar] button[aria-label]").first().click();
 await dpage2.waitForTimeout(500);
 ok(!dpage2.url().includes("/plugins/skill/"), `D7 返回钮回插件页（URL ${dpage2.url()}）`);
 // 列表卡 chip 几何（2026-11-12 用户反馈「有更新标签出现在中间」）：.upd 每个 margin-left:auto
@@ -951,7 +985,7 @@ if (ctaAutoAppeared) {
   ok(doneShown, "D8 更新成功显示终态文案（「✓ 已更新到最新版本」）");
   ok((await dpage2.locator(".cta").count()) === 0, "D9 更新成功后更新按钮退场（CTA 不残留）");
   // D12：更新成功返回列表，「有更新」chip 随乐观置 false 同步消失（列表与详情同一份缓存）。
-  await dpage2.locator("header button.back").click();
+  await dpage2.locator("[data-nav-bar] button[aria-label]").first().click();
   await dpage2.waitForTimeout(500);
   const updChipGone =
     (await dpage2.evaluate(() =>
@@ -1073,7 +1107,7 @@ if (yellowShown) {
     (await faceOf(crBtn)) === "更新" && (await tddBtn.count()) === 1,
     "U4 双项卡内单项「更新」钮在场（初始面文字「更新」）",
   );
-  const backShown = (await p3.locator("header button.back").count()) === 1;
+  const backShown = (await p3.locator("[data-nav-bar] button[aria-label]").count()) === 1;
   ok(backShown, "U7 返回钮在场（PluginNav 单源）");
   // U8 就地进度环（§6.18①）：sizer 锁宽——点「全部更新」前后按钮宽度逐像素相等 +
   // 环（.animate-spin）在按钮内。（单项/批量共用同一 mutateAsync→markDone 相位链，

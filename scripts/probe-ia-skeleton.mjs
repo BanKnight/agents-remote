@@ -46,7 +46,7 @@ ok(await page.getByText("登录一次后本机免密").isVisible(), "hint 免密
 ok(await page.getByText("添加到主屏幕").isVisible(), "foot PWA 提示（非 standalone）");
 
 const logo = await page.evaluate(() => {
-  const el = document.querySelector('main div[class*="rounded-[18px]"]');
+  const el = document.querySelector('main div[class*="size-[72px]"]');
   if (!el) return null;
   const { width, height } = el.getBoundingClientRect();
   return { width, height, bg: getComputedStyle(el).backgroundColor };
@@ -72,8 +72,15 @@ await page.getByRole("button", { name: "登录" }).click();
 await page.waitForSelector("nav[aria-label]", { timeout: 15000 });
 await page.waitForTimeout(2000);
 
+// 只取移动端一级导航，并排除 glisse TabBar 的 aria-hidden 预热替身（understudy：挂在
+// bar 内的整棵 inert 克隆，锚点同文案，读数会翻倍）。
 const tabs = await page.evaluate(() =>
-  [...document.querySelectorAll("nav[aria-label] a, nav[aria-label] button")]
+  [
+    ...document.querySelectorAll(
+      'nav[aria-label="移动端主导航"] a, nav[aria-label="移动端主导航"] button',
+    ),
+  ]
+    .filter((n) => !n.closest('[aria-hidden="true"]'))
     .map((n) => n.textContent.trim())
     .filter(Boolean),
 );
@@ -115,13 +122,18 @@ if (key) {
     `记忆后 \`/\` → /projects/${key}（实际 ${new URL(page.url()).pathname}）`,
   );
   // v2 M3-b：project scope 是 push 二级页（03 原型），底 nav 只在全局一级页；
-  // 工作台由 .back「项目」承担返回。
-  const hasBack = await page.evaluate(
-    () =>
-      !!document.querySelector(".nav .back") &&
-      [...document.querySelectorAll(".nav .back")].some((b) => b.textContent.trim() === "项目"),
+  // 工作台由 MobileNavBar 的 icon-only 返回胶囊承担（aria-label = 上一级「项目」）。
+  const scope = await page.evaluate(() => {
+    const back = document.querySelector('[data-nav-bar] button[aria-label="项目"]');
+    return {
+      back: back != null,
+      primaryNav: document.querySelectorAll('nav[aria-label="移动端主导航"]').length,
+    };
+  });
+  ok(
+    scope.back && scope.primaryNav === 0,
+    `进入项目后是工作台二级页（返回胶囊在 = ${scope.back}，底 nav 收起 = ${scope.primaryNav === 0}）`,
   );
-  ok(hasBack, "进入项目后是工作台二级页（.back「项目」在，底 nav 收起 = push 形态）");
 } else {
   ok(false, "无项目数据，D4 记忆路径未验证（跳过）");
 }

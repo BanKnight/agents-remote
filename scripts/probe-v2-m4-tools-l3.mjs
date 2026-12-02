@@ -278,9 +278,13 @@ async function navInfo(page) {
   return page.evaluate(() => {
     const root =
       document.querySelector('[data-inspection-panel="open"]') ?? document.documentElement;
-    const back = root.querySelector(".nav .back");
-    const title = root.querySelector(".nav .nv-t");
-    return { back: back?.textContent?.trim(), title: title?.textContent?.trim() };
+    const nav = root.querySelector("[data-nav-bar]");
+    const back = nav?.querySelector("button[aria-label]");
+    const title = nav?.querySelector("h1, [data-nav-title]");
+    return {
+      back: back?.getAttribute("aria-label"),
+      title: title?.textContent?.trim(),
+    };
   });
 }
 
@@ -359,7 +363,7 @@ ok(
   fab?.right === 16 && fab?.bottom === 50,
   `FAB right16 bottom50（实际 ${fab?.right}/${fab?.bottom}）`,
 );
-ok(fab?.radius === "24px", `FAB r24（实际 ${fab?.radius}）`);
+ok(fab?.radius === "999px", `FAB pill 999（实际 ${fab?.radius}）`);
 // ＋ 菜单开 Git 标签（03ob2：文件树/Git/Wiki 三选；已开 = 激活幂等）。
 await page.getByLabel("新建标签").click();
 await page.waitForSelector('[role="menuitem"]', { timeout: 5000 });
@@ -495,11 +499,11 @@ ok(
   "commit 文件内嵌 diff 展开",
 );
 // commit back（‹ 提交历史）→ pop 回 history；history back（‹ Git 检视）→ 回标签条。
-await page.locator('[data-inspection-panel="open"] .nav .back').click();
+await page.locator('[data-inspection-panel="open"] [data-nav-bar] button').first().click();
 await page.waitForURL(/\/git\/history/, { timeout: 5000 });
 const nav2 = await navInfo(page);
 ok(nav2?.title === "提交历史", `commit back 回 history（实际 ${nav2?.title}）`);
-await page.locator('[data-inspection-panel="open"] .nav .back').click();
+await page.locator('[data-inspection-panel="open"] [data-nav-bar] button').first().click();
 await page.waitForTimeout(600);
 const backToTabs = await page.evaluate(() => {
   const panel = document.querySelector('[data-inspection-panel="open"]');
@@ -537,7 +541,7 @@ ok(
   "远程分支 sect",
 );
 // 深链兜底：branches 回 Git 检视标签。
-await page.locator('[data-inspection-panel="open"] .nav .back').click();
+await page.locator('[data-inspection-panel="open"] [data-nav-bar] button').first().click();
 await page.waitForTimeout(600);
 
 console.log("Part 5: 面板 file 标签（03ab peek）→ 查看 diff（面板级 panelDiff）");
@@ -577,7 +581,7 @@ ok(fileItemLeaks === 0, `保活层让位（file item 主体区 0 实例；实际
 // toggle「源码」→ CodeMirror 只读画布（批 13 CodeMirror 三态，.code 手写行号形态已退役）；
 // 点正文（v1.6 pencil 退役）→ CodeEditor（renderMode 先切 source，canEdit 恢复）；
 // [完成] → 留源码态原路返回（6cbf80d 2026-10-12 用户拍板：编辑从源码进来退出原路返回）。
-await segc.getByRole("button", { name: "源码" }).click();
+await segc.getByRole("radio", { name: "源码" }).click();
 await page.waitForTimeout(300);
 ok((await previewBody.locator(".cm-editor").count()) > 0, "toggle 源码 → CodeMirror 只读画布在场");
 await previewBody.locator(".cm-content").click();
@@ -638,7 +642,9 @@ ok(
   "完成 → 留源码态原路返回（6cbf80d 拍板；.emeta 退出 + CodeMirror 在场）",
 );
 // v1.5 批3：nav 右端 ⋯（v1.6 pencil 退役）；「查看 diff」收进 ⋯ 菜单（不再行内文字钮）。
-const navDots = page.locator('[data-inspection-panel="open"] .nav [aria-label="更多操作"]');
+const navDots = page.locator(
+  '[data-inspection-panel="open"] [data-nav-bar] [aria-label="更多操作"]',
+);
 ok((await navDots.count()) === 1, "nav [⋯] 存在");
 await navDots.click();
 await page.waitForTimeout(400);
@@ -656,7 +662,7 @@ ok(
   "panelDiff diff 内容渲染",
 );
 // back → panelDiff 退出，回 file 标签预览（panelDiff state 清空，预览叠层回正）。
-await page.locator('[data-inspection-panel="open"] .nav .back').click();
+await page.locator('[data-inspection-panel="open"] [data-nav-bar] button').first().click();
 await page.waitForTimeout(600);
 ok(
   (await page.locator('[data-inspection-panel="open"] [data-role="l3-page"]').count()) === 0,
@@ -687,7 +693,7 @@ ok(
 const readAct = page.locator('[data-panel-tab-body^="wikiread:"] .fmeta .actbtn');
 ok(await readAct.isVisible(), ".fmeta .actbtn「让 Agent 读这篇」");
 // 复制链接已收进 nav ⋯（面板形态无行内 wlink）——断言 ⋯ 菜单含复制链接项。
-await page.locator('[data-inspection-panel="open"] .nav [aria-label="更多操作"]').click();
+await page.locator('[data-inspection-panel="open"] [data-nav-bar] [aria-label="更多操作"]').click();
 await page.waitForTimeout(400);
 ok(
   (await page
@@ -751,7 +757,7 @@ const sameNode = await page.evaluate(() => {
   return true;
 });
 ok(sameNode, "files 面板节点标记");
-await page.locator('[data-inspection-panel="open"] .nav .back').click();
+await page.locator('[data-inspection-panel="open"] [data-nav-bar] button').first().click();
 await page.waitForSelector('[data-inspection-panel="closed"]', {
   state: "attached",
   timeout: 5000,

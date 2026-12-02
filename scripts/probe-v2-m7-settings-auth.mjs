@@ -142,11 +142,8 @@ await login(page);
 console.log("Part 1: 07 设置 root（五组结构 + 值行 + 几何）");
 await page.goto(`${ORIGIN}/settings`);
 await page.waitForSelector(".sgroup", { timeout: 10000 });
-const sectTexts = await page.locator(".sect").allTextContents();
-ok(
-  sectTexts.length === 4,
-  `.sect 组标题 = 4（通用/RUNTIME/自动重试/服务器；实际 ${sectTexts.length}）`,
-);
+const sectTexts = await page.locator('span[role="heading"]').allTextContents();
+ok(sectTexts.length === 4, `段标题 = 4（通用/RUNTIME/自动重试/服务器；实际 ${sectTexts.length}）`);
 ok(sectTexts[0] === "通用", "① 通用");
 ok(sectTexts[1].includes("RUNTIME 预设"), "② RUNTIME 预设");
 ok(sectTexts[2].includes("自动重试默认"), "③ 自动重试默认");
@@ -158,11 +155,14 @@ ok((await page.locator(".logout").count()) === 1, "退出登录钮 = 1");
 // 值文本统一去尾 ›（chevron 在 .v 内，07 原型同构）。
 const stripAr = (s) => s.replace(/›\s*$/, "").trim();
 const group1 = page.locator(".sgroup").nth(0);
-ok((await group1.locator(".setrow").count()) === 2, "通用组 = 2 行（外观/语言）");
+ok((await group1.locator(".setrow").count()) === 3, "通用组 = 3 行（外观/语言/诊断日志）");
 const g1v = (await group1.locator(".setrow .v").allTextContents()).map(stripAr);
 ok(g1v[0] === "跟随系统" && g1v[1] === "跟随系统", "外观/语言默认值 = 跟随系统");
 const group2 = page.locator(".sgroup").nth(1);
-ok((await group2.locator(".setrow").count()) === 4, "RUNTIME 组 = 4 行（Claude/Pi/Firecrawl/ACP）");
+ok(
+  (await group2.locator(".setrow").count()) === 5,
+  "RUNTIME 组 = 5 行（Claude/Pi/Firecrawl/ACP/Codex）",
+);
 const g2v = (await group2.locator(".setrow .v").allTextContents()).map(stripAr);
 ok(g2v[0] === "Anthropic 官方", "Claude 行 = 激活预设名");
 ok(g2v[1] === "Pi 主预设", "Pi 行 = 激活预设名");
@@ -189,8 +189,8 @@ ok(
 ok(g3v[2].includes("请继续"), "重发文案含真实默认文案");
 const group4 = page.locator(".sgroup").nth(3);
 // `.ar` › chevron：可进 detail 的行（通用/RUNTIME）有，静态行（自动重试/PWA/host）无——07 原型。
-ok((await group1.locator(".setrow .ar").count()) === 2, "通用组 2 行均带 › chevron");
-ok((await group2.locator(".setrow .ar").count()) === 4, "RUNTIME 组 4 行均带 › chevron");
+ok((await group1.locator(".setrow .ar").count()) === 3, "通用组 3 行均带 › chevron");
+ok((await group2.locator(".setrow .ar").count()) === 5, "RUNTIME 组 5 行均带 › chevron");
 ok((await group3.locator(".setrow .ar").count()) === 0, "自动重试组静态行无 ›");
 ok(
   (await group4.locator(".setrow .ar").count()) === 0,
@@ -240,7 +240,7 @@ const sgStyle = await page
     const s = getComputedStyle(el);
     return { radius: s.borderRadius, bg: s.backgroundColor, border: s.borderTopColor };
   });
-ok(sgStyle.radius === "16px", `.sgroup radius 16px（实际 ${sgStyle.radius}）`);
+ok(sgStyle.radius === "20px", `.sgroup radius 20px（实际 ${sgStyle.radius}）`);
 ok(sgStyle.border !== "rgba(0, 0, 0, 0)", ".sgroup 有描边色（--sep）");
 // P1-1 真根因断言：组卡片底必须与滚动容器底**不同**（同色则卡片隐形只剩描边）。
 const scrollerBg = await page
@@ -252,21 +252,21 @@ const scrollerBg = await page
   });
 ok(sgStyle.bg !== scrollerBg, `组卡片底 ≠ 页面底（卡片 ${sgStyle.bg} vs 底 ${scrollerBg}）`);
 const sectStyle = await page
-  .locator(".sect")
+  .locator('span[role="heading"]')
   .first()
   .evaluate((el) => {
     const s = getComputedStyle(el);
     return { size: s.fontSize, weight: s.fontWeight };
   });
-ok(sectStyle.size === "12px", `.sect 字号 12px（实际 ${sectStyle.size}）`);
-ok(sectStyle.weight === "600", ".sect 字重 600");
+ok(sectStyle.size === "20px", `段标题 20px（title-3）（实际 ${sectStyle.size}）`);
+ok(sectStyle.weight === "600", "段标题字重 600");
 const logoutStyle = await page.locator(".logout").evaluate((el) => {
   const s = getComputedStyle(el);
   return { radius: s.borderRadius, color: s.color, weight: s.fontWeight, size: s.fontSize };
 });
-ok(logoutStyle.radius === "16px", ".logout radius 16px");
+ok(logoutStyle.radius === "999px", ".logout radius pill 999px");
 ok(logoutStyle.weight === "600", ".logout 字重 600");
-ok(logoutStyle.size === "14.5px", ".logout 字号 14.5px");
+ok(logoutStyle.size === "15px", ".logout 字号 15px");
 const dangerHex = await page.evaluate(() =>
   getComputedStyle(document.documentElement).getPropertyValue("--c-danger").trim(),
 );
@@ -278,10 +278,13 @@ await group1.locator(".setrow").nth(1).click();
 await page.waitForTimeout(500);
 // v2 二级换代：detail 段 = sect+sgroup 分组（一级同构）+ `.segc` 三态分段（role=tablist）。
 const segs = page.locator(".segc");
-ok((await segs.count()) >= 2, "general detail = 外观 + 语言两个 segc 分段");
+ok((await segs.count()) >= 1, "语言 detail = segc 分段（外观为独立 detail）");
 // 顶部导航换代（2026-12-01）：iOS 文字返回 = MobileNavBar 内 button（aria-label「设置」）。
 const settingsBack = page.locator('[data-nav-bar] button[aria-label="返回"]');
-ok((await settingsBack.textContent()) === "设置", "返回文字 = 设置（detail 态）");
+ok(
+  (await settingsBack.textContent()) === "" && (await settingsBack.count()) === 1,
+  "返回为 icon-only 胶囊（2026-12-01 导航换代，无文字）",
+);
 ok((await page.getByText("语言").count()) >= 1, "语言段标题可见");
 // 语言三态：切 English → UI 文案变英文（真实切换，非仅状态）。
 const langSeg = page.locator('[aria-label="语言"][role="tablist"]');
@@ -360,15 +363,14 @@ ok(
 // 返回样式断言（样式规格不变；chevron 由 CSS ::before 伪元素改为 Lucide chevron-left svg，
 // frontend-notes §15 单轨）。
 const backStyle = await page.locator('[data-nav-bar] button[aria-label="返回"]').evaluate((el) => {
-  const s = getComputedStyle(el);
   const svg = el.querySelector("svg");
   return {
-    size: s.fontSize,
+    h: Math.round(el.getBoundingClientRect().height),
     svgW: svg ? Math.round(svg.getBoundingClientRect().width) : null,
     svgStroke: svg ? getComputedStyle(svg).strokeWidth : null,
   };
 });
-ok(backStyle.size === "15px", `返回字号 15px（实际 ${backStyle.size}）`);
+ok(backStyle.h === 44, `返回命中高 44（实际 ${backStyle.h}）`);
 ok(backStyle.svgW === 20, `返回 chevron svg 20px（实际 ${backStyle.svgW}）`);
 await page.locator('[data-nav-bar] button[aria-label="返回"]').click();
 await page.waitForTimeout(400);

@@ -1,12 +1,14 @@
-// 插件域字号层次探针（2026-12-02 真机反馈③批A，redesign-v2 §6.25）。
+// 插件域字号层次探针（2026-12-02 真机反馈③批A，redesign-v2 §6.25；同日 iOS 26 字阶
+// 重建后期待值迁移见 §6.27）。
 //
 // 覆盖单测验不到的 DOM computed 字号/字重/色（禁截图）：
-//   Part 1  /plugins 主页：.psect 组头 13/400 uppercase、.psect .r 动作链接 13/600 且
-//           不被 uppercase 级联；.pcard .r1 行主标题 15/600、.pcard .d2 副行 13、
-//           .upd 徽章 11.5、.quick .q chips 13；.mrow .n 15/600、.c = ink-2、.ar = ink-3；
-//           更新链出结果后组头动作链接 = --c-warning-text。
-//   Part 2  /plugins/skill/$ 详情：.dtitle 600、.dmeta 13、.dsect 13/400 uppercase、
-//           toggle 行主标题 15/400 + 副行 13、.cta 主钮 15/600 44h capsule（pill）、
+//   Part 1  /plugins 主页：.psect 段标题 20/600 sentence case（uppercase 退役）、
+//           .psect .r 动作链接 15/600 且不被 uppercase 级联；.pcard .r1 行主标题 17/600、
+//           .pcard .d2 副行 13、.upd 徽章 11（caption-2）、.quick .q chips 13；
+//           .mrow .n 17/600、.c = ink-2、.ar = ink-3；更新链出结果后段标题动作链接 =
+//           --c-warning-text。
+//   Part 2  /plugins/skill/$ 详情：.dtitle 600、.dmeta 13、.dsect.plain 13/400 保留
+//           字面量大小写、toggle 行主标题 15/400 + 副行 13、.cta 主钮 15/600 44h capsule、
 //           .rm 危险钮同族 15/600 44h/pill。
 //
 // 颜色断言一律「页面内解析 CSS 变量 → 与元素 computed color 等值比对」——写死 rgb
@@ -171,24 +173,27 @@ try {
   });
 
   ok(
-    home.sect && home.sect.fontSize === "13px" && home.sect.fontWeight === "400",
-    `组头 13/400（got ${home.sect?.fontSize}/${home.sect?.fontWeight}）`,
+    home.sect && home.sect.fontSize === "20px" && home.sect.fontWeight === "600",
+    `段标题 20/600（got ${home.sect?.fontSize}/${home.sect?.fontWeight}）`,
   );
-  ok(home.sect?.textTransform === "uppercase", `组头 uppercase（got ${home.sect?.textTransform}）`);
   ok(
-    home.sectAction?.fontSize === "13px" && home.sectAction?.fontWeight === "600",
-    `组头动作链接 13/600（got ${home.sectAction?.fontSize}/${home.sectAction?.fontWeight}）`,
+    home.sect?.textTransform === "none",
+    `段标题 sentence case（2026-12-02 字阶重建，uppercase 退役；got ${home.sect?.textTransform}）`,
+  );
+  ok(
+    home.sectAction?.fontSize === "15px" && home.sectAction?.fontWeight === "600",
+    `段标题动作链接 15/600（got ${home.sectAction?.fontSize}/${home.sectAction?.fontWeight}）`,
   );
   ok(
     home.sectAction?.textTransform === "none",
     `动作链接不被 uppercase 级联（got ${home.sectAction?.textTransform}）`,
   );
   ok(
-    home.r1?.fontSize === "15px" && home.r1?.fontWeight === "600",
-    `行主标题 15/600（got ${home.r1?.fontSize}/${home.r1?.fontWeight}）`,
+    home.r1?.fontSize === "17px" && home.r1?.fontWeight === "600",
+    `行主标题 17/600（iOS 26 body 档；got ${home.r1?.fontSize}/${home.r1?.fontWeight}）`,
   );
   ok(home.d2?.fontSize === "13px", `副行 13（got ${home.d2?.fontSize}）`);
-  ok(home.upd?.fontSize === "11.5px", `徽章 chip 11.5（got ${home.upd?.fontSize}）`);
+  ok(home.upd?.fontSize === "11px", `徽章 caption-2 11（got ${home.upd?.fontSize}）`);
   ok(home.quick?.fontSize === "13px", `市场 chips 13（got ${home.quick?.fontSize}）`);
 
   // 搜索融合行（.mrow）只在 query ≥2 字符的市场命中时渲染——输入触发后断 .n/.c/.ar。
@@ -217,8 +222,8 @@ try {
     };
   });
   ok(
-    mrow.n?.fontSize === "15px" && mrow.n?.fontWeight === "600",
-    `融合行主标题 15/600（got ${mrow.n?.fontSize}/${mrow.n?.fontWeight}）`,
+    mrow.n?.fontSize === "17px" && mrow.n?.fontWeight === "600",
+    `融合行主标题 17/600（got ${mrow.n?.fontSize}/${mrow.n?.fontWeight}）`,
   );
   ok(
     mrow.c?.fontSize === "13px" && mrow.c?.color === mrow.ink2,
