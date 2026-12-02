@@ -2,9 +2,9 @@
 //
 // 覆盖单测验不到的真实浏览器 DOM 几何（禁截图，getComputedStyle/getBoundingClientRect 硬数据）：
 //   Large title「项目」34px/700（--text-large-title，HIG 默认档）+ ➕/⚙ 20px 图标组（D21：设置自项目页 push）
-//   搜索框 h38 / r12 / bg = --fill-search（双主题按 CSS var 换算比对，不锁具体主题态）
-//   全局活动卡 rounded-xl(16px = 原型 .gcard radius.card) + 1px 描边 + bg = --bg-elevated；活动行 dot 7×7 圆（有数据时）
-//   「项目」段标题 + 右侧折叠 chevron + pj-row folder 30×30 徽章 + 尾部 tchip（● N / —）
+//   搜索框 h36 / r10 / bg = --fill-search（Apple 搜索实测档；双主题按 CSS var 换算比对）
+//   全局活动卡 rounded-xl(20px = --radius-xl，2026-12-02 圆角重映射) + 1px 描边 + bg = --bg-elevated；活动行 dot 7×7 圆（有数据时）
+//   「项目」段标题（SectionTitle button[aria-expanded] 整行折叠）+ pj-row folder 30×30 徽章 + 尾部 tchip（● N / —）
 //   搜索过滤交互（乱串 → 项目行全消失）+ 点项目行 → /projects/$key（一级导航仍在）
 //
 // 只读探针：不创建/删除任何数据（导航与搜索输入均为纯客户端 state）。
@@ -102,10 +102,10 @@ const search = await page.evaluate(() => {
   return { height, radius: cs.borderRadius, bg: cs.backgroundColor, varVal };
 });
 ok(
-  Math.round(search?.height ?? 0) === 38,
-  `搜索框高 38px（实际 ${Math.round(search?.height ?? 0)}）`,
+  Math.round(search?.height ?? 0) === 36,
+  `搜索框高 36px（Apple 搜索实测档，实际 ${Math.round(search?.height ?? 0)}）`,
 );
-ok(search?.radius === "12px", `搜索框圆角 12px（--radius-lg，实际 ${search?.radius}）`);
+ok(search?.radius === "10px", `搜索框圆角 10px（UISearchTextField，实际 ${search?.radius}）`);
 ok(
   search?.bg === hexToRgb(search?.varVal ?? ""),
   `搜索框底 = --fill-search（${search?.varVal} → ${search?.bg}）`,
@@ -138,10 +138,7 @@ const actCard = await page.evaluate(() => {
   };
 });
 ok(actCard?.secVisible, "「全局活动」sec 标题可见");
-ok(
-  actCard?.radius === "16px",
-  `活动卡圆角 16px（--radius-xl = 原型 .gcard，实际 ${actCard?.radius}）`,
-);
+ok(actCard?.radius === "20px", `活动卡圆角 20px（--radius-xl，实际 ${actCard?.radius}）`);
 ok(
   actCard?.borderW === "1px" && actCard?.borderStyle === "solid",
   `活动卡 1px 描边（实际 ${actCard?.borderW} ${actCard?.borderStyle}）`,
@@ -176,27 +173,31 @@ const projCard = await page.evaluate(() => {
     const r = s.getBoundingClientRect();
     return Math.round(r.width) === 30 && Math.round(r.height) === 30;
   });
-  // 段标题行（统计行已删，2026-12-02 四轮优化点②）：标题 + 右侧折叠 chevron。
-  const sec = [...document.querySelectorAll("span")].find(
-    (s) => s.textContent === "项目" && s.className.includes("text-footnote"),
+  // 段标题行（统计行已删，2026-12-02 四轮优化点②；整行折叠 = SectionTitle button[aria-expanded]，
+  // 2026-12-02 字阶重建后标题是 role=heading 的 20/600 span，不再是 13 灰大写）。
+  const sec = [...document.querySelectorAll('[role="heading"]')].find(
+    (s) => s.textContent.trim() === "项目",
   );
-  const toggle = [...document.querySelectorAll("button[aria-label]")].find((b) =>
-    ["查看全部项目", "收起项目"].includes(b.getAttribute("aria-label")),
+  // 段标题行在行卡之外（CollapsibleRows 是兄弟节点）——按文案定位项目段那个。
+  const toggle = [...document.querySelectorAll("button[data-list-collapse][aria-expanded]")].find(
+    (b) => b.textContent.trim() === "项目",
   );
   const chips = spans
     .map((s) => ({ text: s.textContent.trim(), radius: getComputedStyle(s).borderRadius }))
-    .filter((x) => x.radius === "9px");
+    .filter((x) => x.radius === "999px");
   return {
     badgeFound: !!badge,
     secFound: !!sec,
-    toggleLabel: toggle?.getAttribute("aria-label") ?? null,
+    secFont: sec ? getComputedStyle(sec).fontSize : null,
+    toggleExpanded: toggle?.getAttribute("aria-expanded") ?? null,
     chipTexts: chips.map((c) => c.text),
   };
 });
 ok(projCard?.secFound, "「项目」段标题可见（统计行已删）");
+ok(projCard?.secFont === "20px", `段标题 20/600（Title 3 档，实际 ${projCard?.secFont}）`);
 ok(
-  projCard?.toggleLabel !== null,
-  `段标题行右侧折叠 chevron（aria-label=${projCard?.toggleLabel}）`,
+  projCard?.toggleExpanded !== null,
+  `段标题整行可折叠（button[aria-expanded]=${projCard?.toggleExpanded}）`,
 );
 ok(projCard?.badgeFound, "项目行 folder 徽章 30×30（原型 .pj-row 图标位）");
 ok(
@@ -227,8 +228,8 @@ const firstName = overview?.projectNames?.[0];
 // 项目列表默认完全折叠（2026-12-02 用户确认：折叠态一行不留）——折叠容器高 0 时行仍在
 // DOM 里但被 overflow-hidden 裁掉、不可命中。先经段标题行 chevron 展开，等 300ms grid
 // 过渡撑开再点行（否则 Playwright 报「pb 包装层拦截 pointer」）。
-const expand = page.getByRole("button", { name: "查看全部项目" });
-if ((await expand.count()) > 0) await expand.click();
+const expand = page.locator("button[data-list-collapse]").filter({ hasText: "项目" });
+if ((await expand.getAttribute("aria-expanded")) === "false") await expand.click();
 await page.waitForFunction(() => {
   const badge = [...document.querySelectorAll("span")].find((s) => {
     const r = s.getBoundingClientRect();

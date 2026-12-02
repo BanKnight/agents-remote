@@ -11,7 +11,7 @@
 //   Part 3 03z 上传队列冲突三选：底部 links「上传文件」→ 选 2 个文件 → 队列串行（mock 首个
 //     409）→ .upcard .urow 三选（覆盖/保留两者/取消）→ 点「覆盖」→ 重传带 conflict=overwrite
 //     → 行移除 + .prog 前进 + files 列表失效刷新。
-//   Part 4 08 采用已有目录：03l newp 行 → 08 sheet .segc 二段 → 「采用已有目录」→ 候选 =
+//   Part 4 08 采用已有目录：03l newp 行 → 08 sheet .segc 三段 → 「采用已有目录」→ 候选 =
 //     /api/root/files 一级目录 − /api/projects 已纳管（差集）→ 勾选 → POST /api/projects
 //     逐个纳管 → sheet 关闭。
 //   Part 5 03d 自动重试 pending 条：claude 会话 mock auto-retry/status scheduled → .count 条
@@ -312,9 +312,11 @@ const previewNav = await page.evaluate(() => {
   const bar = [...document.querySelectorAll("[data-nav-bar]")].find(
     (el) => getComputedStyle(el).visibility !== "hidden",
   );
+  // 2026-12-01 顶部导航换代：返回 = 图标胶囊（无文字，读 aria-label）、标题 = 居中 span
+  // `[data-nav-title]`（不再是 h1）。
   return {
-    back: bar?.querySelector("button[aria-label]")?.textContent?.trim() ?? "",
-    title: bar?.querySelector("h1")?.textContent?.trim() ?? "",
+    back: bar?.querySelector("button[aria-label]")?.getAttribute("aria-label") ?? "",
+    title: bar?.querySelector("[data-nav-title]")?.textContent?.trim() ?? "",
   };
 });
 ok(
@@ -443,8 +445,8 @@ await page.locator(".upcard .r1 .x").click();
 await page.waitForTimeout(400);
 ok((await page.locator(".upcard").count()) === 0, "清空队列后 .upcard 卸载");
 
-// ── Part 4: 08 采用已有目录（segc 二段 + 差集候选）─────────────────────────────
-console.log("Part 4: 08 采用已有目录（.segc 二段 + 差集候选 + 逐个纳管）");
+// ── Part 4: 08 采用已有目录（segc 三段 + 差集候选）─────────────────────────────
+console.log("Part 4: 08 采用已有目录（.segc 三段 + 差集候选 + 逐个纳管）");
 // 入口 = 移动项目首页 LargeTitleRow「+」aria「创建或采用项目」（显式 /projects 绕过
 // lastProjectKey 重定向）→ MobileSheet。旧「.nav → proj1 → 新建 / 采用项目」可见文本
 // 入口已退役（2026-11-06 更新）。
@@ -452,8 +454,11 @@ await page.goto(`${ORIGIN}/projects`);
 await page.waitForTimeout(1500);
 await page.getByRole("button", { name: "创建或采用项目" }).click();
 await page.waitForSelector(".msheet", { timeout: 5000 });
-ok((await page.locator(".msheet .segc").count()) === 1, "08 sheet 含 .segc 二段");
-ok((await page.locator(".msheet .segc button").count()) === 2, ".segc = 2 段（新建/采用）");
+ok(
+  (await page.locator(".msheet .segc").count()) === 1,
+  "08 sheet 含 .segc 三段（新建 / 采用 / 克隆）",
+);
+ok((await page.locator(".msheet .segc button").count()) === 3, ".segc = 3 段（新建/采用/克隆）");
 ok(
   (await page.locator(".msheet .segc button.on").textContent())?.includes("新建目录") === true,
   "默认段 = 新建目录",
