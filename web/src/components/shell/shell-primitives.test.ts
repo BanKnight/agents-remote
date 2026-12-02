@@ -73,10 +73,10 @@ describe("listGroupClasses", () => {
 });
 
 describe("listRowClasses", () => {
-  test("连续行骨架：px-3 py-2.5 + interactive-row，去圆角/独立背景", () => {
+  test("连续行骨架：px-3 py-row-pad-y（行内 11 token）+ interactive-row，去圆角/独立背景", () => {
     const cls = listRowClasses();
     expect(cls).toContain("px-3");
-    expect(cls).toContain("py-2.5");
+    expect(cls).toContain("py-row-pad-y");
     expect(cls).toContain("interactive-row");
     // 连续行共享 ListGroup 底，行本身不带圆角/独立 raised 背景
     expect(cls).not.toContain("rounded-xl");

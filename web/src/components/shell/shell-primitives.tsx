@@ -165,6 +165,71 @@ type ShellSectionLabelProps = {
   className?: string;
 };
 
+/** 段标题（页面级二级，iOS 26 list title）：20/600 sentence case ink-1，桌面紧凑档 15；
+ *  间距 = sectionTitleTop 24 / sectionTitleBottom 8（tokens.space 语义档）。共享单源：
+ *  项目页两段、设置页各段必须用它，禁止再写第四套实现
+ *  （2026-12-02 字阶重建，见 design_spec §7.1 / redesign-v2 §6.27）。 */
+export function sectionTitleClasses(className?: string): string {
+  return cn(
+    // min-h-11 = 44px 触控行（整行可点），文字 25px 行高在其中垂直居中 → 文字上下各
+    // 多出 (44−25)/2 = 9.5px。视觉节奏按 token 的 24/8 走，故外边距扣掉这 9.5px：
+    // 标题文字上方 24、到首行 8（用户 2026-12-02 反馈「标题和列表之间距离过大」，
+    // 若直接用 mt 24 / mb 8，实际会变成 33.5 / 17.5）。
+    "mt-[calc(var(--spacing-section-title-top)-9.5px)] mb-[calc(var(--spacing-section-title-bottom)-9.5px)] flex min-h-11 w-full items-center justify-between gap-2 px-4 text-left",
+    className,
+  );
+}
+
+export const sectionTitleTextClasses =
+  "min-w-0 flex-1 truncate text-title-3 font-semibold text-on-surface sm:text-title-3-compact";
+
+type SectionTitleProps = {
+  /** 右侧控件（折叠 chevron / 动作链接）。 */
+  action?: ReactNode;
+  children: ReactNode;
+  className?: string;
+  /** 传入 = 整行可点（DisclosureGroup 行语义，`aria-expanded` 透传）。 */
+  onClick?: () => void;
+  "aria-expanded"?: boolean;
+  /** 探针锚点（可折叠段标题行；probe-mobile-nav-header / probe-optical-alignment 消费）。 */
+  "data-list-collapse"?: boolean;
+};
+
+export function SectionTitle({
+  action,
+  children,
+  className,
+  onClick,
+  "aria-expanded": ariaExpanded,
+  "data-list-collapse": listCollapse,
+}: SectionTitleProps) {
+  const body = (
+    <>
+      <span aria-level={2} className={sectionTitleTextClasses} role="heading">
+        {children}
+      </span>
+      {action}
+    </>
+  );
+  if (onClick) {
+    return (
+      <button
+        aria-expanded={ariaExpanded}
+        className={cn(
+          sectionTitleClasses(className),
+          "cursor-pointer transition-opacity duration-[var(--duration-fast)] active:opacity-60",
+        )}
+        data-list-collapse={listCollapse ? "" : undefined}
+        onClick={onClick}
+        type="button"
+      >
+        {body}
+      </button>
+    );
+  }
+  return <div className={sectionTitleClasses(className)}>{body}</div>;
+}
+
 /** 分组小标题（DESIGN Label-caps：700/0.6rem/uppercase/tracking-0.12em）。typography 固定，
  *  padding 由调用方按所在容器对齐（左栏 px-2 / 中栏 px-3 / 父容器控）。 */
 export function ShellSectionLabel({ children, className }: ShellSectionLabelProps) {
@@ -590,7 +655,7 @@ export function listRowClasses({
   return cn(
     // 按压统一（移动端动效批）：行按下 scale 0.98（§19 独立 scale 属性——transition
     // 必须显式列 scale 才有插值，写 transform 零作用）。selected 态同样参与按压。
-    "flex h-auto w-full min-w-0 cursor-pointer items-center justify-start px-3 py-2.5 text-left transition-[scale,background-color] duration-[var(--duration-fast)] interactive-row active:scale-[0.98]",
+    "flex h-auto w-full min-w-0 cursor-pointer items-center justify-start px-3 py-row-pad-y text-left transition-[scale,background-color] duration-[var(--duration-fast)] interactive-row active:scale-[0.98]",
     // sm = 侧栏行档（设计包 .srow2.inst 13px——桌面左栏行规格；默认档继承全局字号不动）。
     size === "sm" && "text-footnote",
     selected ? "bg-primary/10" : "hover:bg-on-surface/5",
@@ -622,7 +687,7 @@ export function ListRow({
         {marker}
         <span className="min-w-0">
           <span
-            className="block truncate font-semibold text-on-surface"
+            className="block truncate text-body font-semibold text-on-surface sm:text-body-compact"
             data-list-row-title
             title={typeof title === "string" ? title : undefined}
           >
@@ -631,7 +696,7 @@ export function ListRow({
           {subtitle ? (
             <span
               className={`mt-0.5 block truncate text-on-surface-muted ${
-                size === "sm" ? "text-micro" : "text-caption"
+                size === "sm" ? "text-micro" : "text-subhead sm:text-subhead-compact"
               }`}
               title={typeof subtitle === "string" ? subtitle : undefined}
             >
@@ -728,7 +793,7 @@ export function ListRowSkeleton({
   return (
     <div aria-hidden="true" className={listGroupClasses()}>
       {Array.from({ length: count }, (_, index) => (
-        <div className="flex h-auto w-full items-center px-3 py-2.5" key={index}>
+        <div className="flex h-auto w-full items-center px-3 py-row-pad-y" key={index}>
           <span className="flex min-w-0 grow items-center justify-between gap-2">
             <span className="flex min-w-0 items-center gap-3">
               {marker ? (

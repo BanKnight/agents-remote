@@ -16,7 +16,7 @@
      原规则见 git history。 */
   /* 标题运行徽标（v1.5 单会话化，workspace.html `.runct`）：●n = 项目内运行中实例数 */
   .runct {
-    font-size: 9px;
+    font-size: 11px;
     color: var(--c-success-text);
     font-weight: 600;
     vertical-align: 2px;
@@ -119,7 +119,7 @@
     left: 50%;
     top: 50%;
     background: currentColor;
-    border-radius: 1px;
+    border-radius: var(--radius-glyph);
   }
   .plus::before {
     width: 12px;
@@ -163,7 +163,7 @@
     justify-content: center;
     width: 28px;
     height: 28px;
-    border-radius: 12px;
+    border-radius: 10px;
   }
 
   .iicn svg {
@@ -193,8 +193,8 @@
     gap: 4px;
     height: 26px;
     padding: 0 10px;
-    border-radius: 13px;
-    font-size: 11.5px;
+    border-radius: 999px;
+    font-size: 11px;
     font-weight: 600;
     line-height: var(--line-height-ui);
     white-space: nowrap;
@@ -239,7 +239,7 @@
   }
 
   .u-pct {
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
   }
@@ -322,14 +322,14 @@
     display: flex;
     margin-top: 8px;
     height: 5px;
-    border-radius: 9999px;
+    border-radius: 999px;
     background: var(--sep);
     overflow: hidden;
   }
 
   .u-bar-fill {
     height: 100%;
-    border-radius: 9999px;
+    border-radius: 999px;
     background: currentColor;
   }
 
@@ -367,7 +367,7 @@
     width: 7px;
     height: 7px;
     flex: none;
-    border-radius: 9999px;
+    border-radius: 999px;
     background: var(--u-dot, var(--ink-2));
   }
 
@@ -455,7 +455,7 @@
     justify-content: center;
     width: 28px;
     height: 28px;
-    border-radius: 12px;
+    border-radius: 999px;
     background: var(--c-primary);
     color: var(--on-accent);
     cursor: pointer;
@@ -481,7 +481,7 @@
     content: "";
     width: 10px;
     height: 10px;
-    border-radius: 2.5px;
+    border-radius: var(--radius-glyph);
     background: var(--c-danger);
   }
 
@@ -491,7 +491,7 @@
     align-items: center;
     gap: 6px;
     padding: 9px 12px 7px;
-    font-size: 10.5px;
+    font-size: 11px;
     font-weight: 700;
     color: var(--ink-2);
     letter-spacing: 0.5px;
@@ -500,7 +500,7 @@
   .mh .mi {
     width: 16px;
     height: 16px;
-    border-radius: 5px;
+    border-radius: var(--radius-glyph);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -560,24 +560,24 @@
     gap: 10px;
   }
   .task {
-    border-radius: 12px;
+    border-radius: 20px;
     background: var(--tint-blue);
     border: 1px solid color-mix(in srgb, var(--c-primary) 30%, transparent);
     padding: 10px 12px;
-    font-size: 13.5px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-1);
   }
   .card {
-    border-radius: 12px;
+    border-radius: 20px;
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
     padding: 9px 12px;
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 12.5px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
   }
@@ -597,7 +597,7 @@
     font-weight: 700;
   }
   .think {
-    font-size: 12.5px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-style: italic;
@@ -605,7 +605,7 @@
     padding: 0 4px;
   }
   .stat {
-    font-size: 11.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-2);
@@ -632,14 +632,14 @@
   }
   .tray .c {
     flex: 1;
-    font-size: 10.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-family: ui-monospace, Consolas, monospace;
     color: var(--ink-2);
   }
   .btn {
-    border-radius: 13px;
+    border-radius: 999px;
     padding: 5px 12px;
     font-size: 12px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
@@ -673,7 +673,7 @@
     display: flex;
     align-items: center;
     padding: 0 46px 0 14px;
-    font-size: 14px;
+    font-size: 17px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-2);
@@ -692,7 +692,7 @@
   .stop i {
     width: 10px;
     height: 10px;
-    border-radius: 2.5px;
+    border-radius: var(--radius-glyph);
     background: var(--c-danger);
   }
   .send {
@@ -779,14 +779,14 @@
     bottom: 114px;
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
-    border-radius: 20px;
+    border-radius: 28px;
     padding: 0 20px 12px;
     z-index: 11;
   }
   .grab {
     width: 40px;
     height: 5px;
-    border-radius: 3px;
+    border-radius: 999px;
     background: var(--ink-3);
     margin: 12px auto 10px;
   }
@@ -816,7 +816,7 @@
   } /* Sidebar 材质底 */
   .selrow {
     background: var(--fill-selected);
-    border-radius: 9px;
+    border-radius: 10px;
   } /* Sidebar 选中行 */
   .dsep {
     border-top: 1px solid var(--sep-row);
@@ -830,7 +830,7 @@
     color: var(--ink-2);
   }
   .microlabel {
-    font-size: 10.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-3);
@@ -947,7 +947,7 @@
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-2);
-    border-radius: 8px;
+    border-radius: 10px;
     /* 长项目名尾截断（单源 :215「嵌入项目名过长时尾截断」，真机反馈②同批） */
     min-width: 0;
     overflow: hidden;
@@ -970,7 +970,7 @@
     font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
-    border-radius: 6px;
+    border-radius: 10px;
   }
   /* seg4 段内嵌计数（05c :59 .fseg .cnt 桌面专属形态：10px / ml 3px，无 on 提亮——
      移动 03n 的 .segc em.n 形态（10.5px/ml1/on 提亮）不混用。design review P1-1。 */
@@ -1014,7 +1014,7 @@
     gap: 8px;
     height: 34px;
     padding: 0 8px;
-    font-size: 14px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-1);
@@ -1052,7 +1052,7 @@
   /* .aprow 审批橙行已退役（v1.5 批 7，spec §9:328「Sidebar 审批行退役」）：审批入口 =
      状态栏审批段（.sbar 内 ApprovalPopover，Mac/iPad 同构）。 */
   .otherlbl {
-    font-size: 10.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
@@ -1072,7 +1072,7 @@
   }
   .others .ar {
     margin-left: auto;
-    font-size: 10.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-3);
@@ -1081,7 +1081,7 @@
     position: absolute;
     left: 10px;
     bottom: 12px;
-    font-size: 13.5px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-1);
@@ -1116,7 +1116,7 @@
     gap: 8px;
     flex: none;
     padding: 0 14px;
-    font-size: 11.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-2);
@@ -1155,7 +1155,7 @@
     flex-direction: row;
     align-items: center;
     gap: 6px;
-    font-size: 12.5px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-2);
@@ -1173,7 +1173,7 @@
     right: 0;
     bottom: 0;
     height: 2.5px;
-    border-radius: 1px;
+    border-radius: var(--radius-glyph);
     background: var(--c-primary);
   }
   .tabstrip .tb .dot {
@@ -1199,13 +1199,13 @@
   }
   .badge2 {
     margin-left: auto;
-    font-size: 11.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
     color: var(--c-warning-text);
     background: var(--tint-orange);
-    border-radius: 12px;
+    border-radius: 999px;
     padding: 3px 11px;
   }
   .plain {
@@ -1228,7 +1228,7 @@
     top: 44%;
     width: 15px;
     height: 30px;
-    border-radius: 8px;
+    border-radius: 999px;
     background: var(--bg-elevated3);
     border: 1px solid var(--sep);
     display: flex;
@@ -1268,7 +1268,7 @@
     padding: 0 14px 8px;
   }
   .glabel2 {
-    font-size: 12.5px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
@@ -1286,7 +1286,7 @@
     /* v1.4 单源对齐（components.css :270「桌面=03m 同规格 22×19」）：22×19 · r4 · 11px · 700 */
     width: 22px;
     height: 19px;
-    border-radius: 4px;
+    border-radius: 999px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1317,7 +1317,7 @@
     align-items: center;
     gap: 8px;
     padding: 7px 14px;
-    font-size: 12.5px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
   }
@@ -1331,7 +1331,7 @@
     gap: 8px;
     padding: 10px 14px 6px;
     font-family: ui-monospace, Consolas, monospace;
-    font-size: 11.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-2);
@@ -1394,7 +1394,7 @@
     align-items: center;
     justify-content: center;
     gap: 6px;
-    font-size: 12.5px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
@@ -1423,7 +1423,7 @@
   }
   .tree .frow {
     font-family: ui-monospace, "SF Mono", Consolas, monospace;
-    font-size: 12.5px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--term-ink);
@@ -1434,7 +1434,7 @@
   }
   .tree .frow.sel {
     background: var(--fill-selected);
-    border-radius: 8px;
+    border-radius: 10px;
   }
 
   /* ---- 流内容终态原语（v2 M3-d；03c/03d/03i「仅本页样式」随流内容落地入单源）----
@@ -1442,7 +1442,7 @@
      .cap 03i 流内离线分隔。⚠️ 原类名 `done` 让位给 .dot 状态点变体（OSC 7501 状态名
      单源化，2026-10-15）：裸 done 与 .dot.done 撞名把 7px 圆点拉成横幅盒（§34）。 */
   .complete {
-    border-radius: 12px;
+    border-radius: 20px;
     background: var(--tint-green);
     border: 1px solid color-mix(in srgb, var(--c-success) 40%, transparent);
     padding: 10px 12px;
@@ -1457,14 +1457,14 @@
   }
   .complete .tm {
     margin-left: auto;
-    font-size: 11.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 400;
     color: var(--ink-2);
   }
   .errcard {
-    border-radius: 12px;
+    border-radius: 20px;
     background: var(--tint-red);
     border: 1px solid color-mix(in srgb, var(--c-danger) 50%, transparent);
     padding: 10px 12px;
@@ -1473,7 +1473,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 12.5px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-family: ui-monospace, "SF Mono", Consolas, monospace;
@@ -1487,7 +1487,7 @@
     margin-top: 4px;
   }
   .count {
-    border-radius: 12px;
+    border-radius: 14px;
     background: var(--tint-red);
     border: 1px solid color-mix(in srgb, var(--c-danger) 40%, transparent);
     padding: 9px 12px;
@@ -1534,7 +1534,7 @@
     gap: 6px;
     margin: 14px 14px 0;
     font-family: ui-monospace, "SF Mono", Consolas, monospace;
-    font-size: 12.5px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
@@ -1542,7 +1542,7 @@
   }
   .githead .st {
     margin-left: auto;
-    font-size: 11.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 400;
@@ -1559,7 +1559,7 @@
   }
   .gitchip b {
     font-family: ui-monospace, "SF Mono", Consolas, monospace;
-    font-size: 11.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 500;
@@ -1656,7 +1656,7 @@
     justify-content: center;
     width: 30px;
     height: 30px;
-    border-radius: 9px;
+    border-radius: 10px;
     background: var(--tint-blue);
     color: var(--c-primary);
     position: relative;
@@ -1679,7 +1679,7 @@
     border: 1px solid var(--sep);
     padding: 0 10px;
     gap: 6px;
-    font-size: 11.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-2);
@@ -1783,7 +1783,7 @@
     bottom: 50px;
     width: 48px;
     height: 48px;
-    border-radius: 24px;
+    border-radius: 999px;
     background: var(--c-primary);
     display: flex;
     align-items: center;
@@ -1797,12 +1797,14 @@
     color: var(--on-accent);
   }
   .sect {
-    font-size: 12px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    font-weight: 600;
+    /* GroupLabel（卡内 / 面板内小标题）：iOS 26 起 13/400 sentence case ink-2
+       （tokens.typography.footnote；2026-12-02 字阶重建——页面级段标题走 20/600，见
+       .psect/.dsect 与共享 SectionTitle；不再全大写）。 */
+    font-size: 13px;
+    line-height: 1.125rem;
+    font-weight: 400;
     color: var(--ink-2);
-    margin: 14px 16px 4px;
+    margin: 16px 16px 6px;
   }
   /* 04d:98/05i:108 Git 动作组（双端原型同构：iPad/移动 margin 16、Mac 14——右栏语境
      [data-desktop-inspector] 分档）。三枚等宽 32px 描边钮；取代实现自创的 .links 裸
@@ -1821,7 +1823,7 @@
     align-items: center;
     justify-content: center;
     height: 32px;
-    border-radius: 9px;
+    border-radius: 10px;
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
     font-size: 12px;
@@ -1836,7 +1838,7 @@
     align-items: center;
     gap: 10px;
     padding: 9px 16px;
-    font-size: 13.5px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     /* button width:auto = fit-content（非 block 的 fill）——不设上限时内容宽先撑开按钮，
@@ -1871,7 +1873,7 @@
   }
   .frow .p {
     font-family: ui-monospace, "SF Mono", Consolas, monospace;
-    font-size: 12.5px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-1);
@@ -1883,7 +1885,7 @@
   }
   .frow .p.dir {
     font-family: inherit;
-    font-size: 14px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
   }
@@ -1903,7 +1905,7 @@
     height: 14px;
   }
   /* 选中行（FileEntryList 与预览联动 selectedFilePath；fill-selected 与 .tree .frow.sel 同
-     token——通栏行不加圆角，缩进树语境的 8px 圆角留在 .tree 作用域内）。 */
+     token——通栏行不加圆角，缩进树语境的 10px 圆角留在 .tree 作用域内）。 */
   .frow.sel {
     background: var(--fill-selected);
   }
@@ -1920,7 +1922,7 @@
   }
   [data-desktop-inspector] .crow {
     padding: 7px 14px 0;
-    font-size: 11.5px;
+    font-size: 11px;
   }
 
   /* 10 全局文件总览（移动 /files mainPage；10-tab-files-global.html）。与 03o .frow 同名不同物
@@ -1932,7 +1934,7 @@
     margin: 14px 0 0;
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
-    border-radius: 16px;
+    border-radius: 20px;
     padding: 2px 16px;
   }
   .gfrow {
@@ -1949,7 +1951,7 @@
   .gfrow .ic {
     width: 30px;
     height: 30px;
-    border-radius: 8px;
+    border-radius: 10px;
     background: var(--tint-blue);
     flex: none;
     display: flex;
@@ -1973,7 +1975,7 @@
   }
   .gfrow .n {
     display: block;
-    font-size: 14.5px;
+    font-size: 17px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
@@ -2030,7 +2032,7 @@
   .gfile .p {
     flex: 1 1 auto;
     font-family: ui-monospace, "SF Mono", Consolas, monospace;
-    font-size: 13.5px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-1);
@@ -2052,7 +2054,7 @@
      utility 承担，此处卡 margin 归零。 */
   @media (min-width: 1024px) {
     .gfcard {
-      border-radius: 12px;
+      border-radius: 20px;
       padding: 0;
       margin: 0;
     }
@@ -2071,7 +2073,7 @@
       color: var(--ink-2);
     }
     .gfrow .n {
-      font-size: 13.5px;
+      font-size: 13px;
     }
     .gfile {
       padding: 8px 14px;
@@ -2080,7 +2082,7 @@
       display: none;
     }
     .gfile .p {
-      font-size: 12.5px;
+      font-size: 13px;
       color: var(--term-ink);
     }
     .gfile .tm {
@@ -2149,7 +2151,7 @@
     align-items: center;
     gap: 10px;
     padding: 10px 16px 4px;
-    font-size: 14px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
@@ -2166,7 +2168,7 @@
   }
   .tgrp .c {
     margin-left: auto;
-    font-size: 10.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 400;
@@ -2177,7 +2179,7 @@
     align-items: center;
     gap: 10px;
     padding: 9px 16px 9px 38px;
-    font-size: 13.5px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     border-top: 1px solid var(--sep-row);
@@ -2185,7 +2187,7 @@
   }
   .wpg .st {
     margin-left: auto;
-    font-size: 10.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-2);
@@ -2193,10 +2195,10 @@
   .wpg .ref {
     width: 14px;
     height: 14px;
-    border-radius: 7px;
+    border-radius: 999px;
     background: var(--tint-purple);
     color: var(--c-pin);
-    font-size: 9px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     display: inline-flex;
@@ -2220,7 +2222,7 @@
     align-items: center;
     gap: 8px;
     padding: 8px 16px;
-    font-size: 11.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-2);
@@ -2291,14 +2293,14 @@
     color: var(--ink-2);
   }
   .dstat .add {
-    font-size: 12.5px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
     color: var(--c-success-text);
   }
   .dstat .del {
-    font-size: 12.5px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
@@ -2306,7 +2308,7 @@
   }
   .bcur {
     margin: 0 16px;
-    border-radius: 12px;
+    border-radius: 20px;
     background: var(--tint-blue);
     border: 1px solid color-mix(in srgb, var(--c-primary) 40%, transparent);
     padding: 10px 14px;
@@ -2316,7 +2318,7 @@
     align-items: center;
     gap: 8px;
     font-family: ui-monospace, "SF Mono", Consolas, monospace;
-    font-size: 15px;
+    font-size: 17px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
@@ -2324,7 +2326,7 @@
   }
   .bcur .r1 .st {
     margin-left: auto;
-    font-size: 11.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--c-success-text);
@@ -2340,13 +2342,13 @@
     display: flex;
     align-items: center;
     padding: 9px 16px 0 38px;
-    font-size: 13.5px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
   }
   .brow .n {
     font-family: ui-monospace, "SF Mono", Consolas, monospace;
-    font-size: 13.5px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
@@ -2354,7 +2356,7 @@
   }
   .brow .st {
     margin-left: auto;
-    font-size: 11.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     text-align: right;
@@ -2379,7 +2381,7 @@
   }
   .rocard {
     margin: 12px 16px 0;
-    border-radius: 12px;
+    border-radius: 20px;
     background: var(--tint-orange);
     border: 1px solid color-mix(in srgb, var(--c-warning) 40%, transparent);
     padding: 10px 12px;
@@ -2393,7 +2395,7 @@
   }
   .rocard .d {
     margin-top: 4px;
-    font-size: 11.5px;
+    font-size: 11px;
     color: var(--ink-2);
     line-height: 1.5;
   }
@@ -2404,14 +2406,14 @@
     width: -webkit-fill-available;
     width: stretch;
     height: 32px;
-    border-radius: 16px;
+    border-radius: 999px;
     background: var(--tint-purple);
     border: 1px solid color-mix(in srgb, var(--c-pin) 50%, transparent);
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
-    font-size: 12.5px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
@@ -2432,7 +2434,7 @@
     height: 36px;
     padding: 0 16px 0 14px;
     border-bottom: 1px solid var(--sep);
-    font-size: 11.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-2);
@@ -2480,7 +2482,7 @@
     background: var(--segmented-thumb);
     color: var(--ink-1);
     font-weight: 600;
-    border-radius: 8px;
+    border-radius: 10px;
   }
   /* 编辑态元信息行（7b 合并后行内 = 工具钮组 + dirty 未保存 + fact 收尾动作组；
      原「底部 aux 工具条」已随 2026-10-11 反馈⑦b 退役上移本行）。 */
@@ -2569,7 +2571,7 @@
     stroke-linejoin: round;
   }
   .unsupported .t {
-    font-size: 14px;
+    font-size: 17px;
     font-weight: 600;
     color: var(--ink-1);
   }
@@ -2586,8 +2588,8 @@
   .actbtn {
     height: 28px;
     padding: 0 12px;
-    border-radius: 8px;
-    font-size: 12.5px;
+    border-radius: 999px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
@@ -2607,7 +2609,7 @@
   }
   .wmeta {
     padding: 6px 16px 0;
-    font-size: 11.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-2);
@@ -2636,7 +2638,7 @@
   /* 流顶 wiki 引用卡（D13：客户端 wikiRefs atom 驱动；✕ 移除）。 */
   .wikiref {
     margin: 10px 16px 0;
-    border-radius: 12px;
+    border-radius: 20px;
     background: var(--tint-purple);
     border: 1px solid color-mix(in srgb, var(--c-pin) 40%, transparent);
     padding: 8px 12px;
@@ -2683,7 +2685,7 @@
     overscroll-behavior: contain;
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
-    border-radius: 20px;
+    border-radius: 28px;
     padding: 0 20px 12px;
   }
   /* 03j 新建实例 */
@@ -2722,7 +2724,7 @@
     min-width: 0;
   }
   .srow .n {
-    font-size: 15px;
+    font-size: 17px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
@@ -2730,14 +2732,14 @@
   }
   .srow .d {
     display: block;
-    font-size: 12px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-2);
     margin-top: 2px;
   }
   .srow .ar {
-    font-size: 14px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-3);
@@ -2788,7 +2790,7 @@
     border-top: 1px solid var(--sep-row);
   }
   .acts span {
-    font-size: 14px;
+    font-size: 15px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
@@ -2807,7 +2809,7 @@
     display: flex;
     align-items: center;
     margin-top: 12px;
-    font-size: 13.5px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
@@ -2816,14 +2818,14 @@
   }
   .grp .c {
     margin-left: auto;
-    font-size: 10.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
   }
   .sess {
     margin: 6px 0 0 0;
     padding: 6px 10px;
-    border-radius: 9px;
+    border-radius: 10px;
     display: flex;
     align-items: center;
     gap: 9px;
@@ -2855,7 +2857,7 @@
     margin-top: 12px;
     padding-top: 12px;
     border-top: 1px solid var(--sep-row);
-    font-size: 14px;
+    font-size: 15px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
@@ -2909,7 +2911,7 @@
     display: flex;
     align-items: center;
     gap: 9px;
-    font-size: 14px;
+    font-size: 17px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
@@ -2939,7 +2941,7 @@
   .hfoot {
     margin-top: 10px;
     text-align: center;
-    font-size: 11.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-2);
@@ -3004,18 +3006,18 @@
 
   /* 11 审批中心（M5-b sheet） */
   .cnt {
-    font-size: 11.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
     color: var(--c-warning-text);
     background: var(--tint-orange);
-    border-radius: 11px;
+    border-radius: 999px;
     padding: 3px 10px;
   }
   .all {
     margin-left: auto;
-    font-size: 12.5px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
@@ -3025,7 +3027,7 @@
   .acard {
     margin-top: 10px;
     background: var(--bg-elevated2);
-    border-radius: 12px;
+    border-radius: 20px;
     padding: 10px 12px;
   }
   .acard .r1 {
@@ -3040,19 +3042,19 @@
   }
   .acard .pj {
     margin-left: auto;
-    font-size: 9.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-2);
     background: var(--bg-elevated);
-    border-radius: 8.5px;
+    border-radius: 999px;
     padding: 3px 10px;
     white-space: nowrap;
   }
   .acard .cmd {
     margin-top: 8px;
     font-family: var(--font-mono, ui-monospace, "SF Mono", Consolas, monospace);
-    font-size: 11.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--term-ink);
@@ -3072,7 +3074,7 @@
   .sfoot {
     margin-top: 12px;
     text-align: center;
-    font-size: 10.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-2);
@@ -3089,7 +3091,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 14px;
+    font-size: 15px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
   }
@@ -3119,7 +3121,7 @@
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     padding: 3px 12px;
-    border-radius: 11px;
+    border-radius: 999px;
     border: 1px solid var(--ink-2);
     color: var(--ink-1);
     background: none;
@@ -3129,7 +3131,7 @@
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     padding: 3px 12px;
-    border-radius: 11px;
+    border-radius: 999px;
     background: var(--c-success);
     color: var(--on-success);
     font-weight: 600;
@@ -3179,7 +3181,7 @@
   .segc em.n {
     flex: none;
     font-style: normal;
-    font-size: 10.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 400;
@@ -3190,28 +3192,28 @@
     color: var(--ink-2);
   }
 
-  /* 09 分组小标题（组名 · N + .r 右侧动作）。iOS grouped section header = 13 regular
-     灰 + uppercase（2026-12-02 真机反馈③ 层次批：600 过粗退役、原 .dsect 12px 双档
-     统一到本档）；uppercase 英文 locale 生效、汉字 no-op。 */
+  /* 09 段标题（页面级二级，组名 · N + .r 右侧动作）= tokens.typography.title-3：
+     20/600 sentence case ink-1（2026-12-02 iOS 26 字阶重建——list title 改 sentence
+     case 且加大字号；此前 13/400 uppercase 全站层次被压平）。间距 = sectionTitleTop 24 /
+     sectionTitleBottom 8（tokens.space）。 */
   .psect {
-    font-size: 13px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    font-weight: 400;
-    text-transform: uppercase;
-    color: var(--ink-2);
-    margin: 16px 16px 6px;
+    font-size: 20px;
+    line-height: 1.5625rem;
+    font-weight: 600;
+    letter-spacing: -0.023em;
+    color: var(--ink-1);
+    margin: 24px 16px 8px;
     display: flex;
     align-items: center;
   }
   .psect .r {
     margin-left: auto;
-    font-size: 13px;
-    /* text-transform 会继承（uppercase 只属于组标题文本，动作链接保持原大小写——
-       en locale「Manage sources / Check for updates」不得被大写；design review P1）。 */
+    font-size: 15px;
+    /* 动作链接保持原大小写（en locale「Manage sources / Check for updates」不得大写）；
+       随段标题同排，档位压到 subhead，不抢标题。 */
     text-transform: none;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
+    letter-spacing: normal;
+    line-height: 1.25rem;
     color: var(--c-primary);
     font-weight: 600;
     /* 触区扩：负 margin 抵消 padding（margin-left:auto 保留，分写其余分量）。 */
@@ -3234,7 +3236,7 @@
     width: stretch;
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
-    border-radius: 16px;
+    border-radius: 20px;
     padding: 10px 16px;
   }
   .pcard .r1 {
@@ -3242,7 +3244,7 @@
     align-items: center;
     /* 行主标题 subhead 15（2026-12-02 反馈③：14.5 散值退役——与 13px 段头只差 1.5px
        层次拉不开；15/600 = iOS 紧凑列表行主标题档）。 */
-    font-size: 15px;
+    font-size: 17px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
@@ -3254,7 +3256,7 @@
     margin-left: auto;
     /* 徽章统一 chip 11.5（2026-12-02 反馈③：10.5 破 HIG 11px 下限；chip 档 = 徽标/chips
        专档，与 .dchip/.src/.tag 全插件域一致）。 */
-    font-size: 11.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
@@ -3378,7 +3380,7 @@
     width: stretch;
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
-    border-radius: 16px;
+    border-radius: 20px;
     height: 44px;
     display: flex;
     align-items: center;
@@ -3387,7 +3389,7 @@
   }
   .mrow .n {
     /* 行主标题 subhead 15（与 .pcard .r1 同批同档）。 */
-    font-size: 15px;
+    font-size: 17px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
@@ -3539,7 +3541,7 @@
   .spop .grp {
     /* 组标签 chip 11.5 + ink-2（10.5 破 HIG 下限 + ink-3 分隔线档文字近不可读——
        2026-12-02 反馈③顺带收敛桌面段）。 */
-    font-size: 11.5px;
+    font-size: 11px;
     color: var(--ink-2);
     padding: 6px 14px 2px;
     letter-spacing: 0.3px;
@@ -3577,7 +3579,7 @@
   }
   .dchip {
     /* 徽章统一 chip 11.5（2026-12-02 反馈③，与 .upd/.src/.tag 同批）。 */
-    font-size: 11.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
@@ -3606,21 +3608,25 @@
     overflow-wrap: anywhere;
   }
 
-  /* 12/13 详情页组标题（sheet 内组标题复用 M4 .sect）。2026-12-02 反馈③：12px/600 →
-     与 .psect 同档 13/400 + uppercase（iOS grouped header，跨页双档收一）。 */
+  /* 详情页段标题（页面级二级）= tokens.typography.title-3 20/600 sentence case ink-1
+     （2026-12-02 字阶重建，与 .psect / SectionTitle 同一视觉；uppercase 退役）。 */
   .dsect {
+    font-size: 20px;
+    line-height: 1.5625rem;
+    font-weight: 600;
+    letter-spacing: -0.023em;
+    color: var(--ink-1);
+    margin: 24px 16px 8px;
+  }
+  /* 组内标签（如 "SKILL.md" 文件名）= GroupLabel footnote 13/400 ink-2，sentence case
+     （字面量标题不得大写，会改写事实；2026-12-02 design review P2-1）。 */
+  .dsect.plain {
     font-size: 13px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
+    line-height: 1.125rem;
     font-weight: 400;
-    text-transform: uppercase;
+    letter-spacing: normal;
     color: var(--ink-2);
     margin: 16px 16px 6px;
-  }
-  /* 字面量标题（如 "SKILL.md" 文件名）不参与 uppercase——uppercase 会把它渲染成
-     "SKILL.MD"，改写事实（2026-12-02 design review P2-1）。 */
-  .dsect.plain {
-    text-transform: none;
   }
 
   /* 13 配置键值卡（相邻行分隔线；值右对齐 mono） */
@@ -3629,7 +3635,7 @@
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
     /* 卡片 = tokens radius.card 16（2026-12-02 圆角批，卡片族统一）。 */
-    border-radius: 16px;
+    border-radius: 20px;
     padding: 2px 14px;
   }
   .cfg .krow {
@@ -3665,7 +3671,7 @@
     border: 1px solid var(--sep);
     /* 注入范围卡 = tokens radius.card 16（2026-12-02 圆角批；原 12 是 input 档，
        与相邻 .cfg 卡同形不同径）。 */
-    border-radius: 16px;
+    border-radius: 20px;
     padding: 12px 14px;
     font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
@@ -3740,7 +3746,7 @@
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
     /* 卡片 = tokens radius.card 16（2026-12-02 圆角批，卡片族统一）。 */
-    border-radius: 16px;
+    border-radius: 20px;
     padding: 10px 14px;
   }
   .scard .r1 {
@@ -3748,7 +3754,7 @@
     align-items: center;
     gap: 8px;
     /* 行主标题 subhead 15（同 .pcard .r1 批）。 */
-    font-size: 15px;
+    font-size: 17px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
@@ -3764,7 +3770,7 @@
   }
   .scard .tag {
     /* 徽章统一 chip 11.5（10 破下限，同 .upd 批）。 */
-    font-size: 11.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
@@ -3799,7 +3805,7 @@
     width: stretch;
     border: 1.5px dashed var(--sep-strong);
     /* 添加卡 = tokens radius.card 16（2026-12-02 圆角批，卡片族统一）。 */
-    border-radius: 16px;
+    border-radius: 20px;
     height: 46px;
     display: flex;
     align-items: center;
@@ -3847,7 +3853,7 @@
     background: var(--segmented-thumb);
     color: var(--ink-1);
     font-weight: 600;
-    border-radius: 8px;
+    border-radius: 10px;
   }
 
   /* 18 来源 chips（选中 = 主色实底；改名避开 M3 行3 运行摘要 .chips）+ 右侧管理源 */
@@ -3896,7 +3902,7 @@
     border: 1px solid var(--sep);
     /* 卡片 = tokens radius.card 16（2026-12-02 圆角批：14 是 menu 档，与 .pcard 16 同页
        却差 2px，卡片族统一 16）。 */
-    border-radius: 16px;
+    border-radius: 20px;
     padding: 10px 14px;
   }
   .mcard .r1 {
@@ -3905,7 +3911,7 @@
     gap: 8px;
     font-family: var(--font-mono);
     /* 行主标题 subhead 15（13.5 散值退役，同 .r1 族批——mono 名稍宽，15 仍可容纳）。 */
-    font-size: 15px;
+    font-size: 17px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
@@ -3916,7 +3922,7 @@
   .mcard .src {
     margin-left: auto;
     /* 徽章统一 chip 11.5（10 破下限，同批）。 */
-    font-size: 11.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-2);
@@ -3927,7 +3933,7 @@
   }
   .mcard .installed {
     margin-left: auto;
-    font-size: 11.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--c-success-text);
@@ -3961,7 +3967,7 @@
   }
   .mcard .prog {
     height: 4px;
-    border-radius: 2px;
+    border-radius: 999px;
     background: var(--bg-elevated3);
     margin-top: 10px;
     overflow: hidden;
@@ -3972,7 +3978,7 @@
     background: var(--c-primary);
   }
   .mcard .pct {
-    font-size: 11.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--c-primary);
@@ -4006,7 +4012,7 @@
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-2);
-    border-radius: 8px;
+    border-radius: 10px;
     cursor: pointer;
   }
   .stabseg .on {
@@ -4028,8 +4034,8 @@
   }
   .kfield {
     height: 38px;
-    /* 输入字段 = tokens radius.input 12（2026-12-02 圆角批；10 是 segmented 档错位）。 */
-    border-radius: 12px;
+    /* 输入字段 = tokens radius.input 14（2026-12-02 iOS 26 圆角重建）。 */
+    border-radius: 14px;
     background: var(--bg-elevated2);
     border: 1px solid color-mix(in srgb, var(--c-primary) 60%, transparent);
     display: flex;
@@ -4185,7 +4191,7 @@
     font-weight: 600;
   }
   .mvrow .nm .sub {
-    font-size: 10.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-3);
@@ -4231,7 +4237,7 @@
   .cb {
     width: 18px;
     height: 18px;
-    border-radius: 5px;
+    border-radius: var(--radius-glyph);
     border: 1.5px solid var(--ink-2);
     flex: none;
     display: flex;
@@ -4251,7 +4257,7 @@
   }
   .crow2 .nm {
     font-family: ui-monospace, "SF Mono", Consolas, monospace;
-    font-size: 12.5px;
+    font-size: 13px;
     line-height: var(--line-height-ui);
     color: var(--ink-1);
     flex: 1;
@@ -4262,8 +4268,8 @@
   .cmsgin {
     margin-top: 12px;
     min-height: 58px;
-    /* 输入字段 = tokens radius.input 12（原 10 = segmented 档错位）+ 输入文字 15。 */
-    border-radius: 12px;
+    /* 输入字段 = tokens radius.input 14 + 输入文字 15。 */
+    border-radius: 14px;
     background: var(--bg-elevated2);
     padding: 9px 12px;
     font-size: 15px;
@@ -4296,10 +4302,10 @@
   .awarn {
     margin: 0 0 14px;
     padding: 8px 10px;
-    border-radius: 8px;
+    border-radius: 14px;
     background: var(--tint-red);
     color: var(--c-danger);
-    font-size: 11.5px;
+    font-size: 11px;
     font-weight: 600;
     line-height: var(--line-height-ui);
   }
@@ -4309,14 +4315,14 @@
     margin: 0 16px;
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
-    border-radius: 16px;
+    border-radius: 20px;
     padding: 0 16px;
   }
   .setrow {
     display: flex;
     align-items: center;
     height: 44px;
-    font-size: 14.5px;
+    font-size: 17px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-1);
@@ -4342,6 +4348,13 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  /* 桌面设置面（SettingsMainPage / 居中弹窗）走 macOS compact 档 13（HIG 桌面默认），
+     移动 sheet 仍是 17；两端同构、只密度不同（frontend-notes §40）。 */
+  @media (min-width: 1024px) {
+    .setrow {
+      font-size: 13px;
+    }
   }
   .setrow .v.ok {
     color: var(--c-success-text);
@@ -4379,13 +4392,13 @@
     width: -webkit-fill-available;
     width: stretch;
     height: 44px;
-    border-radius: 16px;
+    border-radius: 999px;
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 14.5px;
+    font-size: 15px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
@@ -4419,7 +4432,7 @@
     display: flex;
     justify-content: space-between;
     padding: 6px 12px;
-    border-radius: 9px;
+    border-radius: 10px;
     background: var(--tint-green);
     font-size: 12px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
@@ -4429,7 +4442,7 @@
   }
   .slist {
     overflow: hidden;
-    border-radius: 12px;
+    border-radius: 20px;
     background: var(--tint-green);
     border: 1px solid color-mix(in srgb, var(--c-success) 40%, transparent);
   }
@@ -4494,7 +4507,7 @@
     min-width: max-content;
     height: 32px;
     padding: 0 10px;
-    border-radius: 8px;
+    border-radius: var(--radius-glyph);
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
     display: flex;
@@ -4514,7 +4527,7 @@
     justify-content: center;
     width: 34px;
     height: 32px;
-    border-radius: 8px;
+    border-radius: 999px;
     background: var(--tint-blue);
     border: 1px solid color-mix(in srgb, var(--c-primary) 55%, transparent);
     color: var(--c-primary);
@@ -4544,7 +4557,7 @@
     gap: 6px;
   }
   .count .btns .btn {
-    border-radius: 7px;
+    border-radius: 999px;
     padding: 3px 10px;
     font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
@@ -4558,7 +4571,7 @@
   }
   /* 03x 搜索结果行（03x 原型 .hrow；与 03n .hrow 历史行同名双义 → 落单源改名 .xrow）+ 计数行。 */
   .res {
-    font-size: 11.5px;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-2);
@@ -4569,7 +4582,7 @@
     align-items: center;
     gap: 10px;
     padding: 9px 0;
-    font-size: 13.5px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     border-top: 1px solid var(--sep-row);
@@ -4598,7 +4611,7 @@
   /* 03z 上传队列卡（.upcard）+ 队列行（.urow；与 03z 原型 .frow 同名双义 → 落单源改名）。 */
   .upcard {
     margin: 12px 0 4px;
-    border-radius: 12px;
+    border-radius: 20px;
     background: var(--tint-blue);
     border: 1px solid color-mix(in srgb, var(--c-primary) 35%, transparent);
     padding: 10px 14px;
@@ -4607,7 +4620,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 12.5px;
+    font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     font-weight: 600;
@@ -4628,7 +4641,7 @@
   }
   .upcard .prog {
     height: 4px;
-    border-radius: 2px;
+    border-radius: 999px;
     background: var(--bg-elevated3);
     margin-top: 8px;
     overflow: hidden;
@@ -4706,7 +4719,7 @@
   }
   .upcard .urow-actions button {
     border: 1px solid var(--sep);
-    border-radius: 7px;
+    border-radius: 999px;
     padding: 3px 8px;
     font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
@@ -4755,7 +4768,7 @@
     border: 1px solid var(--sep-strong);
     border-radius: 10px;
     padding: 5px 11px;
-    font-size: 12.5px;
+    font-size: 13px;
     color: var(--ink-1);
     display: flex;
     align-items: center;

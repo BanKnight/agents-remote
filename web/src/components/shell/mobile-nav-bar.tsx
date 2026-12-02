@@ -330,7 +330,8 @@ function useStickyCollapsedState(): [boolean, (next: boolean) => void] {
   return [collapsed, commit];
 }
 
-/** 大标题展示（30/800 ink-title）；放在滚动内容内，随内容滚走。 */
+/** 大标题展示（34/41 700 ink-title，tokens.typography.large-title）；放在滚动内容内，
+ * 随内容滚走。行高由 token 承担（HIG 41/34≈1.206，勿再叠 leading-tight 覆盖）。 */
 export function LargeTitleHeading({
   children,
   className,
@@ -339,9 +340,7 @@ export function LargeTitleHeading({
   className?: string;
 }) {
   return (
-    <h1
-      className={cn("text-large-title font-bold leading-tight text-ink-title px-4 pt-1", className)}
-    >
+    <h1 className={cn("text-large-title font-bold text-ink-title px-4 pt-1", className)}>
       {children}
     </h1>
   );

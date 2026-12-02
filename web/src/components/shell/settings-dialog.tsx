@@ -49,7 +49,11 @@ import {
 import { pushDiag } from "../../lib/push-diag";
 import { useIsMobile } from "@/lib/use-is-mobile";
 import { useTheme } from "../../theme";
-import { toggleSwitchKnobClasses, toggleSwitchTrackClasses } from "./shell-primitives";
+import {
+  SectionTitle,
+  toggleSwitchKnobClasses,
+  toggleSwitchTrackClasses,
+} from "./shell-primitives";
 import { ShellIcon } from "./icons";
 import { RowChevron } from "../files/file-tree-rows";
 import { useConfirm } from "./confirm-dialog";
@@ -345,7 +349,7 @@ function SettingsRootView({
   return (
     <div className="flex flex-col">
       {/* 通用（07 第一组）：外观 / 语言 / 诊断日志 —— 值行 + › 进各自专属 detail */}
-      <div className="sect">{t("settings.section.general")}</div>
+      <SectionTitle>{t("settings.section.general")}</SectionTitle>
       <div className="sgroup">
         {row(t("theme.label"), <>{themeLabel}</>, () => onNavigate("appearance"))}
         {row(t("settings.lang"), <>{langLabel}</>, () => onNavigate("language"))}
@@ -358,7 +362,7 @@ function SettingsRootView({
       </div>
 
       {/* RUNTIME 预设（07 第二组）：新建实例时可选；全局默认，会话 ℹ 可覆盖 */}
-      <div className="sect">{t("settings.runtimePresets")}</div>
+      <SectionTitle>{t("settings.runtimePresets")}</SectionTitle>
       <div className="sgroup">
         {row(t("settings.claudePreset"), loading ? pendingValue : <>{claudeActive}</>, () =>
           onNavigate("claude"),
@@ -398,7 +402,7 @@ function SettingsRootView({
       </div>
 
       {/* 自动重试默认（07 第三组）：真实默认值静态展示（会话 ℹ 可覆盖） */}
-      <div className="sect">{t("settings.autoRetryDefaults")}</div>
+      <SectionTitle>{t("settings.autoRetryDefaults")}</SectionTitle>
       <div className="sgroup">
         {row(
           t("settings.retryMaxLabel"),
@@ -422,7 +426,7 @@ function SettingsRootView({
       </div>
 
       {/* 服务器（07 第四组）：地址 + PWA 安装态；连接状态/版本无数据源不画（§6.8） */}
-      <div className="sect">{t("settings.section.server")}</div>
+      <SectionTitle>{t("settings.section.server")}</SectionTitle>
       <div className="sgroup">
         {row(<span className="font-mono">{window.location.host}</span>, null)}
         {row(
@@ -678,7 +682,7 @@ function NotificationsSection() {
 
   return (
     <div className="flex flex-col">
-      <div className="sect">{t("settings.section.notifications")}</div>
+      <SectionTitle>{t("settings.section.notifications")}</SectionTitle>
       <div className="sgroup">
         <button
           aria-checked={subscribed === true}
@@ -1186,7 +1190,7 @@ function CodexRuntimeSection({
 
   return (
     <div>
-      <div className="sect">{t("settings.section.codex")}</div>
+      <SectionTitle>{t("settings.section.codex")}</SectionTitle>
       <div className="sgroup">
         {/* apiKey 输入行（v2 输入形态：elevated2 内嵌 + sep-strong 描边 + r10）。 */}
         <div className="setrow h-auto flex-col items-stretch gap-1.5 py-2.5">

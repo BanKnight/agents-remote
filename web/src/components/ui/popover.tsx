@@ -28,7 +28,7 @@ function PopoverContent({
         className={cn(
           // 浮层玻璃材质（2026-12-02 优化点④）：bg = glisse --lg-glass + blur/saturate
           // 走 :root --shell-overlay-material-*，与 dropdown / 导航条同一片玻璃。
-          "z-50 rounded-xl border border-sep-strong bg-[var(--lg-glass)] p-1.5 text-on-surface-soft shadow-2xl shadow-black/40 backdrop-blur-[var(--shell-overlay-material-blur)] backdrop-saturate-[var(--shell-overlay-material-saturate)] outline-none",
+          "z-50 rounded-menu border border-sep-strong bg-[var(--lg-glass)] p-1.5 text-on-surface-soft shadow-2xl shadow-black/40 backdrop-blur-[var(--shell-overlay-material-blur)] backdrop-saturate-[var(--shell-overlay-material-saturate)] outline-none",
           // enter 走 spring snappy（轻量锚定层比居中 modal 快一档）；zoom/fade 幅度
           // 保持，新增 transform-origin 锚定触发源（skill §7 空间一致性，与 dropdown
           // 对齐）。变量注入机制见 dialog.tsx 同段注释。
