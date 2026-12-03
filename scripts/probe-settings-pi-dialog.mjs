@@ -189,13 +189,26 @@ async function run() {
     const saveGeo = await editorSave.evaluate((el) => {
       const r = el.getBoundingClientRect();
       const parent = el.parentElement.getBoundingClientRect();
-      return { h: Math.round(r.height), w: Math.round(r.width), pw: Math.round(parent.width) };
+      return {
+        h: Math.round(r.height),
+        w: Math.round(r.width),
+        x: Math.round(r.left),
+        pw: Math.round(parent.width),
+        radius: getComputedStyle(el).borderRadius,
+      };
     });
     ok(saveGeo.h === 44, `保存钮高 44px（got ${saveGeo.h}）`);
     ok(
       saveGeo.pw - saveGeo.w === 32,
       `保存钮撑满表单内容列（${saveGeo.w} + 2×16px padding = 容器 ${saveGeo.pw}）`,
     );
+    // 语义圆角档（design_spec §7.8，2026-12-04 真机反馈「保存钮圆角不符 token」）：
+    // 按钮 = radius.pill（999），表单字段 = radius.input（14）——rounded-md 数字档（12）退役。
+    ok(saveGeo.radius === "999px", `保存钮圆角 = pill 999（实测 ${saveGeo.radius}）`);
+    const inputRadius = await page
+      .getByRole("textbox", { name: "Base URL" })
+      .evaluate((el) => getComputedStyle(el).borderRadius);
+    ok(inputRadius === "14px", `表单输入圆角 = input 14（实测 ${inputRadius}）`);
     await page.getByRole("textbox", { name: "Base URL" }).fill("http://localhost:11434/v1");
     const apiRow = page.locator('div:has(> p:text-is("API protocol")) > button');
     ok((await apiRow.count()) === 1, "填 baseUrl 后 api 行出现");
@@ -289,6 +302,27 @@ async function run() {
       ok((await h1Text()) === "Edit preset", "预设行 → 编辑页（标题 = Edit preset）");
       const deleteRow = page.getByRole("button", { name: "Delete preset", exact: true });
       ok(await deleteRow.isVisible(), "编辑态删除行在表单末尾");
+      // 与保存钮同宽同位（「一长一短」修复，2026-12-04）：删除组卡 mx-0 取消双重
+      // 内缩（编辑器 px-4 + .sgroup margin 16），组卡几何 = 保存钮几何（宽 + x）。
+      const delGeo = await deleteRow.evaluate((el) => {
+        const row = el.getBoundingClientRect();
+        const card = el.parentElement.getBoundingClientRect();
+        return {
+          cardX: Math.round(card.left),
+          cardW: Math.round(card.width),
+          cardR: getComputedStyle(el.parentElement).borderRadius,
+          rowX: Math.round(row.left),
+        };
+      });
+      ok(
+        delGeo.cardW === saveGeo.w && delGeo.cardX === saveGeo.x,
+        `删除组卡与保存钮同宽同位（卡 ${delGeo.cardW}@x${delGeo.cardX} vs 钮 ${saveGeo.w}@x${saveGeo.x}）`,
+      );
+      ok(delGeo.cardR === "20px", `删除组卡圆角 = card 20（实测 ${delGeo.cardR}）`);
+      ok(
+        delGeo.rowX - delGeo.cardX === 16,
+        `删除行在组卡内缩 16px（卡内 padding；实测 ${delGeo.rowX - delGeo.cardX}）`,
+      );
       await deleteRow.click();
       const dialog = page.locator('[role="dialog"]');
       await dialog.waitFor({ timeout: 5000 });

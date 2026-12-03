@@ -1856,9 +1856,11 @@ function PiPresetEditorPage({
         {saving ? t("settings.saving") : t("settings.save")}
       </button>
 
-      {/* 破坏性行（编辑态）：Apple 二级页把删除放表单末尾的组卡里（红字居中）。 */}
+      {/* 破坏性行（编辑态）：Apple 二级页把删除放表单末尾的组卡里（红字居中）。
+          mx-0：编辑器根容器已有 px-4，`.sgroup` 自带 16px margin 会再内缩一档
+          （2026-12-04 真机反馈「两个按钮一长一短」）——取消组卡外边距，与保存钮同宽同位。 */}
       {isEdit ? (
-        <div className="sgroup">
+        <div className="sgroup mx-0">
           <button
             className="setrow w-full cursor-pointer justify-center text-error transition-[scale,background-color] interactive-row active:scale-[0.98]"
             onClick={handleDelete}
@@ -2242,9 +2244,11 @@ function PresetEditorPage({
         {saving ? t("settings.saving") : t("settings.save")}
       </button>
 
-      {/* 破坏性行（编辑态）：Apple 二级页把删除放表单末尾的组卡里（红字居中）。 */}
+      {/* 破坏性行（编辑态）：Apple 二级页把删除放表单末尾的组卡里（红字居中）。
+          mx-0：编辑器根容器已有 px-4，`.sgroup` 自带 16px margin 会再内缩一档
+          （2026-12-04 真机反馈「两个按钮一长一短」）——取消组卡外边距，与保存钮同宽同位。 */}
       {isEdit ? (
-        <div className="sgroup">
+        <div className="sgroup mx-0">
           <button
             className="setrow w-full cursor-pointer justify-center text-error transition-[scale,background-color] interactive-row active:scale-[0.98]"
             onClick={handleDelete}
