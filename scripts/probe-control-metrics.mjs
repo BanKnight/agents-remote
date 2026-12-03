@@ -13,7 +13,9 @@
 //           (v1.5 双端同一主体,mini → sm 28 紧凑档);md 32 档只由 MobileL3FilePreview
 //           (移动 session focus 栏内预览)与 FilesPanel 检视预览消费——勿在此断 32。
 //   Part 4  移动文件预览 .fmeta:.lg-segmented 高 28(紧凑档)、两段文案 = 渲染|源码。
-//   Part 5  例外守卫:满宽 .segc(自绘保留)仍 32 / 容器 r12;.lg-switch 全仓 0(明示未换 glisse 开关)。
+//   Part 5  外观 detail 勾选列表(2026-12-04 换代,Apple Settings 原生形态):radiogroup
+//           3 行 / 选中行 aria-checked / 点暗黑 data-theme 真实切换 + ✓ 移动 / 复原;
+//           设置内 .segc = 0;.lg-switch 全仓 0(明示未换 glisse 开关)。
 //
 // 只读探针(Part 1 本地态开关翻转后复原,无数据创建/删除)。
 // 密码自读(config.yaml → api environ),不进 agent 上下文、不打印值。
@@ -334,24 +336,41 @@ await dpage.locator(".lg-segmented button[role=radio]", { hasText: "源码" }).f
 await dpage.waitForSelector(".cm-editor", { timeout: 8000 });
 ok(true, "点「源码」→ CodeMirror 只读画布(切换通路)");
 
-console.log("Part 5: 例外守卫(满宽 .segc 保留自绘;.lg-switch = 0)");
-// 满宽 .segc 在设置外观详情段(root 行点入);seg4 两档已在 Part 3 量过。
+console.log("Part 5: 外观 detail 勾选列表(2026-12-04 换代) + .lg-switch = 0");
+// 外观 detail(root 行点入):设置值勾选列表(Apple Settings 原生形态);seg4 两档已在
+// Part 3 量过——子视图切换器保留自绘,设置内不再有 .segc(满宽三段分段退役)。
 await dpage.goto(`${ORIGIN}/settings`);
 // 设置 push 化后（2026-12-04）该路由全视口无大标题 h1，以分组容器为就绪锚。
 await dpage.waitForSelector(".sgroup", { timeout: 15000 });
 await dpage.getByText("外观跟随系统").first().click();
 await dpage.waitForTimeout(500);
-const segcGeo = await dpage.evaluate(() => {
-  const seg = document.querySelector(".segc");
-  return seg
-    ? {
-        h: Math.round(seg.getBoundingClientRect().height),
-        radius: getComputedStyle(seg).borderRadius,
-      }
-    : null;
-});
-ok(segcGeo?.h === 32, `满宽 .segc(自绘保留)仍 32(实测 ${segcGeo?.h})`);
-ok(segcGeo?.radius === "12px", `.segc 容器圆角 12（分段档；实测 ${segcGeo?.radius}）`);
+const themeGroup = dpage.locator('[aria-label="外观"][role="radiogroup"]');
+ok((await themeGroup.count()) === 1, "外观 detail = 勾选列表(radiogroup 在场)");
+ok(
+  (await themeGroup.locator("button[role=radio]").count()) === 3,
+  "外观勾选列表 = 3 行(跟随系统/明亮/暗黑)",
+);
+const checkedCount = await themeGroup.locator("button[role=radio][aria-checked=true]").count();
+ok(checkedCount === 1, `恰 1 行勾选(实测 ${checkedCount})`);
+// 点「暗黑」→ data-theme 真实切换 + ✓ 移动(即时生效,留页);探针只动浏览器本地态,复原。
+const beforeTheme = await dpage.evaluate(() => document.documentElement.getAttribute("data-theme"));
+await themeGroup.locator("button[role=radio]", { hasText: "暗黑" }).click();
+await dpage.waitForTimeout(400);
+const afterTheme = await dpage.evaluate(() => document.documentElement.getAttribute("data-theme"));
+ok(beforeTheme !== afterTheme, `点暗黑 → data-theme 真实切换(${beforeTheme} → ${afterTheme})`);
+ok(
+  (await themeGroup
+    .locator("button[role=radio]", { hasText: "暗黑" })
+    .getAttribute("aria-checked")) === "true",
+  "✓ 移动到暗黑行(aria-checked,留页不返回)",
+);
+ok((await dpage.locator(".segc").count()) === 0, "设置内 .segc = 0(勾选列表取代满宽分段)");
+await themeGroup.locator("button[role=radio]", { hasText: "跟随系统" }).click();
+await dpage.waitForTimeout(300);
+const restoredTheme = await dpage.evaluate(() =>
+  document.documentElement.getAttribute("data-theme"),
+);
+ok(restoredTheme === beforeTheme, `复原 data-theme(${restoredTheme} = 初态 ${beforeTheme})`);
 const lgSwitch = await dpage.evaluate(() => document.querySelectorAll(".lg-switch").length);
 ok(lgSwitch === 0, `.lg-switch 全仓 0(glisse 开关明示未换,实测 ${lgSwitch})`);
 

@@ -506,11 +506,17 @@ function SettingsRootView({
 }
 
 /**
- * 分段选择 detail 单源（review 后抽取，锁定「全局默认三态」同构）：.sgroup 卡内一枚
- * `.segc` 三态分段 + kfoot 脚注。AppearanceSection / LanguageSection 消费——状态源
- * 不同（themeAtom / i18n 偏好），结构单源防漂移。
+ * 设置值勾选列表 detail 单源（2026-12-04 真机反馈②，取代满宽 `.segc` 三段分段）：
+ * Apple Settings「外观 / App 语言」原生形态 = 勾选行列表（lists-and-tables：选项表
+ * 选中行加 ✓），.sgroup 卡内 role=radio 行 + 选中行 ✓（accent 色）+ kfoot 脚注。
+ * AppearanceSection / LanguageSection 消费——状态源不同（themeAtom / i18n 偏好），
+ * 结构单源防漂移。
+ *
+ * 与 SettingsChoicePage（决策 49）的差异：那类是编辑器字段取值页（选中即提交并
+ * 返回，isActive = push 快照）；本形态用于**即时生效设置**——选择后留在当前页、
+ * 勾选随 state 实时移动（当场可见主题/语言切换效果）。
  */
-function SegmentedDetail<T extends string>({
+function ChoiceListDetail<T extends string>({
   ariaLabel,
   options,
   selected,
@@ -525,23 +531,26 @@ function SegmentedDetail<T extends string>({
 }) {
   return (
     <div className="flex flex-col">
-      <div className="sgroup">
-        <div className="py-3">
-          <div aria-label={ariaLabel} className="segc w-full" role="tablist">
-            {options.map((opt) => (
-              <button
-                aria-selected={selected === opt.value}
-                className={selected === opt.value ? "on" : ""}
-                key={opt.value}
-                onClick={() => onSelect(opt.value)}
-                role="tab"
-                type="button"
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-        </div>
+      <div aria-label={ariaLabel} className="sgroup" role="radiogroup">
+        {options.map((opt) => (
+          <button
+            aria-checked={selected === opt.value}
+            className="setrow h-auto cursor-pointer py-2.5 transition-[scale,background-color] interactive-row active:scale-[0.98]"
+            key={opt.value}
+            onClick={() => onSelect(opt.value)}
+            role="radio"
+            type="button"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block">{opt.label}</span>
+            </span>
+            {selected === opt.value ? (
+              <span className="ar text-primary">
+                <RowCheck />
+              </span>
+            ) : null}
+          </button>
+        ))}
       </div>
       <p className="kfoot mx-4">{hint}</p>
     </div>
@@ -549,14 +558,14 @@ function SegmentedDetail<T extends string>({
 }
 
 /**
- * 外观 detail（07 原型「外观」行专属 UI）：三态分段（跟随系统/明亮/暗黑，
+ * 外观 detail（07 原型「外观」行专属 UI）：三态勾选列表（跟随系统/明亮/暗黑，
  * `themeAtom` 持久化）。root 值行点入、只承载外观一项（值行 → 专属 detail 规则）。
  */
 function AppearanceSection() {
   const { t } = useT();
   const { theme, setTheme } = useTheme();
   return (
-    <SegmentedDetail
+    <ChoiceListDetail
       ariaLabel={t("theme.label")}
       hint={t("theme.hint")}
       onSelect={setTheme}
@@ -571,13 +580,13 @@ function AppearanceSection() {
 }
 
 /**
- * 语言 detail（07 原型「语言」行专属 UI）：三态分段（跟随系统/中文/English，
+ * 语言 detail（07 原型「语言」行专属 UI）：三态勾选列表（跟随系统/中文/English，
  * 偏好写 i18n localStorage）。与外观同构：「全局默认、覆盖系统偏好」三态选择。
  */
 function LanguageSection() {
   const { t, pref: langPref, setLang } = useT();
   return (
-    <SegmentedDetail
+    <ChoiceListDetail
       ariaLabel={t("settings.lang")}
       hint={t("settings.langHint")}
       onSelect={setLang}

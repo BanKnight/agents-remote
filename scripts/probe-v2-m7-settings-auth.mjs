@@ -4,9 +4,9 @@
 //   Part 1 07 设置 root：五组结构（.sect 组标题 ×4 + .sgroup ×4 + .logout）+ 值行内容
 //     （外观/语言三态值、Claude/Pi 预设名、Firecrawl 已设置 ok 绿、自动重试真实默认值 3 次
 //      60 秒 mono 文案、服务器 host mono）+ .setrow 几何 ≥44px + `.back` 返回文字「项目」。
-//   Part 2 设置 detail：外观/语言行 → general detail（两个 SegmentedControl，语言三态）→
-//     语言切 en → UI 文案变英文（真实语言切换）→ 切回中文；Claude 行 → claude detail；
-//     `.back` 文字变「设置」→ 回 root。
+//   Part 2 设置 detail：外观/语言行 → general detail（语言 = 勾选列表三态，2026-12-04
+//     换代取代 .segc）→ 语言切 en → UI 文案变英文（真实语言切换）→ 切回中文；
+//     Claude 行 → claude detail；`.back` 文字变「设置」→ 回 root。
 //   Part 3 退出登录：点 .logout → useConfirm Alert（danger 红字 + 几何）→ 取消不登出 →
 //     确认 → POST /api/auth/logout 恰 1 次 + 清 auth_ok + 回登录帧。
 //   Part 4 06 登录页：密码错误 → 输入框 border-error 描红 + aria-invalid + 行内提示；
@@ -276,9 +276,19 @@ ok(logoutStyle.color !== "rgb(0, 0, 0)", `.logout 红字有实色（--c-danger=$
 console.log("Part 2: 设置 detail（通用语言三态真实切换 + back 文字）");
 await group1.locator(".setrow").nth(1).click();
 await page.waitForTimeout(500);
-// v2 二级换代：detail 段 = sect+sgroup 分组（一级同构）+ `.segc` 三态分段（role=tablist）。
-const segs = page.locator(".segc");
-ok((await segs.count()) >= 1, "语言 detail = segc 分段（外观为独立 detail）");
+// 2026-12-04 真机反馈②：语言 detail = 勾选列表（Apple Settings 原生形态，取代满宽
+// `.segc` 三段分段）——role=radiogroup + role=radio 行 + 选中行 ✓。
+const langGroup = page.locator('[aria-label="语言"][role="radiogroup"]');
+ok((await langGroup.count()) === 1, "语言 detail = 勾选列表（radiogroup，外观为独立 detail）");
+ok(
+  (await langGroup.locator("button[role=radio]").count()) === 3,
+  "语言勾选列表 = 3 行（跟随系统/中文/English）",
+);
+ok(
+  (await langGroup.locator("button[role=radio][aria-checked=true]").count()) === 1,
+  "恰有 1 行勾选（aria-checked=true）",
+);
+ok((await page.locator(".segc").count()) === 0, "设置内已无 .segc 分段（勾选列表取代）");
 // 顶部导航换代（2026-12-01）：iOS 文字返回 = MobileNavBar 内 button（aria-label「设置」）。
 const settingsBack = page.locator('[data-nav-bar] button[aria-label="返回"]');
 ok(
@@ -287,19 +297,13 @@ ok(
 );
 ok((await page.getByText("语言").count()) >= 1, "语言段标题可见");
 // 语言三态：切 English → UI 文案变英文（真实切换，非仅状态）。
-const langSeg = page.locator('[aria-label="语言"][role="tablist"]');
-ok((await langSeg.locator("button").count()) === 3, "语言分段 = 3 态（跟随系统/中文/English）");
-ok(
-  /var\(--segmented-thumb\)/.test(
-    (await langSeg.locator("button.on").evaluate((el) => getComputedStyle(el).background)) ?? "",
-  ) || (await langSeg.locator("button.on").count()) === 1,
-  "语言分段活动项 .on 在场（segmented-thumb 活动块）",
-);
-await langSeg.locator("button", { hasText: "English" }).click();
+await langGroup.locator("button[role=radio]", { hasText: "English" }).click();
 await page.waitForTimeout(400);
 ok((await page.getByText("Language").count()) >= 1, "切 English 后文案变英文（真实语言切换）");
 // 切回中文（localStorage 已写 en；显式切回）。
-await page.locator('[aria-label="Language"][role="tablist"] button', { hasText: "中文" }).click();
+await page
+  .locator('[aria-label="Language"][role="radiogroup"] button[role=radio]', { hasText: "中文" })
+  .click();
 await page.waitForTimeout(400);
 ok((await page.getByText("语言").count()) >= 1, "切回中文生效");
 // 回 root → 点 Claude 行进 claude detail。
