@@ -107,6 +107,7 @@ const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query
 const { createElement } = await import("react");
 const { I18nProvider } = await import("../../i18n/context");
 const { SettingsContent } = await import("./settings-dialog");
+const { useSettingsNav } = await import("./settings-nav");
 type SettingsSection = import("./settings-dialog").SettingsSection;
 
 afterEach(() => cleanup());
@@ -123,15 +124,16 @@ beforeEach(() => {
 
 function renderSettings(activeSection: SettingsSection = "root"): ReturnType<typeof render> {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // SettingsContent 现接 nav（决策 49）——测试壳内起 useSettingsNav 持栈。
+  function Harness(): ReturnType<typeof SettingsContent> {
+    const nav = useSettingsNav(activeSection);
+    return createElement(SettingsContent, { nav });
+  }
   return render(
     createElement(
       I18nProvider,
       null,
-      createElement(
-        QueryClientProvider,
-        { client },
-        createElement(SettingsContent, { activeSection, onNavigate: () => {} }),
-      ),
+      createElement(QueryClientProvider, { client }, createElement(Harness)),
     ),
   );
 }

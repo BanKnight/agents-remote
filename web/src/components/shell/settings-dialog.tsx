@@ -1,4 +1,11 @@
-import { forwardRef, type ButtonHTMLAttributes, type ReactNode, useEffect, useState } from "react";
+import {
+  forwardRef,
+  type ButtonHTMLAttributes,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AUTO_RETRY_DEFAULT,
@@ -59,6 +66,12 @@ import { ProviderIcon } from "./icons/provider-icon";
 import { RowChevron } from "../files/file-tree-rows";
 import { useConfirm } from "./confirm-dialog";
 import { MobileSheet } from "./mobile-sheet";
+import {
+  useSettingsNav,
+  useSettingsScrollOnDepth,
+  type SettingsNav,
+  type SettingsSection,
+} from "./settings-nav";
 import { ActionMenu } from "../ui/action-menu";
 import { OptionMenu } from "../ui/option-menu";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
@@ -119,58 +132,26 @@ const TIER_LABEL: Record<ClaudeModelTier, TranslationKey> = {
   haiku: "settings.tier.haiku",
 };
 
-/** 设置页两层结构的 section 标识（决策 48，Apple 设置范式）。外壳持有、SettingsContent 接 props。 */
-export type SettingsSection =
-  | "root"
-  | "claude"
-  | "pi"
-  | "acp"
-  | "codex"
-  | "appearance"
-  | "language"
-  | "diagnostics"
-  | "notifications";
-
-/** 各 section 的 header 标题（桌面弹窗 header / 移动 SettingsRoute MobileNavBar 共用）。 */
-export const sectionTitle = (section: SettingsSection, t: ReturnType<typeof useT>["t"]): string => {
-  switch (section) {
-    case "claude":
-      return t("settings.section.claude");
-    case "pi":
-      return t("settings.section.pi");
-    case "acp":
-      return t("settings.section.acp");
-    case "codex":
-      return t("settings.section.codex");
-    case "appearance":
-      return t("theme.label");
-    case "language":
-      return t("settings.lang");
-    case "diagnostics":
-      return t("settings.diag.section");
-    case "notifications":
-      return t("settings.section.notifications");
-    default:
-      return t("settings.title");
-  }
-};
+// 导航栈单源（决策 49）：section 标识 / 标题 / 推入栈在 settings-nav.tsx；此处 re-export
+// 保持存量消费点（SettingsRoute / 单测）导入路径不变。
+export { sectionTitle } from "./settings-nav";
+export type { SettingsNav, SettingsSection, SettingsSubPage } from "./settings-nav";
 
 /**
- * 设置内容（桌面 `SettingsMainPage` / 移动 `SettingsRoute` 共享，决策 44 + 48）。
- * 两层结构（Apple 设置范式）：root = 2 个入口胶囊（Claude 运行时 / 通用），
- * 点入 detail = 该项具体配置（不再有胶囊）。`activeSection` 由外壳持有、本组件接 props
- * 单向流——桌面弹窗 header / 移动 MobileNavBar 据同一 state 渲染返回。
+ * 设置内容（桌面 `SettingsMainPage` / 移动 `SettingsRoute` 共享，决策 44 + 48 + 49）。
+ * 三层结构（Apple 设置范式）：root = 2 个入口胶囊（Claude 运行时 / 通用）；detail = 该项
+ * 具体配置；再深 = 推入页栈（预设编辑器 / 取值选择 / 模型列表，`nav.stack`）。
+ * `nav` 由外壳 `useSettingsNav()` 持有并传入，header 标题 / 返回钮据同一 state 渲染。
  * 不含外壳——由调用方包：移动端 `SettingsRoute` = main + MobileNavBar + 本组件 +
  * MobilePrimaryNav；桌面端 `SettingsMainPage` = main 整页（mhead + 560px col）+ 本组件。
+ *
+ * 分区体与栈内页**全部保持挂载**（非栈顶 `hidden`）：返回后分区局部 state（未保存的
+ * effort / 激活预设编辑）不丢——Apple 原生导航同样保留上一屏 view controller。
  */
-export function SettingsContent({
-  activeSection = "root",
-  onNavigate,
-}: {
-  activeSection?: SettingsSection;
-  onNavigate: (section: SettingsSection) => void;
-}) {
+export function SettingsContent({ nav }: { nav: SettingsNav }) {
   const { t } = useT();
+  const activeSection = nav.section;
+  const onNavigate = nav.go;
 
   const settingsQuery = useQuery({ queryKey: ["settings"], queryFn: getSettings });
 
@@ -244,7 +225,18 @@ export function SettingsContent({
       body = <SettingsRootView loading={loading} settings={settings} onNavigate={onNavigate} />;
   }
 
-  return body;
+  // 分区体常驻 + 栈内页按序挂载，非栈顶 hidden（见组件 JSDoc）。
+  const hasPages = nav.stack.length > 0;
+  return (
+    <>
+      <div hidden={hasPages}>{body}</div>
+      {nav.stack.map((page, i) => (
+        <div hidden={i !== nav.stack.length - 1} key={page.key}>
+          {page.node}
+        </div>
+      ))}
+    </>
+  );
 }
 
 /**
@@ -813,23 +805,25 @@ function useLogout() {
  * 560px 居中限宽列（07m 原型 `.col{width:560px;margin:0 auto}`——设置页与文件/插件页
  * 布局本应不同：居中窄列是设置页的特殊排版。2026-10-11「边距统筹」批曾删 mx-auto
  * 对齐另两 mainPage 左对齐内容线，2026-10-12 真机反馈否决恢复）。
- * 两层结构契约同移动
- * SettingsRoute（决策 48：activeSection 外壳持 state，切走 unmount 自然回 root）；
- * detail 态 mhead 加返回箭头、无关闭钮（离开 = footnav 导航别处）。
+ * 三层结构契约同移动
+ * SettingsRoute（决策 48 + 49：导航栈由 `useSettingsNav` 单源持有，切走 unmount 自然回
+ * root）；detail / 推入页 mhead 加返回箭头、无关闭钮（离开 = footnav 导航别处）。
  */
 export function SettingsMainPage() {
   const { t } = useT();
-  const [activeSection, setActiveSection] = useState<SettingsSection>("root");
-  const isRoot = activeSection === "root";
+  const nav = useSettingsNav();
+  const isRoot = nav.section === "root" && nav.depth === 0;
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useSettingsScrollOnDepth(scrollRef, nav.depth, nav.section);
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* header 钉高 44px：与 MainPageShell 同串同修（三 mainPage 标题位置跨页恒定）。 */}
       <header className="flex h-11 shrink-0 items-center gap-2 px-5">
-        {isRoot ? null : (
+        {nav.canBack ? (
           <button
             type="button"
             aria-label={t("settings.back")}
-            onClick={() => setActiveSection("root")}
+            onClick={nav.back}
             className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-ink-2 transition hover:bg-ink-1/5 hover:text-ink-1 active:bg-ink-1/10"
           >
             <svg className="h-4 w-4" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -842,10 +836,8 @@ export function SettingsMainPage() {
               />
             </svg>
           </button>
-        )}
-        <h1 className="min-w-0 flex-1 truncate text-title font-bold text-ink-1">
-          {isRoot ? t("settings.title") : sectionTitle(activeSection, t)}
-        </h1>
+        ) : null}
+        <h1 className="min-w-0 flex-1 truncate text-title font-bold text-ink-1">{nav.title}</h1>
       </header>
       {/* 560px 居中限宽列（07m `.col{width:560px;margin:0 auto}`；2026-10-12 真机反馈①恢复
           mx-auto——边距统筹 2026-10-11 去居中的决策被否决，设置页居中列与文件/插件页全宽
@@ -854,9 +846,9 @@ export function SettingsMainPage() {
           首组 .sect margin-top 14px → -mt-0.5 补偿为 header 底 + 12px；detail 态 pt-3
           直接给 12px（detail 首组有无 .sect 两种形态都成立——无 .sgroup margin-top 0，
           曾被 -mt-0.5 拉进 header 下裁掉顶边框；带 .sect 的叠 14px 与移动端同节奏）。 */}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto" ref={scrollRef}>
         <div className={`mx-auto w-full max-w-[560px] px-1 pb-6 ${isRoot ? "-mt-0.5" : "pt-3"}`}>
-          <SettingsContent activeSection={activeSection} onNavigate={setActiveSection} />
+          <SettingsContent nav={nav} />
         </div>
       </div>
     </div>

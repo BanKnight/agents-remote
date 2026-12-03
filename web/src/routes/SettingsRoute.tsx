@@ -10,11 +10,8 @@ import {
 import { MobilePrimaryNav } from "../components/shell/mobile-primary-nav";
 import { useMeasuredBottomNav } from "../components/shell/shell-layout";
 import { useSwipeBack } from "../hooks/use-swipe-back";
-import {
-  SettingsContent,
-  sectionTitle,
-  type SettingsSection,
-} from "../components/shell/settings-dialog";
+import { SettingsContent } from "../components/shell/settings-dialog";
+import { useSettingsNav, useSettingsScrollOnDepth } from "../components/shell/settings-nav";
 
 /**
  * 设置页（移动端全屏路由，决策 44 + 48；v2 M7 对标 07-settings.html）。两层结构（Apple
@@ -32,16 +29,19 @@ import {
  */
 export function SettingsRoute() {
   const { t } = useT();
-  const [activeSection, setActiveSection] = useState<SettingsSection>("root");
-  const isRoot = activeSection === "root";
+  const nav = useSettingsNav();
+  const isRoot = nav.section === "root" && nav.depth === 0;
   // iOS 26 顶部导航（design_spec §7.6）：root 态大标题入滚动内容，滚过导航行后收缩。
   const scrollRef = useRef<HTMLDivElement>(null);
   // 双阈值（2026-12-02 优化点①）：glass 随内容入行背后浮现，标题越过 44px 才切换。
   const { material: materialVisible, title: titleVisible } = useHeaderCollapse(scrollRef);
+  // 推入/返回的滚动语义（push → 顶、pop → 原位、切分区 → 顶）。
+  useSettingsScrollOnDepth(scrollRef, nav.depth, nav.section);
   // iOS 边缘手势返回（同 §7.6）：detail 态启用，回 root（state 切换非 push，pop-first 不适用）。
   // DOM 就绪信号用 state ref callback（frontend-notes §14）。
   const [swipeBackNode, setSwipeBackNode] = useState<HTMLElement | null>(null);
-  useSwipeBack(swipeBackNode, () => setActiveSection("root"), !isRoot);
+  // 边缘手势返回：有栈先 pop，否则回 root（与 header 返回钮同一入口）。
+  useSwipeBack(swipeBackNode, nav.back, !isRoot);
   // detail 态隐藏一级 nav（Apple 设置沉浸），传 null → height=0 → var=0px。
   const { height: bottomNavHeight, measured: measuredBottomNav } = useMeasuredBottomNav(
     isRoot ? <MobilePrimaryNav /> : null,
@@ -66,9 +66,9 @@ export function SettingsRoute() {
         <MobileNavBar
           back={{
             ariaLabel: t("settings.back"),
-            onClick: () => setActiveSection("root"),
+            onClick: nav.back,
           }}
-          title={sectionTitle(activeSection, t)}
+          title={nav.title}
         />
       )}
       {/* 内容区底 = `--bg-base`（07 原型舞台底：深 #000 / 浅 #F2F2F7），让 root 态 `.sgroup`
@@ -90,7 +90,7 @@ export function SettingsRoute() {
             .sect margin-top 14px → 内容顶 = 标题底 + 10px，对齐项目/插件页 mt-2.5 节奏
             （边距统筹 2026-10-11）。 */}
           <div className={`mx-auto w-full max-w-2xl pb-4 ${isRoot ? "-mt-1" : "pt-3"}`}>
-            <SettingsContent activeSection={activeSection} onNavigate={setActiveSection} />
+            <SettingsContent nav={nav} />
           </div>
         </div>
       </MobileNavScrollArea>
