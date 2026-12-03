@@ -102,6 +102,42 @@ const mRoot = await mp.evaluate(() => {
 ok(mRoot?.n === "17px", `/files 根层卡标题 17（实际 ${mRoot?.n}）`);
 ok(!mRoot?.d || mRoot.d === "13px", `/files 根层卡副行 13（实际 ${mRoot?.d}）`);
 
+// 无外边框（design_spec §7.8）：容器 borderTopWidth = 0，行间分隔靠 hairline = 1px。
+const mBorders = await mp.evaluate(() => {
+  const card = document.querySelector(".gfcard");
+  const rows = document.querySelectorAll(".gfrow");
+  return {
+    card: card ? getComputedStyle(card).borderTopWidth : null,
+    sep: rows[1] ? getComputedStyle(rows[1]).borderTopWidth : null,
+  };
+});
+ok(mBorders.card === "0px", `文件组容器无外边框（实际 ${mBorders.card}）`);
+ok(mBorders.sep === "1px", `文件组行间分隔 1px（实际 ${mBorders.sep}）`);
+
+await mp.goto(`${ORIGIN}/settings`);
+await mp.waitForSelector(".sgroup", { timeout: 15000 });
+const sBorders = await mp.evaluate(() => {
+  const card = document.querySelector(".sgroup");
+  const rows = card?.querySelectorAll(".setrow");
+  return {
+    card: card ? getComputedStyle(card).borderTopWidth : null,
+    sep: rows && rows[1] ? getComputedStyle(rows[1]).borderTopWidth : null,
+  };
+});
+ok(sBorders.card === "0px", `设置组无外边框（实际 ${sBorders.card}）`);
+ok(sBorders.sep === "1px", `设置行间分隔 1px（实际 ${sBorders.sep}）`);
+
+await mp.goto(`${ORIGIN}/plugins`);
+await mp.waitForSelector(".pcard", { timeout: 15000 });
+const pBorder = await mp.evaluate(() => {
+  const card = document.querySelector(".pcard");
+  return card ? getComputedStyle(card).borderTopWidth : null;
+});
+ok(pBorder === "0px", `插件卡无外边框（实际 ${pBorder}）`);
+
+await mp.goto(`${ORIGIN}/files`);
+await mp.waitForSelector(".gfrow", { timeout: 15000 });
+
 const enteredDir = await mp.evaluate(() => {
   const btn = document.querySelector(".gfrow button");
   if (!btn) return false;

@@ -1934,7 +1934,8 @@
   .gfcard {
     margin: 14px 0 0;
     background: var(--bg-elevated);
-    border: 1px solid var(--sep);
+    /* 无外边框（design_spec §7.8）：grouped list 由填充 + 圆角 + 行间 inset hairline
+       （.gfrow + .gfrow）定义，不靠 1px 外描边——Apple 列表容器形态。 */
     border-radius: var(--radius-card);
     padding: 2px 16px;
   }
@@ -3236,7 +3237,7 @@
     width: -webkit-fill-available;
     width: stretch;
     background: var(--bg-elevated);
-    border: 1px solid var(--sep);
+    /* 无外边框（design_spec §7.8）：插件卡靠填充与圆角区分，不加 1px 外描边。 */
     border-radius: var(--radius-card);
     padding: 10px 16px;
   }
@@ -3745,7 +3746,7 @@
   .scard {
     margin: 12px 16px 0;
     background: var(--bg-elevated);
-    border: 1px solid var(--sep);
+    /* 无外边框（design_spec §7.8）。 */
     /* 卡片 = tokens radius.card 16（2026-12-02 圆角批，卡片族统一）。 */
     border-radius: var(--radius-card);
     padding: 10px 14px;
@@ -3900,7 +3901,7 @@
   .mcard {
     margin: 10px 16px 0;
     background: var(--bg-elevated);
-    border: 1px solid var(--sep);
+    /* 无外边框（design_spec §7.8）。 */
     /* 卡片 = tokens radius.card 16（2026-12-02 圆角批：14 是 menu 档，与 .pcard 16 同页
        却差 2px，卡片族统一 16）。 */
     border-radius: var(--radius-card);
@@ -4315,7 +4316,8 @@
   .sgroup {
     margin: 0 16px;
     background: var(--bg-elevated);
-    border: 1px solid var(--sep);
+    /* 无外边框（design_spec §7.8）：设置组 = grouped inset list，靠行间 hairline
+       （.setrow + .setrow）分隔，不加 1px 外描边。 */
     border-radius: var(--radius-card);
     padding: 0 16px;
   }

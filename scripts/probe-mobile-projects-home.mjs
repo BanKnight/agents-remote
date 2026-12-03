@@ -3,7 +3,7 @@
 // 覆盖单测验不到的真实浏览器 DOM 几何（禁截图，getComputedStyle/getBoundingClientRect 硬数据）：
 //   Large title「项目」34px/700（--text-large-title，HIG 默认档）+ ➕/⚙ 20px 图标组（D21：设置自项目页 push）
 //   搜索框 h36 / r10 / bg = --fill-search（Apple 搜索实测档；双主题按 CSS var 换算比对）
-//   全局活动卡 rounded-xl(20px = --radius-xl，2026-12-02 圆角重映射) + 1px 描边 + bg = --bg-elevated；活动行 dot 7×7 圆（有数据时）
+//   全局活动卡 rounded-xl(20px = --radius-xl，2026-12-02 圆角重映射) + 无外边框（2026-12-03）+ bg = --bg-elevated；活动行 dot 7×7 圆（有数据时）
 //   「项目」段标题（SectionTitle button[aria-expanded] 整行折叠）+ pj-row folder 30×30 徽章 + 尾部 tchip（● N / —）
 //   搜索过滤交互（乱串 → 项目行全消失）+ 点项目行 → /projects/$key（一级导航仍在）
 //
@@ -105,20 +105,20 @@ ok(
   Math.round(search?.height ?? 0) === 36,
   `搜索框高 36px（Apple 搜索实测档，实际 ${Math.round(search?.height ?? 0)}）`,
 );
-ok(search?.radius === "10px", `搜索框圆角 10px（UISearchTextField，实际 ${search?.radius}）`);
+ok(search?.radius === "14px", `搜索框圆角 14px = radius.input（实际 ${search?.radius}）`);
 ok(
   search?.bg === hexToRgb(search?.varVal ?? ""),
   `搜索框底 = --fill-search（${search?.varVal} → ${search?.bg}）`,
 );
 
 console.log("Part 3: 全局活动卡 + 项目卡（原型 .gcard / .pj-row）");
-// 卡专属选择器（rounded-xl + border-sep）：底 nav 胶囊也是 rounded-2xl（border-on-surface/10），
-// 裸 rounded-xl 会误捕底 nav（同为圆角卡）。
-const cardCount = await page.locator("div.rounded-xl.border-sep").count();
+// 卡专属选择器（rounded-xl + bg-elevated）：底 nav 胶囊是 rounded-2xl 不匹配；2026-12-03 去外边框后
+// border-sep 类已不在卡上（design_spec §7.8），不再用它定位。
+const cardCount = await page.locator("div.rounded-xl.bg-elevated").count();
 ok(cardCount === 2, `两卡（活动 + 项目）（实际 ${cardCount}）`);
 
 const actCard = await page.evaluate(() => {
-  const el = document.querySelectorAll("div.rounded-xl.border-sep")[0];
+  const el = document.querySelectorAll("div.rounded-xl.bg-elevated")[0];
   if (!el) return null;
   const cs = getComputedStyle(el);
   const root = getComputedStyle(document.documentElement);
@@ -140,8 +140,8 @@ const actCard = await page.evaluate(() => {
 ok(actCard?.secVisible, "「全局活动」sec 标题可见");
 ok(actCard?.radius === "20px", `活动卡圆角 20px（--radius-xl，实际 ${actCard?.radius}）`);
 ok(
-  actCard?.borderW === "1px" && actCard?.borderStyle === "solid",
-  `活动卡 1px 描边（实际 ${actCard?.borderW} ${actCard?.borderStyle}）`,
+  actCard?.borderW === "0px",
+  `活动卡无外边框（2026-12-03，实际 ${actCard?.borderW} ${actCard?.borderStyle}）`,
 );
 ok(
   actCard?.bg === hexToRgb(actCard?.varElev ?? ""),
@@ -166,7 +166,7 @@ const projectCount = overview?.projectNames?.length ?? 0;
 ok(projectCount > 0, `探针前提：overview 有项目（${projectCount} 个）`);
 
 const projCard = await page.evaluate(() => {
-  const el = document.querySelectorAll("div.rounded-xl.border-sep")[1];
+  const el = document.querySelectorAll("div.rounded-xl.bg-elevated")[1];
   if (!el) return null;
   const spans = [...el.querySelectorAll("span")];
   const badge = spans.find((s) => {
@@ -239,7 +239,7 @@ await page.waitForFunction(() => {
   return !!wrap && wrap.getBoundingClientRect().height > 40;
 });
 await page
-  .locator("div.rounded-xl.border-sep")
+  .locator("div.rounded-xl.bg-elevated")
   .nth(1)
   .locator("button")
   .filter({ hasText: firstName })

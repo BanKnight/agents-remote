@@ -438,7 +438,7 @@ export function MobileProjectsHome() {
             // + 行 px-3 与卡壳 px-3 叠加双重内缩 + 行形不符（右 square 方块 vs 真实徽章条），
             // 加载完跳变大。
             <div aria-hidden="true">
-              <div className="mx-4 mt-[18px] rounded-xl border border-sep bg-elevated px-3 py-1">
+              <div className="mx-4 mt-[18px] rounded-xl bg-elevated px-3 py-1">
                 {[0, 1, 2].map((i) => (
                   <div key={i}>
                     {i > 0 ? <div className="mx-3 border-t border-sep-row" /> : null}
@@ -454,7 +454,7 @@ export function MobileProjectsHome() {
               <div className="mx-4 mb-1.5 mt-[18px]">
                 <span className="skeleton-shimmer block h-3 w-16 rounded" />
               </div>
-              <div className="mx-4 rounded-xl border border-sep bg-elevated px-3 py-0.5">
+              <div className="mx-4 rounded-xl bg-elevated px-3 py-0.5">
                 {[0, 1, 2].map((i) => (
                   <div key={i}>
                     {i > 0 ? <div className="border-t border-sep-row" /> : null}
@@ -492,7 +492,7 @@ export function MobileProjectsHome() {
               {/* 卡片外层也参与折叠：无审批行且收起时整卡（含边框）完全消失，不留一条空框。
                 有 pending 审批时审批行常驻——action-required 警报不随列表折叠隐藏。 */}
               <CollapsibleRows expanded={activityExpanded || approvals.length > 0}>
-                <div className="mx-4 rounded-xl border border-sep bg-elevated px-3 py-1">
+                <div className="mx-4 rounded-xl bg-elevated px-3 py-1">
                   {/* 审批行（原型 02 .ap-row tint-orange，pending=0 隐藏）：入口①（§6.4）。 */}
                   {approvals.length > 0 ? (
                     <button
@@ -539,7 +539,7 @@ export function MobileProjectsHome() {
               ) : null}
               {projectRows.length > 0 ? (
                 <CollapsibleRows className="mx-4" expanded={projectsExpanded}>
-                  <div className="rounded-xl border border-sep bg-elevated px-3 py-0.5">
+                  <div className="rounded-xl bg-elevated px-3 py-0.5">
                     {projectRows.map((row, index) => renderProjectRow(row, index))}
                   </div>
                 </CollapsibleRows>
