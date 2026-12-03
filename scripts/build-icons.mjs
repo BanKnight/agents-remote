@@ -46,6 +46,18 @@ const ICONS = [
   { name: "book-open", weight: "fill" }, // ShellIcon book（wiki tab 标识）
   { name: "gear", weight: "fill" }, // 桌面侧栏 nav「设置」
   { name: "gear", weight: "regular" }, // 设置齿轮按钮（工具栏 / 项目页头）
+  // 设置 / 插件行图标方块（design_spec §7.10：身份位 fill，白色字形浮于彩色底）
+  { name: "palette", weight: "fill" }, // 外观
+  { name: "translate", weight: "fill" }, // 语言
+  { name: "bug", weight: "fill" }, // 诊断日志
+  { name: "key", weight: "fill" }, // Firecrawl 密钥
+  { name: "plugs", weight: "fill" }, // ACP（无自有品牌件）
+  { name: "arrow-clockwise", weight: "fill" }, // 自动重试上限 / 插件更新
+  { name: "timer", weight: "fill" }, // 重试延时
+  { name: "chat-text", weight: "fill" }, // 重试消息
+  { name: "hard-drives", weight: "fill" }, // 服务器地址（phosphor server 无 fill 变体，用机架组）
+  { name: "device-mobile", weight: "fill" }, // PWA
+  { name: "bell", weight: "fill" }, // 通知
   { name: "folder", weight: "regular" }, // 与 fill 同族（无 fill 消费点，登记以保映射闭合）
   { name: "sparkle", weight: "regular" }, // ShellIcon sparkles（模型标识）+ 附件/工具图标
   { name: "magnifying-glass", weight: "regular" }, // ShellIcon magnifyingglass + 搜索钮

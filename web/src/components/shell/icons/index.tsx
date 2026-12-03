@@ -17,6 +17,7 @@ export const TO_PHOSPHOR = {
   archive: { name: "archive", weight: "regular" }, // 菜单项「归档」
   bag: { name: "shopping-bag", weight: "regular" }, // 市场安装 chip
   book: { name: "book-open", weight: "fill" }, // wiki tab 标识
+  bug: { name: "bug", weight: "regular" }, // 诊断（设置行 weight 覆写 fill）
   chat: { name: "chat-circle-dots", weight: "fill" }, // chat tab 标识
   canvas: { name: "shapes", weight: "regular" }, // 画布卡（几何形状组）
   check: { name: "check", weight: "regular" },
@@ -50,6 +51,7 @@ export const TO_PHOSPHOR = {
   project: { name: "folder", weight: "fill" },
   puzzlepiece: { name: "puzzle-piece", weight: "fill" }, // 插件 nav
   refresh: { name: "arrow-clockwise", weight: "regular" },
+  "arrow-clockwise": { name: "arrow-clockwise", weight: "regular" }, // 设置行 weight 覆写 fill
   restore: { name: "arrows-in", weight: "regular" }, // 与 maximize 配对
   rotate: { name: "arrow-clockwise", weight: "regular" }, // 重开
   // 侧栏 nav 用 fill（weight 覆写），工具栏齿轮按钮保持 regular
@@ -61,6 +63,16 @@ export const TO_PHOSPHOR = {
   trash: { name: "trash", weight: "regular" },
   upload: { name: "upload-simple", weight: "regular" },
   "warning-triangle": { name: "warning", weight: "regular" },
+  // 设置 / 插件行图标方块（design_spec §7.10：身份位 fill，白色字形浮于彩色底）
+  palette: { name: "palette", weight: "fill" }, // 外观
+  translate: { name: "translate", weight: "fill" }, // 语言
+  key: { name: "key", weight: "fill" }, // Firecrawl 密钥
+  plugs: { name: "plugs", weight: "fill" }, // ACP（无自有品牌件）
+  timer: { name: "timer", weight: "fill" }, // 自动重试延时
+  "chat-text": { name: "chat-text", weight: "fill" }, // 自动重试消息
+  "hard-drives": { name: "hard-drives", weight: "fill" }, // 服务器地址（phosphor server 无 fill 变体）
+  "device-mobile": { name: "device-mobile", weight: "fill" }, // PWA
+  bell: { name: "bell", weight: "fill" }, // 通知
 } as const satisfies Record<string, { name: string; weight: PhosphorWeight }>;
 
 export type ShellIconName = keyof typeof TO_PHOSPHOR;

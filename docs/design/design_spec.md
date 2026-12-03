@@ -411,7 +411,7 @@ Apple 设置页每行以「彩色圆角方块 + 白色实心字形」起头，�
 规则：
 
 - **图标只表达「这一行属于哪类」，不携带状态**——状态走色点 / 徽章 / 文字色。
-- **provider 预设（Claude / Pi / ACP / Codex）用品牌件 `ProviderIcon`**（Apple 对第三方 app 也放其 app 图标），不放通用色块。
+- **provider 预设（Claude / Pi / Codex）用品牌件 `ProviderIcon`**（Apple 对第三方 app 也放其 app 图标），不放通用色块；ACP 无自有品牌件，用 `plugs`(blue) 方块。
 - **破坏性纯文字行不加图标**（登出保持红色文字，Apple 登出行无图标）。
 - **同一语义跨页同图标同色**（设置「自动重试」与插件「更新」都用 `arrow-clockwise` + orange）。
 - 插件行类型：技能 `sparkle`(purple)、MCP `plugs`(blue)、市场 `storefront`(green)、来源 `link`(teal)、更新 `arrow-clockwise`(orange)。

@@ -54,7 +54,8 @@ import {
   toggleSwitchKnobClasses,
   toggleSwitchTrackClasses,
 } from "./shell-primitives";
-import { ShellIcon } from "./icons";
+import { ShellIcon, type ShellIconName } from "./icons";
+import { ProviderIcon } from "./icons/provider-icon";
 import { RowChevron } from "../files/file-tree-rows";
 import { useConfirm } from "./confirm-dialog";
 import { MobileSheet } from "./mobile-sheet";
@@ -276,11 +277,32 @@ function SettingsRootView({
   const { confirm, holder: confirmHolder } = useConfirm();
   const logoutMutation = useLogout();
 
+  /** 行首图标方块（design_spec §7.10）：29px 彩色方块 + 白色 fill 字形；底色取
+   *  `--appicon-*`（tokens.json color.appIcon）。图标只表达「这一行属于哪类」，不携带状态。 */
+  const rowIcon = (color: string, name: ShellIconName) => (
+    <span className="sicon" style={{ background: `var(--appicon-${color})` }}>
+      <ShellIcon className="size-[17px]" name={name} weight="fill" />
+    </span>
+  );
+  /** provider 预设行放品牌件（Apple 对第三方 app 同样放其 app 图标）：白底方块 + 品牌原色。 */
+  const providerTile = (provider: "claude" | "codex" | "omp") => (
+    <span className="sicon app">
+      <ProviderIcon className="size-[19px]" provider={provider} />
+    </span>
+  );
+
   /** 值行：整行点击进 detail（无 detail 的行不传 onClick，渲染为静态行）。
    *  可点行的值内缀 `.ar` ›（07 原型：通用/RUNTIME 行有 chevron、自动重试/PWA 静态行无）。 */
-  const row = (label: ReactNode, value: ReactNode, onClick?: () => void, valueClass?: string) => {
+  const row = (
+    label: ReactNode,
+    value: ReactNode,
+    onClick?: () => void,
+    valueClass?: string,
+    icon?: ReactNode,
+  ) => {
     const content = (
       <>
+        {icon}
         {label}
         {value === null ? null : (
           <span className={`v${valueClass ? ` ${valueClass}` : ""}`}>{value}</span>
@@ -351,30 +373,52 @@ function SettingsRootView({
       {/* 通用（07 第一组）：外观 / 语言 / 诊断日志 —— 值行 + › 进各自专属 detail */}
       <SectionTitle>{t("settings.section.general")}</SectionTitle>
       <div className="sgroup">
-        {row(t("theme.label"), <>{themeLabel}</>, () => onNavigate("appearance"))}
-        {row(t("settings.lang"), <>{langLabel}</>, () => onNavigate("language"))}
+        {row(
+          t("theme.label"),
+          <>{themeLabel}</>,
+          () => onNavigate("appearance"),
+          undefined,
+          rowIcon("blue", "palette"),
+        )}
+        {row(
+          t("settings.lang"),
+          <>{langLabel}</>,
+          () => onNavigate("language"),
+          undefined,
+          rowIcon("blue", "translate"),
+        )}
         {row(
           t("settings.diag.log"),
           <>{diagOn ? t("settings.diag.valueOn") : t("settings.diag.valueOff")}</>,
           () => onNavigate("diagnostics"),
           diagOn ? "ok" : undefined,
+          rowIcon("gray", "bug"),
         )}
       </div>
 
       {/* RUNTIME 预设（07 第二组）：新建实例时可选；全局默认，会话 ℹ 可覆盖 */}
       <SectionTitle>{t("settings.runtimePresets")}</SectionTitle>
       <div className="sgroup">
-        {row(t("settings.claudePreset"), loading ? pendingValue : <>{claudeActive}</>, () =>
-          onNavigate("claude"),
+        {row(
+          t("settings.claudePreset"),
+          loading ? pendingValue : <>{claudeActive}</>,
+          () => onNavigate("claude"),
+          undefined,
+          providerTile("claude"),
         )}
-        {row(t("settings.piProvider"), loading ? pendingValue : <>{piActive}</>, () =>
-          onNavigate("pi"),
+        {row(
+          t("settings.piProvider"),
+          loading ? pendingValue : <>{piActive}</>,
+          () => onNavigate("pi"),
+          undefined,
+          providerTile("omp"),
         )}
         {row(
           t("settings.firecrawlKey"),
           loading ? pendingValue : hasFirecrawl ? t("settings.keySet") : t("settings.keyUnset"),
           () => onNavigate("pi"),
           loading ? undefined : hasFirecrawl ? "ok" : undefined,
+          rowIcon("yellow", "key"),
         )}
         {/* ACP 段入口（07 原型只画 3 行，但 ACP 是真实 runtime——无入口则配置能力被割裂，
             且与 §6.8 自述「四行含 ACP」一致）。值 = 已配置 provider 数（有据：acp 掩码配置）。 */}
@@ -391,6 +435,7 @@ function SettingsRootView({
           ),
           () => onNavigate("acp"),
           loading ? undefined : acpConfiguredCount > 0 ? "ok" : undefined,
+          rowIcon("blue", "plugs"),
         )}
         {/* Codex 段入口（app-server 直连凭据卡）。值 = keySet/keyUnset（凭据语义单值）。 */}
         {row(
@@ -398,6 +443,7 @@ function SettingsRootView({
           loading ? pendingValue : codexConfigured ? t("settings.keySet") : t("settings.keyUnset"),
           () => onNavigate("codex"),
           loading ? undefined : codexConfigured ? "ok" : undefined,
+          providerTile("codex"),
         )}
       </div>
 
@@ -407,6 +453,9 @@ function SettingsRootView({
         {row(
           t("settings.retryMaxLabel"),
           <>{t("settings.retryMaxValue", { n: AUTO_RETRY_DEFAULT.maxPerWindow })}</>,
+          undefined,
+          undefined,
+          rowIcon("orange", "arrow-clockwise"),
         )}
         {row(
           t("settings.retryDelay"),
@@ -416,24 +465,35 @@ function SettingsRootView({
               m: Math.round(AUTO_RETRY_DEFAULT.windowMs / 60_000),
             })}
           </>,
+          undefined,
+          undefined,
+          rowIcon("orange", "timer"),
         )}
         {row(
           t("settings.retryMessage"),
           <>{`「${t("session.autoRetry.defaultMessage")}」`}</>,
           undefined,
           "mono",
+          rowIcon("orange", "chat-text"),
         )}
       </div>
 
       {/* 服务器（07 第四组）：地址 + PWA 安装态；连接状态/版本无数据源不画（§6.8） */}
       <SectionTitle>{t("settings.section.server")}</SectionTitle>
       <div className="sgroup">
-        {row(<span className="font-mono">{window.location.host}</span>, null)}
+        {row(
+          <span className="font-mono">{window.location.host}</span>,
+          null,
+          undefined,
+          undefined,
+          rowIcon("gray", "hard-drives"),
+        )}
         {row(
           t("settings.pwa"),
           <>{standalone ? t("settings.pwaInstalled") : t("settings.pwaBrowser")}</>,
           undefined,
           standalone ? "ok" : undefined,
+          rowIcon("gray", "device-mobile"),
         )}
         {/* 通知入口（PWA 通知批）：值 = push 订阅态；非 standalone 显「需添加到主屏幕」 */}
         {row(
@@ -446,6 +506,8 @@ function SettingsRootView({
               : t("settings.notifications.needsPwa")}
           </>,
           standalone ? () => onNavigate("notifications") : undefined,
+          undefined,
+          rowIcon("red", "bell"),
         )}
       </div>
 

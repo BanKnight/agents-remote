@@ -120,6 +120,64 @@ ok(dHeads.includes("file-fill"), `侧栏「全局文件」= file fill（实际 $
 ok(dHeads.includes("puzzle-piece-fill"), "侧栏「插件」= puzzle-piece fill");
 ok(dHeads.includes("gear-fill"), "侧栏「设置」= gear fill（nav 身份位）");
 
+// ── D. 移动 /settings：行图标方块（design_spec §7.10）────────────────────────
+console.log("Part 3: 移动 /settings · 行图标方块");
+await mp.goto(`${ORIGIN}/settings`);
+await mp.waitForSelector(".setrow .sicon", { timeout: 15000 });
+await mp.waitForTimeout(600);
+const rowTiles = await mp.evaluate(() =>
+  [...document.querySelectorAll(".setrow .sicon")].map((el) => {
+    const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    const svg = el.querySelector("svg");
+    return {
+      w: Math.round(r.width),
+      h: Math.round(r.height),
+      bg: cs.backgroundColor,
+      radius: cs.borderRadius,
+      color: cs.color,
+      svgFill: svg?.getAttribute("fill") ?? null,
+      brand: el.querySelector("[data-provider-icon]")?.getAttribute("data-provider-icon") ?? null,
+    };
+  }),
+);
+ok(rowTiles.length >= 12, `设置行图标方块 ≥12 个（实际 ${rowTiles.length}）`);
+ok(
+  rowTiles.every((r) => r.w === 29 && r.h === 29),
+  `全部方块 29×29（${[...new Set(rowTiles.map((r) => `${r.w}×${r.h}`))].join(",")}）`,
+);
+ok(
+  rowTiles.every((r) => r.radius === "10px"),
+  "全部方块圆角 10（radius.tile）",
+);
+ok(
+  rowTiles.every((r) => r.bg !== "rgba(0, 0, 0, 0)"),
+  "全部方块有底色（--appicon-* 或品牌白底）",
+);
+const brandRows = rowTiles.filter((r) => r.brand).map((r) => r.brand);
+ok(
+  ["claude", "omp", "codex"].every((p) => brandRows.includes(p)),
+  `provider 行用品牌件（实际 ${brandRows.join(",")}）`,
+);
+ok(
+  rowTiles.filter((r) => !r.brand).every((r) => r.color === "rgb(255, 255, 255)"),
+  "非品牌方块字形为白色",
+);
+ok(
+  rowTiles.filter((r) => !r.brand).every((r) => r.svgFill === "currentColor"),
+  "非品牌字形 fill=currentColor（256 网格填充件）",
+);
+const overflow = await mp.evaluate(
+  () =>
+    [...document.querySelectorAll(".setrow")].filter((el) => el.scrollWidth > el.clientWidth + 1)
+      .length,
+);
+ok(overflow === 0, `行内容不溢出（溢出 ${overflow} 行）`);
+ok(
+  new Set(rowTiles.filter((r) => !r.brand).map((r) => r.bg)).size >= 4,
+  "取色覆盖 ≥4 档（蓝 / 橙 / 灰 / 黄 / 红）",
+);
+
 await mobile.close();
 await desktop.close();
 await browser.close();
