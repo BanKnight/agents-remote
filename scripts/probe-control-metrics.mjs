@@ -114,7 +114,8 @@ await login(page);
 
 console.log("Part 1: 设置页开关(Apple 实测档 51×31 / knob 27 / 行程 20)");
 await page.goto(`${ORIGIN}/settings`);
-await page.waitForSelector("h1", { timeout: 15000 });
+// 移动设置 2026-12-04 起是 push 页（无大标题 h1），以分组容器为就绪锚。
+await page.waitForSelector(".sgroup", { timeout: 15000 });
 // 诊断开关在「诊断」详情段(root 只读行点入)——推送段开关 disabled 取决于真实
 // push 订阅态且点击会真实订阅/退订(副作用),不用。
 await page.getByText("诊断日志").first().click();
@@ -336,7 +337,8 @@ ok(true, "点「源码」→ CodeMirror 只读画布(切换通路)");
 console.log("Part 5: 例外守卫(满宽 .segc 保留自绘;.lg-switch = 0)");
 // 满宽 .segc 在设置外观详情段(root 行点入);seg4 两档已在 Part 3 量过。
 await dpage.goto(`${ORIGIN}/settings`);
-await dpage.waitForSelector("h1", { timeout: 15000 });
+// 设置 push 化后（2026-12-04）该路由全视口无大标题 h1，以分组容器为就绪锚。
+await dpage.waitForSelector(".sgroup", { timeout: 15000 });
 await dpage.getByText("外观跟随系统").first().click();
 await dpage.waitForTimeout(500);
 const segcGeo = await dpage.evaluate(() => {
