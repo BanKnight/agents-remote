@@ -1,4 +1,4 @@
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { useAtom } from "jotai";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -137,6 +137,7 @@ function CollapsibleRows({
 export function MobileProjectsHome() {
   const { t } = useT();
   const navigate = useNavigate();
+  const router = useRouter();
   const [, setFocusTab] = useAtom(workbenchMobileFocusTabAtom);
   const { openCreate, dialog: createProjectDialog } = useCreateProjectDialog();
   const { candidates, projectNames, isLoaded, isError, error } = useGlobalInstanceCandidates({
@@ -394,6 +395,9 @@ export function MobileProjectsHome() {
             <NavActionButton
               aria-label={t("nav.settings")}
               onClick={() => void navigate({ to: "/settings" })}
+              // 触屏无 hover，defaultPreload:"intent" 覆盖不到按钮式导航——按下即预取
+              // 设置路由 chunk（懒路由，冷加载是「打开设置先黑屏」的主因之一）。
+              onPointerDown={() => void router.preloadRoute({ to: "/settings" })}
             >
               <ShellIcon className="size-5" name="settings" />
             </NavActionButton>

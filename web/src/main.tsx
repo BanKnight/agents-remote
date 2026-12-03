@@ -53,6 +53,23 @@ function PushReconcileSync() {
   return null;
 }
 
+/** 首帧启动壳（index.html #boot）：React 画出第一屏内容前保留——懒路由 chunk 未到前
+ *  根节点是空的，提前摘壳会退回纯黑（2026-12-03 冷启动取证）。内容出现即移除；
+ *  900 帧（约 15s）兜底防呆，避免异常启动路径让骨架壳永久驻留。 */
+function dismissBootShell(node: HTMLElement) {
+  const boot = document.getElementById("boot");
+  if (!boot) return;
+  let frames = 0;
+  const tick = () => {
+    if (node.childElementCount > 0 || frames++ > 900) {
+      boot.remove();
+      return;
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
 const root = document.getElementById("root");
 
 if (!root) {
@@ -79,6 +96,8 @@ createRoot(root).render(
     </I18nProvider>
   </StrictMode>,
 );
+
+dismissBootShell(root);
 
 registerSW({
   // autoUpdate 模式下 registerSW 的默认行为 = 新 SW activated(isUpdate) → 整页

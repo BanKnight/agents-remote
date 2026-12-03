@@ -44,6 +44,49 @@
       name="description"
       content="AI 智能体远程控制台 — 在浏览器中管理、观察和调度远程 AI Agent 任务。"
     />
+    <style>
+      /* 首帧启动壳（#boot）：React 画出第一屏内容前覆盖视口，消除冷启动 / 重载期的
+         纯黑空窗（2026-12-03 取证：限速下冷启动直达 /settings 有 8.3s 纯黑）。纯静态、
+         无动画、无 spinner；主题跟随上方 theme 注入脚本的 html[data-theme]。main.tsx
+         在根节点出现内容后移除（懒路由 chunk 未到前根节点为空，提前摘壳会退回纯黑）。 */
+      #boot {
+        position: fixed;
+        inset: 0;
+        z-index: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: calc(env(safe-area-inset-top, 0px) + 14px) 16px 0;
+        background: #f2f2f7;
+      }
+      html[data-theme="dark"] #boot {
+        background: #000000;
+      }
+      #boot .b-nav {
+        height: 36px;
+        border-radius: 10px;
+        background: #e5e5ea;
+      }
+      #boot .b-title {
+        width: 96px;
+        height: 14px;
+        margin-top: 18px;
+        border-radius: 7px;
+        background: #e5e5ea;
+      }
+      #boot .b-card {
+        height: 96px;
+        border-radius: 20px;
+        background: #ffffff;
+      }
+      html[data-theme="dark"] #boot .b-nav,
+      html[data-theme="dark"] #boot .b-title {
+        background: #1c1c1e;
+      }
+      html[data-theme="dark"] #boot .b-card {
+        background: #1c1c1e;
+      }
+    </style>
     <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
     <link rel="apple-touch-icon" href="/icons/icon-192.png" />
     <title>智控 · AI 远程控制台</title>
@@ -153,6 +196,12 @@
     </script>
   </head>
   <body>
+    <div id="boot" aria-hidden="true">
+      <div class="b-nav"></div>
+      <div class="b-title"></div>
+      <div class="b-card"></div>
+      <div class="b-card"></div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
