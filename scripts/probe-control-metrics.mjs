@@ -190,7 +190,10 @@ const searchMetrics = await page.evaluate(() => {
   };
 });
 ok(searchMetrics?.h === 36, `.app-search 高 36(Apple 搜索实测档;实测 ${searchMetrics?.h})`);
-ok(searchMetrics?.radius === "10px", `.app-search 圆角 10(实测 ${searchMetrics?.radius})`);
+ok(
+  searchMetrics?.radius === "14px",
+  `.app-search 圆角 14（radius.input，实测 ${searchMetrics?.radius}）`,
+);
 ok(searchMetrics?.font === "17px", `input 字号 17(iOS 正文;实测 ${searchMetrics?.font})`);
 ok(
   searchMetrics?.w === searchMetrics?.vw - 32,

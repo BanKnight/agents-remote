@@ -279,7 +279,10 @@ const fieldGeom = await page.locator(".app-search").evaluate((el) => {
   return { h: Math.round(r.height * 10) / 10, radius: cs.borderRadius, border: cs.borderColor };
 });
 ok(fieldGeom.h === 36, `.app-search 高度 = 36（Apple 搜索实测档 36/r10；实测 ${fieldGeom.h}）`);
-ok(fieldGeom.radius === "10px", `.app-search 圆角 = 10px（实测 ${fieldGeom.radius}）`);
+ok(
+  fieldGeom.radius === "14px",
+  `.app-search 圆角 = 14px（radius.input，实测 ${fieldGeom.radius}）`,
+);
 await page.locator(".app-search input").fill("readme");
 await page.waitForTimeout(700);
 ok(searchUrls.length >= 1, `输入触发 /files/search（${searchUrls.length} 次）`);
