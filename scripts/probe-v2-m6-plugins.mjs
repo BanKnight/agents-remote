@@ -267,6 +267,43 @@ ok(
 );
 await page.waitForSelector(".pcard", { timeout: 5000 });
 ok((await page.locator(".pcard").count()) === 4, "pcard = 4（MCP 2 + 技能 2）");
+// 卡片布局几何（2026-12-03 真机反馈②：「图标单独一行」）：可点卡 className 曾带 `block`，
+// Tailwind utility 胜 @layer components 的 .pcard{display:flex}，卡变 block 后 .sicon 方块
+// 独占一行（实测卡高 94/112/136）。断言三件事兜住回归：display=flex、图标与文本列首行同一行
+// （y 区间相交）、卡高 < 90（两行文本卡的自然高约 60，出现换行综合即超阈值）。
+{
+  const cardGeo = await page.evaluate(() =>
+    [...document.querySelectorAll(".pcard")].map((el) => {
+      const icon = el.querySelector(".sicon");
+      const body = el.querySelector(".pbody");
+      const firstRow = body?.querySelector(".r1") ?? body?.firstElementChild;
+      const ir = icon?.getBoundingClientRect();
+      const rr = firstRow?.getBoundingClientRect();
+      const br = body?.getBoundingClientRect();
+      return {
+        name: body?.querySelector(".r1")?.textContent?.trim() ?? "",
+        display: getComputedStyle(el).display,
+        h: Math.round(el.getBoundingClientRect().height),
+        hasIcon: !!icon,
+        // 图标纵向中心落在首行纵向区间内 = 同一行（block 布局时图标中心在首行上方，必不相交）
+        iconOnFirstRow: ir && rr ? ir.top < rr.bottom && ir.bottom > rr.top : false,
+        iconLeftOfBody: ir && br ? ir.right <= br.left + 1 : false,
+      };
+    }),
+  );
+  ok(
+    cardGeo.length === 4 && cardGeo.every((c) => c.display === "flex"),
+    `.pcard 全部 display:flex（实测 ${cardGeo.map((c) => c.display).join("/")}）`,
+  );
+  ok(
+    cardGeo.every((c) => c.hasIcon && c.iconOnFirstRow && c.iconLeftOfBody),
+    `类型图标与文本列首行同一行、在文本左侧（卡：${cardGeo.map((c) => c.name).join("/")}）`,
+  );
+  ok(
+    cardGeo.every((c) => c.h < 90),
+    `.pcard 高度 < 90（两行卡自然高；修复前 94–136；实测 ${cardGeo.map((c) => c.h).join("/")}）`,
+  );
+}
 // 列表卡来源（2026-10-04 用户拍板「右上角标注来源」，当日二次演化：副行「描述 · 来源」
 // → 右上角来源 chip + 副行纯描述）：code-review 有锁 slug → chip「来源:anthropics/skills」
 //（zh 半角冒号无空格）+ d2 纯描述；tdd 同款。防 d2 回归成 path / 回归挂来源。

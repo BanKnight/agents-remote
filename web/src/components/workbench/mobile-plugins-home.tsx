@@ -383,9 +383,11 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
                       </div>
                     ) : (
                       /* 可点卡 = button：宽度由 .pcard 内 width:stretch 填满（勿加 w-full——100% 不扣
-                       margin，叠 .pcard 横向 margin 即右侧溢出 32px，M10 第五轮用户真机复验）。 */
+                       margin，叠 .pcard 横向 margin 即右侧溢出 32px，M10 第五轮用户真机复验）。
+                       勿加 `block`——Tailwind utility 胜 @layer components 的 .pcard{display:flex}，
+                       卡变 block 后 .sicon 图标方块独占一行（2026-12-03 真机反馈②）。 */
                       <div
-                        className="pcard block cursor-pointer text-left"
+                        className="pcard cursor-pointer text-left"
                         key={s.name}
                         role="button"
                         tabIndex={0}
@@ -535,7 +537,7 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
                 <>
                   {skillList.map((s) => (
                     <div
-                      className="pcard block cursor-pointer text-left"
+                      className="pcard cursor-pointer text-left"
                       key={s.name}
                       role="button"
                       tabIndex={0}
