@@ -60,7 +60,7 @@
     gap: 6px;
     height: 30px;
     padding: 0 12px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
     font-size: 12px;
@@ -163,7 +163,7 @@
     justify-content: center;
     width: 28px;
     height: 28px;
-    border-radius: 10px;
+    border-radius: var(--radius-tile);
   }
 
   .iicn svg {
@@ -193,7 +193,7 @@
     gap: 4px;
     height: 26px;
     padding: 0 10px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     font-size: 11px;
     font-weight: 600;
     line-height: var(--line-height-ui);
@@ -322,14 +322,14 @@
     display: flex;
     margin-top: 8px;
     height: 5px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--sep);
     overflow: hidden;
   }
 
   .u-bar-fill {
     height: 100%;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: currentColor;
   }
 
@@ -367,7 +367,7 @@
     width: 7px;
     height: 7px;
     flex: none;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--u-dot, var(--ink-2));
   }
 
@@ -455,7 +455,7 @@
     justify-content: center;
     width: 28px;
     height: 28px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--c-primary);
     color: var(--on-accent);
     cursor: pointer;
@@ -560,7 +560,7 @@
     gap: 10px;
   }
   .task {
-    border-radius: 20px;
+    border-radius: var(--radius-card);
     background: var(--tint-blue);
     border: 1px solid color-mix(in srgb, var(--c-primary) 30%, transparent);
     padding: 10px 12px;
@@ -570,7 +570,7 @@
     color: var(--ink-1);
   }
   .card {
-    border-radius: 20px;
+    border-radius: var(--radius-card);
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
     padding: 9px 12px;
@@ -615,7 +615,7 @@
   /* ---- 审批托盘 / 按钮 ---- */
   .tray {
     margin: 12px 16px 0;
-    border-radius: 14px;
+    border-radius: var(--radius-input);
     background: var(--tint-orange);
     border: 1px solid color-mix(in srgb, var(--c-warning) 50%, transparent);
     padding: 8px 12px;
@@ -639,7 +639,7 @@
     color: var(--ink-2);
   }
   .btn {
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     padding: 5px 12px;
     font-size: 12px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
@@ -667,7 +667,7 @@
   .field {
     flex: 1;
     height: 40px;
-    border-radius: 20px;
+    border-radius: var(--radius-card);
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
     display: flex;
@@ -779,14 +779,14 @@
     bottom: 114px;
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
-    border-radius: 28px;
+    border-radius: var(--radius-sheet);
     padding: 0 20px 12px;
     z-index: 11;
   }
   .grab {
     width: 40px;
     height: 5px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--ink-3);
     margin: 12px auto 10px;
   }
@@ -816,7 +816,7 @@
   } /* Sidebar 材质底 */
   .selrow {
     background: var(--fill-selected);
-    border-radius: 10px;
+    border-radius: var(--radius-tile);
   } /* Sidebar 选中行 */
   .dsep {
     border-top: 1px solid var(--sep-row);
@@ -930,7 +930,7 @@
     display: flex;
     height: 32px;
     padding: 2px;
-    border-radius: 10px;
+    border-radius: var(--radius-tile);
     background: var(--seg-track);
     border: 1px solid var(--sep);
     margin: 10px 14px 0;
@@ -947,7 +947,7 @@
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-2);
-    border-radius: 10px;
+    border-radius: var(--radius-tile);
     /* 长项目名尾截断（单源 :215「嵌入项目名过长时尾截断」，真机反馈②同批） */
     min-width: 0;
     overflow: hidden;
@@ -970,7 +970,7 @@
     font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
-    border-radius: 10px;
+    border-radius: var(--radius-tile);
   }
   /* seg4 段内嵌计数（05c :59 .fseg .cnt 桌面专属形态：10px / ml 3px，无 on 提亮——
      移动 03n 的 .segc em.n 形态（10.5px/ml1/on 提亮）不混用。design review P1-1。 */
@@ -1206,7 +1206,7 @@
     font-weight: 600;
     color: var(--c-warning-text);
     background: var(--tint-orange);
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     padding: 3px 11px;
   }
   .plain {
@@ -1229,7 +1229,7 @@
     top: 44%;
     width: 15px;
     height: 30px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--bg-elevated3);
     border: 1px solid var(--sep);
     display: flex;
@@ -1287,7 +1287,7 @@
     /* v1.4 单源对齐（components.css :270「桌面=03m 同规格 22×19」）：22×19 · r4 · 11px · 700 */
     width: 22px;
     height: 19px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1347,7 +1347,7 @@
   }
   .dcode {
     margin: 0 14px;
-    border-radius: 10px;
+    border-radius: var(--radius-tile);
     background: var(--bg-codeblock);
     border: 1px solid var(--sep);
     padding: 8px 0;
@@ -1390,7 +1390,7 @@
     margin: 12px 14px 0;
     height: 34px;
     border: 1px solid var(--sep-strong);
-    border-radius: 10px;
+    border-radius: var(--radius-tile);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1435,7 +1435,7 @@
   }
   .tree .frow.sel {
     background: var(--fill-selected);
-    border-radius: 10px;
+    border-radius: var(--radius-tile);
   }
 
   /* ---- 流内容终态原语（v2 M3-d；03c/03d/03i「仅本页样式」随流内容落地入单源）----
@@ -1443,7 +1443,7 @@
      .cap 03i 流内离线分隔。⚠️ 原类名 `done` 让位给 .dot 状态点变体（OSC 7501 状态名
      单源化，2026-10-15）：裸 done 与 .dot.done 撞名把 7px 圆点拉成横幅盒（§34）。 */
   .complete {
-    border-radius: 20px;
+    border-radius: var(--radius-card);
     background: var(--tint-green);
     border: 1px solid color-mix(in srgb, var(--c-success) 40%, transparent);
     padding: 10px 12px;
@@ -1465,7 +1465,7 @@
     color: var(--ink-2);
   }
   .errcard {
-    border-radius: 20px;
+    border-radius: var(--radius-card);
     background: var(--tint-red);
     border: 1px solid color-mix(in srgb, var(--c-danger) 50%, transparent);
     padding: 10px 12px;
@@ -1488,7 +1488,7 @@
     margin-top: 4px;
   }
   .count {
-    border-radius: 14px;
+    border-radius: var(--radius-input);
     background: var(--tint-red);
     border: 1px solid color-mix(in srgb, var(--c-danger) 40%, transparent);
     padding: 9px 12px;
@@ -1553,7 +1553,7 @@
     display: inline-flex;
     align-items: center;
     height: 30px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
     padding: 0 12px;
@@ -1583,7 +1583,7 @@
     align-items: center;
     white-space: nowrap;
     height: 34px;
-    border-radius: 10px;
+    border-radius: var(--radius-tile);
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
     padding: 0 12px;
@@ -1657,7 +1657,7 @@
     justify-content: center;
     width: 30px;
     height: 30px;
-    border-radius: 10px;
+    border-radius: var(--radius-tile);
     background: var(--tint-blue);
     color: var(--c-primary);
     position: relative;
@@ -1675,7 +1675,7 @@
     display: inline-flex;
     align-items: center;
     height: 30px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
     padding: 0 10px;
@@ -1743,7 +1743,7 @@
     gap: 6px;
     height: 30px;
     padding: 0 12px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
     font-size: 12px;
@@ -1784,7 +1784,7 @@
     bottom: 50px;
     width: 48px;
     height: 48px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--c-primary);
     display: flex;
     align-items: center;
@@ -1824,7 +1824,7 @@
     align-items: center;
     justify-content: center;
     height: 32px;
-    border-radius: 10px;
+    border-radius: var(--radius-tile);
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
     font-size: 12px;
@@ -1935,7 +1935,7 @@
     margin: 14px 0 0;
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
-    border-radius: 20px;
+    border-radius: var(--radius-card);
     padding: 2px 16px;
   }
   .gfrow {
@@ -1952,7 +1952,7 @@
   .gfrow .ic {
     width: 30px;
     height: 30px;
-    border-radius: 10px;
+    border-radius: var(--radius-tile);
     background: var(--tint-blue);
     flex: none;
     display: flex;
@@ -2055,7 +2055,7 @@
      utility 承担，此处卡 margin 归零。 */
   @media (min-width: 1024px) {
     .gfcard {
-      border-radius: 20px;
+      border-radius: var(--radius-card);
       padding: 0;
       margin: 0;
     }
@@ -2196,7 +2196,7 @@
   .wpg .ref {
     width: 14px;
     height: 14px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--tint-purple);
     color: var(--c-pin);
     font-size: 11px;
@@ -2309,7 +2309,7 @@
   }
   .bcur {
     margin: 0 16px;
-    border-radius: 20px;
+    border-radius: var(--radius-card);
     background: var(--tint-blue);
     border: 1px solid color-mix(in srgb, var(--c-primary) 40%, transparent);
     padding: 10px 14px;
@@ -2382,7 +2382,7 @@
   }
   .rocard {
     margin: 12px 16px 0;
-    border-radius: 20px;
+    border-radius: var(--radius-card);
     background: var(--tint-orange);
     border: 1px solid color-mix(in srgb, var(--c-warning) 40%, transparent);
     padding: 10px 12px;
@@ -2407,7 +2407,7 @@
     width: -webkit-fill-available;
     width: stretch;
     height: 32px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--tint-purple);
     border: 1px solid color-mix(in srgb, var(--c-pin) 50%, transparent);
     display: flex;
@@ -2456,7 +2456,7 @@
   .segc {
     display: flex;
     height: 32px;
-    border-radius: 10px;
+    border-radius: var(--radius-tile);
     background: var(--fill-segmented);
     padding: 3px;
   }
@@ -2483,7 +2483,7 @@
     background: var(--segmented-thumb);
     color: var(--ink-1);
     font-weight: 600;
-    border-radius: 10px;
+    border-radius: var(--radius-tile);
   }
   /* 编辑态元信息行（7b 合并后行内 = 工具钮组 + dirty 未保存 + fact 收尾动作组；
      原「底部 aux 工具条」已随 2026-10-11 反馈⑦b 退役上移本行）。 */
@@ -2554,7 +2554,7 @@
   .unsupported .big {
     width: 52px;
     height: 52px;
-    border-radius: 14px;
+    border-radius: var(--radius-input);
     background: var(--bg-elevated2);
     border: 1px solid var(--sep);
     display: flex;
@@ -2589,7 +2589,7 @@
   .actbtn {
     height: 28px;
     padding: 0 12px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
@@ -2639,7 +2639,7 @@
   /* 流顶 wiki 引用卡（D13：客户端 wikiRefs atom 驱动；✕ 移除）。 */
   .wikiref {
     margin: 10px 16px 0;
-    border-radius: 20px;
+    border-radius: var(--radius-card);
     background: var(--tint-purple);
     border: 1px solid color-mix(in srgb, var(--c-pin) 40%, transparent);
     padding: 8px 12px;
@@ -2686,7 +2686,7 @@
     overscroll-behavior: contain;
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
-    border-radius: 28px;
+    border-radius: var(--radius-sheet);
     padding: 0 20px 12px;
   }
   /* 03j 新建实例 */
@@ -2706,7 +2706,7 @@
   .tile {
     width: 36px;
     height: 36px;
-    border-radius: 10px;
+    border-radius: var(--radius-tile);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -2826,7 +2826,7 @@
   .sess {
     margin: 6px 0 0 0;
     padding: 6px 10px;
-    border-radius: 10px;
+    border-radius: var(--radius-tile);
     display: flex;
     align-items: center;
     gap: 9px;
@@ -2882,7 +2882,7 @@
   }
   .fc {
     padding: 5px 14px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     font-size: 12px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
@@ -3013,7 +3013,7 @@
     font-weight: 600;
     color: var(--c-warning-text);
     background: var(--tint-orange);
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     padding: 3px 10px;
   }
   .all {
@@ -3028,7 +3028,7 @@
   .acard {
     margin-top: 10px;
     background: var(--bg-elevated2);
-    border-radius: 20px;
+    border-radius: var(--radius-card);
     padding: 10px 12px;
   }
   .acard .r1 {
@@ -3048,7 +3048,7 @@
     line-height: var(--line-height-ui);
     color: var(--ink-2);
     background: var(--bg-elevated);
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     padding: 3px 10px;
     white-space: nowrap;
   }
@@ -3122,7 +3122,7 @@
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     padding: 3px 12px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     border: 1px solid var(--ink-2);
     color: var(--ink-1);
     background: none;
@@ -3132,7 +3132,7 @@
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     padding: 3px 12px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--c-success);
     color: var(--on-success);
     font-weight: 600;
@@ -3144,7 +3144,7 @@
     align-items: center;
     gap: 8px;
     margin: 8px 0;
-    border-radius: 10px;
+    border-radius: var(--radius-tile);
     background: var(--tint-orange);
     padding: 9px 10px;
   }
@@ -3237,7 +3237,7 @@
     width: stretch;
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
-    border-radius: 20px;
+    border-radius: var(--radius-card);
     padding: 10px 16px;
   }
   .pcard .r1 {
@@ -3264,7 +3264,7 @@
     color: var(--c-primary);
     background: var(--tint-blue);
     /* 徽章 pill（tokens radius.pill；9px 方圆混在胶囊行里不成族——2026-12-02 圆角批）。 */
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     padding: 2px 10px;
     /* 来源 chip（2026-10-04）文案是锁 slug（owner/repo，可达 20+ 字符）——比「有更新/
        已停用」短词长一个量级，防长 slug 在窄屏挤爆 r1（与 .r1/.d2 anywhere 同族防溢出，
@@ -3381,7 +3381,7 @@
     width: stretch;
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
-    border-radius: 20px;
+    border-radius: var(--radius-card);
     height: 44px;
     display: flex;
     align-items: center;
@@ -3431,7 +3431,7 @@
     gap: 5px;
     height: 30px;
     padding: 0 12px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
     font-size: 13px;
@@ -3459,7 +3459,7 @@
   }
 
   /* 09mb 作用域切换 Popover（iPad/Mac 段上 ▾；iPhone 保持 03l 半屏 sheet）。
-     形制照抄原型内联段：menu 底 + sep-strong 边框 + 14px 圆角 + 上箭头（::before 45°）。
+     形制照抄原型内联段：menu 底 + sep-strong 边框 + 18px 圆角（menu 档）+ 上箭头（::before 45°）。
      不设 overflow:hidden——会裁掉外悬箭头；带背景的 .row.on 不贴容器边，无圆角溢出。 */
   .spop {
     position: relative;
@@ -3467,7 +3467,7 @@
        glisse --lg-glass，blur/saturate 走 :root --shell-overlay-material-*。 */
     background: var(--lg-glass);
     border: 1px solid var(--sep-strong);
-    border-radius: 14px;
+    border-radius: var(--radius-menu);
     box-shadow: 0 8px 24px color-mix(in srgb, #000 25%, transparent);
     padding: 4px 0 2px;
     -webkit-backdrop-filter: blur(var(--shell-overlay-material-blur))
@@ -3585,7 +3585,7 @@
     line-height: var(--line-height-ui);
     font-weight: 600;
     /* 徽章 pill（tokens radius.pill，2026-12-02 圆角批；同 .upd/.src/.tag）。 */
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     padding: 3px 10px;
   }
   .dchip.up {
@@ -3636,7 +3636,7 @@
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
     /* 卡片 = tokens radius.card 16（2026-12-02 圆角批，卡片族统一）。 */
-    border-radius: 20px;
+    border-radius: var(--radius-card);
     padding: 2px 14px;
   }
   .cfg .krow {
@@ -3672,7 +3672,7 @@
     border: 1px solid var(--sep);
     /* 注入范围卡 = tokens radius.card 16（2026-12-02 圆角批；原 12 是 input 档，
        与相邻 .cfg 卡同形不同径）。 */
-    border-radius: 20px;
+    border-radius: var(--radius-card);
     padding: 12px 14px;
     font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
@@ -3691,7 +3691,7 @@
     width: stretch;
     height: 44px;
     /* 胶囊 = tokens radius.pill（22 = 44/2 等价；归 token 防后续改高后失配——review P2-3）。 */
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--c-primary);
     line-height: 44px;
     text-align: center;
@@ -3720,7 +3720,7 @@
     width: stretch;
     height: 44px;
     /* 胶囊 = tokens radius.pill（22 = 44/2 等价；归 token 防后续改高后失配——review P2-3）。 */
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     border: 1px solid color-mix(in srgb, var(--c-danger) 60%, transparent);
     line-height: 42px;
     text-align: center;
@@ -3747,7 +3747,7 @@
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
     /* 卡片 = tokens radius.card 16（2026-12-02 圆角批，卡片族统一）。 */
-    border-radius: 20px;
+    border-radius: var(--radius-card);
     padding: 10px 14px;
   }
   .scard .r1 {
@@ -3776,7 +3776,7 @@
     line-height: var(--line-height-ui);
     font-weight: 600;
     /* 徽章 pill（tokens radius.pill，2026-12-02 圆角批）。 */
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     padding: 2px 9px;
   }
   .scard .tag.builtin {
@@ -3806,7 +3806,7 @@
     width: stretch;
     border: 1.5px dashed var(--sep-strong);
     /* 添加卡 = tokens radius.card 16（2026-12-02 圆角批，卡片族统一）。 */
-    border-radius: 20px;
+    border-radius: var(--radius-card);
     height: 46px;
     display: flex;
     align-items: center;
@@ -3832,7 +3832,7 @@
     display: flex;
     margin: 0 16px;
     height: 34px;
-    border-radius: 10px;
+    border-radius: var(--radius-tile);
     background: var(--fill-segmented);
     padding: 3px;
   }
@@ -3854,7 +3854,7 @@
     background: var(--segmented-thumb);
     color: var(--ink-1);
     font-weight: 600;
-    border-radius: 10px;
+    border-radius: var(--radius-tile);
   }
 
   /* 18 来源 chips（选中 = 主色实底；改名避开 M3 行3 运行摘要 .chips）+ 右侧管理源 */
@@ -3871,7 +3871,7 @@
     line-height: var(--line-height-ui);
     font-weight: 600;
     padding: 5px 14px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     cursor: pointer;
     border: 1px solid var(--sep);
     color: var(--ink-2);
@@ -3903,7 +3903,7 @@
     border: 1px solid var(--sep);
     /* 卡片 = tokens radius.card 16（2026-12-02 圆角批：14 是 menu 档，与 .pcard 16 同页
        却差 2px，卡片族统一 16）。 */
-    border-radius: 20px;
+    border-radius: var(--radius-card);
     padding: 10px 14px;
   }
   .mcard .r1 {
@@ -3929,7 +3929,7 @@
     color: var(--ink-2);
     background: var(--bg-elevated2);
     /* 徽章 pill（tokens radius.pill，2026-12-02 圆角批）。 */
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     padding: 3px 10px;
   }
   .mcard .installed {
@@ -3961,14 +3961,14 @@
     font-weight: 600;
     padding: 5px 18px;
     /* 卡内按钮 pill（tokens radius.pill，2026-12-02 圆角批；与 .cta/.rm 胶囊族一致）。 */
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     cursor: pointer;
     background: var(--c-primary);
     color: var(--on-accent);
   }
   .mcard .prog {
     height: 4px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--bg-elevated3);
     margin-top: 10px;
     overflow: hidden;
@@ -4000,7 +4000,7 @@
   /* 14 sheet 内传输类型分段（bg-elevated2 底 + elevated3 选中，与 18 页面版不同） */
   .stabseg {
     display: flex;
-    border-radius: 10px;
+    border-radius: var(--radius-tile);
     background: var(--bg-elevated2);
     padding: 3px;
     margin-top: 12px;
@@ -4013,7 +4013,7 @@
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-2);
-    border-radius: 10px;
+    border-radius: var(--radius-tile);
     cursor: pointer;
   }
   .stabseg .on {
@@ -4036,7 +4036,7 @@
   .kfield {
     height: 38px;
     /* 输入字段 = tokens radius.input 14（2026-12-02 iOS 26 圆角重建）。 */
-    border-radius: 14px;
+    border-radius: var(--radius-input);
     background: var(--bg-elevated2);
     border: 1px solid color-mix(in srgb, var(--c-primary) 60%, transparent);
     display: flex;
@@ -4096,7 +4096,7 @@
        tokens radius.pill 承接（2026-12-02 圆角批；原 17 = 34/2 等价但非 token 档）。 */
     height: 36px;
     position: relative;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     border: 1px solid var(--sep-strong);
     display: flex;
     align-items: center;
@@ -4138,7 +4138,7 @@
     min-height: 0;
     position: relative;
     /* pill（tokens radius.pill；18 = 36/2 等价、统一 token 档——2026-12-02 圆角批）。 */
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--c-primary);
     justify-content: center;
     color: var(--on-accent);
@@ -4270,7 +4270,7 @@
     margin-top: 12px;
     min-height: 58px;
     /* 输入字段 = tokens radius.input 14 + 输入文字 15。 */
-    border-radius: 14px;
+    border-radius: var(--radius-input);
     background: var(--bg-elevated2);
     padding: 9px 12px;
     font-size: 15px;
@@ -4282,7 +4282,7 @@
     margin-top: 12px;
     height: 40px;
     /* pill（tokens radius.pill；20 = 40/2 等价、统一 token 档——2026-12-02 圆角批）。 */
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--c-primary);
     display: flex;
     align-items: center;
@@ -4303,7 +4303,7 @@
   .awarn {
     margin: 0 0 14px;
     padding: 8px 10px;
-    border-radius: 14px;
+    border-radius: var(--radius-input);
     background: var(--tint-red);
     color: var(--c-danger);
     font-size: 11px;
@@ -4316,7 +4316,7 @@
     margin: 0 16px;
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
-    border-radius: 20px;
+    border-radius: var(--radius-card);
     padding: 0 16px;
   }
   .setrow {
@@ -4393,7 +4393,7 @@
     width: -webkit-fill-available;
     width: stretch;
     height: 44px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
     display: flex;
@@ -4433,7 +4433,7 @@
     display: flex;
     justify-content: space-between;
     padding: 6px 12px;
-    border-radius: 10px;
+    border-radius: var(--radius-tile);
     background: var(--tint-green);
     font-size: 12px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
@@ -4443,7 +4443,7 @@
   }
   .slist {
     overflow: hidden;
-    border-radius: 20px;
+    border-radius: var(--radius-card);
     background: var(--tint-green);
     border: 1px solid color-mix(in srgb, var(--c-success) 40%, transparent);
   }
@@ -4528,7 +4528,7 @@
     justify-content: center;
     width: 34px;
     height: 32px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--tint-blue);
     border: 1px solid color-mix(in srgb, var(--c-primary) 55%, transparent);
     color: var(--c-primary);
@@ -4558,7 +4558,7 @@
     gap: 6px;
   }
   .count .btns .btn {
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     padding: 3px 10px;
     font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
@@ -4612,7 +4612,7 @@
   /* 03z 上传队列卡（.upcard）+ 队列行（.urow；与 03z 原型 .frow 同名双义 → 落单源改名）。 */
   .upcard {
     margin: 12px 0 4px;
-    border-radius: 20px;
+    border-radius: var(--radius-card);
     background: var(--tint-blue);
     border: 1px solid color-mix(in srgb, var(--c-primary) 35%, transparent);
     padding: 10px 14px;
@@ -4642,7 +4642,7 @@
   }
   .upcard .prog {
     height: 4px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--bg-elevated3);
     margin-top: 8px;
     overflow: hidden;
@@ -4720,7 +4720,7 @@
   }
   .upcard .urow-actions button {
     border: 1px solid var(--sep);
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     padding: 3px 8px;
     font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
@@ -4767,7 +4767,7 @@
     max-width: calc(100vw - 48px);
     background: var(--menu);
     border: 1px solid var(--sep-strong);
-    border-radius: 10px;
+    border-radius: var(--radius-tile);
     padding: 5px 11px;
     font-size: 13px;
     color: var(--ink-1);

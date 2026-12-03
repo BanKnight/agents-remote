@@ -447,7 +447,7 @@ body {
   --lg-control-size: 36px;
   --lg-control-pad: 12px;
   --lg-control-font: 17px;
-  border-radius: 10px;
+  border-radius: var(--radius-input);
   max-width: none;
   /* glisse 基础态 width:100%(unlayered)与 margin 并存会溢出容器(width 100% 不减
      margin)——width:auto 让盒退回常规流(margin 吃掉宽度)= 358 视口-32。本区规则
@@ -803,7 +803,7 @@ body {
   html::-webkit-scrollbar-thumb,
   body::-webkit-scrollbar-thumb {
     background: var(--scrollbar-thumb);
-    border-radius: 9999px;
+    border-radius: var(--radius-pill);
     border: 2px solid transparent;
     background-clip: content-box;
   }

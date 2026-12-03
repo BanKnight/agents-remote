@@ -9,8 +9,9 @@
 //   1. 散落 HEX：源码里的 #RGB/#RRGGBB(AA)（组件类名、样式字符串、svg fill 等）；
 //   2. 裸 Tailwind 色阶：{bg,text,border,...}-{色名}-{档位}（含 /透明度 后缀）；
 //   3. 字阶/圆角散值（2026-12-02 iOS 26 字阶与圆角重建）：
-//      - v2-primitives.css 的 font-size 必须 ∈ 11/12/13/15/16/17/20/22/28/34 档；
-//      - border-radius 必须 ∈ {0, 10, 12, 14, 18, 20, 28, 999, 50%, inherit, var(--radius-*)}
+//      - web/src 全部 CSS 的 font-size 必须 ∈ 11/12/13/15/16/17/20/22/28/34 档；
+//      - border-radius 必须是 var(--radius-*)，只额外放行 {0, 50%, inherit}
+//        （**不留 px 字面量白名单**——2026-12-03 搜索框圆角漏网教训，frontend-notes §44）；
 //        （--radius-glyph 专供 ≤20px 内嵌字形，不属 surface 阶梯）；
 //      - TSX 禁止 text-[NNpx] / rounded-[NNpx] 任意值（走 text-title-3 / rounded-card 语义档）。
 //
@@ -58,24 +59,18 @@ const FONT_SIZE_SCALE = new Set([
   "28px",
   "34px",
 ]);
-const RADIUS_SCALE = new Set([
-  "0",
-  "10px",
-  "12px",
-  "14px",
-  "18px",
-  "20px",
-  "28px",
-  "999px",
-  "50%",
-  "inherit",
-]);
+/** border-radius 只接受变量与真中性值——**不留 px 档白名单**。
+ *
+ * 2026-12-03 教训（frontend-notes §44）：上一版把 10/12/14/18/20/28/999px 当合法档，
+ * 于是任何直接写字面量的规则（尤其 glisse unlayered 覆写区）都能静默通过；token 重映射
+ * 后这些点不跟随，用户先于机检发现（搜索框圆角停在 10px）。改为只认 var(--radius-*)，
+ * 几何值必须经过 token 层，token 调整才传导。 */
+const RADIUS_NEUTRAL = new Set(["0", "50%", "inherit"]);
 const FONT_SIZE_RE = /font-size:\s*([^;]+);/g;
 const RADIUS_RE = /border-radius:\s*([^;]+);/g;
 // TSX 任意值（px）绕过语义档：text-[13px] / rounded-[18px] 一律报。
 const TSX_FONT_ARBITRARY_RE = /\btext-\[\d+(?:\.\d+)?px\]/g;
 const TSX_RADIUS_ARBITRARY_RE = /\brounded-\[\d+(?:\.\d+)?(?:px|rem)\]/g;
-const V2_PRIMITIVES = join(WEB_SRC, "styles", "v2-primitives.css");
 
 function* walkFiles(dir) {
   let entries;
@@ -97,9 +92,11 @@ function isWhitelisted(file) {
   return WHITELIST_DIRS.some((d) => file.startsWith(d + sep)); // sep 防前缀误伤（styles2 ≠ styles）。
 }
 
-/** v2-primitives.css 的字阶 / 圆角散值检查（该文件因色值白名单被主循环跳过，单列一遍）。 */
-function scanScaleValues(rel, violations) {
-  const lines = readFileSync(V2_PRIMITIVES, "utf8").split("\n");
+/** CSS 文件的字阶 / 圆角散值检查——覆盖 web/src 下**全部** CSS（含 index.css 的
+ * unlayered glisse 覆写区）。该区因色值白名单被主循环跳过，且正是 2026-12-03 漏网的驻地
+ * （frontend-notes §44），必须单列一遍。 */
+function scanScaleValues(file, rel, violations) {
+  const lines = readFileSync(file, "utf8").split("\n");
   lines.forEach((line, i) => {
     const t = line.trim();
     if (t.startsWith("/*") || t.startsWith("*")) return; // 块注释续行不查
@@ -117,7 +114,7 @@ function scanScaleValues(rel, violations) {
     }
     for (const m of line.matchAll(RADIUS_RE)) {
       const v = m[1].trim();
-      if (v.startsWith("var(--radius-") || RADIUS_SCALE.has(v)) continue;
+      if (v.startsWith("var(--radius-") || RADIUS_NEUTRAL.has(v)) continue;
       violations.push({
         file: rel,
         line: i + 1,
@@ -134,6 +131,8 @@ function scan() {
   let scanned = 0;
   for (const file of walkFiles(WEB_SRC)) {
     scanned++;
+    // CSS 先过字阶 / 圆角档位（白名单目录也要查——unlayered 覆写区就在 index.css）。
+    if (file.endsWith(".css")) scanScaleValues(file, relative(process.cwd(), file), violations);
     if (isWhitelisted(file)) continue;
     const rel = relative(process.cwd(), file);
     const lines = readFileSync(file, "utf8").split("\n");
@@ -180,7 +179,6 @@ function scan() {
         });
     });
   }
-  scanScaleValues(relative(process.cwd(), V2_PRIMITIVES), violations);
   return { scanned, violations };
 }
 
