@@ -54,7 +54,6 @@ import {
   pushPermission,
 } from "../../lib/push";
 import { pushDiag } from "../../lib/push-diag";
-import { useIsMobile } from "@/lib/use-is-mobile";
 import { useTheme } from "../../theme";
 import {
   SectionTitle,
@@ -65,16 +64,13 @@ import { ShellIcon, type ShellIconName } from "./icons";
 import { ProviderIcon } from "./icons/provider-icon";
 import { RowChevron } from "../files/file-tree-rows";
 import { useConfirm } from "./confirm-dialog";
-import { MobileSheet } from "./mobile-sheet";
 import {
   useSettingsNav,
   useSettingsScrollOnDepth,
   type SettingsNav,
   type SettingsSection,
 } from "./settings-nav";
-import { ActionMenu } from "../ui/action-menu";
 import { OptionMenu } from "../ui/option-menu";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 import {
   createClaudePreset,
   createPiPreset,
@@ -98,7 +94,7 @@ import {
 const TIERS: readonly ClaudeModelTier[] = ["default", "opus", "sonnet", "haiku"];
 
 // 新建预设的模型映射默认值：全 tier 别名透传（与 v1 默认 runtime.modelMapping 一致），
-// 用户可在 PresetDialog 内逐 tier 改成具体 ID。定义在此避免 magic literal。
+// 用户可在 PresetEditorPage 内逐 tier 改成具体 ID。定义在此避免 magic literal。
 const DEFAULT_PRESET_MAPPING: ClaudeModelMapping = {
   default: "sonnet",
   opus: "opus",
@@ -181,6 +177,7 @@ export function SettingsContent({ nav }: { nav: SettingsNav }) {
           key={`${claude.activePresetId}|${claude.enable1mContext}|${claude.effort}`}
           claude={claude}
           loading={loading}
+          nav={nav}
         />
       );
       break;
@@ -192,6 +189,7 @@ export function SettingsContent({ nav }: { nav: SettingsNav }) {
           key={`${settings?.runtimes.pi?.activePresetId ?? ""}`}
           pi={settings?.runtimes.pi}
           loading={loading}
+          nav={nav}
         />
       );
       break;
@@ -866,9 +864,11 @@ export function SettingsMainPage() {
 function ClaudeRuntimeContent({
   claude,
   loading = false,
+  nav,
 }: {
   claude: ClaudeRuntimeSettings;
   loading?: boolean;
+  nav: SettingsNav;
 }) {
   const { t } = useT();
   const queryClient = useQueryClient();
@@ -1016,7 +1016,7 @@ function ClaudeRuntimeContent({
 
       {error && <p className="mx-4 mt-2 text-footnote text-error">{error}</p>}
 
-      <PresetListSection presets={claude.presets} loading={loading} />
+      <PresetListSection nav={nav} presets={claude.presets} loading={loading} />
     </div>
   );
 }
@@ -1307,11 +1307,13 @@ function CodexRuntimeSection({
 function PiRuntimeContent({
   pi,
   loading = false,
+  nav,
 }: {
   pi:
     | { presets: PiPresetMasked[]; activePresetId: string; firecrawlApiKeyMasked?: string }
     | undefined;
   loading?: boolean;
+  nav: SettingsNav;
 }) {
   const { t } = useT();
   const queryClient = useQueryClient();
@@ -1448,43 +1450,33 @@ function PiRuntimeContent({
       <p className="kfoot mx-4">{t("settings.piHint")}</p>
       {error && <p className="mx-4 mt-2 text-footnote text-error">{error}</p>}
 
-      <PiPresetListSection presets={pi?.presets ?? []} loading={loading} />
+      <PiPresetListSection nav={nav} presets={pi?.presets ?? []} loading={loading} />
     </div>
   );
 }
 
 /**
- * pi 预设列表段（v5 presets 体系）：sect + sgroup 分组行（v2 设置语言）+ 整行点击进编辑；
- * 新增/编辑走 PiPresetDialog（移动 sheet / 桌面 Dialog 分流）；删除走 confirm + deletePiPreset，
- * 即时持久化 + invalidate settings。删除激活预设的级联清空由后端保证。
+ * pi 预设列表段（v5 presets 体系）：sect + sgroup 分组行（v2 设置语言）+ 整行点击推入编辑页
+ *（决策 49：编辑/新建 = 推入页，删除收进编辑器页底部破坏性行）；删除走 confirm +
+ * deletePiPreset，即时持久化 + invalidate settings。删除激活预设的级联清空由后端保证。
  */
 function PiPresetListSection({
   presets,
   loading = false,
+  nav,
 }: {
   presets: PiPresetMasked[];
   loading?: boolean;
+  nav: SettingsNav;
 }) {
   const { t } = useT();
-  const queryClient = useQueryClient();
-  const { confirm, holder: confirmHolder } = useConfirm();
-  const [editing, setEditing] = useState<PiPresetMasked | null>(null);
-  const [creating, setCreating] = useState(false);
 
-  const deleteMutation = useMutation({
-    mutationFn: deletePiPreset,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["settings"] }),
-  });
-
-  const handleDelete = async (preset: PiPresetMasked) => {
-    const ok = await confirm({
-      title: t("settings.deletePreset"),
-      message: t("settings.piDeletePresetConfirm", { label: preset.label }),
-      confirmLabel: t("settings.deletePreset"),
-      cancelLabel: t("cancel"),
-      tone: "danger",
+  const openEditor = (preset: PiPresetMasked | null) => {
+    nav.push({
+      key: preset ? `pi-preset-${preset.id}` : "pi-preset-new",
+      title: preset ? t("settings.editPreset") : t("settings.newPreset"),
+      node: <PiPresetEditorPage onClose={nav.pop} preset={preset} />,
     });
-    if (ok) await deleteMutation.mutateAsync(preset.id);
   };
 
   return (
@@ -1507,14 +1499,7 @@ function PiPresetListSection({
           ) : presets.length === 0 ? (
             <p className="py-2.5 text-footnote text-ink-2">{t("settings.piNoPresets")}</p>
           ) : (
-            presets.map((p) => (
-              <PiPresetRow
-                key={p.id}
-                preset={p}
-                onEdit={() => setEditing(p)}
-                onDelete={() => handleDelete(p)}
-              />
-            ))
+            presets.map((p) => <PiPresetRow key={p.id} preset={p} onOpen={() => openEditor(p)} />)
           )}
         </div>
         {/* 添加行（Apple 分组列表添加行惯例）：c-primary 文字 + ＋ 前缀；滚动容器外，
@@ -1522,46 +1507,28 @@ function PiPresetListSection({
         <button
           className="setrow cursor-pointer border-t border-sep-row text-primary disabled:cursor-default disabled:opacity-40"
           disabled={loading}
-          onClick={() => setCreating(true)}
+          onClick={() => openEditor(null)}
           type="button"
         >
           ＋ {t("settings.addPreset")}
         </button>
       </div>
       <p className="kfoot mx-4">{t("settings.piPresetsHint")}</p>
-
-      {(creating || editing) && (
-        <PiPresetDialog
-          preset={editing}
-          onClose={() => {
-            setCreating(false);
-            setEditing(null);
-          }}
-        />
-      )}
-      {confirmHolder}
     </section>
   );
 }
 
-function PiPresetRow({
-  preset,
-  onEdit,
-  onDelete,
-}: {
-  preset: PiPresetMasked;
-  onEdit: () => void;
-  onDelete: () => void;
-}) {
-  const { t } = useT();
+/** pi 预设导航行：label + provider/model 摘要 + 右 chevron（Apple 二级导航行惯例；
+ *  删除入口在编辑器页内）。 */
+function PiPresetRow({ preset, onOpen }: { preset: PiPresetMasked; onOpen: () => void }) {
   return (
     <div
       className="setrow h-auto cursor-pointer gap-2 py-2.5 transition-[scale,background-color] interactive-row active:scale-[0.98]"
-      onClick={onEdit}
+      onClick={onOpen}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          onEdit();
+          onOpen();
         }
       }}
       role="button"
@@ -1577,36 +1544,8 @@ function PiPresetRow({
           {preset.apiKeyMasked ? <span>{preset.apiKeyMasked}</span> : null}
         </span>
       </span>
-      <span
-        className="shrink-0"
-        // stopPropagation：⋯ 点击不冒泡触发整行编辑（对齐 file-browser ListRow actions 模式）。
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => e.stopPropagation()}
-      >
-        <ActionMenu
-          align="end"
-          cancelLabel={t("cancel")}
-          trigger={
-            <button
-              aria-label={t("settings.deletePreset")}
-              className="inline-flex size-8 cursor-pointer items-center justify-center rounded-md text-ink-2 transition hover:bg-ink-1/5 hover:text-ink-1 active:bg-ink-1/10"
-              type="button"
-            >
-              <svg viewBox="0 0 16 16" className="size-4" fill="currentColor" aria-hidden="true">
-                <circle cx="3" cy="8" r="1.5" />
-                <circle cx="8" cy="8" r="1.5" />
-                <circle cx="13" cy="8" r="1.5" />
-              </svg>
-            </button>
-          }
-          items={[
-            {
-              label: t("settings.deletePreset"),
-              variant: "destructive",
-              onSelect: onDelete,
-            },
-          ]}
-        />
+      <span className="ar">
+        <RowChevron />
       </span>
     </div>
   );
@@ -1664,11 +1603,13 @@ function ProviderSelect({
 }
 
 /**
- * pi 预设编辑/新建弹窗。预设 = provider + model + apiKey + 可选 baseUrl/api（自定义兼容端点）。
- * 不做模型发现/测试连接（决策 4：model id 手填）。apiKey 编辑态留空 = 不改（后端回退原 key）；
- * baseUrl 显式空串 = 删除（联动删 api）。api 下拉仅 baseUrl 非空时渲染。
+ * pi 预设编辑/新建推入页（决策 49，取代 PiPresetDialog 的 sheet/dialog 分流）。预设 =
+ * provider + model + apiKey + 可选 baseUrl/api（自定义兼容端点）。不做模型发现/测试连接
+ *（决策 4：model id 手填）。apiKey 编辑态留空 = 不改（后端回退原 key）；baseUrl 显式空串 =
+ * 删除（联动删 api）。api 下拉仅 baseUrl 非空时渲染。
+ * 页面自持：props 是 push 时刻的快照（初值 + 回调），不读父级活值。
  */
-function PiPresetDialog({
+function PiPresetEditorPage({
   preset,
   onClose,
 }: {
@@ -1677,8 +1618,29 @@ function PiPresetDialog({
 }) {
   const { t } = useT();
   const queryClient = useQueryClient();
-  const isMobile = useIsMobile();
   const isEdit = preset !== null;
+  const { confirm, holder: confirmHolder } = useConfirm();
+  const deleteMutation = useMutation({
+    mutationFn: deletePiPreset,
+    // 删除成功 → invalidate + 返回（列表经 settings 重查刷新，行消失）。
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["settings"] });
+      onClose();
+    },
+  });
+
+  // 破坏性行（Apple 二级页惯例：删除放表单末尾）：confirm alert 是 runtime 段唯一弹层（决策 49）。
+  const handleDelete = async () => {
+    if (!preset) return;
+    const ok = await confirm({
+      title: t("settings.deletePreset"),
+      message: t("settings.piDeletePresetConfirm", { label: preset.label }),
+      confirmLabel: t("settings.deletePreset"),
+      cancelLabel: t("cancel"),
+      tone: "danger",
+    });
+    if (ok) await deleteMutation.mutateAsync(preset.id);
+  };
 
   const [label, setLabel] = useState(preset?.label ?? "");
   const [provider, setProvider] = useState(preset?.provider ?? "");
@@ -1755,11 +1717,11 @@ function PiPresetDialog({
     }
   };
 
-  const title = isEdit ? t("settings.editPreset") : t("settings.newPreset");
   // 表单体两端共享（多端同构铁律：行为能力单份，只分容器）。取消 = muted 文字钮、
-  // 保存 = 主色实心钮（v2 钮语言）。
-  const form = (
-    <div className="flex flex-col gap-4">
+  // 保存 = 主色实心钮（v2 钮语言）。页体 = 平铺 Field 表单 + px-4 内容线（非 sgroup 卡，
+  // 与 ACP/Codex 内联表单同语言）。
+  return (
+    <div className="flex flex-col gap-4 px-4 pt-1 pb-2">
       <div className="flex flex-col gap-3">
         <Field label={t("settings.label")}>
           <input
@@ -1873,63 +1835,47 @@ function PiPresetDialog({
           {saving ? t("settings.saving") : t("settings.save")}
         </button>
       </div>
-    </div>
-  );
 
-  // 移动 = 半屏 sheet（msheet 自带 20px 侧距 + max-height 内滚）；桌面 = 居中 Dialog
-  //（v2 面：bg-elevated + sep 描边 + r20 弹窗档）。
-  if (isMobile) {
-    return (
-      <MobileSheet onOpenChange={(o) => !o && onClose()} open title={title}>
-        <div className="pb-2">{form}</div>
-      </MobileSheet>
-    );
-  }
-  return (
-    <Dialog onOpenChange={(o) => !o && onClose()} open>
-      <DialogContent>
-        <div className="flex max-h-[85vh] flex-col gap-4 overflow-hidden rounded-2xl border border-sep bg-elevated p-5 shadow-2xl shadow-black/40">
-          <DialogTitle className="text-title font-semibold text-ink-1">{title}</DialogTitle>
-          <DialogDescription className="sr-only">{title}</DialogDescription>
-          <div className="-mr-1 flex min-h-0 flex-1 flex-col overflow-y-auto pr-1">{form}</div>
+      {/* 破坏性行（编辑态）：Apple 二级页把删除放表单末尾的组卡里（红字居中）。 */}
+      {isEdit ? (
+        <div className="sgroup">
+          <button
+            className="setrow w-full cursor-pointer justify-center text-error transition-[scale,background-color] interactive-row active:scale-[0.98]"
+            onClick={handleDelete}
+            type="button"
+          >
+            {t("settings.deletePreset")}
+          </button>
         </div>
-      </DialogContent>
-    </Dialog>
+      ) : null}
+      {confirmHolder}
+    </div>
   );
 }
 
 /**
  * 预设列表段（决策 4：预设 CRUD 合并进 Claude 运行时段）。sect + sgroup 分组行（v2 设置
- * 语言）+ 整行点击进编辑；新增/编辑走 PresetDialog（移动 sheet / 桌面 Dialog 分流）；删除走
- * confirm + deleteClaudePreset，即时持久化 + invalidate settings。删除激活预设的级联清空由后端保证。
+ * 语言）+ 整行点击推入编辑页（决策 49：删除收进编辑器页底部破坏性行，列表行退化为纯导航行）；
+ * 删除走 confirm + deleteClaudePreset，即时持久化 + invalidate settings。
+ * 删除激活预设的级联清空由后端保证。
  */
 function PresetListSection({
   presets,
   loading = false,
+  nav,
 }: {
   presets: ClaudePresetMasked[];
   loading?: boolean;
+  nav: SettingsNav;
 }) {
   const { t } = useT();
-  const queryClient = useQueryClient();
-  const { confirm, holder: confirmHolder } = useConfirm();
-  const [editing, setEditing] = useState<ClaudePresetMasked | null>(null);
-  const [creating, setCreating] = useState(false);
 
-  const deleteMutation = useMutation({
-    mutationFn: deleteClaudePreset,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["settings"] }),
-  });
-
-  const handleDelete = async (preset: ClaudePresetMasked) => {
-    const ok = await confirm({
-      title: t("settings.deletePreset"),
-      message: t("settings.deletePresetConfirm", { label: preset.label }),
-      confirmLabel: t("settings.deletePreset"),
-      cancelLabel: t("cancel"),
-      tone: "danger",
+  const openEditor = (preset: ClaudePresetMasked | null) => {
+    nav.push({
+      key: preset ? `claude-preset-${preset.id}` : "claude-preset-new",
+      title: preset ? t("settings.editPreset") : t("settings.newPreset"),
+      node: <PresetEditorPage nav={nav} onClose={nav.pop} preset={preset} />,
     });
-    if (ok) await deleteMutation.mutateAsync(preset.id);
   };
 
   return (
@@ -1952,14 +1898,7 @@ function PresetListSection({
           ) : presets.length === 0 ? (
             <p className="py-2.5 text-footnote text-ink-2">{t("settings.noPresets")}</p>
           ) : (
-            presets.map((p) => (
-              <PresetRow
-                key={p.id}
-                preset={p}
-                onEdit={() => setEditing(p)}
-                onDelete={() => handleDelete(p)}
-              />
-            ))
+            presets.map((p) => <PresetRow key={p.id} preset={p} onOpen={() => openEditor(p)} />)
           )}
         </div>
         {/* 添加行（Apple 分组列表添加行惯例）：c-primary 文字 + ＋ 前缀；滚动容器外，
@@ -1967,46 +1906,28 @@ function PresetListSection({
         <button
           className="setrow cursor-pointer border-t border-sep-row text-primary disabled:cursor-default disabled:opacity-40"
           disabled={loading}
-          onClick={() => setCreating(true)}
+          onClick={() => openEditor(null)}
           type="button"
         >
           ＋ {t("settings.addPreset")}
         </button>
       </div>
       <p className="kfoot mx-4">{t("settings.presetsHint")}</p>
-
-      {(creating || editing) && (
-        <PresetDialog
-          preset={editing}
-          onClose={() => {
-            setCreating(false);
-            setEditing(null);
-          }}
-        />
-      )}
-      {confirmHolder}
     </section>
   );
 }
 
-function PresetRow({
-  preset,
-  onEdit,
-  onDelete,
-}: {
-  preset: ClaudePresetMasked;
-  onEdit: () => void;
-  onDelete: () => void;
-}) {
-  const { t } = useT();
+/** Claude 预设导航行：label + 端点摘要 + 右 chevron（Apple 二级导航行惯例；删除入口在
+ *  编辑器页内）。 */
+function PresetRow({ preset, onOpen }: { preset: ClaudePresetMasked; onOpen: () => void }) {
   return (
     <div
       className="setrow h-auto cursor-pointer gap-2 py-2.5 transition-[scale,background-color] interactive-row active:scale-[0.98]"
-      onClick={onEdit}
+      onClick={onOpen}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          onEdit();
+          onOpen();
         }
       }}
       role="button"
@@ -2019,59 +1940,54 @@ function PresetRow({
           {preset.apiKeyMasked ? <span>{preset.apiKeyMasked}</span> : null}
         </span>
       </span>
-      <span
-        className="shrink-0"
-        // stopPropagation：⋯ 点击不冒泡触发整行编辑（对齐 file-browser ListRow actions 模式）。
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => e.stopPropagation()}
-      >
-        <ActionMenu
-          align="end"
-          cancelLabel={t("cancel")}
-          trigger={
-            <button
-              aria-label={t("settings.deletePreset")}
-              className="inline-flex size-8 cursor-pointer items-center justify-center rounded-md text-ink-2 transition hover:bg-ink-1/5 hover:text-ink-1 active:bg-ink-1/10"
-              type="button"
-            >
-              <svg viewBox="0 0 16 16" className="size-4" fill="currentColor" aria-hidden="true">
-                <circle cx="3" cy="8" r="1.5" />
-                <circle cx="8" cy="8" r="1.5" />
-                <circle cx="13" cy="8" r="1.5" />
-              </svg>
-            </button>
-          }
-          items={[
-            {
-              label: t("settings.deletePreset"),
-              variant: "destructive",
-              onSelect: onDelete,
-            },
-          ]}
-        />
+      <span className="ar">
+        <RowChevron />
       </span>
     </div>
   );
 }
 
 /**
- * 预设编辑/新建弹窗。预设 = baseUrl + apiKey + 4-tier 模型映射（与端点绑定一体）。
- * 模型发现凭证源（ModelTierSelect + 测试连接）：编辑态未改凭证（无内联 apiKey）→ listPresetModels
- * 用已保存 preset 凭证；新建态或改了 apiKey/baseUrl → testPresetModels 内联凭证。两者共享
- * 同一 useQuery（queryKey 含凭证签名），凭证变自动重拉；测试连接按钮 = refetch。
+ * 预设编辑/新建推入页（决策 49，取代 PresetDialog 的 sheet/dialog 分流）。预设 = baseUrl +
+ * apiKey + 4-tier 模型映射（与端点绑定一体）。模型发现凭证源（ModelTierSelect + 测试连接）：
+ * 编辑态未改凭证（无内联 apiKey）→ listPresetModels 用已保存 preset 凭证；新建态或改了
+ * apiKey/baseUrl → testPresetModels 内联凭证。两者共享同一 useQuery（queryKey 含凭证签名），
+ * 凭证变自动重拉；测试连接按钮 = refetch。删除 = 页尾破坏性行（confirm alert）。
+ * 页面自持：props 是 push 时刻的快照（初值 + 回调），不读父级活值。
  */
-function PresetDialog({
+function PresetEditorPage({
   preset,
+  nav,
   onClose,
 }: {
   preset: ClaudePresetMasked | null;
+  nav: SettingsNav;
   onClose: () => void;
 }) {
   const { t } = useT();
   const queryClient = useQueryClient();
-  const isMobile = useIsMobile();
   const isEdit = preset !== null;
   const presetId = preset?.id ?? null;
+  const { confirm, holder: confirmHolder } = useConfirm();
+  const deleteMutation = useMutation({
+    mutationFn: deleteClaudePreset,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["settings"] });
+      onClose();
+    },
+  });
+
+  const handleDelete = async () => {
+    if (!preset) return;
+    const ok = await confirm({
+      title: t("settings.deletePreset"),
+      message: t("settings.deletePresetConfirm", { label: preset.label }),
+      confirmLabel: t("settings.deletePreset"),
+      cancelLabel: t("cancel"),
+      tone: "danger",
+    });
+    if (ok) await deleteMutation.mutateAsync(preset.id);
+  };
 
   const [label, setLabel] = useState(preset?.label ?? "");
   const [apiKey, setApiKey] = useState("");
@@ -2081,8 +1997,6 @@ function PresetDialog({
   );
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  // 测试连接拉到 >5 模型时「查看全部」弹窗的受控 open。
-  const [modelsOpen, setModelsOpen] = useState(false);
 
   // 模型发现：queryKey 含 presetId + baseUrl + apiKey 签名，凭证变即重拉。编辑态未输内联 key
   // → listPresetModels 回退已保存原 key（原 key 永不出 api 进程，前端只持 masked）。
@@ -2150,10 +2064,19 @@ function PresetDialog({
   const models = modelsQuery.data?.ok ? modelsQuery.data.models : [];
   const modelsLoading = modelsQuery.isFetching && !modelsQuery.data;
 
-  const title = isEdit ? t("settings.editPreset") : t("settings.newPreset");
+  // 「查看全部模型」→ 推入模型列表页（决策 49，取代嵌套弹窗；models 快照随 push 自持）。
+  const openModelsPage = () => {
+    nav.push({
+      key: "preset-models",
+      title: t("settings.modelsDialogTitle", { count: models.length }),
+      node: <ModelsListPage models={models} />,
+    });
+  };
+
   // 表单体两端共享（多端同构铁律）：取消 = muted 文字钮、保存 = 主色实心钮（v2 钮语言）。
-  const form = (
-    <div className="flex flex-col gap-4">
+  // 页体 = 平铺 Field 表单 + px-4 内容线（非 sgroup 卡，与 ACP/Codex 内联表单同语言）。
+  return (
+    <div className="flex flex-col gap-4 px-4 pt-1 pb-2">
       <div className="flex flex-col gap-3">
         <Field label={t("settings.label")}>
           <input
@@ -2238,7 +2161,7 @@ function PresetDialog({
           {modelsQuery.data?.ok && modelsQuery.data.models.length > 5 && (
             <button
               className="flex w-fit cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-footnote text-primary transition hover:bg-primary/10"
-              onClick={() => setModelsOpen(true)}
+              onClick={openModelsPage}
               type="button"
             >
               {t("settings.viewAllModels", { count: modelsQuery.data.models.length })}
@@ -2262,96 +2185,40 @@ function PresetDialog({
           {saving ? t("settings.saving") : t("settings.save")}
         </button>
       </div>
-    </div>
-  );
 
-  // 移动 = 半屏 sheet（msheet 自带 20px 侧距 + max-height 内滚）；桌面 = 居中 Dialog
-  //（v2 面：bg-elevated + sep 描边 + r20 弹窗档）。ModelsListDialog 随容器分流。
-  if (isMobile) {
-    return (
-      <>
-        <MobileSheet onOpenChange={(o) => !o && onClose()} open title={title}>
-          <div className="pb-2">{form}</div>
-        </MobileSheet>
-        <ModelsListDialog models={models} onClose={() => setModelsOpen(false)} open={modelsOpen} />
-      </>
-    );
-  }
-  return (
-    <Dialog onOpenChange={(o) => !o && onClose()} open>
-      <DialogContent>
-        <div className="flex max-h-[85vh] flex-col gap-4 overflow-hidden rounded-2xl border border-sep bg-elevated p-5 shadow-2xl shadow-black/40">
-          <DialogTitle className="text-title font-semibold text-ink-1">{title}</DialogTitle>
-          <DialogDescription className="sr-only">{title}</DialogDescription>
-          <div className="-mr-1 flex min-h-0 flex-1 flex-col overflow-y-auto pr-1">{form}</div>
+      {/* 破坏性行（编辑态）：Apple 二级页把删除放表单末尾的组卡里（红字居中）。 */}
+      {isEdit ? (
+        <div className="sgroup">
+          <button
+            className="setrow w-full cursor-pointer justify-center text-error transition-[scale,background-color] interactive-row active:scale-[0.98]"
+            onClick={handleDelete}
+            type="button"
+          >
+            {t("settings.deletePreset")}
+          </button>
         </div>
-      </DialogContent>
-      <ModelsListDialog models={models} onClose={() => setModelsOpen(false)} open={modelsOpen} />
-    </Dialog>
+      ) : null}
+      {confirmHolder}
+    </div>
   );
 }
 
-// 测试连接拉到 >5 模型时展示完整列表的弹窗。受控 open，与宿主弹窗同级嵌套（两个 Portal
-// 都落 body，内层后挂载 DOM 序靠后，同 stacking context 盖上层，Radix 支持嵌套 focus
-// scope，无需动 z-index）。容器随宿主分流：移动 sheet / 桌面居中 Dialog。
-function ModelsListDialog({
-  open,
-  models,
-  onClose,
-}: {
-  open: boolean;
-  models: string[];
-  onClose: () => void;
-}) {
-  const { t } = useT();
-  const isMobile = useIsMobile();
-  const list = (
-    <div className="max-h-[50vh] min-h-0 overflow-y-auto">
-      {models.map((m, index) => (
-        <div
-          className="break-words border-b border-sep-row py-1.5 font-mono text-caption text-ink-1 last:border-b-0"
-          key={`${m}-${index}`}
-        >
-          {m}
-        </div>
-      ))}
-    </div>
-  );
-  if (isMobile) {
-    return (
-      <MobileSheet
-        onOpenChange={(o) => !o && onClose()}
-        open={open}
-        title={t("settings.modelsDialogTitle", { count: models.length })}
-      >
-        <div className="pb-2">{list}</div>
-      </MobileSheet>
-    );
-  }
+// 测试连接拉到 >5 模型时展示完整列表的推入页（决策 49，取代嵌套弹窗）。只读快照
+//（models 随 push 自持），sgroup 卡承载 + 行间 hairline（设置语言单源）。
+function ModelsListPage({ models }: { models: string[] }) {
   return (
-    <Dialog onOpenChange={(o) => !o && onClose()} open={open}>
-      <DialogContent>
-        <div className="flex max-h-[85vh] flex-col gap-4 overflow-hidden rounded-2xl border border-sep bg-elevated p-5 shadow-2xl shadow-black/40">
-          <div className="flex shrink-0 items-center gap-2">
-            <DialogTitle className="min-w-0 flex-1 truncate text-title font-semibold text-ink-1">
-              {t("settings.modelsDialogTitle", { count: models.length })}
-            </DialogTitle>
-            <button
-              aria-label={t("session.close")}
-              className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-ink-2 transition hover:bg-ink-1/5 hover:text-ink-1 active:bg-ink-1/10"
-              onClick={onClose}
-              type="button"
-            >
-              <ShellIcon className="h-4 w-4" name="close" />
-            </button>
+    <div className="pt-3 pb-4">
+      <div className="sgroup max-h-[50vh] overflow-y-auto">
+        {models.map((m, index) => (
+          <div
+            className="break-words border-b border-sep-row py-2 font-mono text-caption text-ink-1 last:border-b-0"
+            key={`${m}-${index}`}
+          >
+            {m}
           </div>
-          <DialogDescription className="sr-only">
-            {t("settings.modelsDialogTitle", { count: models.length })}
-          </DialogDescription>
-          <div className="-mr-1 min-h-0 overflow-y-auto pr-1">{list}</div>
-        </div>
-      </DialogContent>
-    </Dialog>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -2402,7 +2269,7 @@ const SelectorTrigger = forwardRef<
   );
 });
 
-// tier → model 下拉：选项来自 PresetDialog 层基于凭证拉取的可用模型列表。
+// tier → model 下拉：选项来自 PresetEditorPage 层基于凭证拉取的可用模型列表。
 // 模型列表空（凭证不全 / 上游 ok:false / 拉取失败）→ 降级手填输入框，保证用户始终能配置。
 // 选项 = 拉取列表 ∪ 当前值；当前值不在列表时加 (custom) 标记保留旧值。
 function ModelTierSelect({
