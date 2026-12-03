@@ -32,6 +32,7 @@ import {
   settingsGhostButtonClasses,
   settingsHintClasses,
   settingsInputClasses,
+  settingsPrimaryBlockButtonClasses,
   settingsPrimaryButtonClasses,
   settingsTextButtonClasses,
 } from "./settings-form-classes";
@@ -1844,19 +1845,16 @@ function PiPresetEditorPage({
 
       {error && <p className="text-footnote text-error">{error}</p>}
 
-      <div className="flex items-center justify-end gap-2">
-        <button className={settingsTextButtonClasses} onClick={onClose} type="button">
-          {t("cancel")}
-        </button>
-        <button
-          className={settingsPrimaryButtonClasses}
-          disabled={saving}
-          onClick={handleSubmit}
-          type="button"
-        >
-          {saving ? t("settings.saving") : t("settings.save")}
-        </button>
-      </div>
+      {/* 主操作 = 全宽实心保存钮（Apple 表单动作区，2026-12-04）：取消由头部返回承担
+          （推入页语义），不再占按钮位；删除行独占一组放最底。 */}
+      <button
+        className={settingsPrimaryBlockButtonClasses}
+        disabled={saving}
+        onClick={handleSubmit}
+        type="button"
+      >
+        {saving ? t("settings.saving") : t("settings.save")}
+      </button>
 
       {/* 破坏性行（编辑态）：Apple 二级页把删除放表单末尾的组卡里（红字居中）。 */}
       {isEdit ? (
@@ -2233,19 +2231,16 @@ function PresetEditorPage({
 
       {error && <p className="text-footnote text-error">{error}</p>}
 
-      <div className="flex items-center justify-end gap-2">
-        <button className={settingsTextButtonClasses} onClick={onClose} type="button">
-          {t("cancel")}
-        </button>
-        <button
-          className={settingsPrimaryButtonClasses}
-          disabled={saving}
-          onClick={handleSubmit}
-          type="button"
-        >
-          {saving ? t("settings.saving") : t("settings.save")}
-        </button>
-      </div>
+      {/* 主操作 = 全宽实心保存钮（Apple 表单动作区，2026-12-04）：取消由头部返回承担
+          （推入页语义），不再占按钮位；删除行独占一组放最底。 */}
+      <button
+        className={settingsPrimaryBlockButtonClasses}
+        disabled={saving}
+        onClick={handleSubmit}
+        type="button"
+      >
+        {saving ? t("settings.saving") : t("settings.save")}
+      </button>
 
       {/* 破坏性行（编辑态）：Apple 二级页把删除放表单末尾的组卡里（红字居中）。 */}
       {isEdit ? (

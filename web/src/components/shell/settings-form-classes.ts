@@ -11,6 +11,11 @@ export const settingsInputClasses =
 export const settingsPrimaryButtonClasses =
   "cursor-pointer rounded-md bg-primary px-4 py-1.5 text-footnote font-semibold text-on-accent transition-[scale,background-color,opacity] active:scale-[0.98] disabled:cursor-default disabled:opacity-40";
 
+// 全宽主色实心钮（推入页表单主操作，2026-12-04 真机反馈：预设编辑页动作区重排）：
+// 44px 触摸行 + text-body，移动/桌面同形；删除等破坏性行动作独占一组放最底。
+export const settingsPrimaryBlockButtonClasses =
+  "h-11 w-full cursor-pointer rounded-md bg-primary text-body font-semibold text-on-accent transition-[scale,background-color,opacity] active:scale-[0.98] disabled:cursor-default disabled:opacity-40";
+
 // 次级面钮（测试连接）：elevated2 内嵌面实感，弱于主钮一档。
 export const settingsGhostButtonClasses =
   "cursor-pointer rounded-md border border-sep-strong bg-elevated2 px-3 py-1.5 text-footnote text-ink-1 transition-[scale,background-color] active:scale-[0.98] disabled:cursor-default disabled:opacity-40";
