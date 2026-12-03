@@ -905,7 +905,8 @@
     display: flex;
     height: 32px;
     padding: 2px;
-    border-radius: var(--radius-tile);
+    /* 分段容器 = radius.segmented 12（design_spec §7.8；滑块 10 = 12−padding 2 同心） */
+    border-radius: var(--radius-segmented);
     background: var(--seg-track);
     border: 1px solid var(--sep);
     margin: 10px 14px 0;
@@ -1545,15 +1546,17 @@
   .crumb {
     /* 单源 components.css :152 flex:1（撑满行、搜索 chip 落右侧兄弟位）——此前
        inline-flex 无 flex:1，短路径下胶囊缩在左侧（真机反馈「地址栏样式不对」实锤）。
-       v1.6 升格（components.css :163）：30→34px / 11.5→13px / r15→10 / ink-3→ink-2——
-       与搜索框 sfield 同大小递进（地址行样式合拍）。 */
+       v1.6 升格（components.css :163）：30→34px / 11.5→13px / ink-3→ink-2——
+       与搜索框 sfield 同大小递进（地址行样式合拍）。
+       2026-12-03 真机反馈①：圆角归位输入档（radius.input 14）——与同排搜索框
+       （h36/r14）同档，此前 tile 10 与搜索框并排观感不一致（design_spec §7.8）。 */
     flex: 1 1 auto;
     min-width: 0;
     display: flex;
     align-items: center;
     white-space: nowrap;
     height: 34px;
-    border-radius: var(--radius-tile);
+    border-radius: var(--radius-input);
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
     padding: 0 12px;
@@ -2424,7 +2427,7 @@
   .segc {
     display: flex;
     height: 32px;
-    border-radius: var(--radius-tile);
+    border-radius: var(--radius-segmented);
     background: var(--fill-segmented);
     padding: 3px;
   }
@@ -3803,7 +3806,7 @@
     display: flex;
     margin: 0 16px;
     height: 34px;
-    border-radius: var(--radius-tile);
+    border-radius: var(--radius-segmented);
     background: var(--fill-segmented);
     padding: 3px;
   }
@@ -3971,7 +3974,7 @@
   /* 14 sheet 内传输类型分段（bg-elevated2 底 + elevated3 选中，与 18 页面版不同） */
   .stabseg {
     display: flex;
-    border-radius: var(--radius-tile);
+    border-radius: var(--radius-segmented);
     background: var(--bg-elevated2);
     padding: 3px;
     margin-top: 12px;

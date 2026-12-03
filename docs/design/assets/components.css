@@ -166,7 +166,7 @@ body{background:var(--backdrop);color:var(--ink-1);padding:24px;
 .ptab.on{background:var(--tint-blue);border-color:color-mix(in srgb,var(--c-primary) 55%,transparent);color:var(--ink-1);font-weight:600}
 .ptab .x{margin-left:1px;color:var(--ink-3);font-size:11px}
 /* 地址栏（文件树标签）：路径面包屑，点上级段 = 返回上层 */
-.crumb{flex:1;display:flex;align-items:center;height:34px;padding:0 12px;border-radius:10px;
+.crumb{flex:1;display:flex;align-items:center;height:34px;padding:0 12px;border-radius:14px;
        background:var(--bg-elevated);border:1px solid var(--sep);font-size:13px;white-space:nowrap;
        overflow:hidden;font-family:ui-monospace,'SF Mono',Consolas,monospace;color:var(--ink-2)}  /* v1.5 升格：30→34px/11.5→13px/r15→10——与搜索框 sfield 同大小递进（地址行样式合拍） */
 .crumb b{color:var(--ink-1);font-weight:400}
@@ -232,8 +232,8 @@ body{background:var(--backdrop);color:var(--ink-1);padding:24px;
 .footnav{border-top:1px solid var(--sep-row);padding-top:12px}
 
 /* ---- 桌面分段控件（4 段；选中项内缩 2px，不占满工具条高——iOS/macOS segmented 惯例） ---- */
-.seg4{display:flex;height:32px;padding:2px;border-radius:10px;background:var(--seg-track);border:1px solid var(--sep);margin:10px 14px 0;flex:none}
-.seg4 span{flex:1;display:flex;align-items:center;justify-content:center;font-size:12.5px;color:var(--ink-2);border-radius:8px}
+.seg4{display:flex;height:32px;padding:2px;border-radius:12px;background:var(--seg-track);border:1px solid var(--sep);margin:10px 14px 0;flex:none}
+.seg4 span{flex:1;display:flex;align-items:center;justify-content:center;font-size:12.5px;color:var(--ink-2);border-radius:10px}
 .seg4 span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}  /* 嵌入项目名过长时尾截断，全名进切换器 */
 
 /* ---- 共享：移动端搜索框（09/17/18/10/03o…通用；页内只补 margin，禁本地重定义） ----
@@ -253,10 +253,10 @@ body{background:var(--backdrop);color:var(--ink-1);padding:24px;
 .sicon svg{width:17px;height:17px}
 
 /* ---- 共享：移动端分段控件（作用域/表单二选一/市场双 tab 同一规格；页内只补 margin） ---- */
-.segc{display:flex;height:32px;border-radius:10px;background:var(--fill-segmented);padding:3px}
+.segc{display:flex;height:32px;border-radius:12px;background:var(--fill-segmented);padding:3px}
 .segc span{flex:1;display:flex;align-items:center;justify-content:center;gap:4px;font-size:13px;color:var(--ink-2);cursor:pointer;min-width:0;padding:0 8px}  /* 段内左右 8px：内容（图标/名/▾）不贴段缘 */
 .segc span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}  /* 嵌入项目名过长尾截断（与 seg4 同规格）——全名进切换器 ▾ */
-.segc .on{background:var(--segmented-thumb);color:var(--ink-1);font-weight:600;border-radius:8px}
+.segc .on{background:var(--segmented-thumb);color:var(--ink-1);font-weight:600;border-radius:10px}
 .segc .caret{font-size:9px}
 .seg4 .on{background:var(--seg-thumb);color:var(--ink-1);font-weight:600}
 .seg4.mini{height:26px;border:0;font-size:12px}  /* Sidebar 内轻量变体：视图切换用，无描边 */

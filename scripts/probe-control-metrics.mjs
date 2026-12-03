@@ -3,16 +3,17 @@
 // 覆盖单测验不到的真实浏览器 DOM 几何(禁截图,getComputedStyle/getBoundingClientRect 硬数据):
 //   Part 1  设置页开关(自绘,Apple 实测档):轨 51×31 / r15.5、knob 27;点行翻转
 //           aria-checked;on 态 knob 位移 20(51−27−2×2)。本地态开关(诊断日志)翻转后复原。
-//   Part 2  项目页搜索(.app-search = glisse SearchField 单源):高 36 / r10 / input 字号 17、
+//   Part 2  项目页搜索(.app-search = glisse SearchField 单源):高 36 / r14 / input 字号 17、
 //           宽 = 视口 − 32(mx-4);输入后 glisse 自带 Clear 钮出现;点击清空受控 value 复位。
-//   Part 3  桌面 1280:.app-search 高 32 / 字号 13;.seg4 两档(32 / mini 28)就在 /files
+//   Part 3  桌面 1280:.app-search 高 32 / 字号 13;.crumb 地址栏 r14(与搜索框同档,2026-12-03
+//           真机反馈①);.seg4 两档(32 / mini 28)就在 /files 列表页,容器 r12 / 滑块 r10;
 //           列表页(进 /files/file 后消失,须在导航前量);README.md 中栏 file tab 预览
 //           RenderModeToggle = .lg-segmented(glisse)高 28、role=radiogroup;点「源码」出
 //           CodeMirror 画布。档位真相:桌面中栏/检视预览与移动面板同属 FilePreviewPane
 //           (v1.5 双端同一主体,mini → sm 28 紧凑档);md 32 档只由 MobileL3FilePreview
 //           (移动 session focus 栏内预览)与 FilesPanel 检视预览消费——勿在此断 32。
 //   Part 4  移动文件预览 .fmeta:.lg-segmented 高 28(紧凑档)、两段文案 = 渲染|源码。
-//   Part 5  例外守卫:满宽 .segc(自绘保留)仍 32;.lg-switch 全仓 0(明示未换 glisse 开关)。
+//   Part 5  例外守卫:满宽 .segc(自绘保留)仍 32 / 容器 r12;.lg-switch 全仓 0(明示未换 glisse 开关)。
 //
 // 只读探针(Part 1 本地态开关翻转后复原,无数据创建/删除)。
 // 密码自读(config.yaml → api environ),不进 agent 上下文、不打印值。
@@ -172,7 +173,7 @@ await page.waitForTimeout(200);
 const restored = await sw1.getAttribute("aria-checked");
 ok(restored === before?.checked, `翻转复原(${restored} = 初态 ${before?.checked})`);
 
-console.log("Part 2: 项目页搜索 .app-search(36 / r10 / 17,glisse 单源)");
+console.log("Part 2: 项目页搜索 .app-search(36 / r14 / 17,glisse 单源)");
 await page.goto(`${ORIGIN}/projects`);
 await page.waitForSelector(".app-search", { timeout: 15000 });
 const searchMetrics = await page.evaluate(() => {
@@ -269,12 +270,41 @@ const dSearch = await dpage.evaluate(() => {
 });
 ok(dSearch?.h === 32, `桌面 .app-search 高 32(实测 ${dSearch?.h})`);
 ok(dSearch?.font === "13px", `桌面 input 字号 13(macOS 正文;实测 ${dSearch?.font})`);
+// 地址栏与搜索框同档（2026-12-03 真机反馈①）：.crumb = radius.input 14。
+const crumbGeo = await dpage.evaluate(() => {
+  const el = document.querySelector(".crumb");
+  if (!el) return null;
+  return {
+    radius: getComputedStyle(el).borderRadius,
+    h: Math.round(el.getBoundingClientRect().height),
+  };
+});
+ok(crumbGeo !== null, "/files 地址栏 .crumb 在场");
+ok(
+  crumbGeo?.radius === "14px",
+  `.crumb 圆角 14（输入档，与同排搜索框同档；实测 ${crumbGeo?.radius}）`,
+);
+ok(crumbGeo?.h === 34, `.crumb 高 34 未被圆角改动带偏（实测 ${crumbGeo?.h}）`);
 // seg4 两档就在 /files 列表页;进 /files/file 后整页换路由会消失,必须在导航前量。
 const seg4H = await dpage.evaluate(() => {
   const seg = document.querySelector(".seg4:not(.mini)");
   return seg ? Math.round(seg.getBoundingClientRect().height) : null;
 });
 ok(seg4H === 32, `.seg4 32(实测 ${seg4H})`);
+// 分段档（design_spec §7.8）：容器 12 / 滑块 10（12 − 内缩 2 = 同心）。
+const seg4R = await dpage.evaluate(() => {
+  const seg = document.querySelector(".seg4:not(.mini)");
+  const thumb = seg?.querySelector("span");
+  if (!seg || !thumb) return null;
+  return {
+    container: getComputedStyle(seg).borderRadius,
+    thumb: getComputedStyle(thumb).borderRadius,
+  };
+});
+ok(
+  seg4R?.container === "12px" && seg4R?.thumb === "10px",
+  `.seg4 容器 12 / 滑块 10（实测 ${seg4R?.container} / ${seg4R?.thumb}）`,
+);
 const seg4Mini = await dpage.evaluate(() => {
   const seg = document.querySelector(".seg4.mini");
   return seg ? Math.round(seg.getBoundingClientRect().height) : null;
@@ -309,11 +339,17 @@ await dpage.goto(`${ORIGIN}/settings`);
 await dpage.waitForSelector("h1", { timeout: 15000 });
 await dpage.getByText("外观跟随系统").first().click();
 await dpage.waitForTimeout(500);
-const segcH = await dpage.evaluate(() => {
+const segcGeo = await dpage.evaluate(() => {
   const seg = document.querySelector(".segc");
-  return seg ? Math.round(seg.getBoundingClientRect().height) : null;
+  return seg
+    ? {
+        h: Math.round(seg.getBoundingClientRect().height),
+        radius: getComputedStyle(seg).borderRadius,
+      }
+    : null;
 });
-ok(segcH === 32, `满宽 .segc(自绘保留)仍 32(实测 ${segcH})`);
+ok(segcGeo?.h === 32, `满宽 .segc(自绘保留)仍 32(实测 ${segcGeo?.h})`);
+ok(segcGeo?.radius === "12px", `.segc 容器圆角 12（分段档；实测 ${segcGeo?.radius}）`);
 const lgSwitch = await dpage.evaluate(() => document.querySelectorAll(".lg-switch").length);
 ok(lgSwitch === 0, `.lg-switch 全仓 0(glisse 开关明示未换,实测 ${lgSwitch})`);
 

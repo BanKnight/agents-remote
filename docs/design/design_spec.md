@@ -94,7 +94,7 @@ L3 深层详情（移动端顶部返回式；桌面 = 右栏对应分段）
 
 ### 3.4 文件 Tab（10-tab-files-global.html）
 - 与项目文件工具**同一组件**（铁律 3），作用域 = 服务器根目录。项目根目录行带 live 标与实例数；点项目文件夹 → 进入其工作台。其余能力（搜索/预览/结构管理/上传）同 §4.5。**预览落点 = 表面内下钻**：iPhone 点散文件行 → push 03q 家族（预览态无 tab bar，‹ 返回列表原位）；Mac/iPad → 主区原地推入预览态（10m2，‹ 返回浏览原位；⋯ 含「在工作台打开」= 唯一的显式跨表面出口，大面积 UI 切换仅在用户点它时发生）。**根作用域无 Git**：⋯ 无「查看 diff」；重命名/移动为纯文件系统语义。桌面/iPad：Sidebar「全局文件」→ 10-mac-files-global.html（同一组件，服务器根作用域，footnav 激活）。
-- **行2 结构（v1.5 与工作台统一）**：**地址框 + 收缩搜索钮单行**——地址框 = .crumb 大框规格（34px/13px/r10，与搜索框同大小递进），根段 = **agents-remote**（服务器根 = 产品名，固定宽图标；无层级可返回）；收缩搜索钮点按展开 = 03x 全宽过滤。原「常驻展开搜索框独占一行」退役（用户裁定：搜索/地址两行并立奇怪、大框样式合拍）。
+- **行2 结构（v1.5 与工作台统一）**：**地址框 + 收缩搜索钮单行**——地址框 = .crumb 大框规格（34px/13px/r14 = 输入档，与搜索框同档同大小递进；2026-12-03 真机反馈①由 r10 归位），根段 = **agents-remote**（服务器根 = 产品名，固定宽图标；无层级可返回）；收缩搜索钮点按展开 = 03x 全宽过滤。原「常驻展开搜索框独占一行」退役（用户裁定：搜索/地址两行并立奇怪、大框样式合拍）。
 
 - **预览类型矩阵**（容器规则见 §4.5；03q / 03q2 / 03q3 / 03q4 / 05h）：文本 = 等宽查看 + 可编辑；代码（ts/js/py/sh/json/yaml/css）= **语法着色**查看 + 可编辑（编辑态为明文）；Markdown = **渲染视图**（沙箱：不执行脚本、不发请求）⇄ 源码着色 + 可编辑；HTML = 渲染预览（沙箱 iframe）⇄ 源码；图片（png/jpg/gif/webp/svg）= 查看器（放大/缩小/适应窗口/1:1/旋转/另存，只读）；未知二进制 = 内容区「不支持预览」空态提示 + 元信息状态栏（无编辑/无 diff；⋯ 仅复制路径——无「系统应用打开」功能）。编辑「完成」= 写回文件并作为 diff 基准；Agent 写锁冲突 → 等待 / 强制编辑（自动生成前后对比）。
 
@@ -144,7 +144,7 @@ L3 深层详情（移动端顶部返回式；桌面 = 右栏对应分段）
 
 ### 4.5 工具：文件（03o → 03x/03w/03y/03z → 03q 系）
 - **容器**：文件工具承载于检视面板（03o）——会话页行2 面板入口钮 → 面板滑入（iPhone = 全屏层，含自身导航栏、覆盖 tab bar；iPad/Mac = 右栏展开）；动态标签条 = **文件树 / Git / Wiki 三个结构标签** ＋ 新建标签（03ob2）——**预览标签已退役**：文件预览与 wiki 阅读是"内容"，按 §4.5 容器矩阵进中栏；检视器只承载"结构与操作"（树/Git 操作/目录），身份分工 = **检视器放结构与操作、中栏放内容**。关闭面板让位回归，标签与会话状态零销毁（铁律 2）。
-- 文件树标签内容 = **地址栏**（根段 = 项目图标，固定宽不随项目名变长；其后为相对路径面包屑，点上级段 = 返回上层；**规格 v1.5 升格 = .crumb 大框 34px/13px/r10，与搜索框同大小递进**——小胶囊样式退役，components.css 单源一处生效全包 22 页）+ **收缩搜索钮** + 当前目录列表（文件夹在前、M 角标、时间）。
+- 文件树标签内容 = **地址栏**（根段 = 项目图标，固定宽不随项目名变长；其后为相对路径面包屑，点上级段 = 返回上层；**规格 = .crumb 大框 34px/13px/r14（输入档，与搜索框同档）**——小胶囊样式退役，components.css 单源一处生效全包 22 页）+ **收缩搜索钮** + 当前目录列表（文件夹在前、M 角标、时间）。
 - **查**：搜索与「返回上层」互斥（返回由地址栏承担）——**仅根目录显示收缩搜索钮**，点按原位展开输入（03x = 展开/过滤态，✕ 收起）——项目内文件名子串过滤，结果显示相对路径。
 - **导航**：点文件夹 → 进入下层；**返回上一层 = 地址栏点上级段**（路径面包屑，可连跳多级）；列表为纯条目、无特殊首行。检视器同构（单层列表、文件夹在前），**从根渲染的树形废弃**（层级过深会引发横向滚动，且与 iPhone 不一致）。
 - **预览 = 一个内容组件、四种容器（容器矩阵，§4.5 核心）**：
@@ -336,8 +336,8 @@ HIG 只公开 44×44 命中区,不公开控件几何——本节取 **UIKit / Fl
 | Switch | 轨 51×31、r15.5、thumb 27、内缩 2、行程 20 | UISwitch 常量 51/31;Flutter `CupertinoSwitch` `_kTrackWidth/Height` 同值 |
 | Segmented(标准) | 高 32、标签 13、thumb 内缩 2、等宽段 | UISegmentedControl 默认高 ≈32、标签 13;iOS 26 选中形更圆 |
 | Segmented(紧凑) | 高 28、标签 13 | HIG 控件最小 28×28;iOS 无 mini 档,28 是下限档 |
-| Search(移动) | 高 36、r10、文本 17 | UISearchTextField 36;Flutter `search_field.dart` 8+20+8 交叉 |
-| Search(桌面 ≥1024) | 高 32、r10、文本 13 | macOS 控件常规档 28–32、正文 13 |
+| Search(移动) | 高 36、r14、文本 17 | UISearchTextField 36;Flutter `search_field.dart` 8+20+8 交叉 |
+| Search(桌面 ≥1024) | 高 32、r14、文本 13 | macOS 控件常规档 28–32、正文 13 |
 
 **实现单源**:Switch = `shell-primitives.tsx` `toggleSwitchTrackClasses/KnobClasses`(自绘,glisse Switch 长宽比 2.52 不可主题化);RenderModeToggle = glisse `SegmentedControl`(容器类 `.lg-segmented`,`role=radiogroup`);搜索 = `shell/app-search-field.tsx` `AppSearchField`(glisse `SearchField`,容器类 `.lg-input.app-search`,几何覆写在 index.css **unlayered** 区——glisse 无 layer,@layer 内声明永远输,frontend-notes §38)。
 
@@ -362,6 +362,8 @@ iOS 26 基线 =「everything's rounder and more spacious」+ Apple **concentric*
 - **连续圆角**：`corner-shape: superellipse(2)` 仅 Chromium 139+（Safari / iOS 26 未实现）→ 只做 `@supports` 渐进增强，Safari 靠更圆的值档承担观感；不引 JS squircle。
 - **列表容器 / 行卡无外边框**（2026-12-03）：iOS grouped list 的容器靠「填充色 + 圆角」与页面底区分，不加 1px 外描边——`.sgroup`（设置组）、`.pcard`（插件卡）、`.gfcard`（全局文件组）、`.mcard`/`.scard`/`.acard`、移动项目行卡一律无边，行与行之间用 inset hairline（`--sep-row` 1px，两端让出内容内边距）分隔。**保留边框的**：浮层（sheet / dialog / popover / `.spop`）、表单盒（`.kfield` / `.awarn`）、需要在同色底上靠边线界定范围的独立卡。判定口诀：**「一列行」去边靠分隔线，「一个盒」留边靠轮廓**。
 - **搜索框圆角 = `radius.input` 14**（属输入档，不是旧写死的 10）：卡片 20 内的 concentric 内层档；几何 36/14/17（移动）、32/14/13（桌面），材质为平铺 `--fill-search`、无描边无投影（frontend-notes §42）。
+- **地址栏 `.crumb` = `radius.input` 14**（2026-12-03 真机反馈①）：与同排搜索框同档（地址行 34/13/14），此前 tile 10 与搜索框并排出现两种圆角档；文件页、工作台检视面板、移动工作台同一 FileCrumb 单源，一处生效。
+- **分段控件容器 = `radius.segmented` 12 / 滑块 = `radius.thumb` 10**（2026-12-03 归位）：`.seg4`（含 `.mini`）/`.segc`/`.tabseg`/`.stabseg` 容器此前误用 tile 10，与本节档位表不符；12−内缩 2–3 = 同心。
 - **glisse 浮层**（sheet/dialog 自带半径 36/26）当前无消费点（移动浮层走 Radix `MobileSheet`）；若接入，须在 index.css unlayered 区覆写 `--lg-sheet-radius` / `--lg-dialog-radius` 对齐 28（frontend-notes §38 层叠规则）。
 - **间距节奏**（tokens.space）：段间距 24（`sectionGap`）、段标题上 24（`sectionTitleTop`）、标题→首行 8（`sectionTitleBottom`）、行高 ≥44（`rowPaddingY` 11）、卡片内距 16（`cardPadding`）、卡间距 12（`cardGap`）。
 
@@ -527,7 +529,7 @@ Skill      { id, scope, name, desc, source, version, installed }
 - **.composer 会话输入区（单源）**：双行（文本区 + 控制行），全部会话态页共用、不得页私重定义。控制行 = 配置入口 + 右端 .send2 方形停止/发送互斥键（**对齐网页端已实现**：28×28px、**r12**（实测校准）、Lucide arrow-up 14px 白色；红 ■ 停止 / 蓝 ↑ 发送）。配置切换按 **composer 卡可用宽度**（CSS 容器查询 `@container composer-card`，2026-11-01 从视口 ≥1024 判定改定——分屏压窄面板自动收起）：卡宽 < 断点 = .iicn 三彩色图标（紫盾/蓝星/橙脑，28px/r12 同族）分别弹出选项菜单（03a）；卡宽 ≥ 断点（单栏宽面板典型 = iPad/Mac）= .ipill 三 pill 常驻直切 + .composer.wide 文本区默认 ≥3 行可输入高度（该项仍按视口断点，已知不同步）。上下文占用指示 = .iicn.usage / .ipill.usage（环形仪表 + 百分比，三档 ok/warn/danger 变色走语义 token tint；见 4.1-3 上下文占用指示段）。
 - **.search 搜索框**：38px / r12 / fill-search / 14px，放大镜由 CSS 伪元素统一绘制；**任何页面不得本地重定义**（Mac 侧栏 34px/elevated2 为文档化桌面变体）。
 - **.gacts Git 底部操作行（单源）**：三钮 flex 等宽 32px/r9/elevated——历史列表/提交…/分支，03m（iPhone）/ 04d（iPad）/ 05i（Mac）同一组件同序；旧「文字链接行」退役。图集嵌入规则：Mac 页（stagewin）一律 .fit 1288×scale0.84，iPhone 页（stage）一律 width:100%——混嵌是图集横滚/裁切的根因。
-- **.segc 分段控件**：32px / r10-8 / padding 3 / 13px——作用域切换、表单二选一、市场双 tab 同一规格；sheet 表单内仅允许覆写轨道底色（elevated2）。
+- **.segc 分段控件**：32px / 容器 r12 · 滑块 r10（§7.8 分段档，2026-12-03 由 r10-8 归位）/ padding 3 / 13px——作用域切换、表单二选一、市场双 tab 同一规格；sheet 表单内仅允许覆写轨道底色（elevated2）。
 - **卡片**：统一 radius 20（pcard/mcard/fcard/scard，§7.8）；文件行统一 17px 图标 + mono 名 + 时间/Git 徽（03o 与 10 同规格）。
 - 页面本地 CSS 只允许：margin 等上下文差异、本页独有组件。
 - **图标系统(统一管理)**：图标源 = Lucide(ISC 协议)。scripts/build-icons.mjs 从 lucide-static 生成 src/assets/icons.js(注册表+水合器),页面经 data-symbol(存量)/data-icon(新增)引用,加载即水合;笔画统一 2(24 网格);**禁止手绘 SVG 图标与 CSS 伪元素图标**;状态栏设备图形(信号/Wi-Fi/电池)为设备 chrome 例外。增删图标 → 改 ALIAS → node build-icons.mjs。

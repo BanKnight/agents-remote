@@ -416,6 +416,7 @@ const crumb = await page.evaluate(() => {
     firstIsIcon: first?.querySelector("svg") != null,
     firstText: first?.textContent?.trim() ?? "",
     buttons: el.querySelectorAll("button").length,
+    radius: getComputedStyle(el).borderRadius,
   };
 });
 // 反馈⑧（批 10）首段图标语义仍在；根名文字已随 v1.6 原型拍板反向（file-crumb.tsx 头注：
@@ -423,6 +424,8 @@ const crumb = await page.evaluate(() => {
 // 图标 + 根名文字在场。
 ok(crumb?.firstIsIcon === true, `crumb 首段=项目图标；首段文本「${crumb?.firstText}」`);
 ok(crumb?.text.includes("proj1"), "crumb 根态含根名文字 proj1（v1.6 原型拍板）");
+// 工作台检视面板地址栏与搜索框同档（2026-12-03 真机反馈①）：radius.input 14。
+ok(crumb?.radius === "14px", `面板 crumb 圆角 14（输入档；实测 ${crumb?.radius}）`);
 ok(
   (await page
     .locator('[data-inspection-panel="open"] [data-mobile-tool="files"] .frow')
