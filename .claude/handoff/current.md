@@ -1,70 +1,72 @@
 # 当前状态（current.md — 滚动更新）
 
-> 最后更新：2026-12-03 23:15（**真机复核第三批收口**：6 个 commit 全部落地，
-> 门禁 / 单测 1115 / 相关探针 / e2e 44 全绿，待真机确认与推送决策。）
+> 最后更新：2026-12-04 01:21（**设置 push 化批次收口**：4 个 commit 落地，门禁 /
+> 单测 1115 / 相关探针 / e2e 12 全绿，待真机确认与推送决策。）
 
 ## 一句话状态
 
-用户 3 点真机反馈（地址栏圆角 / 插件卡图标错行 / 设置 runtime 深层浮层）已全部修正并提交，
-代码侧无待办；等用户真机确认后决定是否推送（6 commit 全部未 push）。
+用户 2 点真机反馈（预设编辑页动作区 / 设置页 push 化去底部导航）已全部实现并提交，
+代码侧无待办；本批 4 commit 未 push，等真机确认。
 
-## 本 session 焦点（真机复核第三批）
+## 本 session 焦点（设置 push 化批次）
 
-1. **① 地址栏圆角**（`450c28fe`）：`.crumb` `radius-tile`(10) → `radius.input`(14)，
-   与同排搜索框同档；同批全量圆角审计——4 族分段容器（`.seg4` / `.segc` / `.tabseg` /
-   `.stabseg`）10 → `radius.segmented`(12)，滑块保持 10；`.popb`（tooltip）明确不改。
-2. **② 插件卡布局**（`3fba3200`）：`mobile-plugins-home.tsx` 两处 `pcard block` 去掉
-   `block`（Tailwind utility 压过 `.pcard{display:flex}`，图标方块独占一行）。
-3. **③ 设置深层全部改推入页**（4 个 commit）：
-   - `ebe35128` 导航栈基础设施 `settings-nav.tsx`（`useSettingsNav` / `useSettingsScrollOnDepth`，
-     决策 49）+ 两外壳（SettingsMainPage / SettingsRoute）接入；
-   - `4c35de12` 两个预设编辑器 + 模型列表 → 推入页，删除入口收进编辑页底部；
-   - `162f03b9` 7 处 OptionMenu + ProviderSelect → `SettingsChoicePage`（选中即提交返回）；
-   - `fe752bb8` 文档（redesign-v2 §6.30 / design_spec §7.6 §7.10）+ 探针重写。
+1. **① 预设编辑页动作区**（`73e43d1f`）：两个编辑器（Claude `PresetEditorPage` / Pi
+   `PiPresetEditorPage`）的 [取消 + 小保存] → 单个 **全宽实心 44px 保存钮**
+   （`settingsPrimaryBlockButtonClasses` 新单源）；取消语义由推入页头部返回承担；
+   删除行仍独占 `sgroup` 放表单最底。
+2. **② 设置改 push 页**（`d5146502`）：
+   - 移动 `/settings` root 也渲染「玻璃返回胶囊 + 居中标题『设置』」，大标题收缩链路退役；
+   - 底部 `MobilePrimaryNav` 移除，不再消费 `--shell-mobile-bottom-nav-space`；
+   - 返回单一入口 `handleBack`：栈内 `nav.back()`；root 退出设置 →
+     `useWorkbenchBack(() => navigate({to:"/projects"}))`（推入来路 pop 回原页、
+     深链 fallback 项目页）；左缘右滑 root 也启用。
+3. **③ 文档**（`950ee42f`）：design_spec §3.6 / §7.6 + redesign-v2 §6.31 决策日志。
+4. **④ 探针跟随**（`950ee42f` / `f871d1eb`）。
 
 ## 关键决策（不可丢）
 
-1. **决策 49 设置导航栈**：设置内「深层编辑 / 多值取值」一律 push 推入页，不用
-   dialog / sheet / popover；HIG「Avoid switching views to show a picker」的例外边界 =
-   设置内的多值选择 + 深层编辑；行内二值开关仍留清单页。
-2. **分区体与栈内页全部保持挂载 + `hidden`**（非栈顶）：返回后未保存的分区局部 state
-   （effort / 激活预设编辑）不丢——Apple 原生导航保留上一屏 view controller。
-3. **页面自持原则**：`SettingsSubPage.node` 是 push 时刻的 React element（初值 + 回调快照），
-   页面渲染时不读父级活值；手填行 `defaultValue` + `onChange` 镜像回父级（父级在栈后仍挂载）。
-4. **选择页零 state**：`isActive` 是 push 时刻快照（✓ 勾选），`onSelect(); onClose()` 选中即返回。
-5. **runtime 段唯一弹层 = 删除确认 alert**（Apple 允许），其余深层操作全推入页。
-6. 圆角档：input=14 / segmented 容器=12（滑块 10）/ card=20 / menu=18 / sheet=28。
+1. **设置 = push 页，不是 tab 根**：入口 = 项目页 ⚙（history push），root 与 detail 同一
+   头部形态（返回 + 居中标题）；底部一级导航在设置内一律不挂。
+2. **返回 pop-first**：`nav.canBack ? nav.back() : useWorkbenchBack(fallback)`；
+   `__TSR_index > 0` 走 `history.back()`（不堆历史记录），深链直达 fallback `/projects`。
+3. **表单主操作 = 全宽实心 44px**；破坏性动作独占一组放最底；无取消钮（推入页返回即取消）。
+4. 决策 49（设置导航栈）/ 页面自持原则 / 挂载 + hidden 语义不变（见 §6.30）。
+5. 桌面 `SettingsMainPage`（左栏 footnav 内）不变；本批只动移动外壳与编辑器动作区。
 
 ## 进度（已完成）
 
-- 6 个 commit 全部落地：`450c28fe` → `3fba3200` → `ebe35128` → `4c35de12` → `162f03b9`
-  → `fe752bb8`（均在 main，**未 push**）。
-- 门禁每 commit 前全绿：format:check / lint 0/0 / typecheck / 单测 1115 pass（cgroup 2G）。
-- 探针：重写 `probe-settings-pi-dialog`（65 断言，含「未保存 effort 编辑不丢」+ tier 手填镜像 +
-  编辑态删除行确认）；回归 `probe-v2-m7-settings-auth` 77、`probe-settings-boot` 11、
-  `probe-control-metrics` 33（含 `.crumb` 14 / `.segc` 12）全绿。
-- **e2e 全套 44/44 通过**（`systemd-run --scope --user -p MemoryMax=4G bun run e2e`，6.8m）。
+- 4 个 commit：`73e43d1f`（动作区）→ `d5146502`（push 化）→ `950ee42f`（文档 + 探针/e2e）
+  → `f871d1eb`（control-metrics 就绪锚修正）。均在 main，**未 push**。
+- 门禁：format:check / lint 0/0 / typecheck / 单测 1115 pass（cgroup 2G）；CSS 落盘闸通过。
+- 探针：`probe-mobile-nav-header` 74（新增 root 返回/居中标题/无大标题/无一级导航 +
+  ⚙ 推入返回回原页 + 深链 fallback + 长滑回 root）、`probe-settings-pi-dialog` 68
+  （无取消钮 + 保存 44px 撑满内容列 + 头部返回）、`probe-v2-m11-mobile-nav` 26
+  （设置无一级导航；Part 6 修 glisse `.lg-scroll-view` 载体选择器——顺带修掉既存失败）、
+  `probe-v2-m7-settings-auth` 77、`probe-settings-boot` 11、`probe-control-metrics` 33。
+- e2e：`mobile-nav` 6/6、`desktop-side` 6/6。
+- 移动 390 实测（一次性诊断）：编辑器无 Cancel；Save 高 44、宽 358 = 390 − 2×16。
 
 ## 待办
 
-1. 交用户真机验证清单（见下）；用户确认后推送。
-2. 推送后可考虑：`.setrow` 内隐形 `div` 行（PiPresetRow 用 div+role=button，其余行用 button）
-   属既有形态，未在本批统一。
+1. 交用户真机验证清单（见下）；用户确认后推送本批 4 commit。
+2. 可选后续：`/settings` 在 ≥1024 视口也走 `SettingsRoute`（非 `SettingsMainPage`），
+   桌面用户直链看到的也是 push 形态——若产品上希望桌面直链用 mhead 形态，需另立
+   容器分流（当前与既有行为一致，未改）。
 
 ### 真机验证清单
 
-① 文件页 / 工作台侧栏地址栏：圆角与同排搜索框一致（14，输入档）；
-② 分段控件（工作台作用域切换 / 插件市场双段 / 文件页分段）：容器 12、滑块 10；
-③ 插件页 MCP 卡与技能卡：类型图标与文本列同一行（不再图标独占一行）；
-④ 设置 → Claude / Pi runtime：激活预设、Effort、Provider、API protocol、model tier、
-   预设编辑、模型列表**全部是推入页**（标题 + 返回），无下拉 / 弹窗 / 底部 sheet；
-⑤ 推入页返回后：未保存的 effort / 激活预设编辑仍在（不丢）；
-⑥ 预设编辑页底部删除行 → 确认 alert（唯一弹层），取消不删。
+① 项目页 ⚙ 进入设置：左上返回胶囊 + 居中「设置」，底部无一级导航；
+② 设置内返回：先回上一级（分区/推入页），root 再返回回到进入前的页面（项目/文件/插件）；
+③ 深链直开 `/settings`（或 PWA 还原）后返回 → 项目页；
+④ 左缘右滑：设置内逐级返回，root 右滑退出设置；
+⑤ 预设编辑页（Claude / Pi）：只有全宽「保存」+ 底部「删除」一组，没有取消钮；
+   保存钮高 44、通栏；
+⑥ 编辑后未保存直接返回：不写盘、上屏不影响。
 
 ## 阻塞 / 风险
 
-- 无阻塞。风险 = 圆角 10→12 是 2px 视觉变化（与 spec 一致、满足同心规则，回退 = 4 行改回）。
-- 删除入口从 ⋯ 菜单移到编辑器底部是交互变更（Apple 原生范式），如用户不接受可单点恢复。
+- 无阻塞。回退点：SettingsRoute 分态分支（root 大标题 + 底部 nav）可整体恢复；
+  动作区回退 = 还原两处 `justify-end` 行。
 
 ## 易丢的关键上下文
 
@@ -72,8 +74,7 @@
 - 门禁：format/lint/typecheck/test（cgroup 2G）；e2e 4G；改 web 后必跑 `scripts/ar-verify-css.mjs`。
 - 探针 `bun scripts/X.mjs`；密码自读不打印；禁截图/vision 验证 UI（DOM 几何/computed）。
 - commit 标准 `git add && git commit`（禁 `--git-dir` / 路径限定 `--only`），尾行 Co-Authored-By。
-- 探针坑（本批实证）：隐藏分区仍挂载 → 数量断言一律 `:visible`；`SettingsChoicePage` 手填行是
-  uncontrolled `defaultValue`，Playwright `fill()` 不触发 React onChange，必须真实键入
-  （`click` + `press("End")` + `pressSequentially`）。
+- 探针坑（本批实证）：设置 push 化后 `/settings` 全视口无 h1，就绪锚改用 `.sgroup`；
+  文件页滚动载体 = glisse `.lg-scroll-view`（Chromium）/ 原生 `overflow-y-auto`（WebKit UA）。
 
-最后更新：2026-12-03 23:15 / 触发原因：真机复核第三批 6 commit 收口（e2e 44/44 绿），保存待真机确认。
+最后更新：2026-12-04 01:21 / 触发原因：设置 push 化批次 4 commit 收口（探针 + e2e 全绿），保存待真机确认。
