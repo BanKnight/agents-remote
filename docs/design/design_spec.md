@@ -294,8 +294,19 @@ tokens.json：`light.$value` + `$extensions["mode.dark"]`；语义名两态同�
 
 **交付包运行时（HTML 轨）**：`assets/tokens.css` 是颜色的 CSS 映射（`:root` 深色 + `html[data-theme="light"]` 浅色覆盖）；`assets/components.css` 是跨页组件单源；`assets/theme.js` 提供主题切换（URL `?theme=` / localStorage / postMessage 三通道）。index 顶部「深色｜浅色」开关 → iframe 广播 + SVG 换 `-light` 变体图（无变体自动回退深色）。实现侧可把同一 `data-theme` 机制映射到原生两套 trait（iOS `overrideUserInterfaceStyle` / macOS `appearance`）。
 
-### 7.4 图标映射
-见 tokens.json `icon.mapping`（全部 SF Symbols rounded）。
+### 7.4 图标映射与双字重（2026-12-03 换代）
+
+字形源 = **单族双字重 Phosphor**（`@phosphor-icons/core`，viewBox 0 0 256 256）。语义 → SF Symbols 对照见 tokens.json `icon.mapping`（`ShellIcon` 的 name 契约不变），实际字形由 `TO_PHOSPHOR` 映射到 Phosphor 名。
+
+| 字重 | 用在哪里 | 例子 |
+| --- | --- | --- |
+| `fill`（实心） | 导航 / 身份位：底部 tab bar、桌面侧栏导航、会话类型图标、文件树行首、设置与插件行 | folder、chat-circle-dots、gear、sparkle |
+| `regular`（线性） | 控件位：工具按钮、菜单项、composer 附件与发送、终端 aux、折叠栏 | plus、x、caret-*、dots-three、magnifying-glass |
+
+- **判据是「它在表达什么」，不是「它多大」**：表示「这是什么」用 fill；表示「按它会怎样」用 regular。同一语义跨端同字重（移动 / 桌面共用组件层）。Apple 的 SF Symbols 同理：导航栏与 tab bar 默认 filled 变体，工具按钮用默认（线性）变体。
+- 单色 `currentColor`；颜色永远由消费方文本色决定，不在 svg 内写死。
+- Provider 品牌件（Claude / Codex / Pi）不走 Phosphor，见 `ProviderIcon` 管线（frontend-notes §15）。
+- 构建期抽白名单生成 `web/src/assets/icons.ts`（生成物进 git，运行时零依赖）；新增图标 = `scripts/build-icons.mjs` 白名单加 `{ name, weight }` + `TO_PHOSPHOR` 加映射，禁止手绘 SVG。
 
 ### 7.5 多端字体
 不捆绑字体；system-ui 栈按平台回退（Apple→SF Pro/苹方；Android→Roboto/思源黑体；Windows→Segoe UI/雅黑）；不加载 CJK webfont；验收比「布局层级一致」不比像素级字体一致。
@@ -349,6 +360,8 @@ iOS 26 基线 =「everything's rounder and more spacious」+ Apple **concentric*
 - **数字档已重映射**：`rounded-sm/md/lg/xl/2xl` → 10/12/14/20/28，既有调用点自动获得新值；新代码按角色用语义类 `rounded-card / rounded-input / rounded-menu / rounded-sheet / rounded-segmented / rounded-thumb / rounded-pill`。
 - **同心规则**：卡片 20 内放输入/行高亮 = 14；弹层 28 内放卡片 = 20。禁止「外层 20、内层也是 20」的平行圆角。
 - **连续圆角**：`corner-shape: superellipse(2)` 仅 Chromium 139+（Safari / iOS 26 未实现）→ 只做 `@supports` 渐进增强，Safari 靠更圆的值档承担观感；不引 JS squircle。
+- **列表容器 / 行卡无外边框**（2026-12-03）：iOS grouped list 的容器靠「填充色 + 圆角」与页面底区分，不加 1px 外描边——`.sgroup`（设置组）、`.pcard`（插件卡）、`.gfcard`（全局文件组）、`.mcard`/`.scard`/`.acard`、移动项目行卡一律无边，行与行之间用 inset hairline（`--sep-row` 1px，两端让出内容内边距）分隔。**保留边框的**：浮层（sheet / dialog / popover / `.spop`）、表单盒（`.kfield` / `.awarn`）、需要在同色底上靠边线界定范围的独立卡。判定口诀：**「一列行」去边靠分隔线，「一个盒」留边靠轮廓**。
+- **搜索框圆角 = `radius.input` 14**（属输入档，不是旧写死的 10）：卡片 20 内的 concentric 内层档；几何 36/14/17（移动）、32/14/13（桌面），材质为平铺 `--fill-search`、无描边无投影（frontend-notes §42）。
 - **glisse 浮层**（sheet/dialog 自带半径 36/26）当前无消费点（移动浮层走 Radix `MobileSheet`）；若接入，须在 index.css unlayered 区覆写 `--lg-sheet-radius` / `--lg-dialog-radius` 对齐 28（frontend-notes §38 层叠规则）。
 - **间距节奏**（tokens.space）：段间距 24（`sectionGap`）、段标题上 24（`sectionTitleTop`）、标题→首行 8（`sectionTitleBottom`）、行高 ≥44（`rowPaddingY` 11）、卡片内距 16（`cardPadding`）、卡间距 12（`cardGap`）。
 
@@ -368,6 +381,40 @@ iOS 26 基线 =「everything's rounder and more spacious」+ Apple **concentric*
 - **同一屏不得跨档混排**。L1 `/files` 根层卡、子目录行、散文件行必须同档（此前根层 `.gfrow` 17、子目录 `.frow` 13 = 用户反馈「层次不对劲」的根因）。
 - **档内保留二级层次**：同档内主文本 / 次文本仍按上表拉开（如侧栏 15 主文本 / 13 实例试点行 / 12 live 计数 / 13 组头）。
 - 档位取舍见 redesign-v2 §6.28；`panel.label` 取 HIG subhead（15）而非设计包旧值 14——14 不在 HIG 字阶内，回退只需改 token 一处。
+
+### 7.10 行图标（设置 / 插件，2026-12-03）
+
+Apple 设置页每行以「彩色圆角方块 + 白色实心字形」起头，插件 / 列表页也用类型图标帮助扫读。唯一数值源 = tokens.json `component.settingIconTile`（29px）+ `radius.tile`（10）+ `color.appIcon`（十色，深浅两档）。
+
+| 项 | 规格 |
+| --- | --- |
+| 方块 | 29 × 29、圆角 10（`--radius-tile`）、居中；底色 = `--appicon-<name>` |
+| 字形 | 17px、**fill 字重**（身份位实心，§7.4）、白色（`#fff`，方块上是固定不变的白，不随主题） |
+| 行内距 | 方块与文字列间距 12；行内边距 / 行高沿用 `.setrow` 与面密度档 |
+| 文本列 | `min-w-0`，长值单行截断（省略号右对齐） |
+
+取色表（`color.appIcon`）：
+
+| token | 浅色 / 深色 | 用在哪 |
+| --- | --- | --- |
+| `blue` | #007AFF / #0A84FF | 外观、语言、MCP |
+| `green` | #34C759 / #30D158 | 插件市场 |
+| `indigo` | #5856D6 / #5E5CE6 | 预留 |
+| `orange` | #FF9500 / #FF9F0A | 自动重试、插件更新 |
+| `pink` | #FF2D55 / #FF375F | 预留 |
+| `purple` | #AF52DE / #BF5AF2 | 技能、预设 |
+| `red` | #FF3B30 / #FF453A | 通知 |
+| `teal` | #30B0C7 / #40C8E0 | 插件来源 |
+| `gray` | #8E8E93 / #8E8E93 | 服务器、诊断日志、PWA |
+| `yellow` | #FFCC00 / #FFD60A | 密钥 |
+
+规则：
+
+- **图标只表达「这一行属于哪类」，不携带状态**——状态走色点 / 徽章 / 文字色。
+- **provider 预设（Claude / Pi / ACP / Codex）用品牌件 `ProviderIcon`**（Apple 对第三方 app 也放其 app 图标），不放通用色块。
+- **破坏性纯文字行不加图标**（登出保持红色文字，Apple 登出行无图标）。
+- **同一语义跨页同图标同色**（设置「自动重试」与插件「更新」都用 `arrow-clockwise` + orange）。
+- 插件行类型：技能 `sparkle`(purple)、MCP `plugs`(blue)、市场 `storefront`(green)、来源 `link`(teal)、更新 `arrow-clockwise`(orange)。
 
 ## 8. 数据模型与实现要点
 

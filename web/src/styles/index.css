@@ -37,6 +37,9 @@
      留白内，再叠加 env 即双重避让——同 frontend-notes §1 单层避让铁律）。消费点：
      mobile-primary-nav、各 session composer、SessionInputDrawer。见 redesign-v2 §6.21。 */
   --shell-floating-bottom-inset: 21px;
+  /* 设置 / 插件行图标方块边长（tokens.json component.settingIconTile）：Apple 设置行
+     范式 = 29pt 彩色圆角方块 + 白色实心字形（圆角 = radius.tile 10）。消费点 .sicon。 */
+  --setting-icon-tile: 29px;
   /* 移动导航条材质（tokens.json component.navMaterial*）：L1 大标题页内容滚进导航行背后
      即浮现的通栏玻璃（内容穿透到屏幕物理顶，见各页滚动容器注释）。bg = glisse
      --lg-glass 与透明混合 navMaterialFill（0.72）——2026-12-02 三条优化点②：整片 60% 白
@@ -194,6 +197,20 @@
   --seg-thumb: var(--segmented-thumb); /* 同上别名 */
   --fill-selected: rgb(10 132 255 / 0.22); /* Sidebar 选中行 */
 
+  /* 行图标方块取色（tokens.json color.appIcon，Apple System Colors 深色档）：
+     设置 / 插件行 29px 圆角方块的底色，白色字形浮于其上；只表达「这一行属于哪类」，
+     不携带状态（与品牌 / 语义色正交）。见 design_spec §7.10。 */
+  --appicon-blue: #0a84ff;
+  --appicon-green: #30d158;
+  --appicon-indigo: #5e5ce6;
+  --appicon-orange: #ff9f0a;
+  --appicon-pink: #ff375f;
+  --appicon-purple: #bf5af2;
+  --appicon-red: #ff453a;
+  --appicon-teal: #40c8e0;
+  --appicon-gray: #8e8e93;
+  --appicon-yellow: #ffd60a;
+
   /* 彩色衬底（低透明 tint）*/
   --tint-blue: rgb(10 132 255 / 0.16);
   --tint-green: rgb(48 209 88 / 0.1);
@@ -324,6 +341,18 @@ html[data-theme="light"] {
   --fill-segmented: #e9e9eb;
   --segmented-thumb: #ffffff;
   --fill-selected: #dcedff;
+
+  /* 行图标方块取色（tokens.json color.appIcon，Apple System Colors 浅色档）。见 §7.10。 */
+  --appicon-blue: #007aff;
+  --appicon-green: #34c759;
+  --appicon-indigo: #5856d6;
+  --appicon-orange: #ff9500;
+  --appicon-pink: #ff2d55;
+  --appicon-purple: #af52de;
+  --appicon-red: #ff3b30;
+  --appicon-teal: #30b0c7;
+  --appicon-gray: #8e8e93;
+  --appicon-yellow: #ffcc00;
 
   --on-accent: #ffffff;
   --on-success: #0a0a0a;
@@ -654,6 +683,7 @@ body {
   --radius-segmented: 12px;
   --radius-thumb: 10px;
   --radius-pill: 999px;
+  --radius-tile: 10px;
   /* 内嵌字形档（stop 方块 / 复选框 / kbd 键 / 指示条等 ≤20px 的非 surface 元素）——
      不属于 surface 圆角阶梯，单列一档避免被机检误判为离档散值。 */
   --radius-glyph: 4px;

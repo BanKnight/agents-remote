@@ -2319,3 +2319,25 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 **风险与回退**：侧栏 15 → 长项目名更早截断，回退点 `size.panel.label`（footnote）；page 档 17 → 行更长，回退点 `size.page.label`（15）。深色搜索框去玻璃后与背景反差变小是 Apple 原生形态；若边界过弱只补 0.5px `--fill-search` 边框，不加回阴影。
 
 **证据**：`probe-surface-density.mjs`（移动 390 / 桌面 1440 / 深色；搜索框 computed 材质 + 行几何）；`_diag-search-field.mjs` / `_diag-density.mjs` 一次性诊断（入库前删除）。
+
+### §6.29 搜索圆角 / 去外边框 / 设置与插件行图标 / 图标双字重 / 设置打开黑屏 / token 遗漏审计（2026-12-03，真机反馈⑥）
+
+**用户反馈**：「1 搜索的圆角看起来和苹果不一致 2 相当多的组件似乎有一个外边框，而苹果没有，例如搜索，还有我们常用的列表容器，最好都对齐一下 3 设置中，都是纯文字，而苹果的设置都还会有图标的 4 插件中也和 3 的问题一样 5 图标的样式也要和苹果的一致…… 6 打开设置时，页面首先会全黑，然后过了一会，会有一个明显的时长，内容才显现出来」。追加追问：「为什么你优化的时候会遗漏了它，毕竟 token 化了，不应该遗漏才对，同时我们也要思考，是不是还有其他遗漏的」。
+
+**诊断（实测，勿重复排查）**：
+1. **搜索框 0.5px 发丝边**：上一批只压掉了 `.lg-input.lg-glass[data-rim]`（0,3,0）那条 box-shadow；glisse `.lg-glass` **基础态** `box-shadow: inset 0 0 0 0.5px var(--lg-edge)` 在没有 `[data-rim]` 时仍生效。圆角同样写死在 unlayered 覆写块里（10px 字面量）。
+2. **边框容器**：`.sgroup` / `.pcard` / `.gfcard` / `.mcard` / `.scard` / `.acard` / 移动项目行卡都有 `border: 1px`；其中 `.sgroup` `/ .gfcard` 本就有行间分隔，去外框后仍是标准 inset grouped list。
+3. **设置黑屏实测**（390×844 深色 + 400kbps/300ms 限速，冷启动直达 `/settings`）：**t=2.4s → t=10.7s 连续 8.3s 纯黑**（`html` 背景 #000、`#root` 空、body 无文字），之后内容一次性出现。应用内点 ⚙（React 保留上一屏）401ms 切完、无黑帧——⇒「全黑 + 明显时长」= **冷启动 / 重载期的首帧空窗**（PWA 被系统回收后重开、或 chunk 失败自愈 reload 都走这条路径），不是路由 loading 问题。
+4. **token 遗漏根因**（回答追问）：radius token 只物化成 Tailwind `rounded-*` utility 与 `@theme inline` 变量；而 glisse 覆写必须在 **unlayered** 区（§38），那里直接写了 `border-radius: 10px` 字面量。`ar-verify-tokens.mjs` 只查散落 HEX 与裸 Tailwind 色阶，**不查 px 字面量** → 漏网。同类隐患存量：`index.css` 2 处、`v2-primitives.css` 94 处 `border-radius: Npx`。
+
+**决策**：
+1. **搜索框圆角 = `radius.input` 14**（输入档，卡片 20 的 concentric 内层），并压掉 `.lg-glass` 基础态 box-shadow（选择器去掉 `[data-rim]` 限定）。
+2. **列表容器 / 行卡无外边框**，靠填充 + 圆角 + 行间 inset hairline；浮层 / 表单盒保留边框（spec §7.8 判定口诀）。
+3. **图标体系换单族双字重 Phosphor**：身份位 fill（导航 / 行首 / 选项卡 / 设置行）、控件位 regular（按钮 / 工具 / 菜单）。构建期从 `@phosphor-icons/core@2.1.1` 抽白名单，生成物进 git、运行时零依赖；`ShellIcon` 名契约不变（`TO_PHOSPHOR` 一行可单点回退）。
+4. **设置 / 插件行图标方块**：29px、`radius.tile` 10、白色 fill 字形 17px，底色取 `color.appIcon` 十色（Apple System Colors，深浅两档）；provider 预设用品牌件 `ProviderIcon`；登出等破坏性纯文字行不加图标（spec §7.10）。
+5. **首帧启动壳**：`index.html` 内静态 `#boot`（跟随 `html[data-theme]` 的同色骨架，纯静态无动画），React 首帧 rAF 后移除；设置入口 ⚙ 加 `onPointerDown` 预取路由 chunk（触屏无 hover，`defaultPreload: "intent"` 覆盖不到按钮式导航）。
+6. **radius 字面量全量收敛**到 `var(--radius-*)`（值不变，仅 `.spop` 14→18 属有意修正），机检补「px 字面量」规则防复发。
+
+**风险与回退**：图标换代是全站视觉变更——逐页回归，单个字形观感差只改 `TO_PHOSPHOR` 一行；启动壳若与首屏错位，删 `#boot` 与 main.tsx 的移除调用即可（单点）；`.spop` 18 回退 = 该行改回 14。
+
+**证据**：`probe-surface-density.mjs`（扩展：搜索框 14 + boxShadow none、容器 borderTopWidth 0、行间 1px）、`probe-settings-boot.mjs`（冷启动首帧壳存在 / 首绘后移除）；一次性诊断 `_diag-settings-boot.mjs` / `_diag-settings-open.mjs`（入库前删除）。

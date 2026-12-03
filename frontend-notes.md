@@ -156,7 +156,7 @@
 
 **勿再走（第四轮真机实证，`5e56d71`）**：「iOS pointer events 派生层不可控 → 改 touch events 直驱」的推断被真机否定——**pointer events 驱动在 iOS 有效，原生 touch events 直驱反而完全无效**（机制未定论）。iOS 拖拽手势的正确组合 = **pointer events 驱动 + non-passive touchmove preventDefault 防滚动抢占**（prevent 判断读 dragRef，绑定修好后才真正生效）；真机「拖动有回弹/不跟手」= pointercancel 中断拖拽走回弹分支，Chromium 探针不复现 cancel，勿据探针推断真机手势行为。
 
-## 15. 图标单轨 Lucide：ShellIcon 名契约不变、源全量换代（原双轨并存已收口）
+## 15. 图标单轨 Phosphor 双字重：ShellIcon 名契约不变、源全量换代（Lucide 轨已退役）
 
 **现象**：v1.4 图标系统换代（设计包 spec §10.3）曾双轨并存——新图标走 Lucide 管线、存量 29+ 手绘 SVG 面图标（20 网格 stroke2 圆头）继续消费；2026-09-29 真机反馈②「图标理应都采用 Lucide 标准」后**手绘轨全量退役**，双轨收口。
 
@@ -164,7 +164,9 @@
 
 **标准做法**：① 新图标一律 Lucide 管线（`build-icons.mjs` ICONS 白名单加名 → 重跑生成 → `<LucideIcon>`）；② ShellIcon 消费点加新图标 = TO_LUCIDE 加映射 + 白名单加名，不新增 `.svg`；③ 禁止手写 SVG path 模仿 Lucide 风格（网格规格不同，改了未来也是两不像）；④ **品牌件（provider logo）走 brand-icons.ts + ProviderIcon 管线**（不手绘、不引 React 组件包——peer 拖入问题；新增品牌件 = BRAND_ICONS 白名单加行重跑脚本）；⑤ **svg 必须显式定尺寸**（`className="size-4"` 等 utility 或消费方 CSS 如 `.iicn svg`）——`LucideIcon`/`ShellIcon`/`ProviderIcon` 渲染的 svg 无 width/height 属性、尺寸全靠消费方给，**裸用时 Chromium flex 收缩给非零默认值、WebKit 收缩到 0×0**（按钮占位可点但图形隐形；真机 PWA 实锤，Chromium 探针复现不了该差异，只能断 `getBoundingClientRect` 锁「显式尺寸」契约）。ActionMenu 的 item.icon 容器有 `[&_svg:not([class*='size-'])]:size-4` 兜底。
 
-**来源**：v1.4 拍板④（§6.13）；批1（`62cb980`）管线落地；第四批反馈②全量换代（`f93b2b6`，§6.13）；⑤（2026-10-05）composer 发图批真机反馈——PWA 里 + 图标隐形而按钮可点（Chromium 探针全绿测不出，WebKit flex 收缩差异）；品牌件批（2026-11-02）：用户拍板彩色 + 全面接入，会话行标 v1.5 §6.2 去品牌化决策同日推翻（接入扩容后身份辨识价值反超抽象纯度），tokens 机检生成物白名单（品牌原色是品牌资产非 UI token）；frontend-notes §N 编号契约。
+**2026-12-03 换代 = 单族双字重 Phosphor（Lucide 全量退役）**：用户真机反馈「项目页/文件页图标样式和苹果不一致」——根因是 Lucide 全站单字重 stroke-2 线性，而 Apple 在**导航 / 身份位用实心 symbols**、只在控件位用线性。现管线：`scripts/build-icons.mjs` 从 `@phosphor-icons/core@2.1.1`（`assets/<weight>/<name>.svg`，viewBox 0 0 256 256）按 `{ name, weight }` 白名单抽取 → `web/src/assets/icons.ts`（生成物进 git，运行时零依赖）；`ShellIcon` 仍收 SF 名，经 `TO_PHOSPHOR` 映射（值含字重：身份位 `fill`、控件位 `regular`）。**判据是「表达什么」不是「多大」**：表示「这是什么」（tab bar / 侧栏 nav / 会话类型 / 文件树行首 / 设置行）用 fill；表示「按它会怎样」（工具按钮 / 菜单项 / composer / 终端 aux / 折叠）用 regular。品牌件仍走 brand-icons.ts + ProviderIcon，不动。回退粒度 = `TO_PHOSPHOR` 单行（某个字形观感差只改那一行，不动管线）。渲染 svg 的 `fill`/`stroke` 由生成物按字重决定（fill 件 `fill=currentColor stroke=none`，regular 件 `fill=none stroke=currentColor`），消费方只给颜色（currentColor）与尺寸。
+
+**来源**：v1.4 拍板④（§6.13）；批1（`62cb980`）管线落地；第四批反馈②全量换代（`f93b2b6`，§6.13）；⑤（2026-10-05）composer 发图批真机反馈——PWA 里 + 图标隐形而按钮可点（Chromium 探针全绿测不出，WebKit flex 收缩差异）；品牌件批（2026-11-02）：用户拍板彩色 + 全面接入，会话行标 v1.5 §6.2 去品牌化决策同日推翻（接入扩容后身份辨识价值反超抽象纯度），tokens 机检生成物白名单（品牌原色是品牌资产非 UI token）；Phosphor 双字重换代（2026-12-03，redesign-v2 §6.29，真机反馈⑥之⑤）；frontend-notes §N 编号契约。
 
 ## 16. tw-animate-css 的 timing 只能靠自定义属性注入（shorthand 会重置长属性）
 
@@ -463,3 +465,13 @@
 **标准做法**：① tokens `size` 组三档——page（行 ≥44 / 17 / 13 / 图标 22 / 字段 36）、panel（36 / 15 / 12 / 20 / 32）、compact（31 / 13 / 11 / 17 / 28）；② **按面的角色选档，不按设备**：根容器挂 `data-density="page"`（L1 全屏页、手机全屏面、桌面 `/files` 主页面），桌面侧栏 / 面板默认 panel，检视器 `[data-desktop-inspector]` 保持 compact；③ **同一屏禁止跨档混排**——根层、子目录、散文件必须同档，否则同构组件会把层次撕裂；④ 档内保留二级（侧栏 15 主文本 / 13 实例行 / 12 live / 13 组头），层次不等于全部拉大；⑤ 档位值进 token，真机觉得大只改一处（`size.panel.label` / `size.page.label`），不改页面结构。
 
 **来源**：2026-12-03 真机反馈②③；`docs/design/tokens.json` `size`；`docs/design/design_spec.md` §7.9；`docs/design/redesign-v2.md` §6.28；HIG `sidebars.md`。
+
+## 44. token 覆盖不到三方控件变量时，字面量必须回到 token 层（否则 token 调整不传导）
+
+**现象**：搜索框圆角是 `radius` 档调整的「目标用户」，token 全站重映射（10→14）后它仍停在 10px；用户追问「为什么 token 化了还会漏」。同类存量：`index.css` 2 处、`v2-primitives.css` 94 处 `border-radius: Npx` 字面量。
+
+**机制**：token 只有两条物化路径——`@theme inline` 生成的 `rounded-*` utility，与 `var(--radius-*)` 变量；**直接写字面量的地方两条都不经过**。本项目高发点在 glisse 覆写块：三方样式表 unlayered、必须用 unlayered 区高 specificity 覆盖（§38），而那里的规则天然是手写 CSS，最容易顺手写 `border-radius: 10px`。机检（`ar-verify-tokens.mjs`）当时只查散落 HEX 与裸色阶，**px 字面量不在检查面** → 静默漏网，用户观感先发现。
+
+**标准做法**：① 所有几何值落 `var(--radius-*)` / `var(--size-*)` / `var(--setting-icon-tile)` 等 token 变量，即使当前值写死也先建变量（变量是未来调整的唯一抓手）；② 机检补规则：`border-radius:\s*\d+px` 与 `rounded-\[\d+px\]` 判违例（token 声明区白名单除外），先 report-only 再收紧为硬闸；③ **判据**：改 token 后逐一实测「目标消费点」的 computed 值——token 变了而目标点没变，就是某处字面量/别名绕过了 token；④ 三方组件几何（glisse `--lg-control-*` 派生链）优先覆写其变量，变量不存在（如圆角由 size/2 派生）才写变量化的兜底属性。
+
+**来源**：2026-12-03 真机反馈⑥之①（搜索圆角 10 未随 token 重映射）+ 用户追问「token 化了不应该遗漏」；redesign-v2 §6.29；与 §38（unlayered 覆盖）、§42（glisse 材质变量覆写清单）同族。

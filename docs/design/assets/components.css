@@ -237,10 +237,20 @@ body{background:var(--backdrop);color:var(--ink-1);padding:24px;
 .seg4 span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}  /* 嵌入项目名过长时尾截断，全名进切换器 */
 
 /* ---- 共享：移动端搜索框（09/17/18/10/03o…通用；页内只补 margin，禁本地重定义） ----
-   放大镜图标由统一图标系统提供（DOM 放 <i data-icon="search"></i>，Lucide search），不在 CSS 手绘。 */
-.search{height:36px;border-radius:10px;background:var(--fill-search);display:flex;
+   放大镜图标由统一图标系统提供（DOM 放 <i data-icon="search"></i>），不在 CSS 手绘。
+   圆角 = radius.input 14（搜索属输入档，2026-12-03 由 10 修正）；材质 = 平铺填充，
+   无描边 / 投影 / 磨砂。 */
+.search{height:36px;border-radius:var(--radius-input);background:var(--fill-search);display:flex;
         align-items:center;gap:8px;padding:0 12px 0 12px;font-size:17px;color:var(--ink-2)}
 .search .sic{width:16px;height:16px;flex:none;color:var(--ink-2)}
+
+/* ---- 共享：行图标方块（设置 / 插件行首，Apple 设置范式；见 design_spec §7.10）----
+   29×29 圆角 10，白色 fill 字形居中；底色取 --appicon-*（tokens color.appIcon）。
+   消费方只管传底色，不写尺寸。 */
+.sicon{width:var(--setting-icon-tile,29px);height:var(--setting-icon-tile,29px);flex:none;
+       border-radius:var(--radius-tile,10px);display:flex;align-items:center;justify-content:center;
+       color:#fff}
+.sicon svg{width:17px;height:17px}
 
 /* ---- 共享：移动端分段控件（作用域/表单二选一/市场双 tab 同一规格；页内只补 margin） ---- */
 .segc{display:flex;height:32px;border-radius:10px;background:var(--fill-segmented);padding:3px}
