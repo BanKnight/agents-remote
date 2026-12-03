@@ -439,9 +439,10 @@ body {
    (unlayered 会赢过 utilities,声明即吞掉调用方的布局类)。唯一 width 例外 =
    下面显式 width:auto,理由是覆写 glisse 自带的 width:100%(它不减 margin,与
    调用方 margin 并存即溢出)——勿照「不声明 width」的口诀把这条删掉。
-   度量(HIG 无公开值,UISearchTextField/Flutter 交叉实测档):移动 36 高 / r10 / 17px,
+   度量(HIG 无公开值,UISearchTextField/Flutter 交叉实测档):移动 36 高 / r14 / 17px,
    桌面 ≥1024 32 高 / 13px;紧凑档 size="sm"(28/13,侧栏 / 聊天头)。
-   glisse 基础态:高 = --lg-control-size、r = size/2、max-width:360px——r10 与
+   圆角 = radius.input 14(搜索属输入档,卡片 20 的 concentric 内层;2026-12-03 由 10 修正)。
+   glisse 基础态:高 = --lg-control-size、r = size/2、max-width:360px——圆角与
    max-width:none 在此覆写。字体不吃 .lg-input 本体(在 input 上),由 --lg-control-font 派生。 */
 .lg-input.app-search {
   --lg-control-size: 36px;
@@ -469,9 +470,11 @@ body {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
-/* glisse `.lg-input.lg-glass[data-rim]` 的 box-shadow 是 0,3,0——同层更高 specificity
-   才能压掉（frontend-notes §38 层叠规则）。 */
-.lg-input.app-search.lg-glass[data-rim] {
+/* 去 glisse 全部 box-shadow：`.lg-input.lg-glass[data-rim]` 是 0,3,0（rim/inset 高光），
+   `.lg-glass` **基础态**还有一条 `inset 0 0 0 0.5px var(--lg-edge)` 发丝描边——上一批只
+   压了前者，无 `[data-rim]` 时发丝边仍生效（真机「搜索框有外边框」的根因，§6.29）。
+   选择器去掉 `[data-rim]` 限定，0,3,0 同层更高特指压掉两条（frontend-notes §38/§42）。 */
+.lg-input.app-search.lg-glass {
   box-shadow: none;
 }
 .lg-input.app-search[data-size="sm"] {

@@ -2,7 +2,7 @@
 //
 // 覆盖单测验不到的真实浏览器行为（DOM 几何 / computed 硬数据，禁截图）：
 //   A. 移动 390：/files 根层 .gfrow（page 档 17 / 13）+ 进目录 .frow（17 / 行高 ≥44 / 图标 22）；
-//      首页 .app-search 材质 = 平铺 --fill-search（无 backdrop / 无阴影），几何 36 / r10 / 17。
+//      首页 .app-search 材质 = 平铺 --fill-search（无 backdrop / 无阴影），几何 36 / r14 / 17。
 //   B. 桌面 1440：/files 主页面 .gfrow / .frow 同为 page 档；/projects 搜索框桌面档 32 / 13；
 //      工作台左栏 panel 档（.srow2 15 / 36、.srow2.inst 13、live 12）；右栏检视器仍 compact。
 //   C. 深色：搜索框填充 = --fill-search 深色值（#1c1c1e），无玻璃残留。
@@ -82,7 +82,7 @@ await mp.goto(`${ORIGIN}/projects`);
 await mp.waitForSelector(".app-search input", { timeout: 15000 });
 const mSearch = await mp.evaluate(readSearchField);
 ok(mSearch?.height === 36, `搜索框高 36（实际 ${mSearch?.height}）`);
-ok(mSearch?.radius === "10px", `搜索框圆角 10（实际 ${mSearch?.radius}）`);
+ok(mSearch?.radius === "14px", `搜索框圆角 14 = radius.input（实际 ${mSearch?.radius}）`);
 ok(mSearch?.font === "17px", `搜索框正文 17（实际 ${mSearch?.font}）`);
 ok(
   mSearch?.bg === hexToRgb(mSearch?.fill ?? ""),
@@ -231,6 +231,7 @@ const darkSearch = await dkp.evaluate(() => {
   return {
     bg: cs.backgroundColor,
     backdrop: cs.backdropFilter,
+    shadow: cs.boxShadow,
     fill: root.getPropertyValue("--fill-search").trim(),
   };
 });
@@ -240,6 +241,7 @@ ok(
 );
 ok(darkSearch.fill === "#1c1c1e", `深色 --fill-search = #1c1c1e（实际 ${darkSearch.fill}）`);
 ok(darkSearch.backdrop === "none", `深色搜索框无玻璃残留（实际 ${darkSearch.backdrop}）`);
+ok(darkSearch.shadow === "none", `深色搜索框无阴影 / 发丝边（实际 ${darkSearch.shadow}）`);
 
 await mobile.close();
 await desktop.close();
