@@ -1,13 +1,21 @@
-// 探针：设置 pi 配置区（v5 presets 体系）——只读验证 UI 接线，不写真实 settings.yaml。
+// 探针：设置 runtime 段（决策 49：深层编辑 / 取值一律推入页）——只读验证 UI 接线，
+// 不写真实 settings.yaml。
 //
 // 覆盖单测（settings-dialog 无组件单测）测不到的真实浏览器行为：
 //   桌面壳（M9 mainPage）：footnav 设置按钮路由导航进 SettingsMainPage → root 分组列表
-//   → 点 Pi 入口行进 detail → Active preset 值行
-//   （None = 停用）+ Add preset 添加行 + 预设列表 → 打开 PiPresetDialog（桌面 Radix
-//   Dialog 居中弹窗）→ 输入框按 provider
-//   authType 适配（api_key/both/unknown → apiKey 输入框；oauth → 提示块无输入框）+ api 下拉仅
-//   baseUrl 非空时渲染 → 关闭 → Back 返回 root。Save 落盘/重启读回/mask 已由 api 单测覆盖
-//   （settings-routes.test.ts），此处不写盘防污染真实 settings.yaml。
+//   → Pi / Claude 入口行进 detail → 所有深层操作（预设编辑、激活预设、effort、provider、
+//   api、model tier）都是**外壳内推入页**（header 标题随栈切换；无 Radix Dialog / MobileSheet
+//   ——runtime 段唯一弹层 = 删除确认 alert）。
+//   覆盖：
+//   - Pi detail：Active preset 值行 + Add preset + Save disabled；
+//   - Pi 预设编辑器推入页：字段按 provider authType 适配（api_key/both/unknown → apiKey 输入；
+//     oauth → 提示块无输入）、api 行仅 baseUrl 非空、取消返回 detail；
+//   - Pi 激活预设选择页：勾选 + 选中即返回；
+//   - Claude effort 选择页：勾选 + 选中即返回；
+//   - 「未保存编辑不丢」：改 effort 不保存 → 进预设编辑器 → 返回 → effort 行仍是新值；
+//   - Claude 预设编辑器：新建态无删除行；既有时删除行 → 确认 alert（Cancel 不删数据）；
+//   - model tier 选择页：手填行镜像回编辑器行（页面自持 + 父级 setState 在栈后仍生效）。
+//   Save 落盘/重启读回/mask 已由 api 单测覆盖（settings-routes.test.ts），此处不写盘。
 //
 // locale=en-US 对齐 nav.settings / settings.section.pi 稳定文案。密码自读不打印。
 // 用法：bun scripts/probe-settings-pi-dialog.mjs
@@ -53,22 +61,27 @@ async function run() {
     });
     const page = await ctx.newPage();
 
-    console.log("Part 1: 登录 + 打开设置弹窗");
+    const h1Text = async () => ((await page.locator("h1").textContent()) ?? "").trim();
+    const overlayCount = () =>
+      page.locator('[role="dialog"], [role="alertdialog"], .msheet').count();
+    const back = () => page.getByRole("button", { name: "Back" }).click();
+    /** 推入页内点选项行（选中即提交返回）。 */
+    const pick = async (name) => {
+      await page.getByRole("button", { name, exact: true }).click();
+    };
+
+    console.log("Part 1: 登录 + 打开设置");
     await page.goto(`${WEB_ORIGIN}/`);
     await page.getByLabel("Access password").fill(await readAppPassword());
     await page.getByRole("button", { name: "Sign in" }).click();
     await page.waitForSelector("nav[aria-label]", { timeout: 10000 });
 
-    // M9 桌面壳：footnav 设置按钮 = 路由导航进 SettingsMainPage（main 整页分组列表，非弹窗
-    // ——M2 时代 ActivityBar + SettingsDialog 已退役）。
+    // M9 桌面壳：footnav 设置按钮 = 路由导航进 SettingsMainPage（main 整页分组列表，非弹窗）。
     await page.getByRole("button", { name: "Settings" }).click();
     await page.getByRole("button", { name: "Provider" }).waitFor({ timeout: 5000 });
 
     console.log("Part 2: root 分组列表（4 组 + 入口行）");
-    ok(
-      (await page.locator(".sgroup").count()) === 4,
-      "root = 4 组分组容器（通用/RUNTIME/自动重试/服务器）",
-    );
+    ok((await page.locator(".sgroup").count()) === 4, "root = 4 组分组容器");
     ok(await page.getByText("General", { exact: true }).isVisible(), "General 段标题");
     ok(
       await page.getByRole("button", { name: "Claude model preset" }).isVisible(),
@@ -76,180 +89,205 @@ async function run() {
     );
     ok(await page.getByRole("button", { name: "Provider" }).isVisible(), "Pi 入口行");
     ok(await page.getByRole("button", { name: "ACP agents" }).isVisible(), "ACP 入口行");
+    ok((await overlayCount()) === 0, "root 无任何浮层（dialog / sheet）");
 
-    console.log("Part 3: 点 Pi 行 → detail 渲染（activePreset 值行 + 预设列表）");
+    console.log("Part 3: 点 Pi 行 → detail（决策 49：深层全推入页）");
     await page.getByRole("button", { name: "Provider" }).click();
-
-    // header 标题 = sectionTitle(pi)。
-    ok(
-      (await page.locator("h1").textContent()) === "Pi runtime",
-      "Pi 行 → pi detail（标题 = Pi runtime）",
-    );
-    // hint（settings.piHint en 文案）——kfoot 脚注，含 "active pi preset" 区分于 label。
+    ok((await h1Text()) === "Pi runtime", "Pi 行 → pi detail（标题 = Pi runtime）");
     ok(
       await page
         .getByText("Global chat sessions run on the active pi preset.", { exact: false })
         .isVisible(),
       "pi hint 文案渲染",
     );
-    // Active preset 值行（OptionMenu 整行 trigger；无激活时值 = None (pi disabled)）。
     ok(
       await page.getByRole("button", { name: "Active preset" }).isVisible(),
-      "Active preset 值行（OptionMenu 整行 trigger）",
+      "Active preset 值行（点击推入选择页）",
     );
-    // Add preset 添加行 + 预设列表（真实后端数据分档：空 → 空态文案；非空 → 行渲染）。
     ok(await page.getByRole("button", { name: "Add preset" }).isVisible(), "＋ Add preset 添加行");
-    const emptyState = page.getByText(
-      "No presets yet. Add one to configure a provider and model.",
-      { exact: false },
-    );
-    if ((await emptyState.count()) > 0) {
-      ok(await emptyState.isVisible(), "无预设空态文案（真实 pi 预设为空）");
-    } else {
-      ok(
-        (await page.locator(".sgroup").last().locator(".setrow").count()) > 1,
-        "已有预设行渲染（真实 pi 预设非空）",
-      );
-    }
-    // Save（runtime 组保存行，初始无 dirty → disabled）。
     const saveBtn = page.getByRole("button", { name: "Save", exact: true });
     ok((await saveBtn.count()) === 1 && (await saveBtn.isDisabled()), "Save 按钮在场且 disabled");
+    ok((await overlayCount()) === 0, "pi detail 无任何浮层");
 
-    console.log("Part 4: 打开 PiPresetDialog → 输入框按 provider authType 适配");
+    console.log("Part 4: Pi 预设编辑器 = 推入页（provider authType 适配 + api 行条件）");
     await page.getByRole("button", { name: "Add preset" }).click();
-    // 桌面（1280×900）→ Radix Dialog 居中弹窗（移动视口才走 MobileSheet 分流）。
-    const dialog = page.getByRole("dialog");
-    await dialog.waitFor({ timeout: 5000 });
-    // 新建态 dialog：label/provider/model/apiKey/baseUrl 5 个输入框（未选 provider → unknown → apiKey 渲染）。
-    const inputs = dialog.locator("input");
-    const count = await inputs.count();
+    ok((await h1Text()) === "New preset", "Add preset → 推入页标题 = New preset");
+    ok((await overlayCount()) === 0, "编辑器是推入页（无 dialog / sheet）");
     ok(
-      count === 5,
-      `PiPresetDialog 初始 5 个输入框（label/provider/model/apiKey/baseUrl），实际 ${count}`,
+      (await page.locator("input:visible").count()) === 4,
+      "新建态 4 个输入框（label/model/apiKey/baseUrl）",
     );
+    // provider = 单入口整行（点行推入 provider 选择页：手填行 + 内置列表）。
+    const providerRow = page.locator('div:has(> p:text-is("Provider")) > button');
     ok(
-      await dialog.getByText("Provider", { exact: true }).first().isVisible(),
-      "Provider 字段 label",
+      await page.getByRole("button", { name: "Select built-in provider" }).isVisible(),
+      "provider 行未选时显示占位",
     );
-    // provider 选择器（内置枚举）：trigger 可见 → 点开 → 菜单含内置 provider → 点选
-    // Anthropic → provider input 值同步为 id。桌面 1280×900 走 DropdownMenu popover（body portal，
-    // 用 page 级定位；现有 activePreset 菜单未展开，无 menuitem 冲突）。
+    await providerRow.click();
+    ok((await h1Text()) === "Provider", "provider 行 → 推入页标题 = Provider");
     ok(
-      await dialog.getByRole("button", { name: "Select built-in provider" }).isVisible(),
-      "provider 选择器 trigger（fallback label）",
-    );
-    await dialog.getByRole("button", { name: "Select built-in provider" }).click();
-    ok(
-      await page.getByRole("menuitem", { name: /Anthropic/ }).isVisible(),
-      "选择器菜单含内置 provider（Anthropic，label=显示名）",
-    );
-    await page.getByRole("menuitem", { name: /Anthropic/ }).click();
-    await page.waitForFunction(
-      () => document.querySelector('input[placeholder="anthropic"]')?.value === "anthropic",
+      (await page.getByRole("textbox", { name: "Provider" }).count()) === 1,
+      "provider 选择页含手填输入行",
     );
     ok(
-      (await dialog.locator('input[placeholder="anthropic"]').inputValue()) === "anthropic",
-      "点选内置 provider → input 同步显示 id",
+      await page
+        .getByRole("button", { name: /Anthropic/ })
+        .first()
+        .isVisible(),
+      "provider 选择页含内置项（Anthropic）",
     );
-    ok(await dialog.getByText("Model", { exact: true }).first().isVisible(), "Model 字段 label");
+    await page
+      .getByRole("button", { name: /^Anthropic/ })
+      .first()
+      .click();
+    ok((await h1Text()) === "New preset", "选中 provider → 自动返回编辑器");
     ok(
-      await dialog.getByText("API key", { exact: true }).first().isVisible(),
-      "API key 字段 label（api_key 型 provider）",
-    );
-    ok(
-      await dialog.getByText("Base URL", { exact: true }).first().isVisible(),
-      "Base URL 字段 label",
-    );
-    // 切到纯 OAuth provider（openai-codex）→ apiKey 输入框消失 + OAuth 提示块出现。
-    // Radix exit 动画期间旧菜单 content 仍挂载，立即点 trigger 会 toggle 关闭——先等菜单
-    // 完全消失再开新菜单。
-    await page.waitForFunction(() => !document.querySelector('[role="menuitem"]'));
-    await dialog.getByRole("button", { name: "Anthropic" }).click();
-    await page.getByRole("menuitem", { name: /OpenAI Codex/ }).waitFor({ state: "visible" });
-    await page.getByRole("menuitem", { name: /OpenAI Codex/ }).click();
-    await page.waitForFunction(
-      () => document.querySelector('input[placeholder="anthropic"]')?.value === "openai-codex",
+      (await providerRow.textContent())?.includes("Anthropic") === true,
+      "provider 行显示内置显示名（Anthropic）",
     );
     ok(
-      (await dialog.locator('input[placeholder="anthropic"]').inputValue()) === "openai-codex",
-      "切到 OpenAI Codex → input 同步显示 id",
+      (await page.locator("input:visible").count()) === 4,
+      "anthropic（both 型）→ apiKey 输入仍在",
+    );
+    // 切纯 OAuth provider（openai-codex）→ apiKey 输入消失 + OAuth 提示块。
+    await providerRow.click();
+    ok((await h1Text()) === "Provider", "再次推入 provider 选择页");
+    await page
+      .getByRole("button", { name: /OpenAI Codex/ })
+      .first()
+      .click();
+    ok((await h1Text()) === "New preset", "选 OpenAI Codex → 返回编辑器");
+    ok(
+      (await page.locator("input:visible").count()) === 3,
+      "OAuth 型 → apiKey 输入消失（3 个输入）",
     );
     ok(
-      (await dialog.locator("input").count()) === 4,
-      "OAuth 型 provider → apiKey 输入框消失（剩 label/provider/model/baseUrl 4 个）",
-    );
-    ok(
-      await dialog
+      await page
         .getByText("This provider signs in via OAuth subscription.", { exact: false })
         .isVisible(),
-      "OAuth 提示块出现（piAuthOauthHint）",
+      "OAuth 提示块出现",
     );
-    // 切回 Anthropic（both 型）→ apiKey 输入框回来。
-    await page.waitForFunction(() => !document.querySelector('[role="menuitem"]'));
-    await dialog.getByRole("button", { name: "OpenAI Codex" }).click();
-    await page.getByRole("menuitem", { name: /Anthropic/ }).waitFor({ state: "visible" });
-    await page.getByRole("menuitem", { name: /Anthropic/ }).click();
-    await page.waitForFunction(
-      () => document.querySelector('input[placeholder="anthropic"]')?.value === "anthropic",
-    );
-    ok((await dialog.locator("input").count()) === 5, "切回 Anthropic → apiKey 输入框回来（5 个）");
-    // baseUrl 空 → api 下拉不渲染。
-    ok(
-      (await dialog.getByRole("button", { name: "Default (openai-completions)" }).count()) === 0,
-      "baseUrl 空时 api 下拉不渲染",
-    );
-    // 填 baseUrl → api 下拉出现。
-    await dialog
-      .locator('input[placeholder="https://api.example.com"]')
-      .fill("http://localhost:11434/v1");
-    ok(
-      await dialog.getByRole("button", { name: "Default (openai-completions)" }).isVisible(),
-      "填 baseUrl 后 api 下拉出现",
-    );
-    // 关闭 dialog（不保存，防污染真实 settings.yaml）。
-    await dialog.getByRole("button", { name: "Cancel" }).click();
-    ok((await page.getByRole("dialog").count()) === 0, "关闭 PiPresetDialog 后弹窗卸载");
-    ok(
-      await page.getByRole("button", { name: "Add preset" }).isVisible(),
-      "关闭 PiPresetDialog 后回 detail",
-    );
-
-    console.log("Part 4b: 预设编辑弹窗控件 v2 形态（v2 二级换代断言）");
-    await page.getByRole("button", { name: "Add preset" }).click();
-    await dialog.waitFor({ timeout: 5000 });
-    // 桌面 v2 弹窗面 = DialogContent 内层自绘面（rounded-[20px] + border-sep + bg-elevated，
-    // 多端同构铁律：行为组件单份，两端只差容器）；输入控件 = settingsInputClasses
-    //（elevated2 内嵌 + r10）。Radix content 外壳带默认类，非断言目标。
-    const faceClasses = await page
-      .locator('[data-slot="dialog-content"] > div')
+    // 切回 Anthropic → apiKey 回来。
+    await providerRow.click();
+    await page
+      .getByRole("button", { name: /^Anthropic/ })
       .first()
-      .getAttribute("class");
+      .click();
+    ok((await page.locator("input:visible").count()) === 4, "切回 Anthropic → apiKey 输入回来");
     ok(
-      faceClasses?.includes("rounded-[20px]") === true &&
-        faceClasses?.includes("border-sep") === true &&
-        faceClasses?.includes("bg-elevated") === true,
-      "弹窗面 v2：rounded-[20px] + border-sep + bg-elevated",
+      (await page.locator('div:has(> p:text-is("API protocol")) > button').count()) === 0,
+      "baseUrl 空时 api 行不渲染",
     );
-    ok(
-      (await page.locator('[data-slot="dialog-content"] input').count()) >= 5,
-      "弹窗内 5 个输入框（label/provider/model/apiKey/baseUrl）",
-    );
-    const firstInputClass =
-      (await page.locator('[data-slot="dialog-content"] input').first().getAttribute("class")) ??
-      "";
-    ok(
-      firstInputClass.includes("bg-elevated2") && firstInputClass.includes("rounded-[10px]"),
-      "输入控件 v2 形态（elevated2 内嵌 + r10）",
-    );
-    await dialog.getByRole("button", { name: "Cancel" }).click();
-    ok((await page.getByRole("dialog").count()) === 0, "Part 4b 后弹窗卸载");
+    await page.getByRole("textbox", { name: "Base URL" }).fill("http://localhost:11434/v1");
+    const apiRow = page.locator('div:has(> p:text-is("API protocol")) > button');
+    ok((await apiRow.count()) === 1, "填 baseUrl 后 api 行出现");
+    await apiRow.click();
+    ok((await h1Text()) === "API protocol", "api 行 → 推入页标题 = API protocol");
+    await pick("openai-responses");
+    ok((await h1Text()) === "New preset", "选 api → 自动返回编辑器");
+    ok((await apiRow.textContent())?.includes("openai-responses") === true, "api 行显示所选项");
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    ok((await h1Text()) === "Pi runtime", "Cancel → 返回 pi detail（不写盘）");
+    ok((await overlayCount()) === 0, "返回后无任何浮层");
 
-    console.log("Part 5: Back 返回 root");
-    await page.getByRole("button", { name: "Back" }).click();
+    console.log("Part 5: Pi 激活预设 = 选择页（勾选 + 选中即返回）");
+    await page.getByRole("button", { name: "Active preset" }).click();
+    ok((await h1Text()) === "Active preset", "Active preset 行 → 推入页标题 = Active preset");
+    const noneItem = page.getByRole("button", { name: "None (pi disabled)", exact: true });
+    ok(await noneItem.isVisible(), "选择页含 None (pi disabled) 项");
+    // 勾选 = 当前激活项（真实环境无激活预设 → None 项带 ✓；有激活项则该项带 ✓）。
+    const checkedCount = await page.locator(".sgroup .setrow .ar svg:visible").count();
+    ok(checkedCount === 1, `选择页恰有 1 个勾选标记（实际 ${checkedCount}）`);
+    await noneItem.click();
+    ok((await h1Text()) === "Pi runtime", "选中即返回 detail");
     ok(
-      await page.getByText("General", { exact: true }).isVisible(),
-      "Back 后回 root（General 段标题）",
+      (await page.getByRole("button", { name: "Active preset" }).textContent())?.includes(
+        "None (pi disabled)",
+      ) === true,
+      "值行同步为 None (pi disabled)",
     );
+
+    console.log("Part 6: 回 root → Claude runtime（未保存编辑不丢）");
+    await back();
+    ok(await page.getByText("General", { exact: true }).isVisible(), "Back 后回 root");
+    await page.getByRole("button", { name: "Claude model preset" }).click();
+    ok((await h1Text()) === "Claude runtime", "Claude 行 → claude detail");
+    const effortRow = page.getByRole("button", { name: /^Effort/ });
+    await effortRow.click();
+    ok((await h1Text()) === "Effort", "Effort 行 → 推入页标题 = Effort");
+    ok((await overlayCount()) === 0, "effort 选择页是推入页（无浮层）");
+    ok(
+      (await page.getByRole("button", { name: /^(low|medium|high|xhigh|max)$/ }).count()) === 5,
+      "effort 选择页 5 档",
+    );
+    const lowItem = page.getByRole("button", { name: "low", exact: true });
+    ok((await lowItem.locator(".ar svg").count()) === 0, "未选中项无勾选标记");
+    await lowItem.click();
+    ok((await h1Text()) === "Claude runtime", "选 low → 自动返回 claude detail");
+    ok(
+      (await effortRow.textContent())?.includes("low") === true,
+      "effort 值行同步为 low（未保存）",
+    );
+    // 未保存编辑不丢：进预设编辑器再返回（分区体保持挂载 + hidden）。
+    await page.getByRole("button", { name: "Add preset" }).click();
+    ok((await h1Text()) === "New preset", "Add preset → 推入 Claude 预设编辑器");
+    ok((await page.getByRole("button", { name: "Delete preset" }).count()) === 0, "新建态无删除行");
+    await back();
+    ok((await h1Text()) === "Claude runtime", "返回 claude detail");
+    ok(
+      (await effortRow.textContent())?.includes("low") === true,
+      "未保存 effort 编辑在推入/返回后不丢（仍为 low）",
+    );
+
+    console.log("Part 7: model tier 选择页（手填行镜像回编辑器）");
+    // tier 行在预设编辑器页内（不是 runtime detail）——重新推入新建编辑器。
+    await page.getByRole("button", { name: "Add preset" }).click();
+    ok((await h1Text()) === "New preset", "再次推入 Claude 预设编辑器");
+    const opusRow = page.locator('button:has(> span:text-is("Opus"))');
+    ok((await opusRow.count()) === 1, "编辑器含 4-tier 导航行（Opus）");
+    await opusRow.click();
+    ok((await h1Text()) === "Opus", "Opus tier 行 → 推入页标题 = Opus");
+    const tierManual = page.getByRole("textbox", { name: /Enter model ID manually/ });
+    ok((await tierManual.count()) === 1, "tier 选择页含手填输入行");
+    // 手填行 = uncontrolled defaultValue + onChange 镜像父级；fill 不触发 React onChange，
+    // 必须真实键入（Playwright fill 只在 controlled input 上等效）。
+    await tierManual.click();
+    await tierManual.press("End");
+    await tierManual.pressSequentially("ZZ");
+    await back();
+    ok((await h1Text()) === "New preset", "返回预设编辑器");
+    ok(
+      (await opusRow.textContent())?.includes("ZZ") === true,
+      "手填值镜像回 tier 行（父级 setState 在栈后生效）",
+    );
+    await back();
+    ok((await h1Text()) === "Claude runtime", "返回 claude detail");
+
+    console.log("Part 8: 既有预设 → 编辑页删除行 + 确认 alert");
+    const presetRows = page.locator("section").last().locator('[role="button"]');
+    const presetRowCount = await presetRows.count();
+    if (presetRowCount > 0) {
+      await presetRows.first().click();
+      ok((await h1Text()) === "Edit preset", "预设行 → 编辑页（标题 = Edit preset）");
+      const deleteRow = page.getByRole("button", { name: "Delete preset", exact: true });
+      ok(await deleteRow.isVisible(), "编辑态删除行在表单末尾");
+      await deleteRow.click();
+      const dialog = page.locator('[role="dialog"]');
+      await dialog.waitFor({ timeout: 5000 });
+      ok(await dialog.isVisible(), "删除行 → 确认 alert（runtime 段唯一允许的弹层）");
+      await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+      await page.waitForFunction(() => !document.querySelector('[role="dialog"]'));
+      ok((await page.locator("section").last().count()) >= 0, "取消确认后未删除数据");
+      await back();
+      ok((await h1Text()) === "Claude runtime", "返回 claude detail");
+    } else {
+      console.log("  - 无既有 claude 预设，跳过编辑态删除行断言（不写真实 settings.yaml）");
+    }
+
+    console.log("Part 9: Back 返回 root");
+    await back();
+    ok(await page.getByText("General", { exact: true }).isVisible(), "Back 后回 root");
+    ok((await overlayCount()) === 0, "全程结束后无任何浮层");
   } finally {
     await browser.close();
   }

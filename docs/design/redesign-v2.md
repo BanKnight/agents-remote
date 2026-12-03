@@ -2050,6 +2050,25 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 
 **验证**：新增 `scripts/probe-plugin-radii.mjs`（12 断言，全 mock 只读）——主页 `.pcard` 16 / `.upd` pill / `.quick .q` pill / `.mrow` 16；`/plugins/sources` `.scard` 16 / `.tag` pill / `.addsrc` 16；技能详情 `.cta` pill / `.dchip` pill / `.rm` pill；MCP 详情 `.cfg` 16 / `.scope` 16。探针导航统一走「卡片点入」（详情页直链依赖路由 param 解析，点入 = 真实用户路径）。**验证方法**：改 CSS 后先 `touch web/src/main.tsx` 触发完整 rebuild 再跑探针（增量 watch 漏 emit 时 computed 仍是旧值——本轮实测首发读数 9px/15px 即此因，`ar-verify-css` 只验落盘/content-type 不验新鲜度）。
 
+### §6.30 设置深层编辑 / 取值一律推入页（2026-12-03，真机反馈③，决策 49）
+
+**用户反馈**：「设置中，runtime部分，在深层点进去进行设置，有挺多地方错误地使用了浮层，不符合苹果规范」。选项确认：「全部改推入页（推荐）」——预设编辑器、模型列表、全部取值选择器，不用 popover / sheet / dialog。
+
+**诊断（改动前清单）**：Claude / Pi 运行时段共 2 个预设编辑器（移动 `MobileSheet` 实测 641px、桌面 Radix `Dialog`）、1 个嵌套模型列表 `ModelsListDialog`、7 处取值 `OptionMenu` 下拉（激活预设 ×2、effort、provider、api、model tier ×4）+ 1 处手写 `ProviderSelect`。同文件的 ACP / Codex 段已是内联分组表单——推入页直接复用 `.sgroup` + `.setrow` + `settingsInputClasses` 语言。
+
+**决策**：
+1. **设置导航栈单源**（`settings-nav.tsx`，`useSettingsNav`）：`section / stack / depth / title / canBack / go / push / pop / back`；外壳（桌面 `SettingsMainPage` mhead / 移动 `SettingsRoute` MobileNavBar）只消费 title / back / depth——推入层级对两端是同一份真相，容器差异收敛在外壳。
+2. **保持挂载 + `hidden`**：分区体在有推入页时 `hidden`（不卸载）、非栈顶页同样 `hidden`——返回后分区局部 state（未保存的 effort / 1m / 激活预设编辑）不丢，与 Apple 保留上一屏 view controller 同语义。栈深 ≤3、页面轻量，`hidden` 不影响 a11y 焦点（无 focus trap）。
+3. **页面自持原则**：`SettingsSubPage.node` 是 push 时刻创建的 React element——props 不随后续父级渲染更新；推入页只收「初值 + 回调」，不得在渲染时读父级活值。分区体保持挂载使父级 setter 在栈后仍有效（取值提交、手填镜像都走它）。
+4. **取值选择页单源**（`SettingsChoicePage`）：`[可选手填行] + [选项行 × N（右 ✓ = push 时刻 isActive 快照）]`；**选中即提交并返回**，页面零 state（无勾选重算面）；手填行 `defaultValue` 快照 + `onChange` 镜像父级（provider 自定义 id / tier 自定义模型）。
+5. **预设编辑器 / 模型列表 = 推入页**，删除入口从列表行 ⋯ ActionMenu 收进编辑器页底红字行（Apple 二级页破坏性行惯例）→ runtime 段从此只剩 `useConfirm` 确认 alert，无任何下拉 / sheet / dialog。
+6. **边界**：行内二值开关（1M 上下文 / 通知三类）仍留清单页；`useConfirm` alert 保留（Apple 允许）。HIG `pickers.md`「Avoid switching views to show a picker」的**反向例外边界** = 设置内的多值选择 + 深层编辑（Apple 原生设置即 push 到二级选择页）；非设置的轻量取值（行内 select）不在本决策射程。
+7. **滚动语义**：push → 新页从顶部开始；pop → 恢复推入前位置；切分区 → 回顶（`useSettingsScrollOnDepth`，saved 按栈深记录）。
+
+**风险与回退**：删除入口从 ⋯ 菜单移到编辑器底部是交互变更（Apple 原生范式），如不接受可单点恢复行内 ActionMenu；页面自持原则若被破坏会表现为「编辑后页面不更新」，由「未保存编辑不丢」反向断言兜住（probe 断言：改 effort 不保存 → 进编辑器 → 返回 → effort 行仍显新值）。
+
+**证据**：`scripts/probe-settings-pi-dialog.mjs` 重写（无 `[role=dialog]` / `.msheet`、header 标题切换、返回恢复分区、编辑器字段按 authType 适配、api 行仅 baseUrl 非空、激活预设选择页勾选 + 选中即返回、effort 选择页、model tier 手填行、删除行走确认、未保存编辑不丢）；`probe-v2-m7-settings-auth` / `probe-settings-boot` / `probe-control-metrics` 跟随。
+
 ## 附录：v1→v2 token 映射表（M0 交付，M1 施工图）
 
 > v2 CSS 变量命名以设计包 `assets/tokens.css` 为准（kebab-case 直译 tokens.json）。
