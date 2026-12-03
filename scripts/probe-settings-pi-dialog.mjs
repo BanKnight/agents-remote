@@ -9,7 +9,8 @@
 //   覆盖：
 //   - Pi detail：Active preset 值行 + Add preset + Save disabled；
 //   - Pi 预设编辑器推入页：字段按 provider authType 适配（api_key/both/unknown → apiKey 输入；
-//     oauth → 提示块无输入）、api 行仅 baseUrl 非空、取消返回 detail；
+//     oauth → 提示块无输入）、api 行仅 baseUrl 非空、头部返回 detail；
+//   - 动作区（2026-12-04）：无取消钮，保存 = 全宽实心主按钮（高 44、撑满内容列）；
 //   - Pi 激活预设选择页：勾选 + 选中即返回；
 //   - Claude effort 选择页：勾选 + 选中即返回；
 //   - 「未保存编辑不丢」：改 effort 不保存 → 进预设编辑器 → 返回 → effort 行仍是新值；
@@ -178,6 +179,23 @@ async function run() {
       (await page.locator('div:has(> p:text-is("API protocol")) > button').count()) === 0,
       "baseUrl 空时 api 行不渲染",
     );
+    // 动作区重排（2026-12-04 真机反馈）：无取消钮；保存 = 全宽实心主按钮（44px 触摸行），
+    // 取消语义由头部返回承担（推入页）。
+    const editorSave = page.locator('button:text-is("Save"):visible');
+    ok(
+      (await page.locator('button:text-is("Cancel"):visible').count()) === 0,
+      "编辑器无取消按钮（取消由头部返回承担）",
+    );
+    const saveGeo = await editorSave.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const parent = el.parentElement.getBoundingClientRect();
+      return { h: Math.round(r.height), w: Math.round(r.width), pw: Math.round(parent.width) };
+    });
+    ok(saveGeo.h === 44, `保存钮高 44px（got ${saveGeo.h}）`);
+    ok(
+      saveGeo.pw - saveGeo.w === 32,
+      `保存钮撑满表单内容列（${saveGeo.w} + 2×16px padding = 容器 ${saveGeo.pw}）`,
+    );
     await page.getByRole("textbox", { name: "Base URL" }).fill("http://localhost:11434/v1");
     const apiRow = page.locator('div:has(> p:text-is("API protocol")) > button');
     ok((await apiRow.count()) === 1, "填 baseUrl 后 api 行出现");
@@ -186,8 +204,8 @@ async function run() {
     await pick("openai-responses");
     ok((await h1Text()) === "New preset", "选 api → 自动返回编辑器");
     ok((await apiRow.textContent())?.includes("openai-responses") === true, "api 行显示所选项");
-    await page.getByRole("button", { name: "Cancel", exact: true }).click();
-    ok((await h1Text()) === "Pi runtime", "Cancel → 返回 pi detail（不写盘）");
+    await back();
+    ok((await h1Text()) === "Pi runtime", "头部返回 → pi detail（不写盘）");
     ok((await overlayCount()) === 0, "返回后无任何浮层");
 
     console.log("Part 5: Pi 激活预设 = 选择页（勾选 + 选中即返回）");

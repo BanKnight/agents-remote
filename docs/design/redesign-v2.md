@@ -2069,6 +2069,24 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 
 **证据**：`scripts/probe-settings-pi-dialog.mjs` 重写（无 `[role=dialog]` / `.msheet`、header 标题切换、返回恢复分区、编辑器字段按 authType 适配、api 行仅 baseUrl 非空、激活预设选择页勾选 + 选中即返回、effort 选择页、model tier 手填行、删除行走确认、未保存编辑不丢）；`probe-v2-m7-settings-auth` / `probe-settings-boot` / `probe-control-metrics` 跟随。
 
+### §6.31 设置页 push 化 + 预设编辑页动作区（2026-12-04，真机反馈①）
+
+**用户反馈**：「1 预设的设置界面，有保存 曲线和删除三个按钮，他们的布局是不合理的，不符合移动端以及苹果规范，并且我认为取消按钮没必要存在。2 设置页面是通过设置按钮进入的，我在想是否应该使用push方式，并且底部不用显示一级导航组件。」形态选项确认：设置 root 头部 = 返回 + 居中标题；保存 = 全宽实心主按钮。
+
+**诊断**：
+1. 两个预设编辑器（Claude `PresetEditorPage` / Pi `PiPresetEditorPage`）动作区 = `justify-end` 的 [Cancel 文字钮] + [Save 小实心钮]，编辑态下方再挂删除组——三个动作挤在右侧，不是 iOS 表单动作区语言。
+2. `SettingsRoute` root 形态 = `LargeTitleHeading` 大标题 + `MobilePrimaryNav` 底部一级导航、无返回钮——偏离 spec §3.6「项目页 ⚙ push」与原型 `settings.html`（`.nav` = 返回 + 居中「设置」）；设置被当成 tab 根页，与「⚙ 按钮式导航」的进入方式矛盾（tab 根与 push 双轨语义）。
+
+**决策**：
+1. **动作区**：新单源 `settingsPrimaryBlockButtonClasses`（44px 高 / 全宽 / bg-primary / text-body / 按压 scale）；取消钮删除、由头部返回承担（推入页语义，无行为缺口）；删除行保持独占 `sgroup` 放表单最底。
+2. **设置整体 = push 页**：移动 root 也渲染「玻璃返回胶囊 + 居中标题 nav.title（root = 设置）」，大标题收缩链路整体退役；**底部一级导航移除**（不挂 `MobilePrimaryNav`、不消费 `--shell-mobile-bottom-nav-space`）。
+3. **返回单一入口**：`nav.canBack ? nav.back() : useWorkbenchBack(() => navigate({to:"/projects"}))`——栈内 pop，root 退出设置时推入来路走 `history.back()` 回原页、深链直达 fallback 项目页；左缘右滑与头部返回同 handler（root 也启用）。
+4. 桌面 `SettingsMainPage` 与导航栈不变（左栏常在、无 push 语义），本决策只改移动外壳与编辑器动作区。
+
+**风险与回退**：root 大标题退役是可见变化（用户已拍板），回退 = 恢复 SettingsRoute 分态分支；`history.back()` 退出依赖 `__TSR_index`（既有 `useWorkbenchBack` 原语，深链 fallback 兜底）。
+
+**证据**：`probe-mobile-nav-header.mjs` Part 2/5b（root 返回胶囊 40×40 + 标题居中 + 无大标题 + 无一级导航 + ⚙ 推入/返回回原页 + 深链 fallback；长滑回 root 返回钮仍在）；`probe-settings-pi-dialog.mjs`（无取消钮 + 保存 44px 撑满内容列 + 头部返回代替取消）；`probe-v2-m11-mobile-nav.mjs` Part 5（设置页无底部一级导航；顺带修 Part 6 文件页滚动载体选择器——glisse `.lg-scroll-view`）；`e2e/mobile-nav.spec.ts`（深链 → `[data-nav-title]` + 无 primary nav + 返回落 `/projects`）；`e2e/desktop-side.spec.ts` 回归。
+
 ## 附录：v1→v2 token 映射表（M0 交付，M1 施工图）
 
 > v2 CSS 变量命名以设计包 `assets/tokens.css` 为准（kebab-case 直译 tokens.json）。

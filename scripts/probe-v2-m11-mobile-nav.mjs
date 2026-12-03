@@ -269,15 +269,14 @@ g = await navGeo(page);
 ok(g === null, "L3 页无 nav（project scope 深层 push 无 tabbar）");
 
 // ── Part 5: 设置页回归 ───────────────────────────────────────────────────────
-console.log("Part 5: 设置页（/settings）");
+console.log("Part 5: 设置页（/settings，push 页无底部一级导航）");
 await page.goto(`${ORIGIN}/settings`);
-await page.waitForSelector('nav[aria-label="移动端主导航"]', { timeout: 10000 });
+await page.waitForSelector("header[data-nav-bar]", { timeout: 10000 });
+await page.waitForTimeout(400);
 g = await navGeo(page);
-ok(g !== null, "设置页 nav 存在（回归）");
-ok(
-  g.currentText === null && g.selectedCount === 0,
-  `设置页无选中态（value=null 语义，count ${g.selectedCount}——设置非 Tab 目的地）`,
-);
+// 2026-12-04 用户反馈：设置经 ⚙ push 进入，不是 Tab 目的地 → 不挂底部一级导航。
+ok(g === null, "设置页无底部一级导航（push 页）");
+ok((await page.locator(".sgroup").count()) >= 1, "设置内容正常渲染（无 nav 也不影响内容区）");
 
 // ── Part 6: 文件页滚动链全高（玻璃胶囊透视 + spacer 避让，v1.6.2 用户反馈）────
 // 文件页此前在 nav 上方截断滚动链（容器 pb），内容永远进不了胶囊背后 → 玻璃无内容
@@ -290,7 +289,11 @@ await page.waitForTimeout(400);
 const glass = await page.evaluate(() => {
   const nav = document.querySelector('nav[aria-label="移动端主导航"]');
   const bar = nav?.querySelector(":scope > .lg-tab-bar");
-  const sc = document.querySelector("main div.overflow-y-auto");
+  // 滚动载体：Chromium 走 glisse ScrollArea（.lg-scroll-view），WebKit UA 回退原生
+  // overflow-y-auto（frontend-notes §39）——两形态都取。
+  const sc =
+    document.querySelector("main .lg-scroll-view") ??
+    document.querySelector("main div.overflow-y-auto");
   if (!bar || !sc) return null;
   const br = bar.getBoundingClientRect();
   const sr = sc.getBoundingClientRect();
@@ -302,7 +305,9 @@ const glass = await page.evaluate(() => {
     d.className = "frow";
     frag.appendChild(d);
   }
-  sc.insertBefore(frag, sc.lastElementChild);
+  const spacer = sc.querySelector('div[class*="shell-mobile-bottom-nav-space"]');
+  if (spacer) spacer.before(frag);
+  else sc.insertBefore(frag, sc.lastElementChild);
   const scrollable = sc.scrollHeight > sc.clientHeight;
   // 滚到中途：内容行出现在胶囊背后（玻璃可透视 = iOS 质感，与项目/插件页一致）
   sc.scrollTop = Math.floor((sc.scrollHeight - sc.clientHeight) / 2);

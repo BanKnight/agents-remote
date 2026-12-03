@@ -5,7 +5,8 @@
 //   Part 1 projects L1：导航行 44px + 收缩前 inline 标题隐藏 / 大标题在滚动内容内 +
 //     玻璃动作组（.lg-glass 胶囊 + 32×32 按钮 + aria-label）+ 滚动后 data-collapsed +
 //     标题淡入 + 玻璃浮现 + 滚回恢复。
-//   Part 2 settings root/detail：root 大标题同构；detail 文字返回（chevron + label）+
+//   Part 2 settings（push 页）：root 也有玻璃返回胶囊 + 居中标题「设置」+ 无大标题 +
+//     无底部一级导航；返回离开设置（深链 fallback /projects）；detail icon-only 返回 +
 //     标题绝对居中（中心 x ≈ 行中心，容差 4px）。
 //   Part 3 插件市场（PluginNav 同构）：文字返回「插件」。
 //   Part 4 工作台行 1（project scope）：文字返回「项目」+ [检视面板][更多操作] 玻璃组。
@@ -679,13 +680,45 @@ await page.evaluate(() => {
 });
 
 // ── Part 2: settings root / detail ────────────────────────────────────────────
-console.log("Part 2: settings（root 大标题 / detail 文字返回）");
+console.log("Part 2: settings（push 页：root 也有返回 + 居中标题）");
 await page.goto(`${ORIGIN}/settings`);
 await page.waitForSelector("header.relative.z-30", { timeout: 10000 });
 await page.waitForTimeout(400);
 s = await navBarState(page);
 ok(s !== null && s.h === 44, `settings root 导航行 44px（got ${s?.h}）`);
-ok(s.largeTitleExists, "settings root 大标题在场");
+// 2026-12-04：设置改 push 页——root 不再是 tab 根，大标题收缩形态退役，头部统一 =
+// 玻璃返回胶囊 + 居中标题「设置」；底部一级导航移除。
+ok(
+  s?.backText === "" && s.backHasSvg && s.backGlassW === 40 && s.backGlassH === 40,
+  `root 返回玻璃胶囊 40×40（got ${s?.backGlassW}×${s?.backGlassH}）`,
+);
+ok(!s.largeTitleExists, "settings root 无大标题（收缩形态已退役）");
+ok(
+  s?.titleText === "设置" &&
+    s.titleCenterX !== null &&
+    Math.abs(s.titleCenterX - s.headerCenterX) <= 4,
+  `root 标题「${s?.titleText}」绝对居中（中心 ${s?.titleCenterX} vs 行中心 ${s?.headerCenterX}）`,
+);
+ok(
+  (await page.locator("nav[aria-label]").count()) === 0,
+  "settings 无底部一级导航（push 页，不是 Tab 目的地）",
+);
+// root 返回 = 退出设置（深链直达 → fallback 项目页）。
+await page.getByRole("button", { name: "返回" }).click();
+await page.waitForTimeout(500);
+ok(!page.url().includes("/settings"), `root 返回离开设置（→ ${page.url()}）`);
+ok(page.url().endsWith("/projects"), "深链直达返回 fallback 项目页");
+// 推入来路 → 返回回原页（pop，不堆 history）：项目页 ⚙ → /settings → 返回 → /projects。
+await page.getByRole("button", { name: "设置" }).waitFor({ timeout: 5000 });
+await page.getByRole("button", { name: "设置" }).click();
+await page.waitForTimeout(500);
+ok(page.url().includes("/settings"), "项目页 ⚙ 推入设置");
+await page.getByRole("button", { name: "返回" }).click();
+await page.waitForTimeout(500);
+ok(page.url().endsWith("/projects"), "设置返回回原页（history pop）");
+await page.goto(`${ORIGIN}/settings`);
+await page.waitForSelector("header.relative.z-30", { timeout: 10000 });
+await page.waitForTimeout(400);
 
 await page.getByRole("button", { name: "语言" }).click();
 await page.waitForTimeout(300);
@@ -874,11 +907,11 @@ await edgeSwipe(34);
 await page.waitForTimeout(400);
 s = await navBarState(page);
 ok(s?.backText === "", "短滑 34px 不触发返回（仍在 detail）");
-// 长滑 96px（> 64px）触发回 root：back 消失 + 大标题回归。
+// 长滑 96px（> 64px）触发回 root：标题回「设置」，返回钮仍在（push 页唯一形态）。
 await edgeSwipe(96);
 await page.waitForTimeout(400);
 s = await navBarState(page);
-ok(s?.backText === null && s.largeTitleExists, "长滑 96px 触发返回（回 root，大标题回归）");
+ok(s?.backText === "" && s.titleText === "设置", "长滑 96px 触发返回（回 root，返回钮仍在）");
 
 // ── Part 6: 全局文件 L1 次序（大标题在上、地址栏/搜索在下；2026-12-02 真机反馈）─────
 console.log("Part 6: /files L1 次序（大标题 → 地址栏/搜索）");

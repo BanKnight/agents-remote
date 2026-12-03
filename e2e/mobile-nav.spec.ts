@@ -69,16 +69,19 @@ test("mobile [plugins] nav opens plugins page at /plugins", async ({ page }) => 
   await expect(page.getByRole("heading", { level: 1, name: /插件|Plugins/ })).toBeVisible();
 });
 
-test("mobile [settings] deep link still renders settings page (D21: entry moved, route kept)", async ({
+test("mobile [settings] deep link renders push page (back + centered title, no primary nav)", async ({
   page,
 }) => {
   // D21 移除了底 nav 的 [设置] 胶囊，但 `/settings` 路由保留（深度链接不破，M7 起入口改
-  // 项目页 ⚙）。此处直接 goto 验证路由仍可达。
+  // 项目页 ⚙）。2026-12-04 起设置整体是 push 页：root 也有返回胶囊 + 居中标题，不再是
+  // 大标题 tab 根，也不挂底部一级导航。
   await page.goto("/settings");
   await expect(page).toHaveURL(/\/settings$/);
-  // SettingsRoute 渲染（root 态 = LargeTitleRow 大标题 h1——边距统筹 2026-10-11 起 root 无
-  // .nav header，锚 h1 断言）。
-  await expect(page.getByRole("heading", { level: 1 })).toContainText(/设置|Settings/);
+  await expect(page.locator("[data-nav-title]")).toContainText(/设置|Settings/);
+  await expect(page.locator("nav[aria-label]")).toHaveCount(0);
+  // 深链直达（history 无来路）→ 返回 fallback 项目页。
+  await page.getByRole("button", { name: /返回|Back/ }).click();
+  await expect(page).toHaveURL(/\/projects$/);
 });
 
 test("mobile [projects] nav link on landing and /projects", async ({ page }) => {
