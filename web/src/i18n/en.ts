@@ -1058,7 +1058,6 @@ export const en = {
   "settings.modelSelectLoading": "Loading models…",
   "settings.modelSelectCustom": "(custom)",
   "settings.modelSelectManual": "Enter model ID manually…",
-  "settings.modelSelectBackToList": "Choose from list",
   "settings.modelsDialogTitle": "Available models ({{count}})",
   "settings.viewAllModels": "View all {{count}} models",
 

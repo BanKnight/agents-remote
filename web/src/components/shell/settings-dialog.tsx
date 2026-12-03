@@ -1,11 +1,4 @@
-import {
-  forwardRef,
-  type ButtonHTMLAttributes,
-  type ReactNode,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AUTO_RETRY_DEFAULT,
@@ -70,7 +63,6 @@ import {
   type SettingsNav,
   type SettingsSection,
 } from "./settings-nav";
-import { OptionMenu } from "../ui/option-menu";
 import {
   createClaudePreset,
   createPiPreset,
@@ -913,42 +905,48 @@ function ClaudeRuntimeContent({
   return (
     <div className="flex flex-col">
       {/* 运行时三旋钮单组（v2 二级换代：一级同构分组语言；原型未覆盖二级，按 Apple
-          Settings 语言补位）：值行（OptionMenu 整行 trigger，asChild 直接子为原生
-          button——props 直接落地）+ 开关行 + 值行 + 保存行，行间 sep-row 由
-          `.setrow + .setrow` 自动接管。 */}
+          Settings 语言补位）：值行（点行推入选择页，决策 49）+ 开关行 + 值行 + 保存行，
+          行间 sep-row 由 `.setrow + .setrow` 自动接管。 */}
       <div className="sgroup">
-        <OptionMenu
-          align="start"
-          cancelLabel={t("cancel")}
-          trigger={
-            <button
-              className="setrow h-auto cursor-pointer py-3 disabled:cursor-default disabled:opacity-60"
-              disabled={loading}
-              type="button"
-            >
-              <span className="min-w-0 flex-1">
-                <span className="block">{t("settings.activePreset")}</span>
-                <span className={settingsHintClasses}>{t("settings.activePresetHint")}</span>
-              </span>
-              <span className="v">{selectedLabel}</span>
-              <span className="ar">
-                <RowChevron />
-              </span>
-            </button>
+        <button
+          className="setrow h-auto cursor-pointer py-3 transition-[scale,background-color] interactive-row active:scale-[0.98] disabled:cursor-default disabled:opacity-60"
+          disabled={loading}
+          onClick={() =>
+            nav.push({
+              key: "claude-active-preset",
+              title: t("settings.activePreset"),
+              node: (
+                <SettingsChoicePage
+                  items={[
+                    {
+                      key: "",
+                      label: t("settings.activePresetNone"),
+                      isActive: activePresetId === "",
+                      onSelect: () => setActivePresetId(""),
+                    },
+                    ...claude.presets.map((p) => ({
+                      key: p.id,
+                      label: p.label,
+                      isActive: p.id === activePresetId,
+                      onSelect: () => setActivePresetId(p.id),
+                    })),
+                  ]}
+                  onClose={nav.pop}
+                />
+              ),
+            })
           }
-          items={[
-            {
-              label: t("settings.activePresetNone"),
-              isActive: activePresetId === "",
-              onSelect: () => setActivePresetId(""),
-            },
-            ...claude.presets.map((p) => ({
-              label: p.label,
-              isActive: p.id === activePresetId,
-              onSelect: () => setActivePresetId(p.id),
-            })),
-          ]}
-        />
+          type="button"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block">{t("settings.activePreset")}</span>
+            <span className={settingsHintClasses}>{t("settings.activePresetHint")}</span>
+          </span>
+          <span className="v">{selectedLabel}</span>
+          <span className="ar">
+            <RowChevron />
+          </span>
+        </button>
 
         <button
           aria-checked={enable1m}
@@ -970,31 +968,37 @@ function ClaudeRuntimeContent({
           </span>
         </button>
 
-        <OptionMenu
-          align="start"
-          cancelLabel={t("cancel")}
-          trigger={
-            <button
-              className="setrow h-auto cursor-pointer py-3 disabled:cursor-default disabled:opacity-60"
-              disabled={loading}
-              type="button"
-            >
-              <span className="min-w-0 flex-1">
-                <span className="block">{t("settings.effort")}</span>
-                <span className={settingsHintClasses}>{t("settings.effortHint")}</span>
-              </span>
-              <span className="v">{effort}</span>
-              <span className="ar">
-                <RowChevron />
-              </span>
-            </button>
+        <button
+          className="setrow h-auto cursor-pointer py-3 transition-[scale,background-color] interactive-row active:scale-[0.98] disabled:cursor-default disabled:opacity-60"
+          disabled={loading}
+          onClick={() =>
+            nav.push({
+              key: "claude-effort",
+              title: t("settings.effort"),
+              node: (
+                <SettingsChoicePage
+                  items={EFFORT_LEVELS.map((level) => ({
+                    key: level,
+                    label: level,
+                    isActive: level === effort,
+                    onSelect: () => setEffort(level),
+                  }))}
+                  onClose={nav.pop}
+                />
+              ),
+            })
           }
-          items={EFFORT_LEVELS.map((level) => ({
-            label: level,
-            isActive: level === effort,
-            onSelect: () => setEffort(level),
-          }))}
-        />
+          type="button"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block">{t("settings.effort")}</span>
+            <span className={settingsHintClasses}>{t("settings.effortHint")}</span>
+          </span>
+          <span className="v">{effort}</span>
+          <span className="ar">
+            <RowChevron />
+          </span>
+        </button>
 
         {/* 保存行（组末行）：左脏态/已保存状态 + 右主色实心钮（显式保存语义不变）。 */}
         <div className="setrow">
@@ -1358,39 +1362,46 @@ function PiRuntimeContent({
   return (
     <div className="flex flex-col">
       <div className="sgroup">
-        {/* 值行：激活预设（None = 停用）。 */}
-        <OptionMenu
-          align="start"
-          cancelLabel={t("cancel")}
-          trigger={
-            <button
-              className="setrow h-auto cursor-pointer py-2.5 disabled:cursor-default disabled:opacity-60"
-              disabled={loading}
-              type="button"
-            >
-              <span className="min-w-0 flex-1">
-                <span className="block">{t("settings.activePreset")}</span>
-                <span className={settingsHintClasses}>{t("settings.piActivePresetHint")}</span>
-              </span>
-              <span className="v">{selectedLabel}</span>
-              <span className="ar">
-                <RowChevron />
-              </span>
-            </button>
+        {/* 值行：激活预设（None = 停用）——点行推入选择页（决策 49），选中即提交返回。 */}
+        <button
+          className="setrow h-auto cursor-pointer py-2.5 transition-[scale,background-color] interactive-row active:scale-[0.98] disabled:cursor-default disabled:opacity-60"
+          disabled={loading}
+          onClick={() =>
+            nav.push({
+              key: "pi-active-preset",
+              title: t("settings.activePreset"),
+              node: (
+                <SettingsChoicePage
+                  items={[
+                    {
+                      key: "",
+                      label: t("settings.piActivePresetNone"),
+                      isActive: activePresetId === "",
+                      onSelect: () => setActivePresetId(""),
+                    },
+                    ...(pi?.presets ?? []).map((p) => ({
+                      key: p.id,
+                      label: p.label,
+                      isActive: p.id === activePresetId,
+                      onSelect: () => setActivePresetId(p.id),
+                    })),
+                  ]}
+                  onClose={nav.pop}
+                />
+              ),
+            })
           }
-          items={[
-            {
-              label: t("settings.piActivePresetNone"),
-              isActive: activePresetId === "",
-              onSelect: () => setActivePresetId(""),
-            },
-            ...(pi?.presets ?? []).map((p) => ({
-              label: p.label,
-              isActive: p.id === activePresetId,
-              onSelect: () => setActivePresetId(p.id),
-            })),
-          ]}
-        />
+          type="button"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block">{t("settings.activePreset")}</span>
+            <span className={settingsHintClasses}>{t("settings.piActivePresetHint")}</span>
+          </span>
+          <span className="v">{selectedLabel}</span>
+          <span className="ar">
+            <RowChevron />
+          </span>
+        </button>
 
         {/* firecrawl 输入行（清除/取消小钮内嵌行首行右侧）。 */}
         <div className="setrow h-auto flex-col items-stretch gap-1.5 py-2.5">
@@ -1475,7 +1486,7 @@ function PiPresetListSection({
     nav.push({
       key: preset ? `pi-preset-${preset.id}` : "pi-preset-new",
       title: preset ? t("settings.editPreset") : t("settings.newPreset"),
-      node: <PiPresetEditorPage onClose={nav.pop} preset={preset} />,
+      node: <PiPresetEditorPage nav={nav} onClose={nav.pop} preset={preset} />,
     });
   };
 
@@ -1551,7 +1562,7 @@ function PiPresetRow({ preset, onOpen }: { preset: PiPresetMasked; onOpen: () =>
   );
 }
 
-// provider 认证形态的菜单标记文案（对齐 pi-agent-dashboard「Subscriptions (OAuth) / API Keys」分组语义）。
+// provider 认证形态的选择页标记文案（对齐 pi-agent-dashboard「Subscriptions (OAuth) / API Keys」分组语义）。
 function piAuthTypeLabel(authType: PiProviderAuthType): string {
   switch (authType) {
     case "api_key":
@@ -1566,53 +1577,19 @@ function piAuthTypeLabel(authType: PiProviderAuthType): string {
 }
 
 /**
- * pi 内置 provider 选择器：枚举 SDK 内置 provider（useQuery 拉取，memo 在 api 侧），
- * label = 显示名、description = provider id + 认证形态标记（对齐 model selector「alias + 具体 ID」模式）。
- * 当前值命中内置 id 时 trigger 显示显示名；否则 fallback（加载中/失败/自定义 id）。
- */
-function ProviderSelect({
-  value,
-  onChange,
-  fallbackLabel,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  fallbackLabel: string;
-}) {
-  const providersQuery = useQuery({ queryKey: ["pi-providers"], queryFn: listPiProviders });
-  const builtin = providersQuery.data?.providers ?? [];
-  const active = builtin.find((p) => p.id === value.trim());
-  const { t } = useT();
-
-  return (
-    <OptionMenu
-      align="start"
-      cancelLabel={t("cancel")}
-      trigger={<SelectorTrigger label={active?.name ?? fallbackLabel} />}
-      items={builtin.map((p) => {
-        const authLabel = piAuthTypeLabel(p.authType);
-        return {
-          label: p.name,
-          description: authLabel ? `${p.id} · ${authLabel}` : p.id,
-          isActive: p.id === value.trim(),
-          onSelect: () => onChange(p.id),
-        };
-      })}
-    />
-  );
-}
-
-/**
  * pi 预设编辑/新建推入页（决策 49，取代 PiPresetDialog 的 sheet/dialog 分流）。预设 =
  * provider + model + apiKey + 可选 baseUrl/api（自定义兼容端点）。不做模型发现/测试连接
  *（决策 4：model id 手填）。apiKey 编辑态留空 = 不改（后端回退原 key）；baseUrl 显式空串 =
- * 删除（联动删 api）。api 下拉仅 baseUrl 非空时渲染。
- * 页面自持：props 是 push 时刻的快照（初值 + 回调），不读父级活值。
+ * 删除（联动删 api）。api 选择页仅 baseUrl 非空时可达。
+ * 页面自持：props 是 push 时刻的快照（初值 + 回调），不读父级活值；provider/api 再推入
+ * 选择页（决策 49）——nav 由列表层捕获传入（pop/push 均 useCallback 稳定引用）。
  */
 function PiPresetEditorPage({
+  nav,
   preset,
   onClose,
 }: {
+  nav: SettingsNav;
   preset: PiPresetMasked | null;
   onClose: () => void;
 }) {
@@ -1651,11 +1628,14 @@ function PiPresetEditorPage({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // 当前 provider 的认证形态（决定 apiKey 输入框渲染与必填校验）。与 ProviderSelect 同
-  // queryKey 缓存命中，零重复请求；枚举失败/自定义 id → unknown（apiKey 可选）。
+  // 内置 provider 枚举（原 ProviderSelect 的 query 移入页面层；枚举失败静默降级手填——
+  // provider 列表是可选便利，不影响自定义 id 手填路径）。activeProvider = 当前值命中内置
+  // 项（行显示显示名）；认证形态决定 apiKey 输入框渲染与必填校验，枚举失败/自定义 id →
+  // unknown（apiKey 可选）。
   const providersQuery = useQuery({ queryKey: ["pi-providers"], queryFn: listPiProviders });
-  const activeAuthType =
-    providersQuery.data?.providers.find((p) => p.id === provider.trim())?.authType ?? "unknown";
+  const builtin = providersQuery.data?.providers ?? [];
+  const activeProvider = builtin.find((p) => p.id === provider.trim());
+  const activeAuthType = activeProvider?.authType ?? "unknown";
 
   const trimmedBaseUrl = baseUrl.trim();
   const showApiSelect = trimmedBaseUrl !== "";
@@ -1734,24 +1714,47 @@ function PiPresetEditorPage({
           />
         </Field>
         <Field label={t("settings.piProvider")} hint={t("settings.piProviderHint")}>
-          {/* 双入口单 state：内置选择器（label=显示名/description=id）+ 手填自定义 id
-              （兼容端点）。选内置 → input 同步显示 id；手改 input → trigger 落回 fallback
-              （除非恰好命中内置）。枚举失败静默降级为手填（provider 列表是可选便利）。 */}
-          <div className="flex flex-col gap-2">
-            <ProviderSelect
-              value={provider}
-              onChange={setProvider}
-              fallbackLabel={t("settings.piProviderPick")}
-            />
-            <input
-              aria-label={t("settings.piProvider")}
-              className={settingsInputClasses}
-              onChange={(e) => setProvider(e.target.value)}
-              placeholder="anthropic"
-              type="text"
-              value={provider}
-            />
-          </div>
+          {/* 选择页单入口（决策 49，取代「选择器 + 文本框」双入口）：点行推入 provider
+              选择页（手填行 + 内置列表，页内一键提交/返回）。行显示 = 内置显示名，否则
+              原值，否则占位（枚举失败静默降级为纯手填，provider 列表是可选便利）。 */}
+          <button
+            className="setrow h-auto w-full cursor-pointer rounded-md border border-sep-strong bg-elevated2 px-3 py-2 text-sm transition-[scale,background-color] hover:bg-elevated3 active:scale-[0.98]"
+            onClick={() =>
+              nav.push({
+                key: "pi-preset-provider",
+                title: t("settings.piProvider"),
+                node: (
+                  <SettingsChoicePage
+                    items={builtin.map((p) => {
+                      const authLabel = piAuthTypeLabel(p.authType);
+                      return {
+                        key: p.id,
+                        label: p.name,
+                        description: authLabel ? `${p.id} · ${authLabel}` : p.id,
+                        isActive: p.id === provider.trim(),
+                        onSelect: () => setProvider(p.id),
+                      };
+                    })}
+                    manual={{
+                      label: t("settings.piProvider"),
+                      value: provider,
+                      placeholder: "anthropic",
+                      onChange: setProvider,
+                    }}
+                    onClose={nav.pop}
+                  />
+                ),
+              })
+            }
+            type="button"
+          >
+            <span className="min-w-0 flex-1 truncate text-left text-ink-1">
+              {activeProvider?.name ?? (provider || t("settings.piProviderPick"))}
+            </span>
+            <span className="ar">
+              <RowChevron />
+            </span>
+          </button>
         </Field>
         <Field label={t("settings.piModel")} hint={t("settings.piModelHint")}>
           <input
@@ -1806,16 +1809,35 @@ function PiPresetEditorPage({
         </Field>
         {showApiSelect && (
           <Field label={t("settings.piApi")} hint={t("settings.piApiHint")}>
-            <OptionMenu
-              align="start"
-              cancelLabel={t("cancel")}
-              trigger={<SelectorTrigger label={api ?? t("settings.piApiDefault")} />}
-              items={PI_PROVIDER_APIS.map((value) => ({
-                label: value,
-                isActive: value === api,
-                onSelect: () => setApi(value),
-              }))}
-            />
+            {/* 选择页单入口（决策 49）：api 枚举固定小列表，无手填行。 */}
+            <button
+              className="setrow h-auto w-full cursor-pointer rounded-md border border-sep-strong bg-elevated2 px-3 py-2 text-sm transition-[scale,background-color] hover:bg-elevated3 active:scale-[0.98]"
+              onClick={() =>
+                nav.push({
+                  key: "pi-preset-api",
+                  title: t("settings.piApi"),
+                  node: (
+                    <SettingsChoicePage
+                      items={PI_PROVIDER_APIS.map((value) => ({
+                        key: value,
+                        label: value,
+                        isActive: value === api,
+                        onSelect: () => setApi(value),
+                      }))}
+                      onClose={nav.pop}
+                    />
+                  ),
+                })
+              }
+              type="button"
+            >
+              <span className="min-w-0 flex-1 truncate text-left text-ink-1">
+                {api ?? t("settings.piApiDefault")}
+              </span>
+              <span className="ar">
+                <RowChevron />
+              </span>
+            </button>
           </Field>
         )}
       </div>
@@ -2111,22 +2133,61 @@ function PresetEditorPage({
           />
         </Field>
 
-        {/* 模型映射（4-tier）：tier 行保持 flex 布局，ModelTierSelect 逻辑零改动只换皮。 */}
+        {/* 模型映射（4-tier）：tier 行 = 导航行（值列 + chevron），点行推入选择页
+            （决策 49：手填行 + 模型列表同页；无列表时页面只有手填行，手填语义不丢；
+            选项 = 拉取列表 ∪ 当前值，当前值不在列表时加 (custom) 标记保留旧值）。 */}
         <div className="flex flex-col gap-2">
           <p className="text-footnote text-ink-2">{t("settings.modelMapping")}</p>
           <p className="text-caption leading-5 text-ink-2">{t("settings.modelMappingHint")}</p>
-          {TIERS.map((tier) => (
-            <div className="flex items-center gap-2" key={tier}>
-              <span className="w-16 shrink-0 text-caption text-ink-2">{t(TIER_LABEL[tier])}</span>
-              <ModelTierSelect
-                models={models}
-                loading={modelsLoading}
-                onChange={(v) => setModelMapping({ ...modelMapping, [tier]: v })}
-                tier={tier}
-                value={modelMapping[tier]}
-              />
-            </div>
-          ))}
+          {TIERS.map((tier) => {
+            const value = modelMapping[tier];
+            const fetchedSet = new Set(models);
+            return (
+              <button
+                className="setrow h-auto cursor-pointer py-2.5 transition-[scale,background-color] interactive-row active:scale-[0.98]"
+                key={tier}
+                onClick={() => {
+                  const options = fetchedSet.has(value) ? models : [value, ...models];
+                  nav.push({
+                    key: `preset-tier-${tier}`,
+                    title: t(TIER_LABEL[tier]),
+                    node: (
+                      <SettingsChoicePage
+                        items={options.map((m) => ({
+                          key: m,
+                          label:
+                            m === value && !fetchedSet.has(m)
+                              ? `${m} ${t("settings.modelSelectCustom")}`
+                              : m,
+                          isActive: m === value,
+                          onSelect: () => setModelMapping({ ...modelMapping, [tier]: m }),
+                        }))}
+                        manual={{
+                          label: t("settings.modelSelectManual"),
+                          value,
+                          placeholder: tier,
+                          onChange: (v) => setModelMapping({ ...modelMapping, [tier]: v }),
+                        }}
+                        onClose={nav.pop}
+                      />
+                    ),
+                  });
+                }}
+                type="button"
+              >
+                <span className="min-w-0 flex-1">{t(TIER_LABEL[tier])}</span>
+                <span className="v">
+                  {value ||
+                    (modelsLoading
+                      ? t("settings.modelSelectLoading")
+                      : t("settings.modelSelectPlaceholder"))}
+                </span>
+                <span className="ar">
+                  <RowChevron />
+                </span>
+              </button>
+            );
+          })}
         </div>
 
         {/* 测试连接：refetch modelsQuery，与 modelMapping 下拉共享同一凭证源。凭证不全
@@ -2236,116 +2297,98 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
-// 经 OptionMenu 的 Radix `asChild` 注入 toggle / aria-expanded / data-state / onClick，
-// 必须把 `...rest` 与 `ref` 透传到原生 <button>，否则 Trigger 不生效（点击无反应、无 aria-expanded）。
-const SelectorTrigger = forwardRef<
-  HTMLButtonElement,
-  { label: string; disabled?: boolean } & ButtonHTMLAttributes<HTMLButtonElement>
->(function SelectorTrigger({ label, disabled = false, ...rest }, ref) {
-  return (
-    <button
-      ref={ref}
-      type="button"
-      disabled={disabled}
-      className="inline-flex w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-sep-strong bg-elevated2 px-3 py-2 text-sm text-ink-1 transition hover:bg-elevated3 disabled:cursor-default disabled:opacity-60"
-      {...rest}
-    >
-      <span className="truncate text-left">{label}</span>
-      <svg
-        className="size-4 shrink-0 opacity-60"
-        viewBox="0 0 16 16"
-        fill="none"
-        aria-hidden="true"
-      >
-        <path
-          d="M4 6l4 4 4-4"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-    </button>
-  );
-});
+// ── 取值推入选择页（决策 49：设置内多值选择一律 push，不用下拉/sheet）────────
+// HIG pickers「Avoid switching views to show a picker」的反向例外边界 = 设置内的
+// 多值选择 + 深层编辑；行内二值开关仍留清单页。
 
-// tier → model 下拉：选项来自 PresetEditorPage 层基于凭证拉取的可用模型列表。
-// 模型列表空（凭证不全 / 上游 ok:false / 拉取失败）→ 降级手填输入框，保证用户始终能配置。
-// 选项 = 拉取列表 ∪ 当前值；当前值不在列表时加 (custom) 标记保留旧值。
-function ModelTierSelect({
-  tier,
-  value,
-  models,
-  loading,
-  onChange,
-}: {
-  tier: ClaudeModelTier;
+/** 选择页选项行：isActive = push 时刻快照（渲染 ✓）；onSelect 提交，页随即关闭。 */
+type SettingsChoiceItem = {
+  key: string;
+  label: string;
+  description?: string;
+  isActive: boolean;
+  onSelect: () => void;
+};
+
+/** 手填行（provider 自定义 id / tier 自定义模型）：defaultValue 快照，键入即镜像父级。 */
+type SettingsChoiceManual = {
+  label: string;
   value: string;
-  models: string[];
-  loading: boolean;
-  onChange: (next: string) => void;
+  placeholder?: string;
+  onChange: (v: string) => void;
+};
+
+/**
+ * 设置推入选择页单源（决策 49）：[可选 手填行] + [选项行 × N（右 ✓ = isActive 快照）]。
+ * 选中即提交并返回（onSelect → onClose）——页面零 state（快照渲染，无勾选重算面）；
+ * 手填行 defaultValue + onChange 镜像（分区体保持挂载，父 setter 在栈后仍有效）。
+ */
+function SettingsChoicePage({
+  items,
+  manual,
+  onClose,
+}: {
+  items: SettingsChoiceItem[];
+  manual?: SettingsChoiceManual;
+  onClose: () => void;
 }) {
-  const { t } = useT();
-  // 手填模式：用户显式从下拉「手动输入模型…」进入，输入任意模型 ID（列表之外也可）。
-  // 输入即存进 modelMapping[tier]（与降级分支一致）；切回下拉只换渲染形态、不回滚已输入值。
-  const [editing, setEditing] = useState(false);
-  const unavailable = !loading && models.length === 0;
-  if (unavailable) {
-    // 无模型列表（提供商无 /v1/models 端点或拉取失败）→ 直接手填，无切回需求。
-    return (
-      <input
-        aria-label={t(TIER_LABEL[tier])}
-        className={settingsInputClasses}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={tier}
-        type="text"
-        value={value}
-      />
-    );
-  }
-
-  if (editing) {
-    return (
-      <div className="flex w-full flex-col gap-1">
-        <input
-          aria-label={t(TIER_LABEL[tier])}
-          className={settingsInputClasses}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={tier}
-          type="text"
-          value={value}
-        />
-        <button
-          className="flex w-fit cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-footnote text-ink-2 transition hover:bg-primary/10 hover:text-primary"
-          onClick={() => setEditing(false)}
-          type="button"
-        >
-          {t("settings.modelSelectBackToList")}
-        </button>
-      </div>
-    );
-  }
-
-  const fetchedSet = new Set(models);
-  const options = fetchedSet.has(value) ? models : [value, ...models];
-  const triggerLabel =
-    value || (loading ? t("settings.modelSelectLoading") : t("settings.modelSelectPlaceholder"));
-
   return (
-    <OptionMenu
-      align="start"
-      cancelLabel={t("cancel")}
-      trigger={<SelectorTrigger label={triggerLabel} />}
-      items={[
-        // 手填入口：列表之外的自定义模型 ID 也能配置。保持纯 label（无 description），
-        // 否则 OptionMenu 的 hasDescription 会让整份移动 sheet 切到 items-start 对齐。
-        { label: t("settings.modelSelectManual"), onSelect: () => setEditing(true) },
-        ...options.map((m) => ({
-          label: m === value && !fetchedSet.has(m) ? `${m} ${t("settings.modelSelectCustom")}` : m,
-          isActive: m === value,
-          onSelect: () => onChange(m),
-        })),
-      ]}
-    />
+    <div className="pt-3 pb-4">
+      <div className="sgroup">
+        {manual ? (
+          <div className="setrow h-auto flex-col items-stretch gap-1.5 py-2.5">
+            <span className="text-footnote text-ink-2">{manual.label}</span>
+            <input
+              aria-label={manual.label}
+              className={settingsInputClasses}
+              defaultValue={manual.value}
+              onChange={(e) => manual.onChange(e.target.value)}
+              placeholder={manual.placeholder}
+              type="text"
+            />
+          </div>
+        ) : null}
+        {items.map((item) => (
+          <button
+            className="setrow h-auto cursor-pointer py-2.5 transition-[scale,background-color] interactive-row active:scale-[0.98]"
+            key={item.key}
+            onClick={() => {
+              item.onSelect();
+              onClose();
+            }}
+            type="button"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block">{item.label}</span>
+              {item.description ? (
+                <span className={settingsHintClasses}>{item.description}</span>
+              ) : null}
+            </span>
+            {item.isActive ? (
+              <span className="ar text-primary">
+                <RowCheck />
+              </span>
+            ) : null}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// 选择行勾选标（裸 svg：.setrow .ar svg 定尺寸规则只对无 class 的 svg 生效，同 RowChevron
+// 的 cascade 注释——ShellIcon 的 utilities 层 .size-full 会压过 components 层定尺寸；
+// ✓ 用 accent 色 = Apple 取值行惯例，utilities 层 text-primary 胜 .setrow .ar 的 ink-2）。
+function RowCheck() {
+  return (
+    <svg aria-hidden="true" fill="none" viewBox="0 0 16 16">
+      <path
+        d="M3.5 8.5 6.5 11.5 12.5 4.5"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="2"
+      />
+    </svg>
   );
 }
