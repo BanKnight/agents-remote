@@ -110,6 +110,7 @@ L3 深层详情（移动端顶部返回式；桌面 = 右栏对应分段）
 - 容器（2026-12-04 真机反馈）：移动端 `/settings` 整体 = **push 页**——root 也是「玻璃返回胶囊 + 居中标题『设置』」（大标题收缩形态退役），**不挂底部一级导航**（设置不是 Tab 目的地）；返回 = 栈内先 pop，root 退出设置（推入来路 `history.back()` 回原页，深链直达 fallback `/projects`）；左缘右滑与头部返回同一 handler。
 - 推入页表单动作区（2026-12-04）：主操作 = **全宽实心 44px 保存钮**（`settingsPrimaryBlockButtonClasses`）；取消不占按钮位、由头部返回承担；删除行独占一组放表单最底（红字居中）——Apple 二级表单语言。
 - 分组：通用（外观：跟随系统/浅/深；语言）／RUNTIME 预设（Claude 模型预设、Pi Provider、Firecrawl Key，**脱敏**）／自动重试默认（次数、间隔指数退避、重发文案）／通知（Web Push 开关；开关态读设备端订阅是否存在，2026-11-03 起前台激活时静默对账——订阅被系统撤销且权限仍 granted 时自动重订阅上报自愈，用户无需手动重开）／服务器（地址、连接状态、PWA 版本）／退出登录（红，确认；清 token 不清服务端数据）。
+- 外观/语言 detail（2026-12-04 真机反馈②）= **设置值勾选列表**（Apple Settings「外观 / App 语言」原生形态）：`.sgroup` 内 role=radiogroup + role=radio 行、选中行 ✓（accent 色），**即时生效、留页勾选移动**（不返回）；与决策 49 `SettingsChoicePage`（编辑器字段取值，选中即提交并返回）分工明确。设置内满宽三段分段退役——子视图切换器分段（文件新建 sheet / 首页创建|接管 / 快捷键|命令 / 插件作用域）保留自绘（§7.7）。
 - 预设与重试默认 = 全局默认；会话实例信息面板可按会话覆盖（覆盖项在实例信息中标注）。
 
 ## 4. L2 工作台（核心，03–03z）
@@ -344,7 +345,7 @@ HIG 只公开 44×44 命中区,不公开控件几何——本节取 **UIKit / Fl
 
 **实现单源**:Switch = `shell-primitives.tsx` `toggleSwitchTrackClasses/KnobClasses`(自绘,glisse Switch 长宽比 2.52 不可主题化);RenderModeToggle = glisse `SegmentedControl`(容器类 `.lg-segmented`,`role=radiogroup`);搜索 = `shell/app-search-field.tsx` `AppSearchField`(glisse `SearchField`,容器类 `.lg-input.app-search`,几何覆写在 index.css **unlayered** 区——glisse 无 layer,@layer 内声明永远输,frontend-notes §38)。
 
-**例外清单(明示保留自绘)**:满宽等分分段(设置详情 / quick-keys / project-setup / new-item-sheet `.segc`)与插件域段内 ▾——glisse 分段只有固定段宽(`--lg-tab-width`)且不支持段内子按钮;原型 `.toggle` 44×26 旧档、`.psearch`/`.msearch` 38/12/14 已按实测档退役(实现档 36/32 覆盖原型 38)。
+**例外清单(明示保留自绘)**:满宽等分分段(quick-keys / project-setup / new-item-sheet `.segc`,均为子视图切换器)与插件域段内 ▾——设置的外观/语言已换**设置值勾选列表**(2026-12-04,§3.6);glisse 分段只有固定段宽(`--lg-tab-width`)且不支持段内子按钮;原型 `.toggle` 44×26 旧档、`.psearch`/`.msearch` 38/12/14 已按实测档退役(实现档 36/32 覆盖原型 38)。
 
 ### 7.8 圆角与间距档（iOS 26，2026-12-02）
 

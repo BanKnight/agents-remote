@@ -2087,6 +2087,24 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 
 **证据**：`probe-mobile-nav-header.mjs` Part 2/5b（root 返回胶囊 40×40 + 标题居中 + 无大标题 + 无一级导航 + ⚙ 推入/返回回原页 + 深链 fallback；长滑回 root 返回钮仍在）；`probe-settings-pi-dialog.mjs`（无取消钮 + 保存 44px 撑满内容列 + 头部返回代替取消）；`probe-v2-m11-mobile-nav.mjs` Part 5（设置页无底部一级导航；顺带修 Part 6 文件页滚动载体选择器——glisse `.lg-scroll-view`）；`e2e/mobile-nav.spec.ts`（深链 → `[data-nav-title]` + 无 primary nav + 返回落 `/projects`）；`e2e/desktop-side.spec.ts` 回归。
 
+### §6.32 设置值勾选列表 + 表单语义圆角（2026-12-04，真机反馈②③同链）
+
+**用户反馈**：「1 改的两个按钮一长一短……保存按钮的圆角没有符合我们的 token 要求，我得要质疑你是不是没有严格做到 token 化；2 主题和语言看起来很不像苹果，是不是 glisse 中有适合的组件可以替换；3 第 2 的问题是不是在整个项目中还有」。
+
+**诊断**：
+1. 「一长一短」根因 = **双重内缩**：编辑器根 `px-4` + `.sgroup` 自带 16px margin → 删除组卡比保存钮窄 32px（实测 326 vs 358）；圆角离档 = `settings-form-classes` 全系用数字档 `rounded-md`（12 = 分段档），按钮/输入的语义角色（pill 999 / input 14）完全没对上。**token 化确实有漏网**——数字档是重映射的中间产物，语义角色一多就对不上，单源文件也不例外。
+2. 外观/语言「不像苹果」根因 = **形态错了，不是样式错了**：iOS Settings「外观 / App 语言」原生形态是**勾选列表**（HIG lists-and-tables：「a table that lists options … adding an image — such as a checkmark」），不是分段控件；满宽 `.segc` 是本项目自创。glisse 侧无可替换件：`SegmentedControl` 段宽固定（`--lg-tab-width`，§38）不支持满宽等分；`RadioGroup` 是玻璃材质，与平铺设置页冲突。项目里已有现成机制 = 决策 49 勾选行。
+3. 全项目盘点：`.segc` 共 5 处——设置外观/语言是唯一「设置取值」误用；其余 4 处（文件新建 sheet 文件|文件夹 / 首页创建|接管 / 快捷键|命令 / 插件作用域）均为**子视图切换器**（HIG segmented-controls「closely related subviews」正例，Calendar New Event sheet 同款），形态正确保留。
+
+**决策**：
+1. **圆角语义档归位**（`306776bc`）：`settings-form-classes` 单源类按钮 → `rounded-pill`、输入 → `rounded-input`（同源消费方 quick-commands-tab 跟随）；预设编辑器删除组 `.sgroup` 加 `mx-0` 取消双重内缩，与保存钮同宽同位。
+2. **外观/语言 → 勾选列表**（`d9d70f0b`）：`SegmentedDetail`（tablist）→ `ChoiceListDetail`（radiogroup + radio 行 aria-checked + 选中行 ✓ = RowCheck accent 色）+ kfoot 脚注保留。**与 SettingsChoicePage 的分工**：勾选列表 = 即时生效设置（选择后留页、勾选随 state 实时移动，当场可见主题/语言切换）；SettingsChoicePage = 编辑器字段取值（选中即提交并返回，isActive = push 快照）。其余 4 处子视图切换分段明示保留。
+3. 文档同步：spec §3.6（外观/语言 detail 形态）+ §7.7 例外清单（设置详情退出自绘分段例外清单）。
+
+**风险与回退**：`ChoiceListDetail` 沿用 `.setrow`/`RowCheck` 既有单源，无新 CSS；回退 = 恢复 SegmentedDetail（git 历史）。
+
+**证据**：`probe-control-metrics.mjs` Part 5 换代（radiogroup 3 行 / aria-checked 唯一 / 点暗黑 `data-theme` 真实切换 + ✓ 移动 / 设置内 `.segc = 0` 守卫；38 pass）；`probe-v2-m7-settings-auth.mjs` Part 2（语言勾选列表 + 真实切 en 回中文；78 pass）；`probe-settings-pi-dialog.mjs` 新增 5 断言（保存钮 pill 999 / 输入 input 14 / 删除组卡与保存钮同宽同位 + card 20 + 行内缩 16；73 pass）。
+
 ## 附录：v1→v2 token 映射表（M0 交付，M1 施工图）
 
 > v2 CSS 变量命名以设计包 `assets/tokens.css` 为准（kebab-case 直译 tokens.json）。
