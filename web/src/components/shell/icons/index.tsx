@@ -73,6 +73,9 @@ export const TO_PHOSPHOR = {
   "hard-drives": { name: "hard-drives", weight: "fill" }, // 服务器地址（phosphor server 无 fill 变体）
   "device-mobile": { name: "device-mobile", weight: "fill" }, // PWA
   bell: { name: "bell", weight: "fill" }, // 通知
+  sparkle: { name: "sparkle", weight: "fill" }, // 插件行「技能」
+  storefront: { name: "storefront", weight: "fill" }, // 插件市场行
+  link: { name: "link", weight: "fill" }, // 插件来源行
 } as const satisfies Record<string, { name: string; weight: PhosphorWeight }>;
 
 export type ShellIconName = keyof typeof TO_PHOSPHOR;

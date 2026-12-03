@@ -3196,6 +3196,21 @@
     border-radius: var(--radius-card);
     padding: 10px 16px;
   }
+  /* 插件 / 市场 / 来源卡片 = 图标方块 + 文本列（design_spec §7.10）：卡容器 flex，
+     文本列 .pbody min-w-0（长名截断、不撑破卡片）。 */
+  .pcard,
+  .mcard,
+  .scard {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .pcard .pbody,
+  .mcard .pbody,
+  .scard .pbody {
+    flex: 1;
+    min-width: 0;
+  }
   .pcard .r1 {
     display: flex;
     align-items: center;
@@ -4294,19 +4309,24 @@
      component.settingIconTile + radius.tile）+ 白色 fill 字形（ShellIcon currentColor），
      方块与文字列间距 12。provider 行放品牌件（.app）：白底方块 + 品牌原色字形——
      Apple 对第三方 app 同样放其 app 图标（白底即其图标底色，深色态也不变）。 */
-  .setrow .sicon {
+  /* 行图标方块共享底座（design_spec §7.10）：29px / radius.tile / 白色 fill 字形。
+     消费方只管底色（--appicon-*）与间距（.setrow margin / 卡片容器 gap）。 */
+  .sicon {
     flex: none;
     width: var(--setting-icon-tile, 29px);
     height: var(--setting-icon-tile, 29px);
-    margin-right: 12px;
     border-radius: var(--radius-tile, 10px);
     display: flex;
     align-items: center;
     justify-content: center;
     color: #fff;
   }
-  .setrow .sicon.app {
+  /* provider 品牌件底：白底方块（品牌原色字形，Apple 第三方 app 图标形态）。 */
+  .sicon.app {
     background: #fff;
+  }
+  .setrow .sicon {
+    margin-right: 12px;
   }
   .setrow .v {
     margin-left: auto;

@@ -178,6 +178,85 @@ ok(
   "取色覆盖 ≥4 档（蓝 / 橙 / 灰 / 黄 / 红）",
 );
 
+// ── E. 移动插件域：卡片行首类型图标（design_spec §7.10 插件行）──────────────
+console.log("Part 4: 移动插件域 · 卡片类型图标");
+const tileBgs = async (page, sel) =>
+  page.evaluate(
+    (q) =>
+      [...document.querySelectorAll(q)].map((el) => {
+        const t = el.querySelector(":scope > .sicon");
+        const r = t?.getBoundingClientRect();
+        return {
+          hasTile: Boolean(t),
+          bg: t ? getComputedStyle(t).backgroundColor : null,
+          w: r ? Math.round(r.width) : 0,
+        };
+      }),
+    sel,
+  );
+const BLUE = "rgb(0, 122, 255)";
+const PURPLE = "rgb(175, 82, 222)";
+const GREEN = "rgb(52, 199, 89)";
+const TEAL = "rgb(48, 176, 199)";
+
+await mp.goto(`${ORIGIN}/plugins`);
+await mp.waitForSelector(".pcard", { timeout: 15000 });
+await mp.waitForTimeout(800);
+const pluginCards = await tileBgs(mp, ".pcard");
+ok(pluginCards.length > 0, `插件主页有卡片（${pluginCards.length}）`);
+ok(
+  pluginCards.every((c) => c.hasTile && c.w === 29),
+  "每张插件卡都有 29px 行首图标方块",
+);
+ok(
+  pluginCards.every((c) => c.bg === BLUE || c.bg === PURPLE),
+  `插件主页取色 = MCP 蓝 / 技能紫（实际 ${[...new Set(pluginCards.map((c) => c.bg))].join(",")}）`,
+);
+
+// 市场检索走外部 registry（技能走 skills.sh / MCP 走 npm registry）——探针注入
+// fixture 响应，只验证卡内类型图标，不依赖外网。
+await mp.route("**/api/mcp/search**", (route) =>
+  route.fulfill({
+    contentType: "application/json",
+    body: JSON.stringify({
+      query: "e2e",
+      count: 1,
+      servers: [
+        {
+          registryName: "io.e2e/fixture",
+          name: "fixture",
+          description: "探针 fixture",
+          version: "1.0.0",
+          repositorySource: "github",
+          remote: null,
+          package: null,
+        },
+      ],
+    }),
+  }),
+);
+await mp.goto(`${ORIGIN}/plugins/market?marketTab=mcp`, { waitUntil: "domcontentloaded" });
+await mp.waitForSelector(".stabseg, .segc, input", { timeout: 20000 });
+await mp.locator("input").first().fill("e2e");
+await mp.waitForSelector(".mcard", { timeout: 20000 });
+await mp.waitForTimeout(400);
+const marketCards = await tileBgs(mp, ".mcard");
+ok(marketCards.length > 0, `市场页有结果卡（${marketCards.length}）`);
+ok(
+  marketCards.every((c) => c.hasTile && c.bg === GREEN),
+  `市场卡取色 = storefront 绿（实际 ${[...new Set(marketCards.map((c) => c.bg))].join(",")}）`,
+);
+
+await mp.goto(`${ORIGIN}/plugins/sources`);
+await mp.waitForSelector(".scard .sicon", { timeout: 15000 });
+await mp.waitForTimeout(600);
+const sourceCards = await tileBgs(mp, ".scard");
+ok(sourceCards.length >= 2, `来源页有卡片（${sourceCards.length}）`);
+ok(
+  sourceCards.every((c) => c.hasTile && c.bg === TEAL),
+  `来源卡取色 = link 青（实际 ${[...new Set(sourceCards.map((c) => c.bg))].join(",")}）`,
+);
+
 await mobile.close();
 await desktop.close();
 await browser.close();

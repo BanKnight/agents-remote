@@ -58,6 +58,9 @@ const ICONS = [
   { name: "hard-drives", weight: "fill" }, // 服务器地址（phosphor server 无 fill 变体，用机架组）
   { name: "device-mobile", weight: "fill" }, // PWA
   { name: "bell", weight: "fill" }, // 通知
+  { name: "sparkle", weight: "fill" }, // 插件行「技能」
+  { name: "storefront", weight: "fill" }, // 插件市场行
+  { name: "link", weight: "fill" }, // 插件来源行
   { name: "folder", weight: "regular" }, // 与 fill 同族（无 fill 消费点，登记以保映射闭合）
   { name: "sparkle", weight: "regular" }, // ShellIcon sparkles（模型标识）+ 附件/工具图标
   { name: "magnifying-glass", weight: "regular" }, // ShellIcon magnifyingglass + 搜索钮

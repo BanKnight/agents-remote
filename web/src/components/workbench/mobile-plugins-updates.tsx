@@ -7,6 +7,7 @@ import { DEFAULT_SKILL_AGENT } from "../../routes/plugins-shared";
 import { useAutoCheckSkillUpdates, useUpdateSkill } from "../../hooks/skills";
 import { useSwipeBack } from "../../hooks/use-swipe-back";
 import { PluginNav } from "./mobile-plugins-market";
+import { PluginTile } from "./plugin-tile";
 
 /** 完成出列两段时长（redesign-v2 §6.18③）：tint+✓ 持留观察窗 / 塌缩时长。
  *  后者与 index.css `--duration-exit`（150ms）同值——改一须改二（JS 定时器删节点与
@@ -206,49 +207,52 @@ export function SkillUpdatesView() {
                 >
                   <div className="updrow-in">
                     <div className={isDone ? "pcard done" : "pcard"}>
-                      <div className="r1">
-                        <span className="min-w-0 truncate">{item.name}</span>
-                        <button
-                          aria-label={
-                            isUpdating
-                              ? t("skills.updating")
-                              : isDone
-                                ? t("skills.updatedDone")
-                                : undefined
-                          }
-                          // done 相位 aria-live（design-review P3）：SR 用户对「更新成功」
-                          // 的唯一播报通道（视觉有 tint+✓+塌缩三重，行随即卸载）。
-                          aria-live={isDone ? "polite" : undefined}
-                          className={`upd shrink-0 cursor-pointer disabled:opacity-60${queued ? " queued" : ""}${isUpdating ? " updating" : ""}`}
-                          disabled={update.isPending || isDone}
-                          onClick={() => updateOne(item.name)}
-                          type="button"
-                        >
-                          {/* sizer：恒渲染「更新中…」隐藏文本定宽（v2-primitives .upd-s）——
+                      <PluginTile kind="update" />
+                      <div className="pbody">
+                        <div className="r1">
+                          <span className="min-w-0 truncate">{item.name}</span>
+                          <button
+                            aria-label={
+                              isUpdating
+                                ? t("skills.updating")
+                                : isDone
+                                  ? t("skills.updatedDone")
+                                  : undefined
+                            }
+                            // done 相位 aria-live（design-review P3）：SR 用户对「更新成功」
+                            // 的唯一播报通道（视觉有 tint+✓+塌缩三重，行随即卸载）。
+                            aria-live={isDone ? "polite" : undefined}
+                            className={`upd shrink-0 cursor-pointer disabled:opacity-60${queued ? " queued" : ""}${isUpdating ? " updating" : ""}`}
+                            disabled={update.isPending || isDone}
+                            onClick={() => updateOne(item.name)}
+                            type="button"
+                          >
+                            {/* sizer：恒渲染「更新中…」隐藏文本定宽（v2-primitives .upd-s）——
                               四态（更新/环/✓/排队）同位同宽，点击前后零跳版。 */}
-                          <span aria-hidden="true" className="upd-s">
-                            {t("skills.updating")}
-                          </span>
-                          {isUpdating ? (
-                            <span
-                              aria-hidden="true"
-                              className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-primary/40 border-t-primary"
-                            />
-                          ) : isDone ? (
-                            <span aria-hidden="true">✓</span>
-                          ) : queued ? (
-                            <span>{t("plugins.updateQueued")}</span>
-                          ) : (
-                            <span>{t("skills.update")}</span>
-                          )}
-                        </button>
+                            <span aria-hidden="true" className="upd-s">
+                              {t("skills.updating")}
+                            </span>
+                            {isUpdating ? (
+                              <span
+                                aria-hidden="true"
+                                className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-primary/40 border-t-primary"
+                              />
+                            ) : isDone ? (
+                              <span aria-hidden="true">✓</span>
+                            ) : queued ? (
+                              <span>{t("plugins.updateQueued")}</span>
+                            ) : (
+                              <span>{t("skills.update")}</span>
+                            )}
+                          </button>
+                        </div>
+                        {item.sourceUrl ? <div className="d2">{item.sourceUrl}</div> : null}
+                        {itemErrors[item.name] ? (
+                          <p className="mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+                            {itemErrors[item.name]}
+                          </p>
+                        ) : null}
                       </div>
-                      {item.sourceUrl ? <div className="d2">{item.sourceUrl}</div> : null}
-                      {itemErrors[item.name] ? (
-                        <p className="mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
-                          {itemErrors[item.name]}
-                        </p>
-                      ) : null}
                     </div>
                   </div>
                 </div>

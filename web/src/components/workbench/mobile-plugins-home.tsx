@@ -43,6 +43,7 @@ import { ActionMenu, useLongPressActions, useRowContextMenu } from "../ui/action
 import type { ActionMenuItem } from "../ui/action-menu";
 import { MobileAddMcpSheet, mcpTypeLabel } from "./mobile-plugins-detail";
 import { InstallAuditSheet, McpInstallAuditSheet } from "./mobile-plugins-market";
+import { PluginTile } from "./plugin-tile";
 import { MobileProjectSwitchSheet } from "./mobile-sheets";
 import { pluginsMobileScopeAtom, ScopeSwitchPopover } from "./mobile-plugins-scope-popover";
 
@@ -357,8 +358,10 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
                 // 卡内双条 mirror .r1 名 + .d2 副行。
                 Array.from({ length: 2 }, (_, i) => (
                   <div aria-hidden="true" className="pcard" key={i}>
-                    <span className="skeleton-shimmer block h-5 w-40 rounded" />
-                    <span className="skeleton-shimmer mt-1.5 block h-4 w-24 rounded" />
+                    <div className="pbody">
+                      <span className="skeleton-shimmer block h-5 w-40 rounded" />
+                      <span className="skeleton-shimmer mt-1.5 block h-4 w-24 rounded" />
+                    </div>
                   </div>
                 ))
               ) : (
@@ -367,13 +370,16 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
                     projectName ? (
                       /* project scope MCP 卡暂无详情容器（/plugins/mcp/$ 只承载 global），记档 M6-b。 */
                       <div className="pcard" key={s.name}>
-                        <div className="r1">
-                          {s.name}
-                          {s.disabled ? (
-                            <span className="upd">{t("plugins.disabledChip")}</span>
-                          ) : null}
+                        <PluginTile kind="mcp" />
+                        <div className="pbody">
+                          <div className="r1">
+                            {s.name}
+                            {s.disabled ? (
+                              <span className="upd">{t("plugins.disabledChip")}</span>
+                            ) : null}
+                          </div>
+                          <div className="d2">{describeMcpTarget(s)}</div>
                         </div>
-                        <div className="d2">{describeMcpTarget(s)}</div>
                       </div>
                     ) : (
                       /* 可点卡 = button：宽度由 .pcard 内 width:stretch 填满（勿加 w-full——100% 不扣
@@ -401,26 +407,29 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
                         onContextMenu={(e) => ctx.openAt(`mcp:${s.name}`, e)}
                         {...longPress.bind(`mcp:${s.name}`)}
                       >
-                        <div className="r1">
-                          {s.name}
-                          {s.disabled ? (
-                            <span className="upd off">{t("plugins.disabledChip")}</span>
-                          ) : null}
+                        <PluginTile kind="mcp" />
+                        <div className="pbody">
+                          <div className="r1">
+                            {s.name}
+                            {s.disabled ? (
+                              <span className="upd off">{t("plugins.disabledChip")}</span>
+                            ) : null}
+                          </div>
+                          <div className="d2">{describeMcpTarget(s)}</div>
+                          <ActionMenu
+                            items={mcpMenuItems(s)}
+                            trigger={
+                              <button
+                                aria-hidden="true"
+                                className="hidden"
+                                tabIndex={-1}
+                                type="button"
+                              />
+                            }
+                            contextMenuPoint={ctx.pointFor(`mcp:${s.name}`)}
+                            onContextMenuClose={ctx.close}
+                          />
                         </div>
-                        <div className="d2">{describeMcpTarget(s)}</div>
-                        <ActionMenu
-                          items={mcpMenuItems(s)}
-                          trigger={
-                            <button
-                              aria-hidden="true"
-                              className="hidden"
-                              tabIndex={-1}
-                              type="button"
-                            />
-                          }
-                          contextMenuPoint={ctx.pointFor(`mcp:${s.name}`)}
-                          onContextMenuClose={ctx.close}
-                        />
                       </div>
                     ),
                   )}
@@ -516,8 +525,10 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
                 // 同上（§6.12o 容器壳）：仅 isPending 显骨架，防 pending 闪「暂无技能」伪空态。
                 Array.from({ length: 3 }, (_, i) => (
                   <div aria-hidden="true" className="pcard" key={i}>
-                    <span className="skeleton-shimmer block h-5 w-40 rounded" />
-                    <span className="skeleton-shimmer mt-1.5 block h-4 w-24 rounded" />
+                    <div className="pbody">
+                      <span className="skeleton-shimmer block h-5 w-40 rounded" />
+                      <span className="skeleton-shimmer mt-1.5 block h-4 w-24 rounded" />
+                    </div>
                   </div>
                 ))
               ) : (
@@ -544,41 +555,44 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
                       onContextMenu={(e) => ctx.openAt(`skill:${s.name}`, e)}
                       {...longPress.bind(`skill:${s.name}`)}
                     >
-                      <div className="r1">
-                        {s.name}
-                        {/* project 技能与全局同名撞名时 updates 缓存会误报——chip 收敛全局段。 */}
-                        {!projectName && hasUpdateNames.has(s.name) ? (
-                          <span className="upd">{t("skills.hasUpdate")}</span>
-                        ) : null}
-                        {s.disabled ? (
-                          <span className="upd off">{t("plugins.disabledChip")}</span>
-                        ) : null}
-                        {/* 来源 chip（2026-10-04 用户拍板「右上角标注来源」）：skills 锁记录
+                      <PluginTile kind="skill" />
+                      <div className="pbody">
+                        <div className="r1">
+                          {s.name}
+                          {/* project 技能与全局同名撞名时 updates 缓存会误报——chip 收敛全局段。 */}
+                          {!projectName && hasUpdateNames.has(s.name) ? (
+                            <span className="upd">{t("skills.hasUpdate")}</span>
+                          ) : null}
+                          {s.disabled ? (
+                            <span className="upd off">{t("plugins.disabledChip")}</span>
+                          ) : null}
+                          {/* 来源 chip（2026-10-04 用户拍板「右上角标注来源」）：skills 锁记录
                           slug，手写（无锁记录）= 本地；中性灰变体——元信息不与「有更新」
                           蓝 tint 抢注意力。副行 d2 回归纯描述：line-clamp 2 下长描述占满
                           副行会截掉「描述 · 来源」里的来源段，chip 位始终可见。 */}
-                        <span className="upd off">
-                          {s.source
-                            ? t("plugins.skillSource", { source: s.source })
-                            : t("plugins.skillLocal")}
-                        </span>
-                      </div>
-                      {/* 副行 = 纯描述（frontmatter；来源已挪右上角 chip）。path 不上列表
+                          <span className="upd off">
+                            {s.source
+                              ? t("plugins.skillSource", { source: s.source })
+                              : t("plugins.skillLocal")}
+                          </span>
+                        </div>
+                        {/* 副行 = 纯描述（frontmatter；来源已挪右上角 chip）。path 不上列表
                        （原型语义；长路径串换行即用户反馈的观感差异，字段保留给调试/深度页）。 */}
-                      {s.description ? <div className="d2">{s.description}</div> : null}
-                      <ActionMenu
-                        items={skillMenuItems(s)}
-                        trigger={
-                          <button
-                            aria-hidden="true"
-                            className="hidden"
-                            tabIndex={-1}
-                            type="button"
-                          />
-                        }
-                        contextMenuPoint={ctx.pointFor(`skill:${s.name}`)}
-                        onContextMenuClose={ctx.close}
-                      />
+                        {s.description ? <div className="d2">{s.description}</div> : null}
+                        <ActionMenu
+                          items={skillMenuItems(s)}
+                          trigger={
+                            <button
+                              aria-hidden="true"
+                              className="hidden"
+                              tabIndex={-1}
+                              type="button"
+                            />
+                          }
+                          contextMenuPoint={ctx.pointFor(`skill:${s.name}`)}
+                          onContextMenuClose={ctx.close}
+                        />
+                      </div>
                     </div>
                   ))}
                   {skillList.length === 0 ? (
