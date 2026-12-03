@@ -1,76 +1,100 @@
 # 当前状态（current.md — 滚动更新）
 
-> 最后更新：2026-12-03 02:30（**面密度档 + 搜索框材质 + 侧栏与 L1 文件页修正**：
-> 5 个 commit 已提交，门禁 + 1114 单测 + 相关 e2e 全绿，待真机确认。）
+> 最后更新：2026-12-03 17:10（**Apple 观感对齐批**：8 个功能 commit + 探针跟随 commit，
+> 门禁/单测/探针/e2e 全绿，待真机确认。）
 
 ## 一句话状态
 
-用户三点疑问（搜索框不像苹果 / 组件尺寸无层次 / 工作台侧栏偏小 + L1 文件页层次不对）
-已落地为「面密度档 page / panel / compact」+ 搜索框平铺材质；代码与文档全部提交，
-只剩真机观感确认。
+用户 6 点真机反馈（搜索圆角 / 组件外边框 / 设置与插件缺行图标 / 图标不像苹果 /
+打开设置全黑）已全部落地并提交；只剩 e2e 全套收尾与真机观感确认。
 
-## 本 session 焦点（面密度批）
+## 本 session 焦点（Apple 观感对齐批）
 
-1. **`b16f3baa`** 设计层：tokens.json `size` 组（page 44/17/13/22/36、panel 36/15/12/20/32、
-   compact 31/13/11/17/28，label/meta 引用 typography 档名）；component.sidebarRow 34→36；
-   design_spec §7.9；redesign-v2 §6.28；components.css 同步；frontend-notes §42/§43。
-2. **`1374643b`** 搜索框：`.lg-input.app-search` 拉平 glisse Liquid Glass →
-   `--fill-search` 平铺（saturate/gain 1、shine 0、outline/shade/inner/drop 透明、
-   background-image/backdrop-filter none、同层更高 specificity 压掉 `[data-rim]` box-shadow）；
-   `:root` 物化 `--size-row/-pad/-icon/-field` 三档。几何 36/r10/17 不变。
-3. **`b1c22c83`** 侧栏 panel 档：`.srow2` 15/36、live 12、inst 13、glabel/ghead 13、
-   microlabel/otherlbl 12；ListRow `size="sm"` 标题 15 / 副行 12；新增
-   `[data-density="page"]` 原语块（.frow/.crow/.tgrp/.wsearch/.gfrow/.gfile）。
-4. **`ac317d97`** page 档应用：GlobalFilesOverview 根（桌面 /files 主页面 + 移动 L1）与
-   手机工作台根挂 `data-density="page"`；新增 `probe-surface-density.mjs`（移动 390 /
-   桌面 1440 / 深色，29 断言）。
-5. **`fd0f6943`** 存量探针跟上上一批 token 重建：projects-home（36/r10、radius 20、
-   SectionTitle role=heading 20/600、button[aria-expanded] 折叠、tchip pill）、
-   m8（aria-label 返回 / [data-nav-title] / 三段 setup）。
+1. **设计层**（commit 1）：tokens.json 新增 `radius.tile`、`size.settingIconTile`、
+   `color.appIcon` 十色；design_spec §7.8/§7.10；redesign-v2 §6.29；frontend-notes §15
+   追加 Phosphor 双字重、§44 新增「token 覆盖不到三方控件变量」。
+2. **radius 字面量收敛 + 机检**（commit 2）：`v2-primitives.css` 94 处 + `index.css`
+   按语义改 `var(--radius-*)`（值不变，`.spop` 14→18 有意）；`ar-verify-tokens.mjs`
+   新增 px 字面量规则。
+3. **搜索框 14 + 去发丝边**（commit 3）：`.lg-input.app-search` 圆角 `var(--radius-input)`、
+   `.lg-glass` 基础态 box-shadow 压平。
+4. **列表容器去外边框**（commit 4）：`.sgroup`/`.pcard`/`.gfcard`/`.mcard`/`.scard`/`.acard`
+   与移动项目行卡去外边框，保留行间 inset 分隔线。
+5. **图标管线换 Phosphor 双字重**（`56029fe9`）：`build-icons.mjs` 从
+   `@phosphor-icons/core@2.1.1` 抽取（fill/regular），`icons.ts` 生成物进 git；
+   `ShellIcon` 保持 SF 名契约 + `weight` 覆写；判据 = 表达什么（身份位 fill / 控件 regular）。
+6. **设置行彩色图标方块**（`08ba3494`）：29px `.sicon` 方块 + 白 fill 字形，
+   provider 行用品牌件（claude/omp/codex），ACP 用 plugs(blue)。
+7. **插件行类型图标**（`2db4eea4`）：`plugin-tile.tsx` 单源（技能紫 sparkle / MCP 蓝 plugs /
+   市场绿 storefront / 来源青 link / 更新橙 arrow-clockwise）；`.pbody` 文本列。
+8. **首帧启动壳 + 设置入口预取**（`c39afb24`）：`index.html` 静态 `#boot`（深 #000 / 浅
+   #f2f2f7，跟随 data-theme），`main.tsx` 根节点有内容后移除；⚙ `pointerdown`
+   `router.preloadRoute`（触屏无 hover）。
+
+## 收尾进展
+
+- 新增探针：`probe-icon-pipeline`（27 断言）、`probe-settings-boot`（11 断言）。
+- 存量探针跟随：`probe-control-metrics` / `probe-v2-m8-gaps` 搜索圆角 10→14；
+  `probe-v2-m9-d-desktop-pages` F12b 接受 caret-double-left/right。
+- **`probe-v2-m9-c-shortcuts-approval` 3 个存量失败已定性并修正**（非本批回归）：
+  ①「⌘\ = POST 新终端」是 606fb1ae「分屏仅分屏」后的过期断言（现为复制激活 tab）；
+  ② ⌘2 断言依赖 term_m9c-1，改读 localStorage `workbenchLayoutV4` 的 `activeGroupId`
+  （两窗格同 ref，URL 不可区分）；③ ⌘R 旧断言靠真实 404 退避竞态偶然通过，改用
+  `routeWebSocket` mock 会话 WS（`/(claude-stream|agent-sessions/<id>/stream)(\?|$)/`）
+  首帧送 error 帧，确定性进 error 态；mock 数据补 `mode:"terminal"`
+  （SessionDetailRoute 是 ⌘R 信号唯一消费方，chat 形态走 ChatPanel 不消费）。
+  现 17 pass / 0 fail。
+- 回归探针全绿：mobile-projects-home 23、m7 77、control-metrics 28、m8 67、
+  mobile-motion 43、ia-skeleton 20、m9-e 14、m6-plugins 128、surface-density 35、
+  m9-b 19、m9-d 68、v15-batch7 46、v16 8、v15-batch4 60、icon-pipeline 27、settings-boot 11。
+- 门禁（每 commit 前）：format:check / lint 0/0 / typecheck / 单测 1115 pass（cgroup 2G）/
+  `ar-verify-css` / `ar-verify-tokens` 0 违例。
+- **e2e 全套**：44/44 通过（`systemd-run --scope --user -p MemoryMax=4G bun run e2e`）。
+  首轮 acp-session#125 挂（34.3s，assistant chunk 气泡 5s 内未出）→ 单跑该 spec 2/2 绿、
+  全套重跑 44/44 绿，判定为既有 WS mock 时序 flake（2026-11-20 / PVE 宿主负载漂移先例），
+  非本批回归。同轮 pre-commit 全量单测在 e2e 并发下 1 fail（settings-notifications），
+  单跑与重跑均 1115 pass/0 fail，同属资源争用 flake。
 
 ## 关键决策（不可丢）
 
-1. **按面的角色选档，不按设备**：`[data-density="page"]` 语义属性挂根容器；桌面侧栏 /
-   面板默认 panel；`[data-desktop-inspector]` 保持 compact（本批不动）。
-2. **同一屏禁止跨档混排**：L1 `/files` 根层卡、子目录行、散文件行必须同档（正是用户
-   「层次不对劲」的根因）。桌面 `/files` 主页面也是 page 档；桌面左栏 panel 态不挂。
-3. **侧栏取 15 不是设计包旧 14**：14 不在 HIG 字阶（13 footnote / 15 subhead 之间无档）；
-   回退点 = `size.panel.label` → footnote。page 档回退点 = `size.page.label` → 15。
-4. **搜索框只换材质不改几何**：Apple 搜索框 = 平铺 `--fill-search`（浅 #e9e9eb / 深 #1c1c1e），
-   不是 Liquid Glass；深色反差小是原生形态，不加回阴影（边界弱只补 0.5px 边框）。
-5. **glisse 覆写必须在 unlayered 区且 specificity 更高**（§38）：
-   `.lg-input.app-search.lg-glass[data-rim] { box-shadow: none }` 压 0,3,0。
-
-## 进度 / 下一步
-
-- 工作区干净；5 个 commit 已提交（未推送）。
-- 验证全绿：format:check / lint 0/0 / typecheck；单测 1114 pass（cgroup 2G）；
-  `ar-verify-css` 通过；`ar-verify-tokens` 0 违例（report 模式）。
-- e2e：file-browser 2/2、file-nav 1/1、desktop-side 6/6、mobile-nav 6/6、
-  drag-source 1/1（4G cgroup）全绿。
-- 探针：surface-density 29/29、mobile-projects-home 23/23、mobile-motion 43/43、
-  ia-skeleton 20/20、m6-plugins 128/128、m8 67/67、m9-b 19/19、m9-d 68/68、
-  v15-batch4 60/60。
-- **下一步 = 交用户真机验证清单**：
-  ① 搜索框（浅/深）：应是安静的实色圆角块，无磨砂/描边/投影；
-  ② 桌面工作台侧栏：行 15 / 行高 36，组头 13，与正文 17 形成层次（过长项目名会更早截断）；
-  ③ L1「文件」页：根层卡、进子目录、散文件三处同一档（17 / 13 / 图标 22 / 行高 ≥44）；
-  ④ 手机工作台「文件 / Git / Wiki」页：同一 page 档；
-  ⑤ 桌面右栏检视器应保持 compact（不变小也不变大）。
-- 若真机觉得侧栏仍小/过大：只改 `size.panel.label`（footnote ↔ subhead），不改页面结构。
+1. **图标单族双字重 = Phosphor**，判据「表达什么」不是「多大」：身份位（tab bar / 侧栏 nav /
+   会话类型 / 文件树行首 / 设置行 / 插件卡）`fill`；控件位（工具按钮 / 菜单项 / composer /
+   终端 aux / 折叠）`regular`。回退粒度 = `TO_PHOSPHOR` 单行。
+2. **搜索框圆角 = 14px（radius.input）**，材质 = 平铺 `--fill-search`，无描边无投影。
+3. **列表容器无外边框**，靠容器填充 + 行间 inset hairline 分隔（苹果 inset grouped list）。
+4. **启动壳只在 React 首绘前存在**：`#boot` 静态骨架，根节点出现内容即移除（提前摘壳会退回纯黑）；
+   900 帧兜底。回退 = 删 `#boot` + main.tsx 一处调用。
+5. **token 遗漏根因**（回答用户「token 化了为什么还漏」）：radius token 只物化成 utilities 与
+   CSS 变量；glisse 覆写块手写 `border-radius: 10px` 字面量既不经过 utilities 也不经过变量，
+   机检只查 HEX/裸色阶不查 px → 漏网。现机检补 px 规则（frontend-notes §44）。
 
 ## 阻塞 / 风险
 
-- 无阻塞。风险 = 观感：侧栏 15/36 与 L1 17/44 都是明显变化，需真机确认；
-  桌面 `/files` 主页面行从 13 拉到 17 最显眼，回退单 token。
+- 无阻塞。风险 = 观感：图标换代是全站视觉变更（逐页回归已做）；去边框在深色下反差小是
+  苹果原生形态。
 
 ## 易丢的关键上下文
 
-- web 跑 prod preview（ar-dev-web.sh，43012）；api dev 43011。
-- 门禁：format/lint/typecheck/test（cgroup 2G）；e2e 4G；改 web 后 `ar-verify-css`；
-  tokens 机检。探针 `bun scripts/X.mjs` 串行跑；密码自读不打印。
-- commit 标准 `git add && git commit`（禁 --git-dir / 路径限定），尾行 Co-Authored-By。
-- 上一批（字阶/圆角 token 重建）5 commit：a14fd38e / fb2dde62 / 5477c4a1 / 5e0f2553 / b1ac2ad0。
+- web 跑 prod preview（`scripts/ar-dev-web.sh`，43012）；api dev 43011；tmux `ar-dev`。
+- 门禁：format/lint/typecheck/test（cgroup 2G）；e2e 4G；改 web 后必跑 `scripts/ar-verify-css.mjs`；
+  tokens 机检。探针 `bun scripts/X.mjs`；密码自读不打印。
+- commit 标准 `git add && git commit`（禁 `--git-dir` / 路径限定 `--only`），尾行 Co-Authored-By。
+- 本批 commit（未 push）：设计层 → radius 收敛 → 搜索框 → 去边框 → `56029fe9` → `08ba3494`
+  → `2db4eea4` → `c39afb24`。
 
-最后更新：2026-12-03 02:30 / 触发原因：面密度批 5 commit 收口 + 全门禁/e2e/探针绿，
-保存 handoff 并准备真机验证清单。
+## 待办
+
+1. 交用户真机验证清单（见下）——代码侧已全部收口（`cf38532d` 探针跟随提交）。
+
+### 真机验证清单
+
+① 搜索框（浅/深）：安静实色圆角块，圆角 14、无描边无磨砂无投影；
+② 设置页：行首 29px 彩色图标方块（外观蓝 / 语言蓝 / 诊断灰 / Claude·Pi·Codex 品牌件 /
+   Firecrawl 黄 / ACP 蓝 / 重试橙 / 服务器·PWA 灰 / 通知红），登出仍纯文字红；
+③ 插件主页 / 市场 / 来源 / 更新：卡片类型图标（紫/蓝/绿/青/橙）与文本列布局；
+④ 项目页 / 文件页图标观感（Phosphor：导航实心、控件线性）；
+⑤ 冷启动或重开设置：首屏不再全黑，先出与主题同色的骨架壳再切真实内容；
+⑥ 列表容器（设置组 / 插件卡 / 文件组）：无外边框，只有行间分隔线。
+
+最后更新：2026-12-03 16:20 / 触发原因：Apple 观感对齐批 8 commit 收口，探针存量失败
+定性并修正，保存 handoff 待 e2e 与真机确认。
