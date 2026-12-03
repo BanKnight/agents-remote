@@ -185,8 +185,8 @@ export function MobileWorkbench({
 }: MobileWorkbenchProps) {
   const navigate = useNavigate();
   // leftMode="settings" 是桌面 mainPage 维度（07m 设置整页）；移动端投影 = 移动 /settings
-  // 一级路由（v2 M9 批次 d：同一 URL 真相，两端 IA 各自正确呈现）。replace：设置非移动
-  // IA 的合法深链，历史栈不留壳。
+  // push 页（v2 M9 批次 d：同一 URL 真相，两端 IA 各自正确呈现；2026-12-04 起设置本身即
+  // 返回 + 居中标题的推入页、无底部一级导航）。replace：免在历史栈留可见壳。
   useEffect(() => {
     if (leftMode === "settings") {
       void navigate({ to: "/settings", replace: true });
@@ -196,7 +196,8 @@ export function MobileWorkbench({
   // `--shell-mobile-bottom-nav-space`，让 workbench 内用 var 的滚动容器（文件列表、
   // Git diff 等）底部正确避让（参考 ShellLayout 同款 useMeasuredBottomNav）。
   // v1.5 批 2（spec §3.3/铁律 4）：会话现场 = 全屏 push 层**无 tab bar**（底部空间让给
-  // 工作流；原型 tabbar 域 = L1 三 Tab 页 + 设置/审批中心，workspace*.html 与 tool-git-*/
+  // 工作流；原型 tabbar 域 = L1 三 Tab 页（设置 2026-12-04 起也是 push 页、无 tabbar），
+  // workspace*.html 与 tool-git-*/
   // wiki-reader 均无 tabbar）——project scope（含浏览态自动聚焦、URL 聚焦、L3 深层）不挂
   // nav；文件 push 页也不挂（批 3 摊牌落定：files-global-preview.html 无 tabbar，push 四边
   // 零距）；L1 三 Tab 页（global scope：项目列表/文件/插件）保持挂载（§3.4「tab bar 可见且
