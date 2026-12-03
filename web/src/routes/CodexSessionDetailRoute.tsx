@@ -46,7 +46,7 @@ import {
   MenuHeader,
   SelectorTrigger,
 } from "../components/ui/composer-controls";
-import type { LucideIconName } from "../components/shell/lucide-icon";
+import type { PhosphorIconName } from "../components/shell/phosphor-icon";
 import {
   useCodexSession,
   SKILL_REF_FORM,
@@ -486,9 +486,9 @@ function CodexConfigSelector({
   label: string;
   /** 03a 语义色（.iicn/.ipill/.mh 三处共用）。 */
   accent: "model" | "eff" | "perm";
-  icon: LucideIconName;
+  icon: PhosphorIconName;
   /** 宽端 pill 前置图标（原型 04f 口径：model 全名已长省图标——claude 同款）。 */
-  pillIcon?: LucideIconName;
+  pillIcon?: PhosphorIconName;
   currentLabel: string;
   /** 当前选中项的 value（菜单勾选按 value）。 */
   activeValue: string;
@@ -557,7 +557,7 @@ function CodexModelSelector({
   return (
     <CodexConfigSelector
       accent="model"
-      icon="sparkles"
+      icon="sparkle"
       label={t("workbench.codexModelLabel")}
       currentLabel={current?.displayName ?? config.current.model}
       activeValue={config.current.model}

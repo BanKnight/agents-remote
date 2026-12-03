@@ -10,7 +10,7 @@ import {
   useSessionCheckpoints,
 } from "../../hooks/session-checkpoints";
 import { useIsMobile } from "@/lib/use-is-mobile";
-import { LucideIcon } from "../shell/lucide-icon";
+import { PhosphorIcon } from "../shell/phosphor-icon";
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
 import { MobileSheet, SHEET_UNMOUNT_DELAY_MS } from "../shell/mobile-sheet";
 import { ActionButton, isTurnActive, shellSurfaceClasses } from "../shell/shell-primitives";
@@ -68,7 +68,7 @@ function CheckpointEntryButtonInner({
       type="button"
     >
       {/* undo-2：回滚/回到该点语义；history 已被「会话历史」占用（frontend-notes §15）。 */}
-      <LucideIcon className="h-3 w-3" name="undo-2" />
+      <PhosphorIcon className="h-3 w-3" name="arrow-u-up-left" />
     </button>
   );
 }

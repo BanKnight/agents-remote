@@ -43,7 +43,7 @@ import {
 } from "./console-model";
 import { shellSurfaceClasses } from "../components/shell/shell-primitives";
 import { ShellIcon } from "../components/shell/icons";
-import { LucideIcon } from "../components/shell/lucide-icon";
+import { PhosphorIcon } from "../components/shell/phosphor-icon";
 import { applyQuickKeyOrder, QuickKeysEditor } from "../components/workbench/quick-keys-editor";
 import {
   terminalPresetKeysEnabledAtom,
@@ -1354,7 +1354,7 @@ function SessionInputDrawer({
                   title={t("claude.composer.send")}
                   onMouseDown={(e) => e.preventDefault()}
                 >
-                  <LucideIcon name="arrow-up" />
+                  <PhosphorIcon name="arrow-up" />
                 </button>
               </div>
             </div>

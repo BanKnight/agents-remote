@@ -17,7 +17,7 @@ import {
   type QuickCommand,
   type SessionQuickKey,
 } from "../../routes/console-model";
-import { LucideIcon } from "../shell/lucide-icon";
+import { PhosphorIcon } from "../shell/phosphor-icon";
 import { MobileSheet } from "../shell/mobile-sheet";
 import { toggleSwitchKnobClasses, toggleSwitchTrackClasses } from "../shell/shell-primitives";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
@@ -295,7 +295,7 @@ export function QuickKeysEditor({
                 className="flex size-9 shrink-0 cursor-grab touch-none items-center justify-center text-ink-2 active:cursor-grabbing"
                 onPointerDown={(e) => startReorder(e, i)}
               >
-                <LucideIcon className="size-4" name="grip-vertical" />
+                <PhosphorIcon className="size-4" name="dots-six-vertical" />
               </span>
               <button
                 aria-checked={visible}

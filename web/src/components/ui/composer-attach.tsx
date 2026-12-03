@@ -10,7 +10,7 @@ import {
   uploadFileWithProgress,
 } from "@/api/client";
 import { useHScroll } from "@/hooks/use-h-scroll";
-import { LucideIcon } from "@/components/shell/lucide-icon";
+import { PhosphorIcon } from "@/components/shell/phosphor-icon";
 import { ImageLightbox } from "./image-lightbox";
 
 /**
@@ -570,7 +570,7 @@ export function ComposerAttachMenu({ onFiles }: { onFiles: (files: File[]) => vo
       >
         {/* 尺寸类必须显式给（全仓唯一裸用曾在真机 WebKit 翻车）：svg 无 width/height
             时 Chromium flex 收缩给非零值、WebKit 收缩到 0×0——按钮占位可点但图形隐形。 */}
-        <LucideIcon className="size-4" name="plus" />
+        <PhosphorIcon className="size-4" name="plus" />
       </button>
       <input
         ref={inputRef}
@@ -679,9 +679,9 @@ export function AttachmentChipRow({
                   type="button"
                 >
                   {statusLine ?? t("claude.attach.processing")}
-                  <LucideIcon
+                  <PhosphorIcon
                     className="absolute bottom-0.5 right-0.5 size-3 text-on-surface-soft"
-                    name="rotate-cw"
+                    name="arrow-clockwise"
                   />
                 </button>
               )
@@ -701,9 +701,9 @@ export function AttachmentChipRow({
                   {a.name}
                 </span>
                 <span className="truncate text-micro text-error-text">{statusLine ?? a.path}</span>
-                <LucideIcon
+                <PhosphorIcon
                   className="pointer-events-none absolute bottom-1 right-1 size-3.5 text-on-surface-muted"
-                  name="rotate-cw"
+                  name="arrow-clockwise"
                 />
               </button>
             ) : (
@@ -745,7 +745,7 @@ export function AttachmentChipRow({
               type="button"
             >
               <span className="flex size-5 items-center justify-center rounded-full bg-surface-raised text-on-surface-muted shadow-sm transition active:bg-on-surface/10">
-                <LucideIcon className="size-4" name="x" />
+                <PhosphorIcon className="size-4" name="x" />
               </span>
             </button>
           </div>

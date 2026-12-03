@@ -13,7 +13,7 @@ import {
   workbenchLastProjectAtom,
 } from "../../routes/workbench-model";
 import { RenameDialog } from "../files/rename-dialog";
-import { LucideIcon } from "../shell/lucide-icon";
+import { PhosphorIcon } from "../shell/phosphor-icon";
 import { ShellIcon } from "../shell/icons";
 import { ProviderIcon } from "../shell/icons/provider-icon";
 import {
@@ -504,7 +504,7 @@ export function WorkbenchSide({
           onClick={onCollapseLeft}
           type="button"
         >
-          <LucideIcon name="panel-left-close" />
+          <PhosphorIcon name="caret-double-left" />
         </button>
       </div>
       {/* 上限高度 + 内部滚动（2026-10-16 项目过多挤压会话区）：项目少时零差异，
@@ -673,7 +673,7 @@ export function WorkbenchSide({
           type="button"
         >
           <span className="dicon">
-            <ShellIcon className="size-full" name="settings" />
+            <ShellIcon className="size-full" name="settings" weight="fill" />
           </span>
           {t("nav.settings")}
         </button>

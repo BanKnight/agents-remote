@@ -62,7 +62,7 @@ import {
   shellSurfaceClasses,
 } from "../components/shell/shell-primitives";
 import { ShellIcon } from "../components/shell/icons";
-import { LucideIcon } from "../components/shell/lucide-icon";
+import { PhosphorIcon } from "../components/shell/phosphor-icon";
 import {
   canvasContextKey,
   canvasSelectionContextAtom,
@@ -3892,7 +3892,7 @@ function ComposerWithInterrupt({
         {canvasContext ? (
           <div className="flex min-w-0 px-3 pt-2.5">
             <div className="flex min-w-0 items-center gap-1.5 rounded-lg bg-surface-inset px-2 py-1.5">
-              <LucideIcon className="size-3.5 shrink-0 text-primary" name="shapes" />
+              <PhosphorIcon className="size-3.5 shrink-0 text-primary" name="shapes" />
               <span className="min-w-0 truncate text-caption font-medium text-on-surface-soft">
                 {canvasContext.title} · {canvasContext.elements.length}
               </span>
@@ -3902,7 +3902,7 @@ function ComposerWithInterrupt({
                 onClick={onRemoveCanvasContext}
                 type="button"
               >
-                <LucideIcon className="size-3.5" name="x" />
+                <PhosphorIcon className="size-3.5" name="x" />
               </button>
             </div>
           </div>
@@ -3918,7 +3918,7 @@ function ComposerWithInterrupt({
                 key={entry.uuid}
                 className="flex min-w-0 items-center gap-1.5 rounded-lg bg-surface-inset px-2 py-1.5"
               >
-                <LucideIcon className="size-3.5 shrink-0 text-on-surface-muted" name="clock" />
+                <PhosphorIcon className="size-3.5 shrink-0 text-on-surface-muted" name="clock" />
                 <button
                   aria-label={t("claude.queue.edit")}
                   className="min-w-0 flex-1 cursor-pointer truncate text-left text-caption font-medium text-on-surface-soft transition hover:text-on-surface"
@@ -3934,7 +3934,7 @@ function ComposerWithInterrupt({
                   onClick={() => onCancelQueuedEntry(entry.uuid)}
                   type="button"
                 >
-                  <LucideIcon className="size-3.5" name="x" />
+                  <PhosphorIcon className="size-3.5" name="x" />
                 </button>
               </div>
             ))}
@@ -3945,7 +3945,7 @@ function ComposerWithInterrupt({
         {heldCommands.length > 0 ? (
           <div className="flex flex-col gap-1 px-3 pt-2.5">
             <div className="flex min-w-0 items-center gap-1.5 rounded-lg bg-surface-inset px-2 py-1.5">
-              <LucideIcon className="size-3.5 shrink-0 text-on-surface-muted" name="pause" />
+              <PhosphorIcon className="size-3.5 shrink-0 text-on-surface-muted" name="pause" />
               <span
                 className="min-w-0 flex-1 truncate text-caption font-medium text-on-surface-soft"
                 title={heldCommands.map((entry) => entry.content).join("\n")}

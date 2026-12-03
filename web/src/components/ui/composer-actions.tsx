@@ -1,5 +1,5 @@
 import { useT } from "../../i18n";
-import { LucideIcon } from "@/components/shell/lucide-icon";
+import { PhosphorIcon } from "@/components/shell/phosphor-icon";
 
 /**
  * composer 卡片底行 Stop/Send 互斥按钮对（claude/pi/acp 三 adapter 单源；ml-auto 同槽右对齐，
@@ -54,7 +54,7 @@ export function ComposerStopSend({
           }
           className="send2"
         >
-          <LucideIcon name="arrow-up" />
+          <PhosphorIcon name="arrow-up" />
         </button>
       ) : null}
     </>

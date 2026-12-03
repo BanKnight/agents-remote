@@ -31,11 +31,6 @@
   .ic svg {
     width: 20px;
     height: 20px;
-    stroke: var(--ink-2);
-    fill: none;
-    stroke-width: 1.8;
-    stroke-linecap: round;
-    stroke-linejoin: round;
   }
 
   /* ---- 行2：实例 pill + 工具组 ---- */
@@ -143,11 +138,6 @@
   .ticon svg {
     width: 19px;
     height: 19px;
-    stroke: var(--ink-2);
-    fill: none;
-    stroke-width: 1.8;
-    stroke-linecap: round;
-    stroke-linejoin: round;
     display: block;
   }
 
@@ -745,17 +735,9 @@
   .tb svg {
     width: 24px;
     height: 24px;
-    stroke: var(--ink-2);
-    fill: none;
-    stroke-width: 1.8;
-    stroke-linecap: round;
-    stroke-linejoin: round;
   }
   .tb.on {
     color: var(--c-primary);
-  }
-  .tb.on svg {
-    stroke: var(--c-primary);
   }
   .tb.on .lb {
     font-weight: 600;
@@ -874,10 +856,7 @@
   .ghead .clk {
     width: 14px;
     height: 14px;
-    stroke: var(--c-primary);
-    fill: none;
-    stroke-width: 2;
-    stroke-linecap: round;
+    color: var(--c-primary);
     flex: none;
   }
   .ghead .plus {
@@ -900,13 +879,9 @@
   .dicon svg {
     width: 20px;
     height: 20px;
-    stroke: currentColor;
-    fill: none;
-    stroke-width: 1.8;
-    stroke-linecap: round;
-    stroke-linejoin: round;
     display: block;
-  } /* v1.4 桌面图标规格 = 标杆（02 右上）：20px 图形 · 1.8px 笔画（components.css 单源同款） */
+  } /* v1.4 桌面图标规格 = 标杆（02 右上）：20px 图形（components.css 单源同款；2026-12-03
+     Phosphor 双字重起字形自带 fill=currentColor，容器不再写 fill/stroke） */
   .footnav span {
     display: flex;
     align-items: center;
@@ -985,11 +960,6 @@
   .icn {
     width: 14px;
     height: 14px;
-    stroke: currentColor;
-    fill: none;
-    stroke-width: 2;
-    stroke-linecap: round;
-    stroke-linejoin: round;
     flex: none;
   }
   .side {
@@ -1756,9 +1726,6 @@
   .ptab svg {
     width: 13px;
     height: 13px;
-    stroke: currentColor;
-    fill: none;
-    stroke-width: 1.8;
   }
   .ptab.on {
     background: var(--tint-blue);
@@ -2566,11 +2533,6 @@
   .unsupported .big svg {
     width: 26px;
     height: 26px;
-    stroke: currentColor;
-    fill: none;
-    stroke-width: 1.8;
-    stroke-linecap: round;
-    stroke-linejoin: round;
   }
   .unsupported .t {
     font-size: 17px;
@@ -2716,10 +2678,6 @@
   .tile svg {
     width: 19px;
     height: 19px;
-    fill: none;
-    stroke-width: 1.6;
-    stroke-linecap: round;
-    stroke-linejoin: round;
   }
   .srow .tx {
     flex: 1;
@@ -2869,10 +2827,7 @@
   .newp svg {
     width: 18px;
     height: 18px;
-    stroke: var(--c-primary);
-    fill: none;
-    stroke-width: 1.8;
-    stroke-linecap: round;
+    color: var(--c-primary);
   }
 
   /* 03n 会话历史 */
@@ -4374,7 +4329,7 @@
      iPhone 值行箭头太弱难辨（真机反馈）；值-箭头 6px 间距移到 .v margin-right；
      箭头提出 .v 作 .setrow flex 尾部子元素——iOS grouped list chevron 列贴行右缘对齐
      （旧结构箭头在 .v 内跟值走，位置随值长短漂移＝用户「五花八门」反馈）。
-     注意：勿用 ShellIcon/LucideIcon 消费行尾 chevron——其 svg 挂 utilities 层 .size-full，
+     注意：勿用 ShellIcon/PhosphorIcon 消费行尾 chevron——其 svg 挂 utilities 层 .size-full，
      .ar svg 定尺寸规则（components 层）会被 cascade layers 压过（曾致 chevron 撑成 194px 巨图挤爆值列）；
      RowChevron 裸 svg 无 class，此处尺寸规则独占生效。 */
   .setrow .ar {
@@ -4811,18 +4766,12 @@
     vertical-align: -2px;
     margin-right: 1px;
     color: var(--ink-2);
-    fill: none;
-    stroke: currentColor;
-    stroke-linecap: round;
-    stroke-linejoin: round;
   }
-  /* svg 显式尺寸（§15⑤ WebKit flex 收缩隐形）+ 描边 1.8 落 svg（元素自身 strokeWidth="2"
-     attribute 压住继承值，必须命中 svg 自身）。 */
+  /* svg 显式尺寸（§15⑤ WebKit flex 收缩隐形；Phosphor 字形自带 fill=currentColor）。 */
   .tticn svg {
     width: 100%;
     height: 100%;
     display: block;
-    stroke-width: 1.8;
   }
 }
 

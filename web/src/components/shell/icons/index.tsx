@@ -1,67 +1,84 @@
-import { type LucideIconName, LUCIDE_ICONS } from "../../../assets/icons";
+import { PHOSPHOR_ICONS, type PhosphorIconName } from "../../../assets/icons";
+
+export type PhosphorWeight = "regular" | "fill";
 
 /**
- * 手绘 SF 名 → Lucide 名映射（2026-09-29 真机反馈②「图标理应都采用 lucide 的标准和规范」：
- * 存量 39 个手绘 20 网格 SVG 全量换代，形状统一 Lucide 24 网格 stroke-2 圆头规格，
- * 唯一源头 = build-icons.mjs 管线生成物）。调用点保持 SF 名契约零改动；品牌件
- * anthropic/openai 手绘 2026-11-02 退役（build-icons.mjs 品牌白名单 + <ProviderIcon>
- * 单源接管，源 @lobehub/icons-static-svg）。menu / skills-nav 手绘件零消费，随换代删除未入映射。
+ * 手绘 SF 名 → Phosphor 名映射（2026-12-03 真机反馈⑤「图标样式要和苹果一致」：单族双字重
+ * Phosphor，viewBox 0 0 256 256，两者都是填充路径）。调用点保持 SF 名契约零改动。
+ *
+ * 字重判据是「表达什么」不是「多大」（design_spec §7.4）：
+ * - `fill`（身份位）：表示「这是什么」——底部 tab / 侧栏 nav / 会话类型 tab 标 / 文件树行首 /
+ *   设置行。Apple 在这类位置用实心 symbols。
+ * - `regular`（控件位）：表示「按它会怎样」——工具按钮 / 菜单项 / composer / 终端 aux / 折叠。
+ *
+ * 同一 name 在两种语境都出现时（settings），调用点传 `weight` 覆写默认。
  */
-const TO_LUCIDE = {
-  archive: "archive",
-  bag: "shopping-bag",
-  book: "book-open",
-  chat: "message-square",
-  canvas: "shapes", // 画布卡（M2.2 canvas-doc 四工具 ToolHead/全屏头，几何形状组）
-  check: "check",
-  "chevron-left": "chevron-left", // 10m2 推入态返回（mac-files-global-preview mback）
-  "chevron-right": "chevron-right", // 项目页段标题折叠钮（2026-12-02 四轮优化点②；展开时 rotate-90 = 向下）
-  clock: "clock",
-  close: "x",
-  "doc-text": "file-text", // 插件菜单「查看详情」（SF doc.text 带文本线文档；批 14 菜单统一样式）
-  download: "download",
-  edit: "pencil",
-  ellipsis: "ellipsis",
-  expand: "expand", // 终端「展开输入」钮（03f .xbtn，v1.5 批 7 spec §4.7；与 shrink 配对）
-  eye: "eye",
-  file: "file",
-  "files-nav": "file", // 与 file 手绘本就同形（折角文档）
-  "folder-plus": "folder-plus",
-  "git-nav": "git-branch",
-  // SF clock.arrow.circlepath（⋯ 菜单「会话历史」导航行，v1.6 批 v6.3 workspace-more-menu）
-  "clock.arrow.circlepath": "history",
-  info: "info",
-  magnifyingglass: "search",
-  maximize: "maximize-2",
-  minus: "minus",
-  "pages-nav": "layout-grid",
-  pause: "pause", // 插件菜单「停用」（原型 plugins-skill-menu.html data-symbol="pause"）
-  pin: "pin",
-  play: "play", // 插件菜单「启用」（与 pause 配对）
-  plus: "plus",
-  project: "folder",
-  puzzlepiece: "puzzle", // 插件（底部 nav + 桌面 footnav，v1.5 批 7 spec §3.5/§6.2）
-  refresh: "refresh-cw",
-  restore: "minimize-2", // 与 maximize-2 配对（最大化/还原）
-  rotate: "rotate-cw",
-  settings: "settings",
-  shrink: "shrink", // 终端「收回输入」钮（展开态，与 expand 配对，v1.5 批 7 spec §4.7）
-  sparkles: "sparkles",
-  split: "panel-right",
-  terminal: "square-terminal",
-  trash: "trash-2",
-  upload: "upload",
-  "warning-triangle": "triangle-alert",
-} as const satisfies Record<string, LucideIconName>;
+export const TO_PHOSPHOR = {
+  archive: { name: "archive", weight: "regular" }, // 菜单项「归档」
+  bag: { name: "shopping-bag", weight: "regular" }, // 市场安装 chip
+  book: { name: "book-open", weight: "fill" }, // wiki tab 标识
+  chat: { name: "chat-circle-dots", weight: "fill" }, // chat tab 标识
+  canvas: { name: "shapes", weight: "regular" }, // 画布卡（几何形状组）
+  check: { name: "check", weight: "regular" },
+  "chevron-left": { name: "caret-left", weight: "regular" }, // 左栏唤出 / 推入态返回
+  // 项目页段标题折叠钮（展开时 rotate-90 = 向下）
+  "chevron-right": { name: "caret-right", weight: "regular" },
+  "chevron-down": { name: "caret-down", weight: "regular" }, // 移动 header 实例切换锚
+  clock: { name: "clock", weight: "regular" },
+  close: { name: "x", weight: "regular" },
+  "doc-text": { name: "file-text", weight: "regular" }, // 插件菜单「查看详情」
+  download: { name: "download-simple", weight: "regular" },
+  edit: { name: "pencil-simple", weight: "regular" },
+  ellipsis: { name: "dots-three", weight: "regular" }, // 行菜单
+  expand: { name: "arrows-out-line-vertical", weight: "regular" }, // 终端「展开输入」
+  eye: { name: "eye", weight: "regular" },
+  file: { name: "file", weight: "fill" },
+  "files-nav": { name: "file", weight: "fill" }, // 与 file 同族（文件树行首 / tab 标识）
+  "folder-plus": { name: "folder-plus", weight: "regular" },
+  "git-nav": { name: "git-branch", weight: "fill" },
+  // SF clock.arrow.circlepath（⋯ 菜单「会话历史」导航行）
+  "clock.arrow.circlepath": { name: "clock-counter-clockwise", weight: "regular" },
+  info: { name: "info", weight: "regular" },
+  magnifyingglass: { name: "magnifying-glass", weight: "regular" },
+  maximize: { name: "arrows-out", weight: "regular" },
+  minus: { name: "minus", weight: "regular" },
+  "pages-nav": { name: "squares-four", weight: "fill" }, // 页面插件 tab
+  pause: { name: "pause", weight: "regular" }, // 插件菜单「停用」
+  pin: { name: "push-pin", weight: "regular" },
+  play: { name: "play", weight: "regular" }, // 插件菜单「启用」
+  plus: { name: "plus", weight: "regular" },
+  project: { name: "folder", weight: "fill" },
+  puzzlepiece: { name: "puzzle-piece", weight: "fill" }, // 插件 nav
+  refresh: { name: "arrow-clockwise", weight: "regular" },
+  restore: { name: "arrows-in", weight: "regular" }, // 与 maximize 配对
+  rotate: { name: "arrow-clockwise", weight: "regular" }, // 重开
+  // 侧栏 nav 用 fill（weight 覆写），工具栏齿轮按钮保持 regular
+  settings: { name: "gear", weight: "regular" },
+  shrink: { name: "arrows-in-line-vertical", weight: "regular" }, // 终端「收回输入」
+  sparkles: { name: "sparkle", weight: "regular" }, // 模型标识 / 工具图标
+  split: { name: "columns", weight: "regular" }, // 分屏按钮
+  terminal: { name: "terminal-window", weight: "regular" },
+  trash: { name: "trash", weight: "regular" },
+  upload: { name: "upload-simple", weight: "regular" },
+  "warning-triangle": { name: "warning", weight: "regular" },
+} as const satisfies Record<string, { name: string; weight: PhosphorWeight }>;
 
-export type ShellIconName = keyof typeof TO_LUCIDE;
+export type ShellIconName = keyof typeof TO_PHOSPHOR;
+
+/** 解析注册表 key：fill 字重用 phosphor 文件名形制（name-fill）。 */
+export function phosphorKey(name: string, weight: PhosphorWeight): PhosphorIconName {
+  return (weight === "fill" ? `${name}-fill` : name) as PhosphorIconName;
+}
 
 export function ShellIcon({
   className = "size-4",
   name,
+  weight,
 }: {
   className?: string;
   name: ShellIconName;
+  /** 覆写映射表默认字重（同一 name 跨身份位 / 控件位时用）。 */
+  weight?: PhosphorWeight;
 }) {
   // 给注入的 svg 标 size-full：class 含 "size-" 才能绕过 shadcn Button base 的
   // `[&_svg:not([class*='size-'])]:size-4`——否则 Button 内的 ShellIcon svg 被强制 16px，
@@ -70,8 +87,9 @@ export function ShellIcon({
   // data-shell-icon = 菜单 icon 兜底锚点（DropdownMenuItem / mobileSheetItemClasses 的
   // `[&_[data-shell-icon]]:size-[17px]`）：内嵌 svg 的 size-full class 会绕过 svg 兜底，
   // 裸传（默认 size-4=16px）在菜单里需靠 span 锚点被提升到 17px 标准档（批 14）。
-  const lucideName = TO_LUCIDE[name];
-  const html = `<svg viewBox="${LUCIDE_ICONS[lucideName].viewBox}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="size-full">${LUCIDE_ICONS[lucideName].body}</svg>`;
+  const entry = TO_PHOSPHOR[name];
+  const icon = PHOSPHOR_ICONS[phosphorKey(entry.name, weight ?? entry.weight)];
+  const html = `<svg viewBox="${icon.viewBox}" fill="currentColor" aria-hidden="true" class="size-full">${icon.body}</svg>`;
   return (
     <span
       className={"inline-flex items-center justify-center " + className}

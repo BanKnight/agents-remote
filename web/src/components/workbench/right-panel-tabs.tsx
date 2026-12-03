@@ -5,7 +5,7 @@ import { workbenchDesktopFilesPathAtom } from "../../routes/workbench-model";
 import { AddMenu } from "../files/add-menu";
 import { useDirectoryAddActions } from "../files/use-directory-add-actions";
 import { PagesPanel } from "../pages/pages-panel";
-import { LucideIcon } from "../shell/lucide-icon";
+import { PhosphorIcon } from "../shell/phosphor-icon";
 import { FilesToolTab, GitToolTab, WikiToolTab } from "./workbench-tab-plugin";
 import { PanelTabBar } from "./inspection-panel";
 import { usePanelTabRegistry } from "./use-panel-tab-registry";
@@ -31,7 +31,7 @@ function InspectorHeading({ onCollapse }: { onCollapse: () => void }) {
         onClick={onCollapse}
         type="button"
       >
-        <LucideIcon name="panel-right-close" />
+        <PhosphorIcon name="caret-double-right" />
       </button>
       {t("workbench.inspectorTitle")}
     </div>

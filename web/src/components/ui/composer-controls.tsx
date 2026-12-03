@@ -18,7 +18,7 @@ import {
   resolveCurrentModelAlias,
   resolveDisplayModelId,
 } from "@/lib/model-labels";
-import { LucideIcon, type LucideIconName } from "@/components/shell/lucide-icon";
+import { PhosphorIcon, type PhosphorIconName } from "@/components/shell/phosphor-icon";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 import { OptionMenu } from "./option-menu";
 
@@ -47,12 +47,12 @@ export const SelectorTrigger = forwardRef<
   React.ComponentPropsWithoutRef<"button"> & {
     /** .iicn/.ipill 的语义色变体（perm/model/eff/usage）。 */
     accent: "perm" | "model" | "eff" | "usage";
-    /** Lucide 图标名（icon 形态必传；badge 形态省略——前部渲染环形仪表）。 */
-    icon?: LucideIconName;
+    /** Phosphor 图标名（icon 形态必传；badge 形态省略——前部渲染环形仪表）。 */
+    icon?: PhosphorIconName;
     /** 宽端 pill 前置图标（原型 04f：perm/eff 有图标、model 省图标——全名已长）。 */
-    pillIcon?: LucideIconName;
+    pillIcon?: PhosphorIconName;
     /** usage 形态：badge（环形仪表）渲染进 .iicn/.ipill 前部、children（百分比）进
-     * .iicn 尾部——三 selector 的 icon 形态不受影响（badge 缺省走 LucideIcon）。 */
+     * .iicn 尾部——三 selector 的 icon 形态不受影响（badge 缺省走 PhosphorIcon）。 */
     badge?: React.ReactNode;
     /** 三档变色 class 后缀（lvl-ok/lvl-warn/lvl-danger；CSS 按档映射语义 token）。 */
     level?: "ok" | "warn" | "danger";
@@ -70,11 +70,11 @@ export const SelectorTrigger = forwardRef<
       {...rest}
     >
       <span className={`iicn ${accent}${lvl}`}>
-        {badge ?? (icon ? <LucideIcon name={icon} /> : null)}
+        {badge ?? (icon ? <PhosphorIcon name={icon} /> : null)}
         {badge ? <span className="u-pct">{rest.children as React.ReactNode}</span> : null}
       </span>
       <span className={`ipill ${accent}${lvl}`}>
-        {badge ?? (pillIcon ? <LucideIcon name={pillIcon} /> : null)}
+        {badge ?? (pillIcon ? <PhosphorIcon name={pillIcon} /> : null)}
         <span className="min-w-0 truncate">{rest.children as React.ReactNode}</span>
         <span aria-hidden="true" className="text-micro opacity-75">
           ▾
@@ -103,13 +103,13 @@ export function MenuHeader({
   label,
 }: {
   accent: string;
-  icon: LucideIconName;
+  icon: PhosphorIconName;
   label: string;
 }) {
   return (
     <div aria-hidden="true" className="mh">
       <span className={`mi ${accent}`}>
-        <LucideIcon name={icon} />
+        <PhosphorIcon name={icon} />
       </span>
       {label}
     </div>
@@ -197,14 +197,10 @@ export function ModelSelector({
       cancelLabel={t("cancel")}
       presentation="anchored"
       menuHeader={
-        <MenuHeader accent="model" icon="sparkles" label={t("claude.composer.modelLabel")} />
+        <MenuHeader accent="model" icon="sparkle" label={t("claude.composer.modelLabel")} />
       }
       trigger={
-        <SelectorTrigger
-          accent="model"
-          aria-label={t("claude.composer.modelLabel")}
-          icon="sparkles"
-        >
+        <SelectorTrigger accent="model" aria-label={t("claude.composer.modelLabel")} icon="sparkle">
           {label}
         </SelectorTrigger>
       }

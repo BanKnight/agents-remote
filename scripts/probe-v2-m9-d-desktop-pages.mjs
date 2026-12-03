@@ -16,6 +16,7 @@
 // approvals/stream abort（铁律③，隔离真实环境 WS 推送）。用法：
 //   bun scripts/probe-v2-m9-d-desktop-pages.mjs
 import { chromium } from "@playwright/test";
+import { PHOSPHOR_ICONS } from "../web/src/assets/icons.ts";
 import { readAppPassword } from "./lib/deploy-config.mjs";
 
 const WEB_ORIGIN = process.env.WEB_ORIGIN ?? "http://127.0.0.1:43012";
@@ -567,7 +568,10 @@ async function sideOverviewVisible(page) {
               w: +cr.width.toFixed(1),
               h: +cr.height.toFixed(1),
               viewBox: clpsSvg.getAttribute("viewBox"),
-              panelRect: !!clpsSvg.querySelector("rect"),
+              body: clpsSvg.innerHTML
+                .replace(/<\/path>/g, "")
+                .replace(/\/>/g, ">")
+                .replace(/\s+/g, ""),
             }
           : null,
         clpsColor: clps ? getComputedStyle(clps).color : null,
@@ -593,9 +597,16 @@ async function sideOverviewVisible(page) {
         insp.clpsIcon !== null &&
           Math.abs(insp.clpsIcon.w - 14) <= 0.5 &&
           Math.abs(insp.clpsIcon.h - 14) <= 0.5 &&
-          insp.clpsIcon.viewBox === "0 0 24 24" &&
-          insp.clpsIcon.panelRect === true,
-        `F12b .clps 折叠钮已图标化 panel 形制（实际 ${insp.clpsIcon ? `${insp.clpsIcon.w}×${insp.clpsIcon.h} ${insp.clpsIcon.viewBox}` : "无 svg"}）`,
+          insp.clpsIcon.viewBox === "0 0 256 256" &&
+          ["caret-double-left", "caret-double-right"].some(
+            (k) =>
+              insp.clpsIcon.body ===
+              PHOSPHOR_ICONS[k].body
+                .replace(/<\/path>/g, "")
+                .replace(/\/>/g, ">")
+                .replace(/\s+/g, ""),
+          ),
+        `F12b .clps 折叠钮已图标化（caret-double-*，实际 ${insp.clpsIcon ? `${insp.clpsIcon.w}×${insp.clpsIcon.h} ${insp.clpsIcon.viewBox}` : "无 svg"}）`,
       );
       ok(
         insp.clpsColor === insp.neutralResolved,

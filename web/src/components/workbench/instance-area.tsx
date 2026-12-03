@@ -148,7 +148,7 @@ import { Dialog, DialogContent } from "../ui/dialog";
 import { MobileSheet } from "../shell/mobile-sheet";
 import { ShellIcon } from "../shell/icons";
 import { ProviderIcon } from "../shell/icons/provider-icon";
-import { LucideIcon } from "../shell/lucide-icon";
+import { PhosphorIcon } from "../shell/phosphor-icon";
 import { usePromptDialog } from "../shell/prompt-dialog";
 
 /**
@@ -3033,7 +3033,7 @@ function SplitGutter({ dragging, onResize, orientation, rect, splitRect }: Split
             : { left: "50%", top: "50%", transform: "translate(-50%, -50%)" }
         }
       >
-        <LucideIcon className="size-3" name="grip-vertical" />
+        <PhosphorIcon className="size-3" name="dots-six-vertical" />
       </div>
     </div>
   );

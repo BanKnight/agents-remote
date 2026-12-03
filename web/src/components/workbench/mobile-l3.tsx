@@ -45,7 +45,7 @@ import { WIKI_QUERY_SCOPE, useWikiIndex, useWikiPage } from "../../hooks/wiki";
 import { relativeTime } from "./history-list";
 import { ShellIcon } from "../shell/icons";
 import { ProviderIcon } from "../shell/icons/provider-icon";
-import { LucideIcon } from "../shell/lucide-icon";
+import { PhosphorIcon } from "../shell/phosphor-icon";
 import {
   WORKBENCH_GIT_TAB_QUERY_SCOPE,
   DiffContent,
@@ -240,7 +240,7 @@ function EditorToolButtons({
         onClick={() => view && undo(view)}
         type="button"
       >
-        <LucideIcon className="size-4 shrink-0" name="undo-2" />
+        <PhosphorIcon className="size-4 shrink-0" name="arrow-u-up-left" />
         {t("files.auxUndo")}
       </button>
       <button
@@ -251,7 +251,7 @@ function EditorToolButtons({
         onClick={() => view && redo(view)}
         type="button"
       >
-        <LucideIcon className="size-4 shrink-0" name="redo-2" />
+        <PhosphorIcon className="size-4 shrink-0" name="arrow-u-up-right" />
         {t("files.auxRedo")}
       </button>
     </>

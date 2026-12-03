@@ -14,7 +14,7 @@ import {
 } from "../../lib/diag-log";
 import { Dialog, DialogContent } from "../ui/dialog";
 import { toggleSwitchKnobClasses, toggleSwitchTrackClasses } from "./shell-primitives";
-import { LucideIcon } from "./lucide-icon";
+import { PhosphorIcon } from "./phosphor-icon";
 import { MobileSheet } from "./mobile-sheet";
 
 /**
@@ -214,7 +214,7 @@ export function DiagFab() {
       }}
       type="button"
     >
-      <LucideIcon className="size-5" name="bug" />
+      <PhosphorIcon className="size-5" name="bug" />
     </button>
   );
 

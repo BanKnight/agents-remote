@@ -5,7 +5,7 @@
 // PASS/FAIL 断言式；bun scripts/probe-v16-batch16.mjs。
 import { chromium } from "@playwright/test";
 import { readAppPassword } from "./lib/deploy-config.mjs";
-import { LUCIDE_ICONS } from "../web/src/assets/icons.ts";
+import { PHOSPHOR_ICONS } from "../web/src/assets/icons.ts";
 
 const ORIGIN = process.env.WEB_ORIGIN ?? "http://127.0.0.1:43012";
 const EXEC =
@@ -216,14 +216,12 @@ async function run() {
           return norm(el.innerHTML) === norm(exp);
         }, expected);
       const panelBtnSvg = page.getByLabel("检视面板", { exact: true }).locator("svg").first();
-      const panelRight = await svgBodyEq(page, panelBtnSvg, LUCIDE_ICONS["panel-right"].body);
-      check(
-        "2a 面板钮 svg = panel-right body（非 panel-left）",
-        panelRight &&
-          (await svgBodyEq(page, panelBtnSvg, LUCIDE_ICONS["panel-left"].body)) === false,
-      );
+      // 2026-12-03 Phosphor 换代：side 面板单形（sidebar-simple），左右形制差异由
+      // 按钮位置（左/右栏）表达，不再有两个镜像字形——只断正向命中。
+      const panelIcon = await svgBodyEq(page, panelBtnSvg, PHOSPHOR_ICONS["sidebar-simple"].body);
+      check("2a 面板钮 svg = sidebar-simple body", panelIcon);
 
-      console.log("== ① aux 工具条三钮 Lucide 化 ==");
+      console.log("== ① aux 工具条图标化 ==");
       await page.getByLabel("检视面板", { exact: true }).click();
       await page.waitForSelector('[data-inspection-panel="open"]', { timeout: 5000 });
       // panel 滑入动画（450ms）+ 余量后再取几何（frontend-notes §18）。
@@ -231,17 +229,21 @@ async function run() {
       await page.locator("button.frow", { hasText: "README.md" }).first().click();
       // v1.6 pencil 退役 + 7a（渲染态不进编辑，真机反馈 2026-10-11）：进编辑动线 =
       // segc 切源码 → 点正文。md 默认渲染态，先切。
+      // 2026-12-02 控件度量批起渲染/源码分段换 glisse SegmentedControl（role=radiogroup，
+      // 段 radio）——旧自绘 `.segc button` 选择器已失效。
       await page
-        .locator('[data-role="file-preview-pane"] .segc button', { hasText: "源码" })
+        .locator('[data-role="file-preview-pane"]')
+        .getByRole("radio", { name: "源码" })
         .click();
       await page.waitForTimeout(400);
       await page.locator('[data-role="file-preview-pane"] .cm-content').click();
       // CodeEditor lazy 挂载（CodeMirror 在场）→ emeta 工具钮出现（7b：aux 上移 emeta 行）。
       await page.locator(".emeta button").first().waitFor({ timeout: 10000 });
+      // 「收起键盘」钮 2026-10-12 五联②退役（软键盘系统自带收起，mobile-l3 注释）——
+      // 工具钮组只剩撤销 / 重做两枚。
       const auxSpec = [
-        { label: "撤销", body: LUCIDE_ICONS["undo-2"].body },
-        { label: "重做", body: LUCIDE_ICONS["redo-2"].body },
-        { label: "收起键盘", body: LUCIDE_ICONS["chevron-down"].body },
+        { label: "撤销", body: PHOSPHOR_ICONS["arrow-u-up-left"].body },
+        { label: "重做", body: PHOSPHOR_ICONS["arrow-u-up-right"].body },
       ];
       for (const { label, body } of auxSpec) {
         const btn = page.locator(".emeta button", { hasText: label });

@@ -18,6 +18,7 @@
 // （终端 stream 直连真实 api 会 ensureRunning tmux，探针禁开真实进程——只删自建数据纪律）。
 // 用法：bun scripts/probe-v15-batch7-skeleton.mjs
 import { chromium } from "@playwright/test";
+import { PHOSPHOR_ICONS } from "../web/src/assets/icons.ts";
 import { readAppPassword } from "./lib/deploy-config.mjs";
 
 const ORIGIN = process.env.AR_WEB_ORIGIN ?? "http://127.0.0.1:43012";
@@ -48,11 +49,14 @@ const TERM = {
   status: "running",
   createdAt: "2026-10-06T01:00:00.000Z",
 };
-// 图标 body 特征片段（scripts/build-icons.mjs 生成物，lucide-static@1.47.0 锁定）。
+// 图标 body 特征片段（scripts/build-icons.mjs 生成物；2026-12-03 起 Phosphor 单族双字重，
+// 片段直接取自生成物，避免手抄 path 随字形换代过期）。
+/** body → path d 前缀（DOM 侧读的是 d 属性，不是带标签的 innerHTML）。 */
+const dOf = (key) => PHOSPHOR_ICONS[key].body.match(/d="([^"]+)"/)?.[1].slice(0, 24) ?? "";
 const ICON_SIGNS = {
-  sparkles: "M11.017 2.814",
-  puzzle: "M15.39 4.39",
-  "square-terminal": "m7 11 2-2-2-2",
+  sparkles: dOf("sparkle"),
+  puzzle: dOf("puzzle-piece-fill"),
+  terminal: dOf("terminal-window"),
 };
 
 let passCount = 0;
@@ -436,7 +440,7 @@ function seedTwoAgents(socket) {
           signs,
         };
       },
-      [[ICON_SIGNS.sparkles, ICON_SIGNS["square-terminal"]]],
+      [[ICON_SIGNS.sparkles, ICON_SIGNS.terminal]],
     );
     ok(rowGeom.agent !== null, "P2-1 侧栏 agent 行在场");
     ok(
@@ -451,8 +455,8 @@ function seedTwoAgents(socket) {
     );
     ok(rowGeom.term !== null, "P2-5 侧栏 terminal 行在场");
     ok(
-      rowGeom.term?.diconSign?.includes(ICON_SIGNS["square-terminal"]) ?? false,
-      "P2-6 terminal 行 .dicon = square-terminal",
+      rowGeom.term?.diconSign?.includes(ICON_SIGNS.terminal) ?? false,
+      "P2-6 terminal 行 .dicon = terminal-window",
     );
 
     // footnav 插件钮 = puzzlepiece（spec §3.5/§6.2）。

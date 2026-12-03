@@ -14,7 +14,7 @@ import {
   useMinViewport,
   workbenchRightWidthAtom,
 } from "../../routes/workbench-model";
-import { LucideIcon } from "./lucide-icon";
+import { PhosphorIcon } from "./phosphor-icon";
 import { shellSurfaceClasses } from "./shell-primitives";
 
 /**
@@ -202,7 +202,7 @@ type RailButtonProps = {
  *（hover:bg-surface-inset → active:bg-elevated3，两主题均保持实底）——`bg-on-surface/5`
  * 是 color-mix 半透明**替换**背景而非叠加，深色主题 hover 瞬间小舌沉入黑色中栏失去实底
  *（design review P1 实测）；hover:text-on-surface 保留无害（与常态同物化，零变化）。
- * shadow-sm 保留。图标单轨 Lucide（spec §10.3）。 */
+ * shadow-sm 保留。图标单轨 Phosphor 双字重（spec §7.4）。 */
 function RailButton({ label, onClick, side }: RailButtonProps) {
   return (
     <button
@@ -215,10 +215,7 @@ function RailButton({ label, onClick, side }: RailButtonProps) {
           : "right-0 rounded-l-lg border-y border-l"
       }`}
     >
-      <LucideIcon
-        className="h-3.5 w-3.5"
-        name={side === "left" ? "chevron-left" : "chevron-right"}
-      />
+      <PhosphorIcon className="h-3.5 w-3.5" name={side === "left" ? "caret-left" : "caret-right"} />
     </button>
   );
 }

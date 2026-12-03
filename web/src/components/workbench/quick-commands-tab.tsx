@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 import { useT } from "../../i18n";
 import { groupedCommands, newCommandId, type QuickCommand } from "../../routes/console-model";
-import { LucideIcon } from "../shell/lucide-icon";
+import { PhosphorIcon } from "../shell/phosphor-icon";
 import {
   settingsInputClasses,
   settingsPrimaryButtonClasses,
@@ -131,7 +131,7 @@ export function QuickCommandsTab({
                   title={t("session.quickCommandsEdit")}
                   type="button"
                 >
-                  <LucideIcon className="size-4" name="pencil" />
+                  <PhosphorIcon className="size-4" name="pencil-simple" />
                 </button>
                 <ActionMenu
                   cancelLabel={t("cancel")}
@@ -155,7 +155,7 @@ export function QuickCommandsTab({
               onClick={() => setForm({ id: "", label: "", script: "", group: "" })}
               type="button"
             >
-              <LucideIcon className="size-4" name="plus" />
+              <PhosphorIcon className="size-4" name="plus" />
               {t("session.quickCommandsAdd")}
             </button>
           </div>

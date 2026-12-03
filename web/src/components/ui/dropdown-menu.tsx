@@ -63,7 +63,7 @@ function DropdownMenuItem({
         "relative flex min-h-[45px] cursor-pointer select-none items-center gap-3.5 rounded-lg px-3 py-2.5 text-sm font-semibold outline-none transition",
         "focus:bg-accent focus:text-accent-foreground",
         "data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
-        // icon 17px 兜底两条：svg（LucideIcon 裸传，无 size class）+ ShellIcon span
+        // icon 17px 兜底两条：svg（PhosphorIcon 裸传，无 size class）+ ShellIcon span
         //（内嵌 svg 是 size-full 绕过上一条，裸传 span 默认 size-4=16px，须按锚点提升）。
         // 父 class + 属性 (0,2,0) > .size-4 (0,1,0)，菜单内 icon 一律 17px 标准档。
         "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-[17px] [&_[data-shell-icon]]:size-[17px]",

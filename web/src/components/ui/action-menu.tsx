@@ -26,7 +26,7 @@ export type ActionMenuItemVariant = "default" | "destructive";
 
 /**
  * 一条菜单项。`items` 在桌面 popover 与移动 action sheet 两条形态间共享同一份声明，
- * 调用方无需关心视口分流。icon 传**裸图标**（ShellIcon / LucideIcon 均可），两端容器
+ * 调用方无需关心视口分流。icon 传**裸图标**（ShellIcon / PhosphorIcon 均可），两端容器
  * 统一按 17px 渲染——DropdownMenuItem 与 mobileSheetItemClasses 的 svg 兜底 + ShellIcon
  * span 兜底 `[&_[data-shell-icon]]`（v1.5 §5.0 标准档行图标 17；菜单内 icon 尺寸不是
  * 调用方自由度，禁止散写 `h-3.5` 等私有尺寸。显式 `size-[17px]` 亦接受=同值冗余，历史

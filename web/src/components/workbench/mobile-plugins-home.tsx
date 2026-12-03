@@ -30,7 +30,7 @@ import {
 import { AppSearchField } from "../shell/app-search-field";
 import { ShellIcon } from "../shell/icons";
 import { CollapsibleSearchRow } from "../shell/collapsible-search";
-import { LucideIcon } from "../shell/lucide-icon";
+import { PhosphorIcon } from "../shell/phosphor-icon";
 import {
   LargeTitleHeading,
   MobileNavBar,
@@ -655,7 +655,7 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
  *
  * caret Lucide 化（批 13 反馈⑦）：`.caret` CSS 类已退役，span 语义外壳保留（▾ 只开切换器，
  * 不随段落点击切换作用域——stopPropagation），触区扩 = p-2 -m-2（原 .caret 精神），内文
- * LucideIcon size-3.5（显式尺寸防 WebKit flex 收缩隐形，frontend-notes §15⑤）。 */
+ * PhosphorIcon size-3.5（显式尺寸防 WebKit flex 收缩隐形，frontend-notes §15⑤）。 */
 export function PluginsScopeSegmented({ className }: { className?: string }) {
   const { t } = useT();
   const [scope, setScope] = useAtom(pluginsMobileScopeAtom);
@@ -713,7 +713,7 @@ export function PluginsScopeSegmented({ className }: { className?: string }) {
                 role="button"
                 tabIndex={0}
               >
-                <LucideIcon className="size-3.5" name="chevron-down" />
+                <PhosphorIcon className="size-3.5" name="caret-down" />
               </span>
             ) : (
               <ScopeSwitchPopover />

@@ -1,0 +1,127 @@
+// 图标管线探针（2026-12-03 Phosphor 单族双字重换代，spec §7.4）。
+//
+// 覆盖单测验不到的真实浏览器行为（DOM 硬数据，禁截图）：
+//   A. 全局不变量：每个 ShellIcon svg 都是 256 网格、fill=currentColor、实测尺寸 > 0
+//      （WebKit flex 收缩隐形的回归面，frontend-notes §15⑤）。
+//   B. 身份位 = fill 字形：移动底部 tab bar（项目 / 文件 / 插件）与桌面侧栏 footnav
+//      （文件 / 插件 / 设置）的 svg body 必须命中注册表里对应 `*-fill` 件的 path。
+//   C. 控件位 = regular 字形：设置入口齿轮按钮是 regular（不是 gear-fill）。
+//
+// 只读探针：不创建 / 删除任何数据。密码自读（config.yaml → api environ），不打印。
+// 用法：bun scripts/probe-icon-pipeline.mjs
+import { chromium } from "@playwright/test";
+
+import { PHOSPHOR_ICONS } from "../web/src/assets/icons.ts";
+import { readAppPassword } from "./lib/deploy-config.mjs";
+
+const ORIGIN = process.env.AR_WEB_ORIGIN ?? "http://127.0.0.1:43012";
+
+let passCount = 0;
+let failCount = 0;
+function ok(cond, msg) {
+  if (cond) {
+    passCount++;
+    console.log(`  ✓ ${msg}`);
+  } else {
+    failCount++;
+    console.error(`  ✗ ${msg}`);
+  }
+}
+
+async function login(page) {
+  await page.goto(`${ORIGIN}/`);
+  await page.waitForSelector('input[type="password"]', { timeout: 15000 });
+  await page.getByLabel("访问密码").fill(await readAppPassword());
+  await page.getByRole("button", { name: "登录" }).click();
+  await page.waitForTimeout(1500);
+}
+
+/** 页内收集所有 ShellIcon svg 的几何 / 属性 / body 指纹。
+ *  指纹必须用**规范化后的完整 body**：Phosphor 同族字形前缀高度相似（file / file-text、
+ *  folder / folder-plus 前 24 字符相同），截断指纹会把不同图标判成同一个。 */
+function readShellIcons() {
+  const head = (s) =>
+    s.innerHTML
+      .replace(/<\/path>/g, "")
+      .replace(/\/>/g, ">")
+      .replace(/\s+/g, "");
+  return [...document.querySelectorAll("[data-shell-icon] svg")].map((s) => {
+    const r = s.getBoundingClientRect();
+    return {
+      w: Math.round(r.width),
+      h: Math.round(r.height),
+      fill: s.getAttribute("fill"),
+      viewBox: s.getAttribute("viewBox"),
+      head: head(s),
+      size: Number.parseFloat(getComputedStyle(s.parentElement).fontSize) || 0,
+    };
+  });
+}
+
+const norm = (h) =>
+  h
+    .replace(/<\/path>/g, "")
+    .replace(/\/>/g, ">")
+    .replace(/\s+/g, "");
+const bodies = Object.fromEntries(
+  Object.entries(PHOSPHOR_ICONS).map(([k, v]) => [norm(v.body), k]),
+);
+
+const browser = await chromium.launch();
+
+// ── A/B. 移动 390：tab bar 身份位 ─────────────────────────────────────────────
+console.log("Part 1: 移动 390 · 全局不变量 + 底部 tab bar");
+const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "zh-CN" });
+const mp = await mobile.newPage();
+await login(mp);
+await mp.goto(`${ORIGIN}/projects`);
+await mp.waitForSelector("[data-shell-icon]", { timeout: 15000 });
+await mp.waitForTimeout(800);
+
+const icons = await mp.evaluate(readShellIcons);
+ok(icons.length > 5, `页面上有 ShellIcon 渲染（${icons.length} 个）`);
+ok(
+  icons.every((i) => i.viewBox === "0 0 256 256"),
+  "全部 svg viewBox = 0 0 256 256（Phosphor 网格）",
+);
+ok(
+  icons.every((i) => i.fill === "currentColor"),
+  "全部 svg fill = currentColor（无 CSS 抹成 none）",
+);
+ok(
+  icons.every((i) => i.w > 0 && i.h > 0),
+  `全部 svg 有非零尺寸（最小 ${Math.min(...icons.map((i) => i.w))}px）`,
+);
+
+// glisse TabBar 的图标 span 是 26px（shell/mobile-primary-nav.tsx）。
+const tabIcons = icons.filter((i) => i.w === 26).map((i) => bodies[i.head]);
+ok(tabIcons.includes("folder-fill"), `tab「项目」= folder fill（实际 ${tabIcons.join(",")}）`);
+ok(tabIcons.includes("file-fill"), "tab「文件」= file fill");
+ok(tabIcons.includes("puzzle-piece-fill"), "tab「插件」= puzzle-piece fill");
+
+// 项目页头 ⚙ 是控件位（regular）。
+ok(icons.map((i) => bodies[i.head]).includes("gear"), "项目页头设置按钮 = gear regular（控件位）");
+
+// ── C. 桌面 1440：侧栏 footnav 身份位 ───────────────────────────────────────
+console.log("Part 2: 桌面 1440 · 侧栏 footnav 身份位");
+const desktop = await browser.newContext({
+  viewport: { width: 1440, height: 900 },
+  locale: "zh-CN",
+});
+const dp = await desktop.newPage();
+await login(dp);
+await dp.goto(`${ORIGIN}/projects`);
+await dp.waitForSelector("[data-nav-density], .side, aside", { timeout: 15000 });
+await dp.waitForTimeout(1200);
+
+const dIcons = await dp.evaluate(readShellIcons);
+const dHeads = dIcons.map((i) => bodies[i.head]);
+ok(dHeads.includes("file-fill"), `侧栏「全局文件」= file fill（实际 ${dHeads.join(",")}）`);
+ok(dHeads.includes("puzzle-piece-fill"), "侧栏「插件」= puzzle-piece fill");
+ok(dHeads.includes("gear-fill"), "侧栏「设置」= gear fill（nav 身份位）");
+
+await mobile.close();
+await desktop.close();
+await browser.close();
+console.log(`\n${passCount} pass, ${failCount} fail`);
+if (failCount > 0) process.exit(1);

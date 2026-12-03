@@ -438,7 +438,7 @@ export function GenUiWidgetMessage({ custom }: { custom: Record<string, unknown>
     <div className="my-1">
       <div className="flex items-center gap-1.5 text-caption min-w-0">
         <ToolHead
-          icon="sparkles"
+          icon="sparkle"
           badge={t("claude.genUi.widget")}
           badgeClassName="bg-user/15 text-user-soft"
           detail={detailText}

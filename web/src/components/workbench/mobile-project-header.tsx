@@ -4,7 +4,7 @@ import { Glass } from "glisse";
 import type { AgentProvider } from "@agents-remote/shared";
 import { useT } from "../../i18n";
 import type { GlobalInstanceCandidate } from "../../routes/workbench-model";
-import { LucideIcon } from "../shell/lucide-icon";
+import { PhosphorIcon } from "../shell/phosphor-icon";
 import { ShellIcon } from "../shell/icons";
 import { ProviderIcon } from "../shell/icons/provider-icon";
 import { isSettledView, statusToV2DotClass, InstanceRowTrail } from "../shell/shell-primitives";
@@ -116,7 +116,7 @@ export function MobileProjectHeader({
               >
                 {/* svg 显式尺寸（frontend-notes §15⑤）：NavActionButton 无 svg sizing 兜底，
                     WebKit flex 会把无尺寸 svg 收缩到 0×0（真机按钮空圈可点）。 */}
-                <LucideIcon className="size-5" name="panel-right" />
+                <PhosphorIcon className="size-5" name="sidebar-simple" />
               </NavActionButton>
               {moreMenu}
             </NavActionGroup>
@@ -423,9 +423,9 @@ function InstanceSwitchMenu({
             ) : null}
             {/* 实例切换菜单锚（批 12 反馈⑤：CSS 手绘 .sw 旋转盒退役 → Lucide 管线单轨；
               显式尺寸防 WebKit flex 收缩隐形，frontend-notes §15⑤。开态主色用 currentColor。 */}
-            <LucideIcon
+            <PhosphorIcon
               className="size-3.5 shrink-0 text-ink-2 transition-colors group-data-[state=open]:text-primary"
-              name="chevron-down"
+              name="caret-down"
             />
           </Glass>
         </button>
