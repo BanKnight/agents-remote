@@ -1,5 +1,6 @@
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useT } from "../../i18n";
+import { runViewTransition } from "../../lib/view-transition";
 
 /**
  * 设置导航栈（决策 49，Apple 设置 push 范式）：root → 分区 → 推入页（编辑器 / 取值选择 /
@@ -77,20 +78,35 @@ export function useSettingsNav(initialSection: SettingsSection = "root"): Settin
   const [section, setSection] = useState<SettingsSection>(initialSection);
   const [stack, setStack] = useState<SettingsSubPage[]>([]);
 
-  const go = useCallback((next: SettingsSection) => {
-    setSection(next);
-    setStack([]);
-  }, []);
+  // 推入/返回 = 页面栈语义（批⑥）：与路由 push 页同一条 Apple 滑入/返回转场。
+  // `go` 是 root 入口行 → 分区 detail（前进）；`back` 栈空时回 root（后退）。
+  const go = useCallback(
+    (next: SettingsSection) => {
+      if (next === section && stack.length === 0) return;
+      runViewTransition(["forward"], () => {
+        setSection(next);
+        setStack([]);
+      });
+    },
+    [section, stack.length],
+  );
   const push = useCallback((page: SettingsSubPage) => {
-    setStack((prev) => [...prev, page]);
+    runViewTransition(["forward"], () => {
+      setStack((prev) => [...prev, page]);
+    });
   }, []);
   const pop = useCallback(() => {
-    setStack((prev) => prev.slice(0, -1));
+    runViewTransition(["back"], () => {
+      setStack((prev) => prev.slice(0, -1));
+    });
   }, []);
   const back = useCallback(() => {
-    if (stack.length > 0) setStack(stack.slice(0, -1));
-    else setSection("root");
-  }, [stack]);
+    if (stack.length === 0 && section === "root") return;
+    runViewTransition(["back"], () => {
+      setStack((prev) => (prev.length > 0 ? prev.slice(0, -1) : prev));
+      if (stack.length === 0) setSection("root");
+    });
+  }, [stack.length, section]);
 
   const top = stack[stack.length - 1];
   return {
@@ -117,18 +133,36 @@ export function useSettingsScrollOnDepth(
 ): void {
   const saved = useRef<number[]>([]);
   const prev = useRef({ depth, section });
+  // 推入时旧页已在 layout effect 里 hidden（display:none）→ 此刻读 scrollTop 会被 clamp 到
+  // 0。滚动事件持续缓存「隐藏前的位置」，push 时取缓存而不是当场读。
+  const lastScroll = useRef(0);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    lastScroll.current = el.scrollTop;
+    const onScroll = () => {
+      lastScroll.current = el.scrollTop;
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+  }, [scrollRef]);
 
   useLayoutEffect(() => {
     const el = scrollRef.current;
     const before = prev.current;
     if (before.section !== section) {
       saved.current = [];
+      lastScroll.current = 0;
       if (el) el.scrollTop = 0;
     } else if (depth > before.depth) {
-      saved.current[before.depth] = el?.scrollTop ?? 0;
+      saved.current[before.depth] = lastScroll.current;
+      lastScroll.current = 0;
       if (el) el.scrollTop = 0;
     } else if (depth < before.depth) {
-      if (el) el.scrollTop = saved.current[depth] ?? 0;
+      const restored = saved.current[depth] ?? 0;
+      lastScroll.current = restored;
+      if (el) el.scrollTop = restored;
     }
     prev.current = { depth, section };
   }, [scrollRef, depth, section]);

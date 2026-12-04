@@ -93,6 +93,10 @@
   /* 弹层离场（iOS「离开快」）：此前靠 tw-animate 默认 150ms 的巧合（隐式魔数，
      design review P2）——显式 token 后 exit 消费点一律 var() 引用。 */
   --duration-exit: 150ms;
+  /* 页面级 push/pop 转场（批⑥，View Transitions）：iOS 导航栈节奏——比弹层慢，
+     让整页位移可读。曲线 = iOS 页面切换常用的减速度曲线。 */
+  --duration-page: 340ms;
+  --ease-page: cubic-bezier(0.32, 0.72, 0, 1);
   /* Spring timing（Apple 流体接口 §4：临界阻尼无过冲；response 仅缩放时间轴——
      临界阻尼 x(t)=1-(1+ωt)e^(-ωt) 的形状只由 ζ=1 决定，一条采样多档共用）。
      linear() 采样自 response=0.35s（w=2π/0.35）。时长 token（design review P1：
@@ -973,6 +977,63 @@ body {
   }
 }
 
+/* Page push/pop View Transitions（批⑥，Apple 导航栈）。方向由 lib/view-transition.ts
+   的 types 判定（forward = 进深度页 / back = 返回）；浏览器不支持 typed VT 时 router
+   根本不挂 defaultViewTransition，这里整段不会命中。
+   ⚠️ ::view-transition 根伪元素默认 pointer-events:auto 且铺满视口——不显式 none 会
+   让转场期间整页不可点（Playwright 也会命中判定失败）。 */
+::view-transition {
+  pointer-events: none;
+}
+
+/* 默认关掉 UA 250ms crossfade；只有我们判定过的方向类型才播位移动画。 */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+
+:root:active-view-transition-type(forward)::view-transition-old(root) {
+  animation: vt-page-out-forward var(--duration-page) var(--ease-page) both;
+}
+:root:active-view-transition-type(forward)::view-transition-new(root) {
+  animation: vt-page-in-forward var(--duration-page) var(--ease-page) both;
+}
+:root:active-view-transition-type(back)::view-transition-old(root) {
+  animation: vt-page-out-back var(--duration-page) var(--ease-page) both;
+}
+:root:active-view-transition-type(back)::view-transition-new(root) {
+  animation: vt-page-in-back var(--duration-page) var(--ease-page) both;
+}
+
+/* 底部浮动 TabBar 独立 group：不随整页快照滑动（iOS 的 tab bar 在 push/pop 期间静止）。
+   内容同位同貌，old/new 都不播动画。 */
+::view-transition-group(mobile-tab-bar),
+::view-transition-old(mobile-tab-bar),
+::view-transition-new(mobile-tab-bar) {
+  animation: none;
+}
+
+@keyframes vt-page-in-forward {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes vt-page-out-forward {
+  to {
+    transform: translateX(-30%);
+  }
+}
+@keyframes vt-page-in-back {
+  from {
+    transform: translateX(-30%);
+  }
+}
+@keyframes vt-page-out-back {
+  to {
+    transform: translateX(100%);
+  }
+}
+
 /* Reduced-motion static fallback — site-wide。覆盖 CSS 侧全部动效：skeleton
    shimmer、plan-awaiting flow、Tailwind 的 animate-* utilities，以及五批动效
    （弹层 spring / 交错入场 / grid 轨道 / press）。曾注释提到 MotionConfig
@@ -987,5 +1048,13 @@ body {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  /* View Transitions 伪元素不在 * 选择器覆盖范围内（伪元素 + 独立动画树），单独兜底：
+     types 判定已在 reduced-motion 下返回 false，这里是双保险（如其他入口误开 VT）。 */
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
   }
 }

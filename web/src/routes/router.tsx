@@ -11,6 +11,12 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { useT } from "../i18n";
+import {
+  isDesktopViewport,
+  prefersReducedMotion,
+  resolvePageTransitionTypes,
+  supportsTypedViewTransition,
+} from "../lib/view-transition";
 import { AuthGate } from "./AuthGate";
 import {
   parseWorkbenchScope,
@@ -458,6 +464,27 @@ export const router = createRouter({
   // chunk 下载期也算 pending transition，设了就会在站内切换插入全局层，违反
   // 「路由切换保持上一屏」纪律；冷启动空白由各 lazy 页面自管 loading 承接。)
   defaultPreload: "intent",
+  // push 页转场（批⑥）：只在支持 typed View Transitions 的浏览器挂配置——不支持时
+  // TanStack 仍会跑 UA 默认无类型 crossfade（router.js:496），types 的 false 不被调用。
+  // 方向/深度页/桌面/reduced-motion 判定见 lib/view-transition.ts（纯函数，有单测）。
+  ...(supportsTypedViewTransition()
+    ? {
+        defaultViewTransition: {
+          types: (info: {
+            fromLocation?: { pathname: string; state?: unknown };
+            toLocation: { pathname: string; state?: unknown };
+            pathChanged: boolean;
+          }) =>
+            resolvePageTransitionTypes({
+              fromLocation: info.fromLocation,
+              toLocation: info.toLocation,
+              pathChanged: info.pathChanged,
+              isDesktop: isDesktopViewport(),
+              prefersReducedMotion: prefersReducedMotion(),
+            }),
+        },
+      }
+    : {}),
 });
 
 declare module "@tanstack/react-router" {

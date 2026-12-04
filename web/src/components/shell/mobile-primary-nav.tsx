@@ -65,7 +65,9 @@ export function MobilePrimaryNav({ ref }: { ref?: Ref<HTMLElement> }) {
     <nav
       ref={ref}
       aria-label={t("nav.primaryMobileAria")}
-      className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center px-4 pb-[var(--shell-floating-bottom-inset)] lg:hidden"
+      // 页面 push/pop 转场期间保持静止（iOS tab bar 惯例）：独立 group 脱离 root 整页快照，
+      // 动画在 index.css 里显式 none。见 lib/view-transition.ts。
+      className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center px-4 pb-[var(--shell-floating-bottom-inset)] [view-transition-name:mobile-tab-bar] lg:hidden"
     >
       <TabBar
         // landmark 语义归外层 <nav>（唯一 aria-label）；glisse 默认给内层 div
