@@ -106,6 +106,7 @@ const ICONS = [
   { name: "shield-check", weight: "regular" }, // 权限模式图标
   { name: "shopping-bag", weight: "regular" }, // 市场安装 chip
   { name: "terminal-window", weight: "regular" }, // ShellIcon terminal
+  { name: "terminal-window", weight: "fill" }, // 项目页活动行终端图标（身份位 fill）
   { name: "trash", weight: "regular" },
   { name: "upload-simple", weight: "regular" },
   { name: "warning", weight: "regular" }, // ShellIcon warning-triangle

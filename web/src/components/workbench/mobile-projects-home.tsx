@@ -14,11 +14,11 @@ import {
 } from "../shell/project-row-actions";
 import { AppSearchField } from "../shell/app-search-field";
 import { ShellIcon } from "../shell/icons";
+import { ProviderIcon } from "../shell/icons/provider-icon";
 import {
   InstanceRowTrail,
   isSettledView,
   SectionTitle,
-  sessionMarker,
   statusToV2DotClass,
 } from "../shell/shell-primitives";
 import {
@@ -54,6 +54,30 @@ type ActivityRow = {
   /** 搜索命中的已了结行（§3.3 搜索可达）：降饱和 + 行尾「N 天前了结」弱标。 */
   settled: boolean;
 };
+
+/**
+ * 行首图标槽 = 设置行同规格（29px `.sicon` 彩色方块 + 白色实心字形 / provider 白底品牌件，
+ * 2026-12-04 用户拍板「项目行和会话行都统一成设置中的规格」）。视觉单源在 v2-primitives.css
+ * 的 `.sicon`（design_spec §7.10），此处只给底色与字形。
+ */
+function activityRowIcon(candidate: GlobalInstanceCandidate): ReactNode {
+  if (candidate.type === "agent" && candidate.provider) {
+    return (
+      <span className="sicon app">
+        <ProviderIcon className="size-[19px]" provider={candidate.provider} />
+      </span>
+    );
+  }
+  const terminal = candidate.type === "terminal";
+  return (
+    <span
+      className="sicon"
+      style={{ background: terminal ? "var(--appicon-gray)" : "var(--appicon-purple)" }}
+    >
+      <ShellIcon className="size-[17px]" name={terminal ? "terminal" : "sparkles"} weight="fill" />
+    </span>
+  );
+}
 
 /**
  * 列表段标题行 = 共享 SectionTitle（iOS 26 list title：20/600 sentence case ink-1，
@@ -263,56 +287,58 @@ export function MobileProjectsHome() {
   const projectsExpanded = showAllProjects || searching || projectRows.length === 0;
   const renderActivityRow = (row: ActivityRow, index: number) => (
     <div key={row.candidate.ref.sessionId}>
-      {/* 分隔线不覆盖行首标记列（iOS grouped list 惯例，2026-12-04 全站统一）：从文字列
-          起（标记 16 + gap 8 = 24），右端贴卡缘（-mr-3 吃掉卡 px-3）。 */}
-      {index > 0 ? <div className="ml-6 -mr-3 border-t border-sep-row" /> : null}
+      {/* 分隔线不覆盖行首图标列（iOS grouped list 惯例，2026-12-04 全站统一）：从文字列
+          起（`.sicon` 29 + gap 12 = 41），右端贴卡缘（-mr-3 吃掉卡 px-3）。 */}
+      {index > 0 ? <div className="ml-[41px] -mr-3 border-t border-sep-row" /> : null}
       <button
         // 按压统一（移动端动效批）：行档 0.98（§19 scale 独立属性，transition 显式列出）。
-        className="flex w-full cursor-pointer flex-col items-stretch gap-0 text-left transition-[scale,background-color] duration-[var(--duration-fast)] active:scale-[0.98]"
+        className="flex w-full cursor-pointer items-center gap-3 py-2.5 text-left transition-[scale,background-color] duration-[var(--duration-fast)] active:scale-[0.98]"
         onClick={() => focusInstance(row.candidate)}
         type="button"
       >
-        <span className="flex items-center gap-2 py-2">
-          {/* 行形 = §4.8 统一槽位：品牌件/类型标 + 名 + 行尾簇（置顶 pin + 状态
-              圆点 + 时间）——行首裸状态点退役，紫底「置顶」文字徽章退役（pin
-              图标单源 InstanceRowTrail）。 */}
-          {sessionMarker(row.candidate.type, "xs", row.candidate.provider)}
-          <span
-            className={`min-w-0 flex-1 truncate text-subhead font-semibold ${
-              row.settled ? "text-ink-3" : "text-ink-1"
-            }`}
-          >
-            {row.candidate.displayName}
-          </span>
-          {/* 已了结命中：行形态同构降饱和 + 无状态点，行尾「N 天前了结」弱标
-              （与桌面已了结折叠组同一单源形态，session-attention.md §3.3）。 */}
-          <InstanceRowTrail
-            dotClassName={row.settled ? undefined : statusToV2DotClass(row.candidate.status)}
-            pinned={row.pinned}
-            time={
-              row.settled
-                ? t("workbench.settledAgo", {
-                    time: relativeTime(row.candidate.settledAt ?? "", t),
-                  })
-                : relativeTime(row.candidate.updatedAt ?? row.candidate.createdAt ?? "", t)
-            }
-            timeClassName={`flex-none text-caption ${row.settled ? "text-ink-3" : "text-ink-2"}`}
-          />
-        </span>
-        {/* 副行（D14：现有 subtitle=lastCommand/lastAssistantMessage + 项目 chip；
-            缩进 24px = 行首品牌件 16px + gap 8，对齐名字起点） */}
-        {row.candidate.subtitle ? (
-          <span
-            className={`mb-2 -mt-1 flex items-center gap-1.5 pl-[24px] pr-1 text-caption ${
-              row.settled ? "text-ink-3" : "text-ink-2"
-            }`}
-          >
-            <span className="min-w-0 flex-1 truncate">{row.candidate.subtitle}</span>
-            <span className="flex-none rounded-pill bg-elevated2 px-2 py-0.5 text-micro font-semibold text-ink-2">
-              {row.candidate.ref.projectName}
+        {activityRowIcon(row.candidate)}
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2">
+            {/* 行形 = §4.8 统一槽位：图标列（设置同规格）+ 名 + 行尾簇（置顶 pin + 状态
+                圆点 + 时间）——行首裸状态点退役，紫底「置顶」文字徽章退役（pin
+                图标单源 InstanceRowTrail）。 */}
+            <span
+              className={`min-w-0 flex-1 truncate text-subhead font-semibold ${
+                row.settled ? "text-ink-3" : "text-ink-1"
+              }`}
+            >
+              {row.candidate.displayName}
             </span>
+            {/* 已了结命中：行形态同构降饱和 + 无状态点，行尾「N 天前了结」弱标
+                （与桌面已了结折叠组同一单源形态，session-attention.md §3.3）。 */}
+            <InstanceRowTrail
+              dotClassName={row.settled ? undefined : statusToV2DotClass(row.candidate.status)}
+              pinned={row.pinned}
+              time={
+                row.settled
+                  ? t("workbench.settledAgo", {
+                      time: relativeTime(row.candidate.settledAt ?? "", t),
+                    })
+                  : relativeTime(row.candidate.updatedAt ?? row.candidate.createdAt ?? "", t)
+              }
+              timeClassName={`flex-none text-caption ${row.settled ? "text-ink-3" : "text-ink-2"}`}
+            />
           </span>
-        ) : null}
+          {/* 副行（D14：subtitle=lastCommand/lastAssistantMessage + 项目 chip）——
+              图标列独立后不再需要 24px 缩进对齐。 */}
+          {row.candidate.subtitle ? (
+            <span
+              className={`mt-0.5 flex items-center gap-1.5 pr-1 text-caption ${
+                row.settled ? "text-ink-3" : "text-ink-2"
+              }`}
+            >
+              <span className="min-w-0 flex-1 truncate">{row.candidate.subtitle}</span>
+              <span className="flex-none rounded-pill bg-elevated2 px-2 py-0.5 text-micro font-semibold text-ink-2">
+                {row.candidate.ref.projectName}
+              </span>
+            </span>
+          ) : null}
+        </span>
       </button>
     </div>
   );
@@ -320,11 +346,11 @@ export function MobileProjectsHome() {
   const renderProjectRow = (row: ProjectOverviewRow, index: number) => (
     <div key={row.name}>
       {/* 分隔线不覆盖行首图标列（iOS grouped list 惯例，2026-12-04 全站统一）：从文字列
-          起（图标 30 + gap 10 = 40），右端贴卡缘（-mr-3 吃掉卡 px-3）。 */}
-      {index > 0 ? <div className="ml-10 -mr-3 border-t border-sep-row" /> : null}
+          起（`.sicon` 29 + gap 12 = 41），右端贴卡缘（-mr-3 吃掉卡 px-3）。 */}
+      {index > 0 ? <div className="ml-[41px] -mr-3 border-t border-sep-row" /> : null}
       <button
         // 按压统一（移动端动效批）：行档 0.98（§19 scale 独立属性，transition 显式列出）。
-        className={`flex w-full cursor-pointer items-center gap-2.5 py-2.5 text-left transition-[scale,background-color] duration-[var(--duration-fast)] active:scale-[0.98] ${
+        className={`flex w-full cursor-pointer items-center gap-3 py-2.5 text-left transition-[scale,background-color] duration-[var(--duration-fast)] active:scale-[0.98] ${
           rowCtx.pointFor(row.name) ? PROJECT_ROW_TRIGGER_RING : ""
         }`}
         onClick={() => {
@@ -336,15 +362,10 @@ export function MobileProjectsHome() {
         type="button"
         {...longPress.bind(row.name)}
       >
-        <span
-          className={`flex h-[30px] w-[30px] flex-none items-center justify-center rounded-sm ${
-            row.instances.length > 0 ? "bg-tint-blue" : "bg-fill-search"
-          }`}
-        >
-          <ShellIcon
-            className={`size-[17px] ${row.instances.length > 0 ? "text-primary" : "text-ink-2"}`}
-            name="project"
-          />
+        {/* 行首图标 = 设置页同规格（`.sicon` 29px 彩色方块 + 17px 白 fill 字形）：图标只
+            表达「这一行属于哪类」，不携带状态（settings-dialog rowIcon 契约）。 */}
+        <span className="sicon" style={{ background: "var(--appicon-blue)" }}>
+          <ShellIcon className="size-[17px]" name="project" weight="fill" />
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-body font-semibold text-ink-1">{row.name}</span>
@@ -449,10 +470,10 @@ export function MobileProjectsHome() {
               <div className="mx-4 mt-[18px] rounded-xl bg-elevated px-3 py-1">
                 {[0, 1, 2].map((i) => (
                   <div key={i}>
-                    {i > 0 ? <div className="ml-6 -mr-3 border-t border-sep-row" /> : null}
-                    <div className="flex items-center gap-2 py-2">
-                      {/* §4.8 行形垫壳：行首品牌件 16px + 名 + 右尾（点+时间）条 */}
-                      <span className="skeleton-shimmer h-4 w-4 shrink-0 rounded" />
+                    {i > 0 ? <div className="ml-[41px] -mr-3 border-t border-sep-row" /> : null}
+                    <div className="flex items-center gap-3 py-2.5">
+                      {/* 行形垫壳：行首 `.sicon` 29px 方块 + 名 + 右尾（点+时间）条 */}
+                      <span className="skeleton-shimmer h-[29px] w-[29px] shrink-0 rounded-tile" />
                       <span className="skeleton-shimmer h-4 w-28 rounded" />
                       <span className="ml-auto skeleton-shimmer h-3 w-10 shrink-0 rounded" />
                     </div>
@@ -465,9 +486,9 @@ export function MobileProjectsHome() {
               <div className="mx-4 rounded-xl bg-elevated px-3 py-0.5">
                 {[0, 1, 2].map((i) => (
                   <div key={i}>
-                    {i > 0 ? <div className="ml-10 -mr-3 border-t border-sep-row" /> : null}
-                    <div className="flex items-center gap-2.5 py-2.5">
-                      <span className="skeleton-shimmer h-[30px] w-[30px] shrink-0 rounded-sm" />
+                    {i > 0 ? <div className="ml-[41px] -mr-3 border-t border-sep-row" /> : null}
+                    <div className="flex items-center gap-3 py-2.5">
+                      <span className="skeleton-shimmer h-[29px] w-[29px] shrink-0 rounded-tile" />
                       <span className="min-w-0 flex-1">
                         <span className="skeleton-shimmer block h-4 w-32 rounded" />
                         <span className="skeleton-shimmer mt-0.5 block h-3.5 w-40 rounded" />
