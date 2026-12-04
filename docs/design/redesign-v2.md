@@ -2105,6 +2105,25 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 
 **证据**：`probe-control-metrics.mjs` Part 5 换代（radiogroup 3 行 / aria-checked 唯一 / 点暗黑 `data-theme` 真实切换 + ✓ 移动 / 设置内 `.segc = 0` 守卫；38 pass）；`probe-v2-m7-settings-auth.mjs` Part 2（语言勾选列表 + 真实切 en 回中文；78 pass）；`probe-settings-pi-dialog.mjs` 新增 5 断言（保存钮 pill 999 / 输入 input 14 / 删除组卡与保存钮同宽同位 + card 20 + 行内缩 16；73 pass）。
 
+### §6.33 设置编辑器「底 + 白卡 + 内容」+ 行按压 edge-to-edge（2026-12-04，真机反馈④）
+
+**用户反馈**：「1 预设编辑页的风格看起来和苹果设计规范很不一致，有非常多不同的点，例如理应是底➕白色容器➕内容的叠加结构，而目前是底➕内容了，最好是整体检查一遍；2 勾选列表在点选时，选中的项会有一个灰色 bg 变化，更诡异的是居然宽度还不是铺满的，这两者都不符合规范」。
+
+**诊断**：
+1. 编辑器「底 + 内容」根因 = 两个预设编辑页（Claude `PresetEditorPage` / Pi `PiPresetEditorPage`）的页体是**平铺 Field 表单**（label + 带边框输入盒直接铺页底），没有 Apple 分组表单的白色容器层；盘点另发现离档残留 4 处 `rounded-md`（provider/api 导航钮、oauth 提示盒、「查看全部模型」）。
+2. 勾选列表三症状根因（DOM 实测）：① 行盒 326 宽 @x32 = **卡内缩区**，高亮面永远不铺满；② `active:scale-[0.98]` 按压**整行缩窄**（Apple 列表行按压从不缩放）；③ `interactive-row` 的 `:hover` 在触屏 tap 后**粘滞**（iOS WebKit 特性），选中行永久挂灰。
+
+**决策**：
+1. **编辑器页体 = 「底 + 白卡 + 内容」**（两编辑器同构）：凭证字段收进 `.sgroup mx-0` 白卡——文本字段用 `CardField` 堆叠行（label 13 ink-2 上 + **bare 输入**下 + hint 12 下，`settingsBareInputClasses` 透明无边框，2026-12-04 用户拍板「白卡即输入面」）；可点字段（provider/api/tier）= 卡内 `button.setrow` 值行（label 左 + `.v` 值 + `.ar` chevron）；模型映射 = 卡外组标题 + hint + tier 值行卡；测试连接/保存/删除组在卡外。`Field` 组件（平铺表单）由此废弃删除。
+2. **行几何出血**（`.sgroup .setrow`）：`width: calc(100% + 32px)` + `margin-inline: -16px` + `padding-inline: 16px`——行盒贴卡缘、内容位置不变；按压高亮才能 **edge-to-edge**（iOS grouped list 惯例）。**width 必写 calc**：`.setrow` 基类 `width: 100%` 只取内容盒宽、负 margin 不吸收（实测行 488 vs 卡 520）。
+3. **按压 = 高亮不缩放**：`.sgroup :is(button, [role="button"]).setrow:active { background: var(--active-overlay) }`；hover 只包 `@media (hover: hover) and (pointer: fine)`（触屏粘滞）。全仓 `interactive-row active:scale-[0.98] transition-[scale,background-color]` 组合 12 处退役（settings-dialog 行类串清理）。首/尾行 `border-radius` 贴合卡角（**不用 `overflow: clip`**——quick-keys 拖拽行阴影等溢出绘制不能被裁）；行间分隔线从 `border-top` 迁 `::before`（`left:16px; right:0` = iOS inset hairline；出血盒上 border 必通栏），隔容器分隔（列表滚动段 → 添加行）用 `.row-sep` 显式类。
+
+**证据**：`probe-settings-pi-dialog.mjs` 76 pass（凭证卡 bg/圆角 card 20 / 行盒贴卡缘 520@x505 / 输入 bg 透明 border 0 / 删除行贴卡缘 / 旧 Field 定位改值行按钮）；`probe-v2-m7-settings-auth.mjs` 78 pass（箭头断言随出血改为「贴内容右缘 = 卡右 − 16」，内容位置与出血前一致）；`probe-control-metrics 38` / `probe-settings-acp-dialog 10` / `probe-settings-boot 11` / `probe-mobile-nav-header 74` / `probe-quick-keys-editor 44` 全绿（拖拽行阴影未被裁剪）；e2e mobile-nav 6 + desktop-side 6 全绿；单测 1115 pass。
+
+**存量盘点（下批候选，本批未动）**：ACP / Codex / Firecrawl 激活段（`settings-dialog.tsx` ~L1150-1450）的卡内输入行 6 处仍是 `settingsInputClasses` 带边框盒——与「卡内裸输入」语言不一致；本批按用户点名范围只改预设编辑流（编辑器 ×2 + 推广入选择页），激活段下批统一。
+
+**风险与回退**：出血行盒改变所有 `.sgroup` 行的命中面（行盒变大、内容位置不变）；回退 = 移除 `.sgroup .setrow` 出血规则 + 恢复各行 `interactive-row active:scale-[0.98]` 类串（git 历史）。
+
 ## 附录：v1→v2 token 映射表（M0 交付，M1 施工图）
 
 > v2 CSS 变量命名以设计包 `assets/tokens.css` 为准（kebab-case 直译 tokens.json）。

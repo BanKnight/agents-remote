@@ -29,6 +29,7 @@ import {
 
 import { useT } from "../../i18n";
 import {
+  settingsBareInputClasses,
   settingsGhostButtonClasses,
   settingsHintClasses,
   settingsInputClasses,
@@ -535,7 +536,7 @@ function ChoiceListDetail<T extends string>({
         {options.map((opt) => (
           <button
             aria-checked={selected === opt.value}
-            className="setrow h-auto cursor-pointer py-2.5 transition-[scale,background-color] interactive-row active:scale-[0.98]"
+            className="setrow h-auto cursor-pointer py-2.5"
             key={opt.value}
             onClick={() => onSelect(opt.value)}
             role="radio"
@@ -919,7 +920,7 @@ function ClaudeRuntimeContent({
           行间 sep-row 由 `.setrow + .setrow` 自动接管。 */}
       <div className="sgroup">
         <button
-          className="setrow h-auto cursor-pointer py-3 transition-[scale,background-color] interactive-row active:scale-[0.98] disabled:cursor-default disabled:opacity-60"
+          className="setrow h-auto cursor-pointer py-3 disabled:cursor-default disabled:opacity-60"
           disabled={loading}
           onClick={() =>
             nav.push({
@@ -979,7 +980,7 @@ function ClaudeRuntimeContent({
         </button>
 
         <button
-          className="setrow h-auto cursor-pointer py-3 transition-[scale,background-color] interactive-row active:scale-[0.98] disabled:cursor-default disabled:opacity-60"
+          className="setrow h-auto cursor-pointer py-3 disabled:cursor-default disabled:opacity-60"
           disabled={loading}
           onClick={() =>
             nav.push({
@@ -1374,7 +1375,7 @@ function PiRuntimeContent({
       <div className="sgroup">
         {/* 值行：激活预设（None = 停用）——点行推入选择页（决策 49），选中即提交返回。 */}
         <button
-          className="setrow h-auto cursor-pointer py-2.5 transition-[scale,background-color] interactive-row active:scale-[0.98] disabled:cursor-default disabled:opacity-60"
+          className="setrow h-auto cursor-pointer py-2.5 disabled:cursor-default disabled:opacity-60"
           disabled={loading}
           onClick={() =>
             nav.push({
@@ -1524,9 +1525,10 @@ function PiPresetListSection({
           )}
         </div>
         {/* 添加行（Apple 分组列表添加行惯例）：c-primary 文字 + ＋ 前缀；滚动容器外，
-            与列表段之间 border-t 显式分隔（.setrow + .setrow 隔容器不生效）。 */}
+            与列表段之间用 row-sep 伪元素线分隔（.setrow + .setrow 隔容器不生效；
+            出血盒上 border-t 必通栏，见 v2-primitives .sgroup 段注释）。 */}
         <button
-          className="setrow cursor-pointer border-t border-sep-row text-primary disabled:cursor-default disabled:opacity-40"
+          className="setrow row-sep cursor-pointer text-primary disabled:cursor-default disabled:opacity-40"
           disabled={loading}
           onClick={() => openEditor(null)}
           type="button"
@@ -1544,7 +1546,7 @@ function PiPresetListSection({
 function PiPresetRow({ preset, onOpen }: { preset: PiPresetMasked; onOpen: () => void }) {
   return (
     <div
-      className="setrow h-auto cursor-pointer gap-2 py-2.5 transition-[scale,background-color] interactive-row active:scale-[0.98]"
+      className="setrow h-auto cursor-pointer gap-2 py-2.5"
       onClick={onOpen}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -1707,83 +1709,86 @@ function PiPresetEditorPage({
     }
   };
 
-  // 表单体两端共享（多端同构铁律：行为能力单份，只分容器）。取消 = muted 文字钮、
-  // 保存 = 主色实心钮（v2 钮语言）。页体 = 平铺 Field 表单 + px-4 内容线（非 sgroup 卡，
-  // 与 ACP/Codex 内联表单同语言）。
+  // 表单体两端共享（多端同构铁律：行为能力单份，只分容器）。页体 = 「底 + 白卡 + 内容」
+  //（2026-12-04 真机反馈①：平铺 Field 表单与 Apple 分组表单语言不符）——凭证字段收进
+  // sgroup 卡（CardField 堆叠行 + bare 输入），可点字段 = 卡内 button.setrow 值行
+  // （按压 edge-to-edge），测试连接/保存/删除组在卡外。
   return (
     <div className="flex flex-col gap-4 px-4 pt-1 pb-2">
-      <div className="flex flex-col gap-3">
-        <Field label={t("settings.label")}>
+      <div className="sgroup mx-0">
+        <CardField label={t("settings.label")}>
           <input
             aria-label={t("settings.label")}
-            className={settingsInputClasses}
+            className={settingsBareInputClasses}
             onChange={(e) => setLabel(e.target.value)}
             placeholder={t("settings.labelHint")}
             type="text"
             value={label}
           />
-        </Field>
-        <Field label={t("settings.piProvider")} hint={t("settings.piProviderHint")}>
-          {/* 选择页单入口（决策 49，取代「选择器 + 文本框」双入口）：点行推入 provider
-              选择页（手填行 + 内置列表，页内一键提交/返回）。行显示 = 内置显示名，否则
-              原值，否则占位（枚举失败静默降级为纯手填，provider 列表是可选便利）。 */}
-          <button
-            className="setrow h-auto w-full cursor-pointer rounded-md border border-sep-strong bg-elevated2 px-3 py-2 text-sm transition-[scale,background-color] hover:bg-elevated3 active:scale-[0.98]"
-            onClick={() =>
-              nav.push({
-                key: "pi-preset-provider",
-                title: t("settings.piProvider"),
-                node: (
-                  <SettingsChoicePage
-                    items={builtin.map((p) => {
-                      const authLabel = piAuthTypeLabel(p.authType);
-                      return {
-                        key: p.id,
-                        label: p.name,
-                        description: authLabel ? `${p.id} · ${authLabel}` : p.id,
-                        isActive: p.id === provider.trim(),
-                        onSelect: () => setProvider(p.id),
-                      };
-                    })}
-                    manual={{
-                      label: t("settings.piProvider"),
-                      value: provider,
-                      placeholder: "anthropic",
-                      onChange: setProvider,
-                    }}
-                    onClose={nav.pop}
-                  />
-                ),
-              })
-            }
-            type="button"
-          >
-            <span className="min-w-0 flex-1 truncate text-left text-ink-1">
-              {activeProvider?.name ?? (provider || t("settings.piProviderPick"))}
+        </CardField>
+        {/* 选择页单入口（决策 49，取代「选择器 + 文本框」双入口）：点值行推入 provider
+            选择页（手填行 + 内置列表，页内一键提交/返回）。行显示 = 内置显示名，否则
+            原值，否则占位（枚举失败静默降级为纯手填，provider 列表是可选便利）。 */}
+        <button
+          className="setrow cursor-pointer gap-2 py-2.5"
+          onClick={() =>
+            nav.push({
+              key: "pi-preset-provider",
+              title: t("settings.piProvider"),
+              node: (
+                <SettingsChoicePage
+                  items={builtin.map((p) => {
+                    const authLabel = piAuthTypeLabel(p.authType);
+                    return {
+                      key: p.id,
+                      label: p.name,
+                      description: authLabel ? `${p.id} · ${authLabel}` : p.id,
+                      isActive: p.id === provider.trim(),
+                      onSelect: () => setProvider(p.id),
+                    };
+                  })}
+                  manual={{
+                    label: t("settings.piProvider"),
+                    value: provider,
+                    placeholder: "anthropic",
+                    onChange: setProvider,
+                  }}
+                  onClose={nav.pop}
+                />
+              ),
+            })
+          }
+          type="button"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block">{t("settings.piProvider")}</span>
+            <span className="mt-0.5 block text-caption leading-5 text-ink-2">
+              {t("settings.piProviderHint")}
             </span>
-            <span className="ar">
-              <RowChevron />
-            </span>
-          </button>
-        </Field>
-        <Field label={t("settings.piModel")} hint={t("settings.piModelHint")}>
+          </span>
+          <span className="v">
+            {activeProvider?.name ?? (provider || t("settings.piProviderPick"))}
+          </span>
+          <span className="ar">
+            <RowChevron />
+          </span>
+        </button>
+        <CardField label={t("settings.piModel")} hint={t("settings.piModelHint")}>
           <input
             aria-label={t("settings.piModel")}
-            className={settingsInputClasses}
+            className={settingsBareInputClasses}
             onChange={(e) => setModel(e.target.value)}
             placeholder="claude-sonnet-5"
             type="text"
             value={model}
           />
-        </Field>
+        </CardField>
         {activeAuthType === "oauth" ? (
-          <Field label={t("settings.apiKey")}>
-            <div className="rounded-md border border-sep bg-elevated2 px-3 py-2 text-caption leading-5 text-ink-2">
-              {t("settings.piAuthOauthHint")}
-            </div>
-          </Field>
+          <CardField label={t("settings.apiKey")}>
+            <p className="text-caption leading-5 text-ink-2">{t("settings.piAuthOauthHint")}</p>
+          </CardField>
         ) : (
-          <Field
+          <CardField
             label={t("settings.apiKey")}
             hint={
               isEdit
@@ -1799,56 +1804,57 @@ function PiPresetEditorPage({
             <input
               aria-label={t("settings.apiKey")}
               autoComplete="off"
-              className={settingsInputClasses}
+              className={settingsBareInputClasses}
               onChange={(e) => setApiKey(e.target.value)}
               placeholder={isEdit ? preset?.apiKeyMasked : "sk-ant-..."}
               type="text"
               value={apiKey}
             />
-          </Field>
+          </CardField>
         )}
-        <Field label={t("settings.baseUrl")} hint={t("settings.piBaseUrlHint")}>
+        <CardField label={t("settings.baseUrl")} hint={t("settings.piBaseUrlHint")}>
           <input
             aria-label={t("settings.baseUrl")}
-            className={settingsInputClasses}
+            className={settingsBareInputClasses}
             onChange={(e) => setBaseUrl(e.target.value)}
             placeholder="https://api.example.com"
             type="text"
             value={baseUrl}
           />
-        </Field>
+        </CardField>
         {showApiSelect && (
-          <Field label={t("settings.piApi")} hint={t("settings.piApiHint")}>
-            {/* 选择页单入口（决策 49）：api 枚举固定小列表，无手填行。 */}
-            <button
-              className="setrow h-auto w-full cursor-pointer rounded-md border border-sep-strong bg-elevated2 px-3 py-2 text-sm transition-[scale,background-color] hover:bg-elevated3 active:scale-[0.98]"
-              onClick={() =>
-                nav.push({
-                  key: "pi-preset-api",
-                  title: t("settings.piApi"),
-                  node: (
-                    <SettingsChoicePage
-                      items={PI_PROVIDER_APIS.map((value) => ({
-                        key: value,
-                        label: value,
-                        isActive: value === api,
-                        onSelect: () => setApi(value),
-                      }))}
-                      onClose={nav.pop}
-                    />
-                  ),
-                })
-              }
-              type="button"
-            >
-              <span className="min-w-0 flex-1 truncate text-left text-ink-1">
-                {api ?? t("settings.piApiDefault")}
+          <button
+            className="setrow cursor-pointer gap-2 py-2.5"
+            onClick={() =>
+              nav.push({
+                key: "pi-preset-api",
+                title: t("settings.piApi"),
+                node: (
+                  <SettingsChoicePage
+                    items={PI_PROVIDER_APIS.map((value) => ({
+                      key: value,
+                      label: value,
+                      isActive: value === api,
+                      onSelect: () => setApi(value),
+                    }))}
+                    onClose={nav.pop}
+                  />
+                ),
+              })
+            }
+            type="button"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block">{t("settings.piApi")}</span>
+              <span className="mt-0.5 block text-caption leading-5 text-ink-2">
+                {t("settings.piApiHint")}
               </span>
-              <span className="ar">
-                <RowChevron />
-              </span>
-            </button>
-          </Field>
+            </span>
+            <span className="v">{api ?? t("settings.piApiDefault")}</span>
+            <span className="ar">
+              <RowChevron />
+            </span>
+          </button>
         )}
       </div>
 
@@ -1871,7 +1877,7 @@ function PiPresetEditorPage({
       {isEdit ? (
         <div className="sgroup mx-0">
           <button
-            className="setrow w-full cursor-pointer justify-center text-error transition-[scale,background-color] interactive-row active:scale-[0.98]"
+            className="setrow w-full cursor-pointer justify-center text-error"
             onClick={handleDelete}
             type="button"
           >
@@ -1933,9 +1939,10 @@ function PresetListSection({
           )}
         </div>
         {/* 添加行（Apple 分组列表添加行惯例）：c-primary 文字 + ＋ 前缀；滚动容器外，
-            与列表段之间 border-t 显式分隔（.setrow + .setrow 隔容器不生效）。 */}
+            与列表段之间用 row-sep 伪元素线分隔（.setrow + .setrow 隔容器不生效；
+            出血盒上 border-t 必通栏，见 v2-primitives .sgroup 段注释）。 */}
         <button
-          className="setrow cursor-pointer border-t border-sep-row text-primary disabled:cursor-default disabled:opacity-40"
+          className="setrow row-sep cursor-pointer text-primary disabled:cursor-default disabled:opacity-40"
           disabled={loading}
           onClick={() => openEditor(null)}
           type="button"
@@ -1953,7 +1960,7 @@ function PresetListSection({
 function PresetRow({ preset, onOpen }: { preset: ClaudePresetMasked; onOpen: () => void }) {
   return (
     <div
-      className="setrow h-auto cursor-pointer gap-2 py-2.5 transition-[scale,background-color] interactive-row active:scale-[0.98]"
+      className="setrow h-auto cursor-pointer gap-2 py-2.5"
       onClick={onOpen}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -2105,55 +2112,62 @@ function PresetEditorPage({
   };
 
   // 表单体两端共享（多端同构铁律）：取消 = muted 文字钮、保存 = 主色实心钮（v2 钮语言）。
-  // 页体 = 平铺 Field 表单 + px-4 内容线（非 sgroup 卡，与 ACP/Codex 内联表单同语言）。
+  // 页体 = 「底 + 白卡 + 内容」（2026-12-04 真机反馈①，与 Pi 编辑器同构）：凭证字段收进
+  // sgroup 卡（CardField 堆叠行 + bare 输入），模型映射 = 卡外组标题 + tier 值行卡；
+  // 测试连接/保存/删除组在卡外。
   return (
     <div className="flex flex-col gap-4 px-4 pt-1 pb-2">
-      <div className="flex flex-col gap-3">
-        <Field label={t("settings.label")}>
+      <div className="sgroup mx-0">
+        <CardField label={t("settings.label")}>
           <input
             aria-label={t("settings.label")}
-            className={settingsInputClasses}
+            className={settingsBareInputClasses}
             onChange={(e) => setLabel(e.target.value)}
             placeholder={t("settings.labelHint")}
             type="text"
             value={label}
           />
-        </Field>
-        <Field label={t("settings.baseUrl")} hint={t("settings.baseUrlHint")}>
+        </CardField>
+        <CardField label={t("settings.baseUrl")} hint={t("settings.baseUrlHint")}>
           <input
             aria-label={t("settings.baseUrl")}
-            className={settingsInputClasses}
+            className={settingsBareInputClasses}
             onChange={(e) => setBaseUrl(e.target.value)}
             placeholder="https://api.example.com"
             type="text"
             value={baseUrl}
           />
-        </Field>
-        <Field label={t("settings.apiKey")} hint={isEdit ? t("settings.apiKeyHint") : undefined}>
+        </CardField>
+        <CardField
+          label={t("settings.apiKey")}
+          hint={isEdit ? t("settings.apiKeyHint") : undefined}
+        >
           {/* 明文：个人私有部署无密码管理器必要；type=password 会触发浏览器「保存密码」提示。 */}
           <input
             aria-label={t("settings.apiKey")}
             autoComplete="off"
-            className={settingsInputClasses}
+            className={settingsBareInputClasses}
             onChange={(e) => setApiKey(e.target.value)}
             placeholder={isEdit ? preset?.apiKeyMasked : "sk-ant-..."}
             type="text"
             value={apiKey}
           />
-        </Field>
+        </CardField>
+      </div>
 
-        {/* 模型映射（4-tier）：tier 行 = 导航行（值列 + chevron），点行推入选择页
-            （决策 49：手填行 + 模型列表同页；无列表时页面只有手填行，手填语义不丢；
-            选项 = 拉取列表 ∪ 当前值，当前值不在列表时加 (custom) 标记保留旧值）。 */}
-        <div className="flex flex-col gap-2">
-          <p className="text-footnote text-ink-2">{t("settings.modelMapping")}</p>
-          <p className="text-caption leading-5 text-ink-2">{t("settings.modelMappingHint")}</p>
+      {/* 模型映射（4-tier）：tier 行 = 卡内 button.setrow 值行（44px，按压 edge-to-edge），
+          点行推入选择页（决策 49：手填行 + 模型列表同页；无列表时页面只有手填行，手填
+          语义不丢；选项 = 拉取列表 ∪ 当前值，当前值不在列表时加 (custom) 标记保留旧值）。 */}
+      <div className="flex flex-col gap-2">
+        <p className="text-footnote text-ink-2">{t("settings.modelMapping")}</p>
+        <p className="text-caption leading-5 text-ink-2">{t("settings.modelMappingHint")}</p>
+        <div className="sgroup mx-0">
           {TIERS.map((tier) => {
             const value = modelMapping[tier];
             const fetchedSet = new Set(models);
             return (
               <button
-                className="setrow h-auto cursor-pointer py-2.5 transition-[scale,background-color] interactive-row active:scale-[0.98]"
+                className="setrow h-auto cursor-pointer py-2.5"
                 key={tier}
                 onClick={() => {
                   const options = fetchedSet.has(value) ? models : [value, ...models];
@@ -2198,46 +2212,46 @@ function PresetEditorPage({
             );
           })}
         </div>
+      </div>
 
-        {/* 测试连接：refetch modelsQuery，与 modelMapping 下拉共享同一凭证源。凭证不全
-            （baseUrl 空）时按钮禁用。上游失败 → {ok:false}，前端展示测试结果而非报错 toast。 */}
-        <div className="flex flex-col gap-1.5">
+      {/* 测试连接：refetch modelsQuery，与 modelMapping 拉取共享同一凭证源。凭证不全
+          （baseUrl 空）时按钮禁用。上游失败 → {ok:false}，前端展示测试结果而非报错 toast。 */}
+      <div className="flex flex-col gap-1.5">
+        <button
+          className={`w-fit ${settingsGhostButtonClasses}`}
+          disabled={modelsQuery.isFetching || saving || !trimmedBaseUrl}
+          onClick={() => modelsQuery.refetch()}
+          type="button"
+        >
+          {modelsQuery.isFetching
+            ? t("settings.testConnectionRunning")
+            : t("settings.testConnection")}
+        </button>
+        {modelsQuery.data && (
+          <p
+            className={`text-footnote ${modelsQuery.data.ok ? "text-success-text" : "text-error"}`}
+          >
+            {modelsQuery.data.ok
+              ? modelsQuery.data.models.length > 0
+                ? t("settings.testConnectionOk", { count: modelsQuery.data.models.length })
+                : t("settings.testConnectionOkEmpty")
+              : t("settings.testConnectionFailed", { error: modelsQuery.data.error ?? "" })}
+          </p>
+        )}
+        {modelsQuery.data?.ok && modelsQuery.data.models.length > 0 && (
+          <p className="truncate font-mono text-micro text-ink-2">
+            {modelsQuery.data.models.slice(0, 5).join(" · ")}
+          </p>
+        )}
+        {modelsQuery.data?.ok && modelsQuery.data.models.length > 5 && (
           <button
-            className={`w-fit ${settingsGhostButtonClasses}`}
-            disabled={modelsQuery.isFetching || saving || !trimmedBaseUrl}
-            onClick={() => modelsQuery.refetch()}
+            className="flex w-fit cursor-pointer items-center gap-1 px-1.5 py-0.5 text-footnote text-primary transition hover:bg-primary/10"
+            onClick={openModelsPage}
             type="button"
           >
-            {modelsQuery.isFetching
-              ? t("settings.testConnectionRunning")
-              : t("settings.testConnection")}
+            {t("settings.viewAllModels", { count: modelsQuery.data.models.length })}
           </button>
-          {modelsQuery.data && (
-            <p
-              className={`text-footnote ${modelsQuery.data.ok ? "text-success-text" : "text-error"}`}
-            >
-              {modelsQuery.data.ok
-                ? modelsQuery.data.models.length > 0
-                  ? t("settings.testConnectionOk", { count: modelsQuery.data.models.length })
-                  : t("settings.testConnectionOkEmpty")
-                : t("settings.testConnectionFailed", { error: modelsQuery.data.error ?? "" })}
-            </p>
-          )}
-          {modelsQuery.data?.ok && modelsQuery.data.models.length > 0 && (
-            <p className="truncate font-mono text-micro text-ink-2">
-              {modelsQuery.data.models.slice(0, 5).join(" · ")}
-            </p>
-          )}
-          {modelsQuery.data?.ok && modelsQuery.data.models.length > 5 && (
-            <button
-              className="flex w-fit cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-footnote text-primary transition hover:bg-primary/10"
-              onClick={openModelsPage}
-              type="button"
-            >
-              {t("settings.viewAllModels", { count: modelsQuery.data.models.length })}
-            </button>
-          )}
-        </div>
+        )}
       </div>
 
       {error && <p className="text-footnote text-error">{error}</p>}
@@ -2259,7 +2273,7 @@ function PresetEditorPage({
       {isEdit ? (
         <div className="sgroup mx-0">
           <button
-            className="setrow w-full cursor-pointer justify-center text-error transition-[scale,background-color] interactive-row active:scale-[0.98]"
+            className="setrow w-full cursor-pointer justify-center text-error"
             onClick={handleDelete}
             type="button"
           >
@@ -2293,14 +2307,24 @@ function ModelsListPage({ models }: { models: string[] }) {
 
 // ── Shared field primitives ──────────────────────────────────────────
 
-/** 弹窗表单字段（v2 语言）：label 13px ink-2 + hint 12px ink-2 + 控件（与 sgroup 内
- *  输入行同款语言；弹窗无 sgroup 容器，字段直排）。 */
-function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+/** 卡内堆叠字段行（2026-12-04 编辑器白卡结构）：label 上 + 值控件 + hint 下，整行是
+ *  .setrow（吃 .sgroup 出血/行间 hairline，贴卡缘）。纯展示无按压（不带 role=button，
+ *  不会命中 .sgroup 按压规则）；可点字段用独立 button.setrow 值行（label 左 + .v 值 +
+ *  .ar chevron，按压 edge-to-edge）。 */
+function CardField({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: ReactNode;
+}) {
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="setrow h-auto flex-col items-stretch gap-1 py-2.5">
       <p className="text-footnote text-ink-2">{label}</p>
-      {hint && <p className="text-caption leading-5 text-ink-2">{hint}</p>}
       {children}
+      {hint && <p className="text-caption leading-5 text-ink-2">{hint}</p>}
     </div>
   );
 }
@@ -2344,21 +2368,20 @@ function SettingsChoicePage({
     <div className="pt-3 pb-4">
       <div className="sgroup">
         {manual ? (
-          <div className="setrow h-auto flex-col items-stretch gap-1.5 py-2.5">
-            <span className="text-footnote text-ink-2">{manual.label}</span>
+          <CardField label={manual.label}>
             <input
               aria-label={manual.label}
-              className={settingsInputClasses}
+              className={settingsBareInputClasses}
               defaultValue={manual.value}
               onChange={(e) => manual.onChange(e.target.value)}
               placeholder={manual.placeholder}
               type="text"
             />
-          </div>
+          </CardField>
         ) : null}
         {items.map((item) => (
           <button
-            className="setrow h-auto cursor-pointer py-2.5 transition-[scale,background-color] interactive-row active:scale-[0.98]"
+            className="setrow h-auto cursor-pointer py-2.5"
             key={item.key}
             onClick={() => {
               item.onSelect();

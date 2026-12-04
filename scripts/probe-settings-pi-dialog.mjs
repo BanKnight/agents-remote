@@ -119,7 +119,9 @@ async function run() {
       "新建态 4 个输入框（label/model/apiKey/baseUrl）",
     );
     // provider = 单入口整行（点行推入 provider 选择页：手填行 + 内置列表）。
-    const providerRow = page.locator('div:has(> p:text-is("Provider")) > button');
+    // 2026-12-04 编辑器白卡化：Field(label+button 堆叠) → 卡内 button.setrow 值行
+    // （label span + .v 值 + .ar chevron），定位改为 button 内含精确文本 Provider。
+    const providerRow = page.locator('button:has(span:text-is("Provider"))');
     ok(
       await page.getByRole("button", { name: "Select built-in provider" }).isVisible(),
       "provider 行未选时显示占位",
@@ -176,7 +178,7 @@ async function run() {
       .click();
     ok((await page.locator("input:visible").count()) === 4, "切回 Anthropic → apiKey 输入回来");
     ok(
-      (await page.locator('div:has(> p:text-is("API protocol")) > button').count()) === 0,
+      (await page.locator('button:has(span:text-is("API protocol"))').count()) === 0,
       "baseUrl 空时 api 行不渲染",
     );
     // 动作区重排（2026-12-04 真机反馈）：无取消钮；保存 = 全宽实心主按钮（44px 触摸行），
@@ -203,14 +205,47 @@ async function run() {
       `保存钮撑满表单内容列（${saveGeo.w} + 2×16px padding = 容器 ${saveGeo.pw}）`,
     );
     // 语义圆角档（design_spec §7.8，2026-12-04 真机反馈「保存钮圆角不符 token」）：
-    // 按钮 = radius.pill（999），表单字段 = radius.input（14）——rounded-md 数字档（12）退役。
+    // 按钮 = radius.pill（999）；输入框 = 卡内裸输入（透明无边框，白卡即输入面，
+    // 2026-12-04 真机反馈「底+白卡+内容」拍板）——不再有边框盒圆角可断。
     ok(saveGeo.radius === "999px", `保存钮圆角 = pill 999（实测 ${saveGeo.radius}）`);
-    const inputRadius = await page
-      .getByRole("textbox", { name: "Base URL" })
-      .evaluate((el) => getComputedStyle(el).borderRadius);
-    ok(inputRadius === "14px", `表单输入圆角 = input 14（实测 ${inputRadius}）`);
+    const credCard = await page.evaluate(() => {
+      // 分区体保持挂载 + hidden（栈后页面不卸载）→ 只取当前可见的凭证卡。
+      const card = [...document.querySelectorAll("main .sgroup")].find(
+        (c) => c.getBoundingClientRect().width > 0,
+      );
+      if (!card) return null;
+      const cardRect = card.getBoundingClientRect();
+      const firstRow = card.querySelector(".setrow");
+      const rowRect = firstRow?.getBoundingClientRect();
+      const input = card.querySelector("input");
+      const inputCs = input ? getComputedStyle(input) : null;
+      const cardCs = getComputedStyle(card);
+      return {
+        cardX: Math.round(cardRect.left),
+        cardW: Math.round(cardRect.width),
+        rowX: rowRect ? Math.round(rowRect.left) : null,
+        rowW: rowRect ? Math.round(rowRect.width) : null,
+        cardBg: cardCs.backgroundColor,
+        cardR: cardCs.borderRadius,
+        inputBg: inputCs?.backgroundColor ?? null,
+        inputBorder: inputCs?.borderTopWidth ?? null,
+      };
+    });
+    ok(
+      credCard !== null && credCard.cardBg !== "rgba(0, 0, 0, 0)",
+      `编辑器凭证区 = 白卡容器（bg ${credCard?.cardBg}）`,
+    );
+    ok(credCard?.cardR === "20px", `凭证卡圆角 = card 20（实测 ${credCard?.cardR}）`);
+    ok(
+      credCard?.rowX === credCard?.cardX && credCard?.rowW === credCard?.cardW,
+      `卡内行盒贴卡缘（行 ${credCard?.rowW}@x${credCard?.rowX} vs 卡 ${credCard?.cardW}@x${credCard?.cardX}，出血铺满）`,
+    );
+    ok(
+      credCard?.inputBg === "rgba(0, 0, 0, 0)" && credCard?.inputBorder === "0px",
+      `卡内输入 = 透明无边框（bg ${credCard?.inputBg} / border ${credCard?.inputBorder}）`,
+    );
     await page.getByRole("textbox", { name: "Base URL" }).fill("http://localhost:11434/v1");
-    const apiRow = page.locator('div:has(> p:text-is("API protocol")) > button');
+    const apiRow = page.locator('button:has(span:text-is("API protocol"))');
     ok((await apiRow.count()) === 1, "填 baseUrl 后 api 行出现");
     await apiRow.click();
     ok((await h1Text()) === "API protocol", "api 行 → 推入页标题 = API protocol");
@@ -319,9 +354,11 @@ async function run() {
         `删除组卡与保存钮同宽同位（卡 ${delGeo.cardW}@x${delGeo.cardX} vs 钮 ${saveGeo.w}@x${saveGeo.x}）`,
       );
       ok(delGeo.cardR === "20px", `删除组卡圆角 = card 20（实测 ${delGeo.cardR}）`);
+      // 行盒出血（2026-12-04）：删除行贴卡缘（出血 -16 + padding 回移 16）——
+      // 按压高亮才能 edge-to-edge（iOS grouped list 惯例）。
       ok(
-        delGeo.rowX - delGeo.cardX === 16,
-        `删除行在组卡内缩 16px（卡内 padding；实测 ${delGeo.rowX - delGeo.cardX}）`,
+        delGeo.rowX === delGeo.cardX,
+        `删除行贴卡缘（行 x${delGeo.rowX} vs 卡 x${delGeo.cardX}，出血铺满）`,
       );
       await deleteRow.click();
       const dialog = page.locator('[role="dialog"]');

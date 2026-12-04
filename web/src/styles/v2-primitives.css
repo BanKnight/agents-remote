@@ -4290,9 +4290,64 @@
     margin: 0 16px;
     background: var(--bg-elevated);
     /* 无外边框（design_spec §7.8）：设置组 = grouped inset list，靠行间 hairline
-       （.setrow + .setrow）分隔，不加 1px 外描边。 */
+       （.setrow + .setrow 迁伪元素，见下）分隔，不加 1px 外描边。 */
     border-radius: var(--radius-card);
     padding: 0 16px;
+  }
+  /* 行几何出血（2026-12-04 真机反馈④「高亮宽度不铺满」）：行盒贴卡缘（负 margin +
+     padding 回移对齐内容），按压高亮才能 edge-to-edge（iOS grouped list 惯例）；
+     分隔线随之从 border 迁 ::before——出血盒上 border-top 必通栏，iOS 形态 = 左缩
+     到文字（16px）、右贴卡缘。首/尾行圆角贴合卡角（bg 高亮不溢出圆角，免 overflow
+     裁剪——quick-keys 拖拽行阴影等溢出绘制不受影响）。 */
+  .sgroup .setrow {
+    position: relative;
+    /* width 必写 calc：.setrow 基类 width:100% 只取内容盒宽，负 margin 不吸收——
+       行盒会停在内缩宽（实测 488 vs 卡 520），必须显式补回两侧出血量。 */
+    width: calc(100% + 32px);
+    margin-inline: -16px;
+    padding-inline: 16px;
+  }
+  .sgroup .setrow:first-child {
+    border-radius: var(--radius-card) var(--radius-card) 0 0;
+  }
+  .sgroup .setrow:last-child {
+    border-radius: 0 0 var(--radius-card) var(--radius-card);
+  }
+  /* 按压 = 高亮不缩放（iOS 列表行惯例；原 interactive-row + active:scale-[0.98] 的
+     「灰底 + 整行缩窄」双症状 2026-12-04 退役）。hover 只给 hover-capable——触屏
+     tap 后 :hover 粘滞（frontend-notes §7），选中行会永久挂灰。 */
+  .sgroup :is(button, [role="button"]).setrow:active {
+    background-color: var(--active-overlay);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .sgroup :is(button, [role="button"]).setrow:hover {
+      background-color: var(--hover-overlay);
+    }
+  }
+  .sgroup .setrow + .setrow {
+    border-top: 0;
+  }
+  .sgroup .setrow + .setrow::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 16px;
+    right: 0;
+    height: 1px;
+    background: var(--sep-row);
+    pointer-events: none;
+  }
+  /* 隔容器的显式分隔（预设列表滚动段 → 添加行）：同款内缩伪元素线，替代自带
+     border-t（出血盒上会通栏）。 */
+  .sgroup .setrow.row-sep::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 16px;
+    right: 0;
+    height: 1px;
+    background: var(--sep-row);
+    pointer-events: none;
   }
   .setrow {
     display: flex;

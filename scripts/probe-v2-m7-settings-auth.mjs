@@ -331,7 +331,8 @@ const cta = await page.evaluate(() => {
     // .ar 已提出 .v（贴行右缘）；值-箭头间距 = .v 的 margin-right。
     vMr: getComputedStyle(v).marginRight,
     arRight: ar.getBoundingClientRect().right,
-    rowRight: preset.getBoundingClientRect().right,
+    // 出血行盒（2026-12-04）：行贴卡缘，内容右缘 = 卡右 - 行 padding-inline 16。
+    cardRight: preset.closest(".sgroup")?.getBoundingClientRect().right ?? 0,
     vMaxW: getComputedStyle(v).maxWidth,
     py: getComputedStyle(preset.closest("button") ?? preset).paddingTop,
   };
@@ -342,10 +343,11 @@ ok(
   `箭头 chevron SVG 14×14（实测 ${cta?.svgW}×${cta?.svgH}）`,
 );
 ok(cta?.vMr === "6px", `值-箭头间距 = .v margin-right 6px（实测 ${cta?.vMr}）`);
-// 箭头贴行右缘（.ar flex 尾部子元素）。
+// 箭头贴内容右缘（.ar flex 尾部子元素）。出血行盒贴卡缘后，内容右缘 = 卡右 - 16
+// （行 padding-inline 回移；内容位置与出血前一致，变的只是行盒背景面）。
 ok(
-  cta !== null && Math.abs(cta.rowRight - cta.arRight) < 0.5,
-  `箭头贴行右缘（行-箭头 right 差 ${cta ? Math.abs(cta.rowRight - cta.arRight).toFixed(2) : "n/a"}px < 0.5）`,
+  cta !== null && Math.abs(cta.cardRight - cta.arRight - 16) < 0.5,
+  `箭头贴内容右缘（卡右-箭头 right 差 ${cta ? Math.abs(cta.cardRight - cta.arRight - 16).toFixed(2) : "n/a"}px，应 0）`,
 );
 // computed max-width 百分比不解析成 px（返回指定值 "60%"），按百分比断言。
 ok(cta?.vMaxW === "60%", `值列 max-width 60% 截断在场（实测 ${cta?.vMaxW}）`);

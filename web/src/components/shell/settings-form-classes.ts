@@ -11,6 +11,12 @@
 export const settingsInputClasses =
   "w-full rounded-input border border-sep-strong bg-elevated2 px-3 py-2 text-sm text-ink-1 placeholder:text-ink-2 transition focus:border-primary focus:outline-none";
 
+// 卡内裸输入（2026-12-04 真机反馈：编辑器换「底 + 白卡 + 内容」后拍板透明无边框——
+// 白卡即输入面，iOS 添加账户分组表单同款）。字号随行档继承（.setrow 17 / 桌面 13）；
+// placeholder 用 ink-3 弱化（输入值 ink-1 区分）；无框无底，focus 指示 = 光标本身。
+export const settingsBareInputClasses =
+  "w-full bg-transparent p-0 text-ink-1 outline-none placeholder:text-ink-3";
+
 // 主色实心钮（保存）：bg-primary + on-accent 文字 + 按压 scale（移动动效批统一契约）。
 export const settingsPrimaryButtonClasses =
   "cursor-pointer rounded-pill bg-primary px-4 py-1.5 text-footnote font-semibold text-on-accent transition-[scale,background-color,opacity] active:scale-[0.98] disabled:cursor-default disabled:opacity-40";

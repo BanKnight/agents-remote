@@ -1,80 +1,87 @@
 # 当前状态（current.md — 滚动更新）
 
-> 最后更新：2026-12-04 02:35（**真机反馈批②③：token 圆角归位 + 外观/语言勾选列表**
-> 2 个 commit 落地，门禁 / 单测 1115 / 探针 6 套全绿，未 push。）
+> 最后更新：2026-12-04 10:10（**真机反馈批④：编辑器白卡结构 + 行按压 edge-to-edge**
+> 1 个 commit 落地，门禁 / 单测 1115 / 探针 7 套 / e2e 12 全绿，未 push。）
 
 ## 一句话状态
 
-用户 3 点真机反馈已全部落地：①按钮同宽 + 圆角语义档（`306776bc`）②外观/语言换
-勾选列表（`d9d70f0b`）③全项目 .segc 盘点完成（其余 4 处 = 子视图切换器，用户拍板
-保留）；本批 2 commit 未 push，等真机确认。
+用户本轮 2 点真机反馈（预设编辑页「底+白卡+内容」结构盘点 + 勾选列表按压灰底/不铺满）
+全部落地：CSS 出血与按压形态（`v2-primitives.css` `.sgroup .setrow`）+ 两个预设编辑器
+结构化重写 + 12 处按压类串退役；文档（spec §3.6 + §7.7 手填行 + redesign-v2 §6.33）
+同步。待真机确认后 push（连同前批共 7 commit）。
 
-## 本 session 焦点（真机反馈批②③）
+## 本 session 焦点（真机反馈批④）
 
-1. **① 表单语义圆角 + 删除组同宽**（`306776bc`）：settings-form-classes 按钮 →
-   `rounded-pill`（999）、输入 → `rounded-input`（14，spec §7.8）；预设编辑器删除组
-   `.sgroup mx-0`（根 px-4 + sgroup margin 16 双重内缩是「一长一短」根因）；
-   probe-settings-pi-dialog +5 断言（73 pass）。
-2. **② 外观/语言 → 勾选列表**（`d9d70f0b`）：`SegmentedDetail`（满宽 .segc tablist）→
-   `ChoiceListDetail`（.sgroup radiogroup + radio 行 aria-checked + 选中行 ✓ RowCheck）
-   + kfoot 保留。即时生效设置 = 留页勾选移动；与 SettingsChoicePage（编辑器字段取值，
-   选中即返回）分工写进 JSDoc。设置内 .segc = 0 上探针守卫。
-3. **③ 全项目盘点**：.segc 5 处——设置外观/语言唯一误用（已换）；其余 4 处
-   （new-item-sheet 文件|文件夹 / project-setup 创建|接管 / quick-keys 快捷键|命令 /
-   PluginsScopeSegmented 全局|本项目▾）= HIG「closely related subviews」子视图切换器，
-   用户拍板保留。自绘 Switch 51×31 明示保留（glisse Switch 62×26 不可达，§38）。
-4. **文档**：spec §3.6（外观/语言 detail 形态）+ §7.7 例外清单（设置详情退出）+
-   redesign-v2 §6.32 决策日志（含「token 化漏网」自省）。
+1. **编辑器「底 + 白卡 + 内容」**：`PiPresetEditorPage` / `PresetEditorPage` 页体从
+   平铺 Field 表单 → 凭证卡 `.sgroup mx-0`（`CardField` 堆叠行 + `settingsBareInputClasses`
+   裸输入，用户拍板「透明无边框」）+ 卡内 `button.setrow` 值行（provider/api/tier，
+   label + `.v` + `.ar`）+ 卡外测试连接/保存/删除组。旧 `Field` 组件（唯一消费方 = 两
+   编辑器）随之删除。离去档 `rounded-md` 4 处清零（oauth 提示盒改 caption 文字）。
+2. **行几何出血 + 按压**（`.sgroup .setrow`）：`width: calc(100% + 32px)` +
+   `margin-inline: -16px` + `padding-inline: 16px`——按 edge-to-edge、内容位置不变。
+   **width 必写 calc**（`.setrow` 基类 width:100% 不吸收负 margin，实测行 488 vs 卡 520）。
+   按压 = `--active-overlay` 高亮不缩放；hover 只 `(hover: hover) and (pointer: fine)`
+   （触屏粘滞）；首/尾行圆角贴卡角（不用 overflow clip——quick-keys 拖拽阴影不能被裁）；
+   行间 hairline 迁 `::before`（左 16 右 0）；隔容器分隔 = `.row-sep` 类（添加行 ×2）。
+3. **12 处按压类串退役**：`interactive-row active:scale-[0.98] transition-[scale,
+   background-color]` 组合全删（CSS 统一接管），覆盖 py-2.5/py-3/删除行/role=button 行
+   五种变体。
+4. **SettingsChoicePage 手填行**：改 `CardField` + 裸输入（与编辑器同语言）。
 
 ## 关键决策（不可丢）
 
-1. **设置值（即时生效型）勾选列表 ≠ SettingsChoicePage（取值返回型）**：前者留页
-   勾选移动（外观/语言），后者选中即提交并返回（provider/tier/effort/active preset）。
-2. **圆角严格语义档**：按钮 = pill、输入 = input、卡片 = card、分段容器/滑块 =
-   segmented/thumb——数字档（rounded-md 等）只是重映射中间产物，单源类文件也要用语义档。
-3. **glisse 不是答案时明示保留自绘**：glisse SegmentedControl 段宽固定不支持满宽等分
-   （§38）、RadioGroup 玻璃材质与平铺设置页冲突；glisse Switch 长宽比 2.52 到不了
-   Apple 51×31。
-4. 决策 49 / 设置 push 页 / 表单全宽主钮（§6.31）不变。
+1. **卡内输入 = 裸输入（透明无边框）**：白卡即输入面（iOS 添加账户表单同款）——用户
+   2026-12-04 拍板；带边框输入盒只保留在**无 sgroup 容器**的场景（弹窗表单）。
+2. **按压 = 高亮不缩放**：iOS 列表行惯例，全 `button/[role=button].setrow` 在 sgroup
+   内统一由 CSS 驱动，禁止在 TSX 里再写 `active:scale-*`/`interactive-row`。
+3. **出血行盒不裁 overflow**：首尾行各自圆角贴合卡角，卡本身无 overflow:hidden——
+   拖拽行阴影等溢出绘制保持可见。
+4. **存量点名（下批候选）**：ACP / Codex / Firecrawl 激活段卡内输入 6 处仍是带边框
+   `settingsInputClasses`——与裸输入语言不一致，本批按用户点名范围未动，下批统一。
+5. 圆角语义档（pill 999 / input 14 / card 20 / segmented 12 / thumb 10）不变；
+   设置 push 页 / 全宽保存钮（§6.31）/ 勾选列表（§6.32）不变。
 
 ## 进度（已完成）
 
-- 2 个 commit：`306776bc`（token 圆角 + 同宽）→ `d9d70f0b`（勾选列表）。均在 main，
-  **未 push**（连同前批 4 commit，共 6 个待推送——等真机确认）。
+- 1 个 commit（待建）：编辑器官重构 + CSS 出血 + 探针跟随 + 文档。
 - 门禁：format / lint 0/0 / typecheck / 单测 1115 pass（cgroup 2G）/ CSS 落盘闸通过。
-- 探针：`probe-settings-pi-dialog` 73、`probe-control-metrics` 38（Part 5 换代断言）、
-  `probe-v2-m7-settings-auth` 78、`probe-settings-acp-dialog` 10、`probe-settings-boot` 11、
-  `probe-mobile-nav-header` 74。
-- 尚未跑：本批改动面 e2e（settings 深链形态没变，mobile-nav/desktop-side 前批已绿；
-  收口时可再跑一遍 mobile-nav 确认）。
+- 探针：`probe-settings-pi-dialog` 76（新增白卡/出血/裸输入断言 + 旧 Field 定位改值行）、
+  `probe-v2-m7-settings-auth` 78（箭头断言随出血改「贴内容右缘 = 卡右−16」）、
+  `probe-control-metrics` 38、`probe-settings-acp-dialog` 10、`probe-settings-boot` 11、
+  `probe-mobile-nav-header` 74、`probe-quick-keys-editor` 44。
+- e2e：mobile-nav 6 + desktop-side 6 全绿（4G cgroup）。
+- 文档：spec §3.6（编辑器结构 + 按压形态）、§7.7（手填行裸输入）、redesign-v2 §6.33。
 
 ## 待办
 
-1. 真机验证清单（下）交用户；确认后 push（连同前批共 6 commit）。
-2. 里程碑收尾：全套探针回归 + `bun run e2e`（mobile-nav + desktop-side）。
+1. 真机验证清单（下）交用户；确认后 push（连同前批共 7 commit）。
+2. 下批候选：ACP/Codex/Firecrawl 激活段输入行统一为裸输入（存量盘点已记 §6.33）。
 
 ### 真机验证清单
 
-① 预设编辑页：保存钮与删除组**同宽同位**；保存钮圆角 = 胶囊（pill），输入框圆角 14；
-② 设置 → 外观：三行勾选列表（跟随系统/明亮/暗黑，选中行蓝 ✓），点选即时切主题、
-   留在页面、勾选移动；语言同构（跟随系统/中文/English，点选即切文案）；
-③ 其余分段不变：文件新建 sheet / 首页创建|接管 / 快捷键编辑器 / 插件作用域切换
-   仍是分段形态（保留项，确认观感即可）。
+① 预设编辑页（Claude / Pi 各一）：凭证字段在**白卡**里（名称/Base URL/API Key 等在
+   同一张圆角卡内），输入无边框、点按行有整行浅灰高亮（贴卡缘、不缩窄）；provider/api/
+   tier 是「label + 值 + ›」值行，按压同样整行高亮；保存钮全宽胶囊；删除行独占底部卡；
+② 设置 → 外观/语言：点选某行时高亮**铺满整行**（贴卡缘）且**行不变窄**；松手后**不
+   留灰底**（勾选 ✓ 仍移动、主题/语言即时生效）；
+③ 预设列表「＋ 添加预设」行：与上方列表之间有 hairline（不是通栏线）；
+④ 快捷键编辑器（quick-keys）拖拽行：起拖时阴影完整可见（未被圆角裁切）。
 
 ## 阻塞 / 风险
 
-- 无阻塞。回退点：勾选列表 = git 历史恢复 SegmentedDetail；圆角 = 还原
-  settings-form-classes 数字档（不建议，语义档才是正确形态）。
+- 无阻塞。回退点：CSS 出血规则（`.sgroup .setrow` 三条）+ 编辑器结构（git 历史恢复
+  Field 平铺）；不建议回退裸输入（用户拍板形态）。
 
 ## 易丢的关键上下文
 
-- web 跑 prod preview（`scripts/ar-dev-web.sh`，43012）；api dev 43011；tmux `ar-dev`。
+- web 跑 prod preview（`scripts/ar-dev-web.sh`，43012）；api dev 43011；tmux `ar-dev`
+  （web window = index 1）；重启 = `respawn-pane -k -t ar-dev:1 'scripts/ar-dev-web.sh'`。
 - 门禁：format/lint/typecheck/test（cgroup 2G）；e2e 4G；改 web 后必跑
-  `scripts/ar-verify-css.mjs`。
+  `scripts/ar-verify-css.mjs`；CSS 改后 `touch web/src/main.tsx` 等产物含特征串再验证。
 - 探针 `bun scripts/X.mjs`；密码自读不打印；禁截图/vision 验证 UI（DOM 几何/computed）。
 - commit 标准 `git add && git commit`，尾行 Co-Authored-By。
-- 「设置全视口无 h1」→ 探针就绪锚用 `.sgroup`；文件页滚动载体 = glisse
-  `.lg-scroll-view`（Chromium）/ 原生 `overflow-y-auto`（WebKit UA）。
+- `.sgroup` 出血对**所有** sgroup 行生效（含 ACP/Codex/Firecrawl 段、quick 面板）——
+  改 sgroup 内行几何时先想这条。
 
-最后更新：2026-12-04 02:35 / 触发原因：真机反馈批②③收口（token 圆角 + 勾选列表），
-探针全绿待真机确认。
+最后更新：2026-12-04 10:10 / 触发原因：真机反馈批④收口（编辑器白卡 + 按压形态），
+探针/e2e 全绿待真机确认。

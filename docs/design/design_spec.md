@@ -109,6 +109,7 @@ L3 深层详情（移动端顶部返回式；桌面 = 右栏对应分段）
 ### 3.6 设置（07-settings.html，项目页 ⚙ push）；桌面/iPad：Sidebar「设置」→ 07-mac-settings.html（居中表单列，外观三态与主题开关同源）
 - 容器（2026-12-04 真机反馈）：移动端 `/settings` 整体 = **push 页**——root 也是「玻璃返回胶囊 + 居中标题『设置』」（大标题收缩形态退役），**不挂底部一级导航**（设置不是 Tab 目的地）；返回 = 栈内先 pop，root 退出设置（推入来路 `history.back()` 回原页，深链直达 fallback `/projects`）；左缘右滑与头部返回同一 handler。
 - 推入页表单动作区（2026-12-04）：主操作 = **全宽实心 44px 保存钮**（`settingsPrimaryBlockButtonClasses`）；取消不占按钮位、由头部返回承担；删除行独占一组放表单最底（红字居中）——Apple 二级表单语言。
+- 推入页表单结构（2026-12-04 真机反馈④，两预设编辑器同构）= **「底 + 白卡 + 内容」**：凭证字段收进 `.sgroup mx-0` 白卡——文本字段 = `CardField` 堆叠行（label 13 ink-2 + **卡内裸输入**（`settingsBareInputClasses` 透明无边框，白卡即输入面）+ hint 12）；可点字段（provider/api/tier）= 卡内 `button.setrow` 值行（label 左 + `.v` + `.ar` chevron）；模型映射 = 卡外组标题 + tier 值行卡；测试连接/保存/删除组在卡外。**行按压形态**（勾选列表/值行/添加行同源）：行盒出血贴卡缘（`.sgroup .setrow` 负 margin + padding 回移 + `width: calc(100% + 32px)`），按压 = **edge-to-edge 高亮不缩放**（`--active-overlay`），hover 只对 `(hover: hover) and (pointer: fine)`；首/尾行圆角贴合卡角（不用 overflow 裁剪），行间 hairline = `::before`（左缩 16 右贴卡缘）。
 - 分组：通用（外观：跟随系统/浅/深；语言）／RUNTIME 预设（Claude 模型预设、Pi Provider、Firecrawl Key，**脱敏**）／自动重试默认（次数、间隔指数退避、重发文案）／通知（Web Push 开关；开关态读设备端订阅是否存在，2026-11-03 起前台激活时静默对账——订阅被系统撤销且权限仍 granted 时自动重订阅上报自愈，用户无需手动重开）／服务器（地址、连接状态、PWA 版本）／退出登录（红，确认；清 token 不清服务端数据）。
 - 外观/语言 detail（2026-12-04 真机反馈②）= **设置值勾选列表**（Apple Settings「外观 / App 语言」原生形态）：`.sgroup` 内 role=radiogroup + role=radio 行、选中行 ✓（accent 色），**即时生效、留页勾选移动**（不返回）；与决策 49 `SettingsChoicePage`（编辑器字段取值，选中即提交并返回）分工明确。设置内满宽三段分段退役——子视图切换器分段（文件新建 sheet / 首页创建|接管 / 快捷键|命令 / 插件作用域）保留自绘（§7.7）。
 - 预设与重试默认 = 全局默认；会话实例信息面板可按会话覆盖（覆盖项在实例信息中标注）。
@@ -420,7 +421,7 @@ Apple 设置页每行以「彩色圆角方块 + 白色实心字形」起头，�
 - **provider 预设（Claude / Pi / Codex）用品牌件 `ProviderIcon`**（Apple 对第三方 app 也放其 app 图标），不放通用色块；ACP 无自有品牌件，用 `plugs`(blue) 方块。
 - **破坏性纯文字行不加图标**（登出保持红色文字，Apple 登出行无图标）。
 - **同一语义跨页同图标同色**（设置「自动重试」与插件「更新」都用 `arrow-clockwise` + orange）。
-- **推入选择页行**（决策 49）：设置内多值选择 = 推入页，页体 = `[可选手填行] + [选项行 × N]`。选项行 = `.setrow`（label + 可选 description 副行 + 右 ✓），**选中项 ✓ 用 accent 色（`text-primary`）14px 裸 svg**——裸 svg 才能吃到 `.setrow .ar svg` 定尺寸规则（ShellIcon 的 utilities 层 `.size-full` 会压过 components 层，同 RowChevron 的 cascade 注释）；未选中项无右附件；**选中即提交并返回**。手填行 = label + 输入框（`settingsInputClasses`），用于 provider 自定义 id / tier 自定义模型。
+- **推入选择页行**（决策 49）：设置内多值选择 = 推入页，页体 = `[可选手填行] + [选项行 × N]`。选项行 = `.setrow`（label + 可选 description 副行 + 右 ✓），**选中项 ✓ 用 accent 色（`text-primary`）14px 裸 svg**——裸 svg 才能吃到 `.setrow .ar svg` 定尺寸规则（ShellIcon 的 utilities 层 `.size-full` 会压过 components 层，同 RowChevron 的 cascade 注释）；未选中项无右附件；**选中即提交并返回**。手填行 = `CardField` 卡内堆叠行（label + **裸输入** `settingsBareInputClasses`，2026-12-04 与编辑器白卡同语言），用于 provider 自定义 id / tier 自定义模型。
 - 插件行类型：技能 `sparkle`(purple)、MCP `plugs`(blue)、市场 `storefront`(green)、来源 `link`(teal)、更新 `arrow-clockwise`(orange)。
 
 ## 8. 数据模型与实现要点
