@@ -830,7 +830,9 @@ export function SettingsMainPage() {
             </svg>
           </button>
         ) : null}
-        <h1 className="min-w-0 flex-1 truncate text-title font-bold text-ink-1">{nav.title}</h1>
+        <h1 className="min-w-0 flex-1 truncate text-large-title-compact font-bold text-ink-1">
+          {nav.title}
+        </h1>
       </header>
       {/* 560px 居中限宽列（07m `.col{width:560px;margin:0 auto}`；2026-10-12 真机反馈①恢复
           mx-auto——边距统筹 2026-10-11 去居中的决策被否决，设置页居中列与文件/插件页全宽

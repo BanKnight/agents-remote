@@ -1209,7 +1209,11 @@ function MainPageShell({
           10.0px）。h1 与 actions 同居 44px 行内居中，标题位置跨页恒定；原型 mhead pt 本身
           不一（10m:14 / 07m:10），一致性优先 diverge 记档。 */}
       <header className="flex h-11 shrink-0 items-center gap-2 px-5">
-        <h1 className="min-w-0 flex-1 truncate text-title font-bold text-ink-1">{title}</h1>
+        {/* 一级标题 = 桌面大标题档 26/32（macOS HIG；2026-12-05 批⑦ 修正 17px 与行文本同级）。
+            32 行高在 44 header 内上下各 6px，三页标题基线与 header 高度零位移。 */}
+        <h1 className="min-w-0 flex-1 truncate text-large-title-compact font-bold text-ink-1">
+          {title}
+        </h1>
         {actions}
       </header>
       <div className="min-h-0 flex-1">{children}</div>
