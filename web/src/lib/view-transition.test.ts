@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isDeepPagePath, resolvePageTransitionTypes } from "./view-transition";
+import { pageDepth, resolvePageTransitionTypes } from "./view-transition";
 
 const loc = (pathname: string, index: number) => ({ pathname, state: { __TSR_index: index } });
 
@@ -17,48 +17,84 @@ const resolve = (input: {
     ...input,
   });
 
-describe("isDeepPagePath", () => {
-  test("一级 tab 与项目作用域首层不是深度页", () => {
-    for (const p of ["/", "/projects", "/projects/alpha", "/files", "/plugins"]) {
-      expect(isDeepPagePath(p)).toBe(false);
+describe("pageDepth", () => {
+  test("一级 tab = 0", () => {
+    for (const p of ["/", "/projects", "/files", "/plugins"]) {
+      expect(pageDepth(p)).toBe(0);
     }
   });
 
-  test("页面级 push 页是深度页", () => {
+  test("二级页面（含项目首页 / 工作台）= 1", () => {
     for (const p of [
+      "/projects/alpha",
       "/settings",
-      "/projects/alpha/session/s1",
-      "/projects/session/s1",
       "/chat/s1",
-      "/projects/alpha/file/src/a.ts",
+      "/projects/session/s1",
       "/files/file/a.ts",
-      "/projects/alpha/skill/demo",
-      "/projects/alpha/wiki/home",
-      "/projects/alpha/git/history",
-      "/projects/alpha/git/branches",
-      "/projects/alpha/git/commit/abc",
-      "/projects/alpha/git/src/a.ts",
       "/plugins/skill/demo",
       "/plugins/mcp/server",
       "/plugins/market",
       "/plugins/sources",
       "/plugins/updates",
     ]) {
-      expect(isDeepPagePath(p)).toBe(true);
+      expect(pageDepth(p)).toBe(1);
     }
   });
 
+  test("项目作用域 push 页 = 2", () => {
+    for (const p of [
+      "/projects/alpha/session/s1",
+      "/projects/alpha/file/src/a.ts",
+      "/projects/alpha/skill/demo",
+      "/projects/alpha/wiki/home",
+      "/projects/alpha/git/history",
+      "/projects/alpha/git/branches",
+      "/projects/alpha/git/commit/abc",
+      "/projects/alpha/git/src/a.ts",
+    ]) {
+      expect(pageDepth(p)).toBe(2);
+    }
+  });
+
+  test("未知路由按 0（与旧布尔模型「非深度页」等价）", () => {
+    expect(pageDepth("/skills")).toBe(0);
+    expect(pageDepth("/projects/alpha/unknown/x")).toBe(0);
+  });
+
   test("尾斜杠归一", () => {
-    expect(isDeepPagePath("/settings/")).toBe(true);
-    expect(isDeepPagePath("/plugins/market/")).toBe(true);
+    expect(pageDepth("/settings/")).toBe(1);
+    expect(pageDepth("/plugins/market/")).toBe(1);
+    expect(pageDepth("/projects/alpha/")).toBe(1);
   });
 });
 
 describe("resolvePageTransitionTypes", () => {
-  test("进入深度页 = forward，返回 = back", () => {
+  test("前进变深 = forward，后退变浅 = back", () => {
     expect(resolve({ fromLocation: loc("/projects", 1), toLocation: loc("/settings", 2) })).toEqual(
       ["forward"],
     );
+    expect(
+      resolve({
+        fromLocation: loc("/projects/alpha/session/s1", 3),
+        toLocation: loc("/projects/alpha", 2),
+      }),
+    ).toEqual(["back"]);
+  });
+
+  test("工作台（/projects/$key）进入 = forward，返回 = back（批⑦ 修复返回同向）", () => {
+    expect(
+      resolve({ fromLocation: loc("/projects", 1), toLocation: loc("/projects/alpha", 2) }),
+    ).toEqual(["forward"]);
+    expect(
+      resolve({ fromLocation: loc("/projects/alpha", 2), toLocation: loc("/projects", 1) }),
+    ).toEqual(["back"]);
+    // 工作台 → 项目内会话仍 = forward；返回工作台 = back。
+    expect(
+      resolve({
+        fromLocation: loc("/projects/alpha", 2),
+        toLocation: loc("/projects/alpha/session/s1", 3),
+      }),
+    ).toEqual(["forward"]);
     expect(
       resolve({
         fromLocation: loc("/projects/alpha/session/s1", 3),
@@ -84,16 +120,13 @@ describe("resolvePageTransitionTypes", () => {
     ).toBe(false);
   });
 
-  test("一级 tab 切换（两侧非深度页）不转场", () => {
+  test("同档横切不转场（一级 tab / 项目间 / 会话间 / git 页间）", () => {
     expect(resolve({ fromLocation: loc("/projects", 1), toLocation: loc("/files", 2) })).toBe(
       false,
     );
     expect(
       resolve({ fromLocation: loc("/projects/alpha", 1), toLocation: loc("/projects/beta", 2) }),
     ).toBe(false);
-  });
-
-  test("两侧同为深度页（会话间 / git 页间横切）不转场", () => {
     expect(
       resolve({
         fromLocation: loc("/projects/alpha/session/s1", 1),
@@ -105,6 +138,17 @@ describe("resolvePageTransitionTypes", () => {
         fromLocation: loc("/projects/alpha/git/history", 1),
         toLocation: loc("/projects/alpha/git/commit/abc", 2),
       }),
+    ).toBe(false);
+  });
+
+  test("栈方向与深度方向冲突不转场（深链兜底 push）", () => {
+    // 深链直达工作台（index=0）→ 返回兜底 push /projects：索引递增但页面变浅。
+    expect(
+      resolve({ fromLocation: loc("/projects/alpha", 0), toLocation: loc("/projects", 1) }),
+    ).toBe(false);
+    // 反向同理：索引递减但页面变深（浏览器历史里混入的前进项）。
+    expect(
+      resolve({ fromLocation: loc("/projects", 5), toLocation: loc("/projects/alpha", 4) }),
     ).toBe(false);
   });
 

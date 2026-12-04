@@ -41,19 +41,27 @@ export function isDesktopViewport(): boolean {
 }
 
 /**
- * 深度页（页面级 push 页）判定。以路由表（routes/router.tsx）为准；一级 tab
- * （`/`、`/projects`、`/files`、`/plugins`）与项目作用域首层（`/projects/$key`）不是深度页。
+ * 导航栈深度档（页面层级，与路由表 routes/router.tsx 对齐）：
+ * - 0 = 一级 tab（`/`、`/projects`、`/files`、`/plugins`）；
+ * - 1 = 二级页面（`/projects/$key` 项目首页、`/settings`、`/chat/*`、`/files/file/*`、
+ *   `/plugins/{market,sources,updates,skill/*,mcp/*}`、`/projects/session/*`）；
+ * - 2 = 项目作用域 push 页（`/projects/$key/{session,file,skill,wiki,git}/…`）。
+ * 未知路由一律 0（与旧布尔模型「非深度页」等价，保持既有行为）。
  */
-export function isDeepPagePath(pathname: string): boolean {
+export function pageDepth(pathname: string): number {
   const p = pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
-  if (p === "/settings" || p.startsWith("/settings/")) return true;
-  if (p.startsWith("/chat/")) return true;
-  if (p === "/plugins/market" || p === "/plugins/sources" || p === "/plugins/updates") return true;
-  if (p.startsWith("/plugins/skill/") || p.startsWith("/plugins/mcp/")) return true;
-  if (p.startsWith("/projects/session/")) return true;
-  if (p.startsWith("/files/file/")) return true;
-  // 项目作用域深度页：/projects/$key/{session|file|skill|wiki|git}/…
-  return /^\/projects\/(?!session\/)[^/]+\/(session|file|skill|wiki|git)(\/|$)/.test(p);
+  if (p === "/" || p === "/projects" || p === "/files" || p === "/plugins") return 0;
+  if (p === "/settings" || p.startsWith("/settings/")) return 1;
+  if (p.startsWith("/chat/")) return 1;
+  if (p === "/plugins/market" || p === "/plugins/sources" || p === "/plugins/updates") return 1;
+  if (p.startsWith("/plugins/skill/") || p.startsWith("/plugins/mcp/")) return 1;
+  if (p.startsWith("/projects/session/")) return 1;
+  if (p.startsWith("/files/file/")) return 1;
+  // 项目首页 /projects/$key（工作台）——二级；进入/返回相对一级 tab 播转场。
+  if (/^\/projects\/[^/]+$/.test(p)) return 1;
+  // 项目作用域 push 页：/projects/$key/{session|file|skill|wiki|git}/…
+  if (/^\/projects\/(?!session\/)[^/]+\/(session|file|skill|wiki|git)(\/|$)/.test(p)) return 2;
+  return 0;
 }
 
 type TransitionLocation = { pathname: string; state?: unknown };
@@ -67,10 +75,11 @@ function readTsrIndex(state: unknown): number {
 }
 
 /**
- * 路由转场方向判定（纯函数，单测覆盖）。所有 guard 不满足即 `false`（直接切换）：
+ * 路由转场方向判定（纯函数，单测覆盖）。方向 = 栈索引变化；只有「栈方向与页面深度方向
+ * 一致」才播动画（前进变深 = forward，后退变浅 = back），其余一律 `false`（直接切换）：
  * - 无来源（冷启动 / reload / 深链）——否则 `__TSR_index > 0` 会误判 forward；
  * - 仅 search/hash 变化；桌面；减少动态效果；replace（栈索引不变）；
- * - 两侧同为深度页或同为非深度页——横向切换（会话间、git 页间、一级 tab）瞬切。
+ * - 同档横切（会话间 / git 页间 / 一级 tab）与方向冲突（如深链兜底 push）。
  */
 export function resolvePageTransitionTypes(input: {
   fromLocation?: TransitionLocation;
@@ -87,10 +96,12 @@ export function resolvePageTransitionTypes(input: {
   const fromIndex = readTsrIndex(fromLocation.state);
   const toIndex = readTsrIndex(toLocation.state);
   if (toIndex === fromIndex) return false;
-  const fromDeep = isDeepPagePath(fromLocation.pathname);
-  const toDeep = isDeepPagePath(toLocation.pathname);
-  if (fromDeep === toDeep) return false;
-  return [toIndex > fromIndex ? "forward" : "back"];
+  const direction: PageTransitionDirection = toIndex > fromIndex ? "forward" : "back";
+  const fromDepth = pageDepth(fromLocation.pathname);
+  const toDepth = pageDepth(toLocation.pathname);
+  if (direction === "forward" && toDepth <= fromDepth) return false;
+  if (direction === "back" && toDepth >= fromDepth) return false;
+  return [direction];
 }
 
 /**

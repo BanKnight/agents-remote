@@ -1485,7 +1485,8 @@ function MobileProjectWorkbench({
       headerL3.onClick();
       return;
     }
-    void navigate({ to: "/projects" });
+    // pop 优先（返回 = 反向转场；此前 navigate push 让 __TSR_index 递增 → 恒播「进入」）。
+    backNav(() => void navigate({ to: "/projects" }));
   });
 
   return (
@@ -1616,9 +1617,7 @@ function MobileProjectWorkbench({
               }
             />
           }
-          onBack={() => {
-            void navigate({ to: "/projects" });
-          }}
+          onBack={() => backNav(() => void navigate({ to: "/projects" }))}
           onSelectInstance={focusInstance}
           onOpenHistory={() => setHistorySheetOpen(true)}
           onOpenPanel={openInspectionPanel}
