@@ -182,10 +182,13 @@ try {
       };
     }),
   );
-  const actSeps = pSeps.filter((x) => x.ml === "24px");
-  const projSeps = pSeps.filter((x) => x.ml === "40px");
-  ok(actSeps.length > 0, `活动行分隔 ml=24（${actSeps.length}）`);
-  ok(projSeps.length > 0, `项目行分隔 ml=40（${projSeps.length}）`);
+  // 批⑥：活动行与项目行统一「设置同规格」`.sicon` 29 + gap 12 = 41。
+  const iconSeps = pSeps.filter((x) => x.ml === "41px");
+  ok(iconSeps.length > 0, `项目页行分隔 ml=41（${iconSeps.length}）`);
+  ok(
+    pSeps.every((x) => x.ml === "41px"),
+    `项目页两类行分隔线一致（${pSeps.length} 条）`,
+  );
   ok(
     pSeps.every((x) => x.cardRight !== null && Math.abs(x.right - x.cardRight) < 0.5),
     `项目页分隔线右端贴卡缘（${pSeps.length} 条）`,

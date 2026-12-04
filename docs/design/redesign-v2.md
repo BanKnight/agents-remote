@@ -1366,7 +1366,7 @@ API 恢复后对第六~十二批 8 个代码 commit（`60dc9e3`~`386533a`）补�
 
 **用户需求**：为项目添加合适的动画使整体更出彩，按最佳实践选技术栈；实操前先 push 作回滚点。
 
-**拍板**（AskUserQuestion 三问）：①范围 = **全站动效体系**；②弹层 = **换 spring**；③工作台布局变化 = **要 layout 动画**。**页面切换动效——决策：不做**。理由：与既有拍板「过渡保持上一屏，ready 直接切」（`router.tsx:385` + 记忆 `feedback-page-owns-loading`）直接冲突；Apple skill §1「响应优先」——导航路径上任何非必要延迟都是回归；工作台本身是「作用域常驻、同屏换面板」范式，无页面切换语义。替代 = 内容层交错入场。
+**拍板**（AskUserQuestion 三问）：①范围 = **全站动效体系**；②弹层 = **换 spring**；③工作台布局变化 = **要 layout 动画**。**页面切换动效——决策：不做（2026-12-04 推翻，见 §6.35 push 页 View Transitions：只作用于深层页导航栈，不引入加载延迟）**。理由：与既有拍板「过渡保持上一屏，ready 直接切」（`router.tsx:385` + 记忆 `feedback-page-owns-loading`）直接冲突；Apple skill §1「响应优先」——导航路径上任何非必要延迟都是回归；工作台本身是「作用域常驻、同屏换面板」范式，无页面切换语义。替代 = 内容层交错入场。
 
 **回滚点**：`98b12fa`（批A 前 push 的 main）；批次 commit 链 `acf2c15`（批A）→ `4683116`（批B）→ `dc8a2ff`（批C）→ `fbd789a`（批D+E）→ `e02ec70`（批E scale 机制修正 + frontend-notes §16–20）→ `4d4772c`（reviewer 消化）。
 
@@ -1452,7 +1452,7 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 
 ### 移动端动效加强批（2026-10-03，commit `eb5f62c`）
 
-**背景**：五批可见面几乎全在桌面，用户反馈「移动端加的不多」→ 拍板两项（AskUserQuestion）：①sheet 升起 + 逐项入场；②触屏按压统一（行·卡片·nav 项 0.98，比按钮 0.97 轻——大面积元素缩放更可感）。页面切换动效仍不做。
+**背景**：五批可见面几乎全在桌面，用户反馈「移动端加的不多」→ 拍板两项（AskUserQuestion）：①sheet 升起 + 逐项入场；②触屏按压统一（行·卡片·nav 项 0.98，比按钮 0.97 轻——大面积元素缩放更可感）。页面切换动效仍不做（2026-12-04 推翻，见 §6.35）。
 
 **① sheet 全程升起 + 逐项入场**：mobile-sheet enter 位移 16px 浮起 → 屏幕底**全程升起**（`[--tw-enter-translate-y:100%]` 变量注入，机制同 §16 自定义属性注入），去 fade（iOS sheet 是纯位移，升起途中不透明，dim 交 scrim）；新 token `--spring-sheet-duration: 450ms`（100% 路程下 375ms 基础档偏陡，贴 iOS UISheetPresentationController 常见时长）。拖拽状态机 / exit keyframes（inline transform 作起点）/ fill-forwards 禁区一行未动；「打开即下拉」以 `getAnimations()` cancel 兜底（**后经真机证伪——WebKit 上 cancel 后动画实例被重建，见下方修复段**）。ActionMenu 移动 sheet `role="menu"` 容器挂 `.animate-stagger-rows`（Radix Portal 每次开 = 全新 DOM，animation 天然每次播放；菜单项静态无 insertBefore 重播面，§17 判定通过；fill=backwards 契约同批C）。
 
@@ -2149,6 +2149,32 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 **证据**：新增 `probe-grouped-list-seps.mjs` 8 断言（设置 57 / 项目 24+40 贴卡缘 / 插件行贴组缘 + 图标行 57 + 市场无图标行 16）；`probe-v2-m7-settings-auth` 81（+分隔 inset）；`probe-plugin-radii` 15（行角随组首尾 + sgroup 20）；`probe-plugin-type-scale` 20 / `probe-v2-m6-plugins` 131 / `probe-v2-m6c-mcp-market` 53 / `probe-surface-density` 36（::before 分隔）/ `probe-project-plugins` 28 / `probe-m10-feedback-fixes`（仅修探针环境漂移：WS 同源、活动段展开、pin 图标；其余断言为历史批次遗留的过期标尺，待单独翻新）；`probe-settings-acp-dialog` 12（+裸输入 bg/border）；`probe-settings-pi-dialog` 76 / `probe-control-metrics` 38 / `probe-settings-boot` 11 / `probe-mobile-nav-header` 74 / `probe-quick-keys-editor` 44 全绿。
 
 **风险与回退**：`:has()` 依赖 Safari 15.4+（项目基线）；插件行不再有独立卡间距（设计意图）；回退 = 移除 `--row-lead` 两条 + 插件退化块 + 行 `setrow h-auto` 类（git 历史）。
+
+### §6.35 push 页 View Transitions + 项目页行图标统一 + 检视面板图标镜像（2026-12-04，真机反馈批⑥）
+
+**用户反馈**（三点）：① 项目页会话列表的图标跟着标题走（应为独立图标列）；② 工作台右上角侧边栏图标方向反了（面板从右侧滑入）；③ 很多 push 页缺 Apple 滑入动画。
+
+**拍板**（AskUserQuestion）：① 图标 = **「项目行和会话行都统一成设置中的规格」**（29px `.sicon` 彩色方块 + 17px 白 fill 字形，provider 白底品牌件）；③ 动画 = **「View Transitions 全效果」**（旧页视差左移 + 新页右滑入 + 返回自动反向；iOS 26 Safari / Chromium 支持，Firefox 降级无动画）。
+
+**决策**：
+1. **页面转场推翻 2026-10-03「页面切换动效不做」**（§「全站动效体系」段）：当时理由是「路由级延迟 / 工作台无页面切换语义」——VT 不引入加载延迟（导航完成后 340ms 纯视觉位移），且只作用于**有导航栈语义的 push 页**（深层页 ↔ 非深层页），工作台横向切换与一级 tab 切换仍瞬切。规格 = design_spec §7.11。
+2. **支持性 gate 必须在配置层挂载/不挂载**（P0 实锤）：TanStack Router 1.170.46 的 `router.js` 只在 `CSS.supports("selector(:active-view-transition-type(a))")` 为真时才把 `{update, types}` 传给 `startViewTransition`；否则直接传 update 函数 → **照样跑 UA 默认 250ms 无类型 crossfade，`types` 返回 `false` 根本不被调用**。故 `createRouter` 用 `...(supportsTypedViewTransition() ? { defaultViewTransition: { types } } : {})`。
+3. **`types` 回调 = 纯判定**：`!fromLocation`（冷启动/深链）、`!pathChanged`、桌面 ≥1024、reduce-motion、`toIdx === fromIdx`（replace）、**两侧同深** → `false`；否则 `[toIdx > fromIdx ? "forward" : "back"]`。**不改 `useWorkbenchNavigate`**——它是「点会话进详情」的唯一入口，统一塞 `viewTransition:false` 会杀掉想要的动画。
+4. **底部浮动 TabBar 独立 group**：`view-transition-name: mobile-tab-bar` + group/old/new `animation: none`——否则整页快照把胶囊带着一起滑走（真机必现的视觉错误）。
+5. **`::view-transition { pointer-events: none }`**（P0）：UA 默认 `auto` 且铺满视口，漏掉则转场期间整页不可点、Playwright 每步命中检测重试超时。
+6. **设置内存栈同源**：`useSettingsNav` 的 `go/push/pop/back` 全经 `runViewTransition`（`forward`/`back`），桌面与移动两个消费点自动生效；顺带修 **scrollTop 捕获顺序**——push 时旧页已 `hidden`（display:none），layout effect 里读 `scrollTop` 会被 clamp 到 0，改为 scroll 事件持续缓存「隐藏前位置」。
+7. **项目页行图标统一**（design_spec §7.10）：活动行/项目行行首都改 29px `.sicon` 独立列；项目行不再用 tint/灰表达有无实例（图标只表达类别，状态归副行 + 徽章）；分隔线统一 `ml 41`（29 + 12）。骨架同步。`sessionMarker` 保留给 history-list / instance-area / pinned-sessions-bar，只替换项目页调用点。**终端图标补 fill 变体**：Phosphor `terminal-window` 本有 fill，只是不在 `build-icons.mjs` 白名单——加 `{ name: "terminal-window", weight: "fill" }` 重跑生成（`/15` 契约：白名单加名，不手绘）。
+8. **检视面板图标镜像**：Phosphor 无双侧字形，`sidebar-simple` 加 `-scale-x-100`（§19 独立 scale，不写进 transform）得到右竖线；探针断 computed `scale = "-1 1"`。
+
+**与计划的偏离（记档）**：计划要求把 `duration.page` / `ease.page` 写进 `tokens.json` motion 段，但该文件**没有 motion 段**（既有的设计包分叉，见「全站动效体系」段 P2-12），motion token 单源一直是 `index.css`。为避免制造双源，本批只落 `index.css` 的 `--duration-page` / `--ease-page`，design_spec §7.11 引用之；设计包补 motion 段时再一并回写。
+
+**探针实抓的两处环境漂移（非本批回归，已顺带修正）**：
+- `probe-optical-alignment` Part 4 等 `h1` 才取设置页几何——设置页早已无 h1（导航行标题承担），改等 `h1, [role="heading"]`。
+- `probe-mobile-projects-home` 展开等待用「任意 29px 方块」定位项目卡，活动行改成同尺寸后命中活动卡（折叠恒 0 高）→ 改为按卡索引取 `closest("div.overflow-hidden")`。
+
+**证据**：新增 `probe-push-transition.mjs` **16 断言**（typed 支持双判 / TabBar `viewTransitionName` / `::view-transition` pointer-events / 四组类型规则与 keyframes / 设置进-推-退-出 forward·back / 插件→市场 forward + 浏览器返回 back / 一级 tab 不启动 / reduce 不启动）；`probe-grouped-list-seps` 8（项目页 41 统一）；`probe-mobile-projects-home` 26（`.sicon` 29/10/白字）；`probe-optical-alignment` 13；`probe-mobile-motion` 43（活动行新结构按压）；`probe-v16-batch16` 9（+scale 镜像断言）。单测 `web/src/lib/view-transition.test.ts` 9 pass。
+
+**风险与回退**：VT 兼容性 → 不支持即零动画（不是半吊子 crossfade）；连续快速导航 → VT skipTransition，终态正确；转场瞬间 Radix 浮层退场可能被快照定格一帧（视觉短暂，真机观察到再议）。
 
 ## 附录：v1→v2 token 映射表（M0 交付，M1 施工图）
 

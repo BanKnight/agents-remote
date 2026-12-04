@@ -649,7 +649,9 @@ async function waitStillTop(page) {
   await m
     .waitForFunction(
       () => {
-        const el = document.querySelector("button.flex-col");
+        // 批⑥ 行结构：活动行 = 横向 button（行首 `.sicon` + 两行内容），用行名 span 定位
+        // （项目行是 `.text-body`，活动行是 `.text-subhead`）。
+        const el = document.querySelector("button:has(span.text-subhead)");
         if (!el) return false;
         const r = el.getBoundingClientRect();
         const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
@@ -659,7 +661,12 @@ async function waitStillTop(page) {
       { timeout: 5000 },
     )
     .catch(() => {});
-  await pressAssert(m, "button.flex-col", m.locator("button.flex-col").first(), "首页活动行");
+  await pressAssert(
+    m,
+    "button:has(span.text-subhead)",
+    m.locator("button:has(span.text-subhead)").first(),
+    "首页活动行",
+  );
 
   // Part 3：底 nav ＝ glisse TabBar 浮动胶囊（2026-12-02 起取代自绘 .tabbar 按压原语，
   // 原「按住 scale 0.98 / transition 含 scale」断言已随实现退役——glisse 内部承担选中

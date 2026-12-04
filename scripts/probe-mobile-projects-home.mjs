@@ -4,7 +4,8 @@
 //   Large title「项目」34px/700（--text-large-title，HIG 默认档）+ ➕/⚙ 20px 图标组（D21：设置自项目页 push）
 //   搜索框 h36 / r10 / bg = --fill-search（Apple 搜索实测档；双主题按 CSS var 换算比对）
 //   全局活动卡 rounded-xl(20px = --radius-xl，2026-12-02 圆角重映射) + 无外边框（2026-12-03）+ bg = --bg-elevated；活动行 dot 7×7 圆（有数据时）
-//   「项目」段标题（SectionTitle button[aria-expanded] 整行折叠）+ pj-row folder 30×30 徽章 + 尾部 tchip（● N / —）
+//   「项目」段标题（SectionTitle button[aria-expanded] 整行折叠）+ 行首 `.sicon` 29×29
+//   彩色方块（批⑥：与设置行同规格）+ 尾部 tchip（● N / —）
 //   搜索过滤交互（乱串 → 项目行全消失）+ 点项目行 → /projects/$key（一级导航仍在）
 //
 // 只读探针：不创建/删除任何数据（导航与搜索输入均为纯客户端 state）。
@@ -135,6 +136,20 @@ const actCard = await page.evaluate(() => {
       const { width, height } = d.getBoundingClientRect();
       return { width, height };
     })(),
+    // 批⑥：活动行首 = 设置同规格 `.sicon`（29px 彩色方块 + 白字）。空态无行 → null。
+    icon: (() => {
+      const s = el.querySelector("span.sicon");
+      if (!s) return null;
+      const { width, height } = s.getBoundingClientRect();
+      const cs = getComputedStyle(s);
+      return {
+        width,
+        height,
+        radius: cs.borderRadius,
+        color: cs.color,
+        bg: cs.backgroundColor,
+      };
+    })(),
   };
 });
 ok(actCard?.secVisible, "「全局活动」sec 标题可见");
@@ -156,6 +171,20 @@ if (actCard?.dot) {
 } else {
   console.log("  · 无活动实例，dot 断言跳过（空态「暂无进行中的活动」承担）");
 }
+// 行首图标列（批⑥）：活动行 = `.sicon` 29×29 / radius 10 / 白字（与设置 sicon 同规格）。
+if (actCard?.icon) {
+  ok(
+    Math.round(actCard.icon.width) === 29 && Math.round(actCard.icon.height) === 29,
+    `活动行 .sicon 29×29（实际 ${actCard.icon.width}×${actCard.icon.height}）`,
+  );
+  ok(actCard.icon.radius === "10px", `活动行 .sicon 圆角 10（实际 ${actCard.icon.radius}）`);
+  ok(
+    actCard.icon.color === "rgb(255, 255, 255)",
+    `活动行 .sicon 白字（实际 ${actCard.icon.color}）`,
+  );
+} else {
+  console.log("  · 无活动实例，行首 `.sicon` 断言跳过");
+}
 
 const overview = await page.evaluate(async () => {
   const r = await fetch("/api/overview");
@@ -171,7 +200,7 @@ const projCard = await page.evaluate(() => {
   const spans = [...el.querySelectorAll("span")];
   const badge = spans.find((s) => {
     const r = s.getBoundingClientRect();
-    return Math.round(r.width) === 30 && Math.round(r.height) === 30;
+    return Math.round(r.width) === 29 && Math.round(r.height) === 29;
   });
   // 段标题行（统计行已删，2026-12-02 四轮优化点②；整行折叠 = SectionTitle button[aria-expanded]，
   // 2026-12-02 字阶重建后标题是 role=heading 的 20/600 span，不再是 13 灰大写）。
@@ -199,7 +228,7 @@ ok(
   projCard?.toggleExpanded !== null,
   `段标题整行可折叠（button[aria-expanded]=${projCard?.toggleExpanded}）`,
 );
-ok(projCard?.badgeFound, "项目行 folder 徽章 30×30（原型 .pj-row 图标位）");
+ok(projCard?.badgeFound, "项目行 `.sicon` 29×29（设置行同规格，批⑥）");
 ok(
   (projCard?.chipTexts ?? []).length >= 1 &&
     (projCard?.chipTexts ?? []).every((t) => /^● \d+\/\d+$/.test(t) || t === "—"),
@@ -208,13 +237,13 @@ ok(
 
 console.log("Part 4: 搜索过滤 + 项目行导航");
 const input = page.locator('input[placeholder="搜索项目与会话"]');
-// 项目行 = 卡内 30×30 folder 徽章；空结果时整卡不渲染（2026-12-02 四轮优化点②后无统计行）。
+// 项目行 = 卡内 29×29 `.sicon`；空结果时整卡不渲染（2026-12-02 四轮优化点②后无统计行）。
 const pjBadgeCount = () =>
   page.evaluate(
     () =>
       [...document.querySelectorAll("span")].filter((s) => {
         const r = s.getBoundingClientRect();
-        return Math.round(r.width) === 30 && Math.round(r.height) === 30;
+        return Math.round(r.width) === 29 && Math.round(r.height) === 29;
       }).length,
   );
 await input.fill("zzzz_no_match_zzzz");
@@ -231,11 +260,10 @@ const firstName = overview?.projectNames?.[0];
 const expand = page.locator("button[data-list-collapse]").filter({ hasText: "项目" });
 if ((await expand.getAttribute("aria-expanded")) === "false") await expand.click();
 await page.waitForFunction(() => {
-  const badge = [...document.querySelectorAll("span")].find((s) => {
-    const r = s.getBoundingClientRect();
-    return Math.round(r.width) === 30 && Math.round(r.height) === 30;
-  });
-  const wrap = badge?.closest("div.overflow-hidden");
+  // 必须在「项目卡」内找行首方块：活动卡的行首也是 29px `.sicon`，活动段收起时它的
+  // overflow-hidden 恒 0 高，会把这个等待卡死（批⑥ 实测）。
+  const card = document.querySelectorAll("div.rounded-xl.bg-elevated")[1];
+  const wrap = card?.closest("div.overflow-hidden");
   return !!wrap && wrap.getBoundingClientRect().height > 40;
 });
 await page

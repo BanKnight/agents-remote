@@ -216,10 +216,16 @@ async function run() {
           return norm(el.innerHTML) === norm(exp);
         }, expected);
       const panelBtnSvg = page.getByLabel("检视面板", { exact: true }).locator("svg").first();
-      // 2026-12-03 Phosphor 换代：side 面板单形（sidebar-simple），左右形制差异由
-      // 按钮位置（左/右栏）表达，不再有两个镜像字形——只断正向命中。
+      // 2026-12-03 Phosphor 换代：side 面板单形（sidebar-simple）。2026-12-04 批⑥：面板自
+      // 右侧滑入，字形需镜像成右侧栏（`-scale-x-100`，§19 独立 scale 属性）——body 不变，
+      // 用 scale.x=-1 断镜像。
       const panelIcon = await svgBodyEq(page, panelBtnSvg, PHOSPHOR_ICONS["sidebar-simple"].body);
       check("2a 面板钮 svg = sidebar-simple body", panelIcon);
+      const panelScale = await panelBtnSvg.evaluate((el) => getComputedStyle(el).scale);
+      check(
+        `2b 面板钮图标水平镜像（右侧栏形制，scale="${panelScale}"）`,
+        Number.parseFloat(panelScale.split(" ")[0] ?? "1") === -1,
+      );
 
       console.log("== ① aux 工具条图标化 ==");
       await page.getByLabel("检视面板", { exact: true }).click();

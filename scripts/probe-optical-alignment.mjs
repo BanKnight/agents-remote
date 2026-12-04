@@ -4,7 +4,7 @@
 //   Part 1  L1 四页（项目/文件/插件/设置）内容边距一致性：内容左缘 = 16px（tokens.space.screenEdge
 //           HTML 档 16-20px 的实现档）、右缘对称；跨页切换边距零跳变。
 //   Part 2  项目页光学对齐：段标题文字与折叠 chevron 铅垂居中；chevron 在命中圆内居中；
-//           项目行 30×30 徽标与行名铅垂居中；行尾 badge 右缘贴卡内衬；活动行状态点与行名居中。
+//           项目行 29×29 sicon 与行内容块铅垂居中；行尾 badge 右缘贴卡内衬；活动行状态点与行名居中。
 //   Part 3  搜索框跨页统一（.app-search 左缘 = 16px，mt-2.5 = 10px 三页一致）。
 //
 // 只读探针：不创建/删除任何数据（导航与展开均为纯客户端 state）。
@@ -135,19 +135,23 @@ const optical = await page.evaluate(() => {
       out.chevronDy = Math.abs(br.top + br.height / 2 - (sr.top + sr.height / 2));
     }
   }
-  // 项目行：30×30 徽标与行内容块铅垂居中（两行内容块整体居中，非与首行名对齐）；
-  // badge 右缘贴卡内衬。
+  // 项目行：29×29 `.sicon`（批⑥ 设置同规格）与行内容块铅垂居中（两行内容块整体居中，
+  // 非与首行名对齐）；badge 右缘贴卡内衬。活动行首也是 29px `.sicon`——用行名 `text-body`
+  // （项目行）/ `text-subhead`（活动行）区分，避免误取活动卡。
+  const isProjectRow = (b) => {
+    const first = b.firstElementChild;
+    return (
+      !!first &&
+      first.classList.contains("sicon") &&
+      Math.round(first.getBoundingClientRect().width) === 29 &&
+      !!b.querySelector(".text-body")
+    );
+  };
   const card = [...document.querySelectorAll("main .rounded-xl")].find((c) =>
-    [...c.querySelectorAll("button")].some((b) => {
-      const first = b.firstElementChild;
-      return first && first.getBoundingClientRect().width === 30;
-    }),
+    [...c.querySelectorAll("button")].some(isProjectRow),
   );
   if (card) {
-    const row = [...card.querySelectorAll("button")].find((b) => {
-      const first = b.firstElementChild;
-      return first && first.getBoundingClientRect().width === 30;
-    });
+    const row = [...card.querySelectorAll("button")].find(isProjectRow);
     const icon = row.firstElementChild.getBoundingClientRect();
     const block = row.querySelector(".min-w-0.flex-1");
     if (block) {
@@ -175,7 +179,7 @@ ok(
 );
 ok(
   optical.rowDeltaY !== undefined && optical.rowDeltaY <= 1.5,
-  `项目行 30×30 徽标与行内容块铅垂居中 Δy≤1.5（got ${optical.rowDeltaY}）`,
+  `项目行 29×29 sicon 与行内容块铅垂居中 Δy≤1.5（got ${optical.rowDeltaY}）`,
 );
 ok(
   optical.badgeGap !== undefined && Math.abs(optical.badgeGap) <= 1.5,
@@ -213,7 +217,8 @@ for (const [path, label] of [
 console.log("Part 4: 其余 L1 页内容边距（文件/插件/设置；margin 或 padding 承担皆可）");
 async function contentInset(path) {
   await page.goto(`${ORIGIN}${path}`);
-  await page.waitForSelector("h1", { timeout: 15000 });
+  // 设置页无 h1（导航行标题承担），以 role=heading 为就绪锚点（2026-12-04 探针漂移修正）。
+  await page.waitForSelector("h1, [role='heading']", { timeout: 15000 });
   return page.evaluate(() => {
     // 不区分 margin/padding 承担方式：可见实体内容块（宽>200）左缘=16 且右缘对称即通过。
     for (const el of document.querySelectorAll("main *")) {

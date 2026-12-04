@@ -326,7 +326,7 @@ tokens.json：`light.$value` + `$extensions["mode.dark"]`；语义名两态同�
 - **右侧动作组**：1–3 个图标按钮**共享一块玻璃胶囊**（glisse `Glass` regular 底 + pill 圆角）；组内按钮 **40×40 视觉、::after 环扩至 44×44 命中区**（HIG 触控目标下限；图标 20px、Lucide 单轨、描边 2）、必有 `aria-label`；动作组整体 `shrink-0` 常驻（胶囊高 40px）。菜单触发器（⋯ / ▾）作为组内首个子元素，Radix `asChild` 契约不变。
 - **材质浮现与穿透滚动**（2026-12-02 三条优化点①，双阈值）：导航行默认透明；**L1 大标题页的滚动容器穿透「导航行 44px + safe-area 顶带」直到屏幕物理顶**（`MOBILE_NAV_SCROLLER_BLEED` = `-mt-[calc(2.75rem+var(--shell-safe-area-top))] pt-[同值]`——滚动时内容真正从状态栏与导航行背后的玻璃下穿过，苹果「能看出模糊内容」的前提；同步 `pt` 使内容起点仍在导航行底、不跳位），材质阈值与标题阈值**分离**：scrollTop > **8px**（`NAV_BAR_MATERIAL_AT`）材质立即浮现（直角铺满导航行与 safe-area 区），scrollTop > **44px**（`tokens.space.navBarCollapseAt`）inline 标题才淡入——微滚只出材质、不切标题，与 iOS 26 一致；反向滚回各自恢复。无大标题的页面（工作台行 1 / L3 / 详情 / 插件深页 / 检视面板）滚动区位于导航行之**下**、不穿透，导航行保持透明（只承载玻璃按钮组）。
 - **材质配方（薄档 toolbar，2026-12-02 三条优化点②）**：整片 glisse `--lg-glass`（0.6 白）会把底下内容压成色块（「太糊」）——按 HIG Liquid Glass 的 regular（blur 20–40 / fill 60–80）与 clear（blur 8–16 / fill 20–40）之间的**薄档 toolbar** 取值：fill = `color-mix(in oklab, var(--lg-glass) navMaterialFill(0.72), transparent)` ≈ 0.43 / blur 16px（`navMaterialBlur`）/ saturate 1.5；glisse 同源、深浅自动跟随。另加 **scroll edge effect = glisse `ScrollArea` 单源**（2026-12-02 五轮，取代自绘 `data-nav-edge-fade` 带）：L1 滚动容器一律用 `MobileNavScrollArea`（= glisse `ScrollArea`，`bar` = 导航栏深度 `calc(2.75rem + safe-area)`），内容滚到栏下时由 glisse 软化——WebKit 走 4 层递减 mask 的 `backdrop-filter: blur(2/4/6/10px)` + 内容侧 0.4→1 渐隐，Chromium 走内容侧渐隐 + SVG 渐进模糊 filter；栏下缘无硬边、模糊强度沿深度渐弱 = Apple progressive blur 语义。自绘单层 blur 带的问题是「模糊副本叠在清晰内容上」仍呈双影（用户 2026-12-02「过渡还是不自然」）；glisse 规则明确「内容滚到栏下必须用 ScrollArea，不自绘 blur/fade mask」。无导航行/无材质的复用态用 `underNav={false}`（`bar="0px"`，零 mask）。**材质 = 胶囊同源玻璃面**：底色直接引用 glisse `--lg-glass`（胶囊按钮的同一片玻璃配方，深浅两态随 glisse 的 `data-theme` / `prefers-color-scheme` 断点自动切换），blur 16px（= glisse regular `--lg-blur`）+ saturate 1.5（= glisse 默认），物化为 `:root --shell-nav-material-*`；**无描边、无 rim、无投影**——glisse `Glass` 组件本体的 rim / edge hairline 在通栏长条上会呈可见边框（2026-12-02 真机反馈「多出长条形带边框背景」），组件本体只用于胶囊（2026-12-02 二轮真机反馈「吸顶标题栏背景也是玻璃材质」后由 bg-elevated 自绘改玻璃同源）。
-- **工作台行 1（左中右）**：返回胶囊贴左、中间「切换会话」触发器**左对齐紧跟返回胶囊**（间距 4px；不居中、不撑满，`w-fit max-w-full` 随标题截断），触发器本体 = glisse `Glass` regular 胶囊（高 40px，内含类型标 / 实例标题 / 状态点 / chevron-down），右侧动作玻璃组贴右（2026-12-02 三条优化点③；此前切换触发为裸文字行、整体居中）。**右上角 ⋯ 菜单 = 锚定下拉**（`ActionMenu.mobilePlacement="anchored"`）：出现在触发按钮右下方（右缘对齐、下距 sideOffset 4px）、玻璃材质 + spring zoom 展开动画（从触发点缩放淡入，iOS 惯例如 `transform-origin` 锚定触发源），不再是底部 action sheet；行内长按/卡片菜单仍走 sheet。
+- **工作台行 1（左中右）**：返回胶囊贴左、中间「切换会话」触发器**左对齐紧跟返回胶囊**（间距 4px；不居中、不撑满，`w-fit max-w-full` 随标题截断），触发器本体 = glisse `Glass` regular 胶囊（高 40px，内含类型标 / 实例标题 / 状态点 / chevron-down），右侧动作玻璃组贴右（2026-12-02 三条优化点③；此前切换触发为裸文字行、整体居中）。**检视面板钮图标 = 右侧栏形制**（面板自右侧滑入，2026-12-04 批⑥）：Phosphor 无 panel-right 字形，`sidebar-simple` 用 `-scale-x-100` 水平镜像（§19 独立 `scale` 属性），竖线翻到右侧；不要改回未镜像的左栏形制。**右上角 ⋯ 菜单 = 锚定下拉**（`ActionMenu.mobilePlacement="anchored"`）：出现在触发按钮右下方（右缘对齐、下距 sideOffset 4px）、玻璃材质 + spring zoom 展开动画（从触发点缩放淡入，iOS 惯例如 `transform-origin` 锚定触发源），不再是底部 action sheet；行内长按/卡片菜单仍走 sheet。
 - **设置推入页（决策 49）**：设置内的深层编辑 / 多值选择一律**推入二级页**（Apple 设置 push 范式），不用 sheet / dialog / 下拉浮层。外壳 header 承担全部层级语义：标题 = `useSettingsNav().title`（栈顶页标题，否则分区标题）、返回 = 栈内先 pop（`nav.back`），root 再退出设置（移动 `useWorkbenchBack`：推入来路 pop 回原页、深链 fallback `/projects`）；**移动 root 也走同一形态**（胶囊返回 + 居中标题「设置」，2026-12-04 起无大标题、无底部一级导航）、桌面 = `SettingsMainPage` mhead（h-11 + 返回钮 + h1）。同一推入页栈（`settings-nav.tsx`）对两端是同一份真相，差异只在容器。行内二值开关仍留清单页。
 - **小浮层玻璃材质**（2026-12-02 三条优化点④）：锚定类小浮层（Radix DropdownMenu / Popover、`.spop` 切换浮层）统一玻璃面——底色引用 glisse `--lg-glass`（与导航胶囊同一片玻璃配方，深浅自动跟随），blur/saturate 走 `tokens.component.overlayMaterialBlur(16px)` / `overlayMaterialSaturate(1.5)` → `:root --shell-overlay-material-*`；移动 `MobileSheet`（模态 sheet）与桌面 Dialog 不在此列（模态底需独立不透明面）。
 - **Large Title**：34px/700 `ink-title`（HIG 默认档），位于滚动内容内（随内容滚走）；滚过 44px（`tokens.space.navBarCollapseAt`）由滚动容器 scroll 监听（passive + rAF 节流）触发收缩态，反向滚回恢复；`prefers-reduced-motion` 下过渡降级为瞬切。搜索/分段行与大标题同处滚动内容（随之滚走），固定导航行只保留动作玻璃组。**文件页次序**：大标题在上、地址栏（`FileCrumb`）+ 搜索钮/展开搜索行在下，两者都在滚动内容内（iOS Files 节奏；此前地址栏行在导航行下、大标题在滚动容器内导致「地址栏比标题高」，2026-12-02 真机反馈）。
@@ -425,6 +425,25 @@ Apple 设置页每行以「彩色圆角方块 + 白色实心字形」起头，�
 - **同一语义跨页同图标同色**（设置「自动重试」与插件「更新」都用 `arrow-clockwise` + orange）。
 - **推入选择页行**（决策 49）：设置内多值选择 = 推入页，页体 = `[可选手填行] + [选项行 × N]`。选项行 = `.setrow`（label + 可选 description 副行 + 右 ✓），**选中项 ✓ 用 accent 色（`text-primary`）14px 裸 svg**——裸 svg 才能吃到 `.setrow .ar svg` 定尺寸规则（ShellIcon 的 utilities 层 `.size-full` 会压过 components 层，同 RowChevron 的 cascade 注释）；未选中项无右附件；**选中即提交并返回**。手填行 = `CardField` 卡内堆叠行（label + **裸输入** `settingsBareInputClasses`，2026-12-04 与编辑器白卡同语言），用于 provider 自定义 id / tier 自定义模型。
 - 插件行类型：技能 `sparkle`(purple)、MCP `plugs`(blue)、市场 `storefront`(green)、来源 `link`(teal)、更新 `arrow-clockwise`(orange)。
+- **项目 Tab 主页两类行（2026-12-04 用户拍板「项目行和会话行都统一成设置中的规格」）**：行首图标 = **独立图标列**（此前的「内联在标题行首的小 logo」「30px tint 底色块」均退役）。项目行 = `project`(blue) 方块；活动行 = provider 品牌件（`.sicon.app` 白底 + 品牌件 **19px**，无 provider 的 agent 用 `sparkles`(purple)、终端用 `terminal`(gray)）；方块内字形仍 17px fill。**图标不携带状态**（同本条总则）——项目行不再用 tint/灰表达「有无实例」，状态由副行文案与行尾 `● 运行中/实例数` 徽章承担。行文字块 = 两行（名 + 副行），与图标列 `gap 12`；分隔线从文字列起（29 + 12 = **41px**，§7.8 规则同源）。仅移动 page 档；桌面左栏 panel 档（`.dicon` 20px）不动。
+
+### 7.11 页面 push / pop 转场（View Transitions，2026-12-04）
+
+移动端「进入深层页 / 返回」用浏览器原生 View Transitions 实现 Apple 导航栈语义：**新页自右滑入、旧页视差左移**（返回时反向：旧页右滑出、上一页从 −30% 视差位回到 0）。实现单源 = `web/src/lib/view-transition.ts` + `web/src/styles/index.css` 的 `::view-transition-*` 规则。
+
+| 项 | 规格 |
+| --- | --- |
+| 时长 / 曲线 | `--duration-page: 340ms` / `--ease-page: cubic-bezier(0.32, 0.72, 0, 1)`（motion token 单源 = `index.css`，见 redesign-v2 §6.35 的 tokens.json 分叉说明） |
+| forward | new `translateX(100%) → 0`；old `0 → translateX(-30%)` |
+| back | new `translateX(-30%) → 0`；old `0 → translateX(100%)` |
+| 触发范围 | **恰好一侧是深层页**才转场：进入 = forward、返回 = back；两侧同深（会话间横切、git 页间切换）与一级 tab 切换 = 瞬切 |
+| 深层页集合 | `/settings`、会话详情（`/projects/$key/session/*`、`/projects/session/*`、`/chat/*`）、文件预览（`/projects/$key/file/*`、`/files/file/*`）、插件（`/projects/$key/skill/*`、`/plugins/skill|mcp/*`、`/plugins/market|sources|updates`）、git（`/projects/$key/git/*`）、wiki（`/projects/$key/wiki/*`） |
+| 底部浮动 TabBar | 独立 group（`view-transition-name: mobile-tab-bar`），转场期间**静止**不随整页快照滑走（iOS 惯例） |
+| 禁用条件 | 桌面 `≥1024px`（三栏壳不整窗滑）、`prefers-reduced-motion: reduce`、冷启动 / 深链（无 fromLocation）、replace / 仅 search 变化 |
+| 兼容降级 | `document.startViewTransition` + `:active-view-transition-type()` 双判；不满足（旧 Safari / Firefox）→ **完全不挂载转场配置**（直接切换，零动画；不能只让 types 返回 false——那会退化成 UA 默认 250ms 无类型 crossfade） |
+| 指针事件 | `::view-transition { pointer-events: none }`（UA 默认 auto 且覆盖全屏，漏掉则转场期间整页不可点） |
+
+设置页推入（含 root → 分区 detail）走同一套转场（`useSettingsNav` 内 `runViewTransition`），两端消费点自动生效。证据：`probe-push-transition.mjs`（16 断言：typed 支持、TabBar group、pointer-events、四组规则、设置/插件 forward+back、tab 切换与 reduce 不转场）。
 
 ## 8. 数据模型与实现要点
 
