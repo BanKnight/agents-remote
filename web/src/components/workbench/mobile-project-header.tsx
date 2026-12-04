@@ -106,9 +106,9 @@ export function MobileProjectHeader({
           ) : (
             <NavActionGroup>
               {/* 检视面板单入口（v1.5 行1 右端 [面板]：03 面板钮自行2 迁入）。
-                  批 16 反馈②：面板右滑入（InspectionPanel translate-x-full）/ 桌面右 aside，
-                  图标用右侧形制（panel-right 右竖线，近似原型 svg 竖线偏右；原型的右栏三短线
-                  细节在 §15③ Lucide 单轨下无对应物，不手绘模仿）。 */}
+                  面板右滑入（InspectionPanel translate-x-full）/ 桌面右 aside → 图标须是
+                  「右侧栏」形制。Phosphor 无 panel-right 对应物（sidebar-simple 竖线在左），
+                  用 `-scale-x-100` 水平镜像得到右竖线（§19 独立 scale 属性，不写进 transform）。 */}
               <NavActionButton
                 aria-label={t("workbench.inspectionPanel")}
                 onClick={onOpenPanel}
@@ -116,7 +116,7 @@ export function MobileProjectHeader({
               >
                 {/* svg 显式尺寸（frontend-notes §15⑤）：NavActionButton 无 svg sizing 兜底，
                     WebKit flex 会把无尺寸 svg 收缩到 0×0（真机按钮空圈可点）。 */}
-                <PhosphorIcon className="size-5" name="sidebar-simple" />
+                <PhosphorIcon className="-scale-x-100 size-5" name="sidebar-simple" />
               </NavActionButton>
               {moreMenu}
             </NavActionGroup>
