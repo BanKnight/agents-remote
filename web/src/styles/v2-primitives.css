@@ -1910,6 +1910,7 @@
     padding: 2px 16px;
   }
   .gfrow {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 12px;
@@ -1917,8 +1918,17 @@
     padding: 10px 0;
     text-align: left;
   }
-  .gfrow + .gfrow {
-    border-top: 1px solid var(--sep-row);
+  /* 行间 hairline 不覆盖行首图标列（iOS grouped list 惯例，2026-12-04 拍板全站统一）：
+     线从文字列起（图标 30 + gap 12 = 42），右端伸到卡缘（gfcard padding-inline 16）。 */
+  .gfrow + .gfrow::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 42px;
+    right: -16px;
+    height: 1px;
+    background: var(--sep-row);
+    pointer-events: none;
   }
   .gfrow .ic {
     width: 30px;
@@ -4301,17 +4311,28 @@
      裁剪——quick-keys 拖拽行阴影等溢出绘制不受影响）。 */
   .sgroup .setrow {
     position: relative;
+    /* 分隔线起点偏移（iOS grouped list 惯例，2026-12-04 拍板全站统一）：行首有图标时
+       线从文字列起（图标列不参与分隔），无图标行线更长、从内容内边距起。:has 按行自算，
+       混合图标组天然正确。 */
+    --row-lead: 0px;
     /* width 必写 calc：.setrow 基类 width:100% 只取内容盒宽，负 margin 不吸收——
        行盒会停在内缩宽（实测 488 vs 卡 520），必须显式补回两侧出血量。 */
     width: calc(100% + 32px);
     margin-inline: -16px;
     padding-inline: 16px;
   }
-  .sgroup .setrow:first-child {
-    border-radius: var(--radius-card) var(--radius-card) 0 0;
+  .sgroup .setrow:has(> .sicon) {
+    --row-lead: calc(var(--setting-icon-tile, 29px) + 12px);
   }
+  .sgroup .setrow:first-child {
+    border-top-left-radius: var(--radius-card);
+    border-top-right-radius: var(--radius-card);
+  }
+  /* 长属性分写：单行组同时命中 :first/:last，shorthand 会互相清掉对方的角
+     （last 的 shorthand 曾把首行上角抹成 0）。 */
   .sgroup .setrow:last-child {
-    border-radius: 0 0 var(--radius-card) var(--radius-card);
+    border-bottom-left-radius: var(--radius-card);
+    border-bottom-right-radius: var(--radius-card);
   }
   /* 按压 = 高亮不缩放（iOS 列表行惯例；原 interactive-row + active:scale-[0.98] 的
      「灰底 + 整行缩窄」双症状 2026-12-04 退役）。hover 只给 hover-capable——触屏
@@ -4331,7 +4352,7 @@
     content: "";
     position: absolute;
     top: 0;
-    left: 16px;
+    left: calc(16px + var(--row-lead, 0px));
     right: 0;
     height: 1px;
     background: var(--sep-row);
@@ -4343,11 +4364,60 @@
     content: "";
     position: absolute;
     top: 0;
-    left: 16px;
+    left: calc(16px + var(--row-lead, 0px));
     right: 0;
     height: 1px;
     background: var(--sep-row);
     pointer-events: none;
+  }
+  /* 插件列表行（2026-12-04 用户拍板全站统一）：卡壳退化为 sgroup 行——外距归零（防行间
+     残留 10/12px 间隙）、圆角归零（首尾行圆角由 .sgroup .setrow:first/last-child 接管）、
+     gap 归零（图标间距由 .setrow .sicon margin-right 12 单源，避免 12+12 双计）。
+     ⚠️ 只碰这些分量：margin-inline / width / padding-inline 由 .sgroup .setrow 出血规则
+     持有，声明即打掉 edge-to-edge。 */
+  .sgroup .pcard {
+    margin-bottom: 0;
+    border-radius: 0;
+    gap: 0;
+  }
+  .sgroup .mcard,
+  .sgroup .scard {
+    margin-top: 0;
+    border-radius: 0;
+    gap: 0;
+  }
+  .sgroup .mrow {
+    margin-bottom: 0;
+    border: 0;
+    border-radius: 0;
+  }
+  /* 市场命中行加 setrow 后，.setrow .ar（ink-2，源序在 .mrow .ar 之后）与 .mrow .ar
+     （ink-3，披露指示档）同特异性相撞、后者被压——显式归位 ink-3。 */
+  .sgroup .mrow .ar {
+    color: var(--ink-3);
+  }
+  /* 更新清单塌缩壳（.updrow-in overflow:hidden）会裁掉行出血：壳撑到卡缘（updrow 负
+     margin），壳内行改回不额外出血——行盒仍贴卡缘，按压/分隔线完整，裁剪边界 = 卡缘。 */
+  .sgroup .updrow {
+    margin-inline: -16px;
+  }
+  .sgroup .updrow .setrow {
+    width: 100%;
+    margin-inline: 0;
+  }
+  /* 塌缩壳间隔使每行都是父级 first/last-child：卡角只给整组首行/末行（长属性分写，
+     单行组四个角同时命中两条规则时不互吞）。 */
+  .sgroup .updrow .setrow:first-child,
+  .sgroup .updrow .setrow:last-child {
+    border-radius: 0;
+  }
+  .sgroup > .updrow:first-child .setrow:first-child {
+    border-top-left-radius: var(--radius-card);
+    border-top-right-radius: var(--radius-card);
+  }
+  .sgroup > .updrow:last-child .setrow:last-child {
+    border-bottom-left-radius: var(--radius-card);
+    border-bottom-right-radius: var(--radius-card);
   }
   .setrow {
     display: flex;

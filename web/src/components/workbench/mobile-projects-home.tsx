@@ -263,7 +263,9 @@ export function MobileProjectsHome() {
   const projectsExpanded = showAllProjects || searching || projectRows.length === 0;
   const renderActivityRow = (row: ActivityRow, index: number) => (
     <div key={row.candidate.ref.sessionId}>
-      {index > 0 ? <div className="mx-3 border-t border-sep-row" /> : null}
+      {/* 分隔线不覆盖行首标记列（iOS grouped list 惯例，2026-12-04 全站统一）：从文字列
+          起（标记 16 + gap 8 = 24），右端贴卡缘（-mr-3 吃掉卡 px-3）。 */}
+      {index > 0 ? <div className="ml-6 -mr-3 border-t border-sep-row" /> : null}
       <button
         // 按压统一（移动端动效批）：行档 0.98（§19 scale 独立属性，transition 显式列出）。
         className="flex w-full cursor-pointer flex-col items-stretch gap-0 text-left transition-[scale,background-color] duration-[var(--duration-fast)] active:scale-[0.98]"
@@ -317,7 +319,9 @@ export function MobileProjectsHome() {
 
   const renderProjectRow = (row: ProjectOverviewRow, index: number) => (
     <div key={row.name}>
-      {index > 0 ? <div className="border-t border-sep-row" /> : null}
+      {/* 分隔线不覆盖行首图标列（iOS grouped list 惯例，2026-12-04 全站统一）：从文字列
+          起（图标 30 + gap 10 = 40），右端贴卡缘（-mr-3 吃掉卡 px-3）。 */}
+      {index > 0 ? <div className="ml-10 -mr-3 border-t border-sep-row" /> : null}
       <button
         // 按压统一（移动端动效批）：行档 0.98（§19 scale 独立属性，transition 显式列出）。
         className={`flex w-full cursor-pointer items-center gap-2.5 py-2.5 text-left transition-[scale,background-color] duration-[var(--duration-fast)] active:scale-[0.98] ${
@@ -445,7 +449,7 @@ export function MobileProjectsHome() {
               <div className="mx-4 mt-[18px] rounded-xl bg-elevated px-3 py-1">
                 {[0, 1, 2].map((i) => (
                   <div key={i}>
-                    {i > 0 ? <div className="mx-3 border-t border-sep-row" /> : null}
+                    {i > 0 ? <div className="ml-6 -mr-3 border-t border-sep-row" /> : null}
                     <div className="flex items-center gap-2 py-2">
                       {/* §4.8 行形垫壳：行首品牌件 16px + 名 + 右尾（点+时间）条 */}
                       <span className="skeleton-shimmer h-4 w-4 shrink-0 rounded" />
@@ -461,7 +465,7 @@ export function MobileProjectsHome() {
               <div className="mx-4 rounded-xl bg-elevated px-3 py-0.5">
                 {[0, 1, 2].map((i) => (
                   <div key={i}>
-                    {i > 0 ? <div className="border-t border-sep-row" /> : null}
+                    {i > 0 ? <div className="ml-10 -mr-3 border-t border-sep-row" /> : null}
                     <div className="flex items-center gap-2.5 py-2.5">
                       <span className="skeleton-shimmer h-[30px] w-[30px] shrink-0 rounded-sm" />
                       <span className="min-w-0 flex-1">

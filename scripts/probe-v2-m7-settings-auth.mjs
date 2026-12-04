@@ -229,6 +229,32 @@ ok(
   Math.abs(arV.arMid - arV.rowMid) < 1,
   `箭头垂直居中于行（|Δmid| ${Math.abs(arV.arMid - arV.rowMid).toFixed(2)}px < 1）`,
 );
+// 分隔线规则（iOS grouped list，2026-12-04 全站统一）：行首图标列不参与分隔——
+// 有图标行 ::before left = 16 + 29 + 12 = 57px；无图标行更长 = 16px（右端恒贴卡缘）。
+const seps = await page.evaluate(() =>
+  [...document.querySelectorAll(".sgroup .setrow")]
+    .map((el) => {
+      const s = getComputedStyle(el, "::before");
+      return {
+        hasIcon: Boolean(el.querySelector(":scope > .sicon")),
+        left: s.left,
+        height: s.height,
+      };
+    })
+    .filter((x) => x.height === "1px"),
+);
+const iconSeps = seps.filter((x) => x.hasIcon);
+const plainSeps = seps.filter((x) => !x.hasIcon);
+ok(iconSeps.length > 0, `存在带图标行分隔线样本（${iconSeps.length}）`);
+// 设置组当前全部行都有行首图标（无图标行样本由 probe-grouped-list-seps 的插件市场行覆盖）。
+ok(
+  iconSeps.every((x) => x.left === "57px"),
+  `图标行分隔线左缩 57（图标列 29 + 间距 12 + 内边距 16；got ${[...new Set(iconSeps.map((x) => x.left))].join(",")}）`,
+);
+ok(
+  plainSeps.every((x) => x.left === "16px"),
+  `无图标行分隔线更长 = 16（got ${[...new Set(plainSeps.map((x) => x.left))].join(",")}）`,
+);
 // root 态无 header .back（2026-10-11 边距统筹：root = LargeTitleRow 一级 tab 大标题，
 // 「‹ 项目」back 退役；.back 样式断言挪 Part 2 detail 态）。
 // 几何/样式硬数据（design review 建议补）：.sgroup 圆角/底/描边、.sect 字号与墨色、

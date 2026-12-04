@@ -106,26 +106,40 @@ ok(!mRoot?.d || mRoot.d === "13px", `/files 根层卡副行 13（实际 ${mRoot?
 const mBorders = await mp.evaluate(() => {
   const card = document.querySelector(".gfcard");
   const rows = document.querySelectorAll(".gfrow");
+  // 分隔 2026-12-04 起迁 ::before（左缩图标列 42px、右贴卡缘；出血盒上 border-top 会通栏）。
+  const sep = rows[1] ? getComputedStyle(rows[1], "::before") : null;
   return {
     card: card ? getComputedStyle(card).borderTopWidth : null,
-    sep: rows[1] ? getComputedStyle(rows[1]).borderTopWidth : null,
+    sepH: sep ? sep.height : null,
+    sepBg: sep ? sep.backgroundColor : null,
+    sepLeft: sep ? sep.left : null,
   };
 });
 ok(mBorders.card === "0px", `文件组容器无外边框（实际 ${mBorders.card}）`);
-ok(mBorders.sep === "1px", `文件组行间分隔 1px（实际 ${mBorders.sep}）`);
+ok(
+  mBorders.sepH === "1px" && mBorders.sepBg !== "rgba(0, 0, 0, 0)",
+  `文件组行间分隔 ::before 1px（实际 ${mBorders.sepH} / ${mBorders.sepBg}）`,
+);
+ok(mBorders.sepLeft === "42px", `文件组分隔线左缩图标列 42（实际 ${mBorders.sepLeft}）`);
 
 await mp.goto(`${ORIGIN}/settings`);
 await mp.waitForSelector(".sgroup", { timeout: 15000 });
 const sBorders = await mp.evaluate(() => {
   const card = document.querySelector(".sgroup");
   const rows = card?.querySelectorAll(".setrow");
+  // 分隔迁 ::before（同 .gfrow）：1px 高、左缩随行首图标列（--row-lead）。
+  const sep = rows && rows[1] ? getComputedStyle(rows[1], "::before") : null;
   return {
     card: card ? getComputedStyle(card).borderTopWidth : null,
-    sep: rows && rows[1] ? getComputedStyle(rows[1]).borderTopWidth : null,
+    sepH: sep ? sep.height : null,
+    sepBg: sep ? sep.backgroundColor : null,
   };
 });
 ok(sBorders.card === "0px", `设置组无外边框（实际 ${sBorders.card}）`);
-ok(sBorders.sep === "1px", `设置行间分隔 1px（实际 ${sBorders.sep}）`);
+ok(
+  sBorders.sepH === "1px" && sBorders.sepBg !== "rgba(0, 0, 0, 0)",
+  `设置行间分隔 ::before 1px（实际 ${sBorders.sepH} / ${sBorders.sepBg}）`,
+);
 
 await mp.goto(`${ORIGIN}/plugins`);
 await mp.waitForSelector(".pcard", { timeout: 15000 });
