@@ -410,7 +410,8 @@ async function sectionC(browser) {
     );
 
     // ‹ 返回：一次 pop 即回插件页（不进项目工作台），项目段保持选中。
-    await page.locator("button.back").click();
+    // 导航返回钮 2026-12-02 起为 header 内玻璃胶囊（aria-label，无 .back 类）。
+    await page.locator("header button[aria-label]").first().click();
     await page.waitForTimeout(500);
     const backUrl = new URL(page.url());
     check(

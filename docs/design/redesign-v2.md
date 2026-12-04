@@ -2120,9 +2120,35 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 
 **证据**：`probe-settings-pi-dialog.mjs` 76 pass（凭证卡 bg/圆角 card 20 / 行盒贴卡缘 520@x505 / 输入 bg 透明 border 0 / 删除行贴卡缘 / 旧 Field 定位改值行按钮）；`probe-v2-m7-settings-auth.mjs` 78 pass（箭头断言随出血改为「贴内容右缘 = 卡右 − 16」，内容位置与出血前一致）；`probe-control-metrics 38` / `probe-settings-acp-dialog 10` / `probe-settings-boot 11` / `probe-mobile-nav-header 74` / `probe-quick-keys-editor 44` 全绿（拖拽行阴影未被裁剪）；e2e mobile-nav 6 + desktop-side 6 全绿；单测 1115 pass。
 
-**存量盘点（下批候选，本批未动）**：ACP / Codex / Firecrawl 激活段（`settings-dialog.tsx` ~L1150-1450）的卡内输入行 6 处仍是 `settingsInputClasses` 带边框盒——与「卡内裸输入」语言不一致；本批按用户点名范围只改预设编辑流（编辑器 ×2 + 推广入选择页），激活段下批统一。
+**存量盘点**：ACP / Codex / Firecrawl 激活段（`settings-dialog.tsx` ~L1150-1450）的卡内输入行实为 **5 处**（ACP apiKey/baseUrl、Codex apiKey/baseUrl、Firecrawl key，此前记为 6 处系重复计数），仍是 `settingsInputClasses` 带边框盒——与「卡内裸输入」语言不一致；2026-12-04 已在 §6.34 统一（连同 quick-commands 表单 3 处，`settingsInputClasses` 常量删除）。
 
 **风险与回退**：出血行盒改变所有 `.sgroup` 行的命中面（行盒变大、内容位置不变）；回退 = 移除 `.sgroup .setrow` 出血规则 + 恢复各行 `interactive-row active:scale-[0.98]` 类串（git 历史）。
+
+### §6.34 卡内裸输入收口 + 分组列表分隔线规则 + 插件页卡→行（2026-12-04，真机反馈批⑤）
+
+**用户反馈**（原话要点）：
+1. 批④完成后的不一致情况也统一（预设编辑器已是白卡 + 裸输入，ACP/Codex/Firecrawl 激活段仍是带框输入盒）。
+2. 「列表容器有不一样不统一的情况：项目页带图标的列表项，分割条的长度不包含图标区域，而设置中却是包含的。苹果的设计规范是图标区域不包含——分割线仅跟右侧区域宽度走，没有图标时线更长。应该统一这种列表项。」
+3. 「插件中我们用的是多个卡片式，之间用距离作为分割，也应该统一成带图标的列表项，用分割线来做分割。」
+
+**范围拍板**（AskUserQuestion）：项目页**仅校正分隔线**（不迁移行原语、不动按压/内边距/图标尺寸）；插件页**全部页面**（主页 MCP/技能组、市场两 tab、来源页、更新清单）改「sgroup 分组行 + 分隔线」。
+
+**决策**：
+1. **卡内输入 = 裸输入（透明无边框）单源**：ACP/Codex/Firecrawl 5 处改 `CardField` + `settingsBareInputClasses`（hint 移到输入下方，与两编辑器同语言）；quick-commands 表单 3 处同步；`settingsInputClasses` 消费清零后**常量删除**（带边框输入盒只保留在无 sgroup 容器的弹窗表单）。
+2. **分隔线规则 = `--row-lead` + `:has(> .sicon)`**：`.sgroup .setrow { --row-lead: 0px }`、`.sgroup .setrow:has(> .sicon) { --row-lead: calc(图标 29 + 间距 12) }`，两条 `::before`（相邻行 + `.row-sep`）统一 `left: calc(16px + var(--row-lead))`、`right: 0`。`:has()` 逐行自算 → 混合图标组天然正确；Safari 15.4+ 基线，不支持时回退 16px（与旧行为一致）。
+3. **`.gfrow` 与项目页同规则**：`.gfrow + .gfrow` 的 border-top 迁 `::before`（left 42 = 图标 30 + 间距 12，right −16 贴卡缘）；项目页活动行分隔 `ml-6 -mr-3`（24）、项目行 `ml-10 -mr-3`（40），骨架镜像同步。项目页不动行原语/按压/内边距。
+4. **插件四页卡壳退化为行**：行根加 `setrow h-auto`，列表外包 `.sgroup`；CSS 退化块**只碰** `margin-bottom/margin-top/border-radius/gap/border`——`margin-inline / width / padding-inline` 由 `.sgroup .setrow` 出血规则持有（声明即打掉 edge-to-edge）。文本规则继续由卡类祖先选择器命中（`.pcard .r1` 等零改动）；`.pcard.done` 绿 tint 不受影响。
+5. **`.updrow` 塌缩壳裁剪解法**：`.updrow-in { overflow: hidden }` 会裁掉行 −16px 出血 → 壳撑到卡缘（`.sgroup .updrow { margin-inline: -16px }`）、壳内行 `width:100%; margin-inline:0`（不再额外出血）；壳间隔使每行成为父级 first/last-child，卡角改用**长属性**只给整组首/末行。`.setrow + .setrow` 相邻选择器跨壳失效 → 更新清单非首行显式 `row-sep`。
+
+**探针实抓的两个真回归（已修）**：
+- **单行组四角**：`border-radius` shorthand 的 first/last 两条规则单行组同时命中、后者清掉前者上角（实测 `0 0 20 20`）→ 改长属性分写。
+- **`.setrow .ar` 颜色覆盖**：市场命中行加 `setrow` 后，`.setrow .ar { color: ink-2 }`（源序后）压过 `.mrow .ar { color: ink-3 }`（同特异性）→ 显式 `.sgroup .mrow .ar { color: ink-3 }` 归位（frontend-notes §11/§20 家族：封装层悄悄吞掉意图）。
+
+**存量更正**：§6.33「激活段 6 处」实为 5 处（ACP ×2 / Codex ×2 / Firecrawl ×1），本批已完成统一。
+
+**证据**：新增 `probe-grouped-list-seps.mjs` 8 断言（设置 57 / 项目 24+40 贴卡缘 / 插件行贴组缘 + 图标行 57 + 市场无图标行 16）；`probe-v2-m7-settings-auth` 81（+分隔 inset）；`probe-plugin-radii` 15（行角随组首尾 + sgroup 20）；`probe-plugin-type-scale` 20 / `probe-v2-m6-plugins` 131 / `probe-v2-m6c-mcp-market` 53 / `probe-surface-density` 36（::before 分隔）/ `probe-project-plugins` 28 / `probe-m10-feedback-fixes`（仅修探针环境漂移：WS 同源、活动段展开、pin 图标；其余断言为历史批次遗留的过期标尺，待单独翻新）；`probe-settings-acp-dialog` 12（+裸输入 bg/border）；`probe-settings-pi-dialog` 76 / `probe-control-metrics` 38 / `probe-settings-boot` 11 / `probe-mobile-nav-header` 74 / `probe-quick-keys-editor` 44 全绿。
+
+**风险与回退**：`:has()` 依赖 Safari 15.4+（项目基线）；插件行不再有独立卡间距（设计意图）；回退 = 移除 `--row-lead` 两条 + 插件退化块 + 行 `setrow h-auto` 类（git 历史）。
 
 ## 附录：v1→v2 token 映射表（M0 交付，M1 施工图）
 

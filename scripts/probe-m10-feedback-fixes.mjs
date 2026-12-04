@@ -87,6 +87,25 @@ async function setupMocks(page) {
       }),
     }),
   );
+  // sessions-stream WS 必须与 REST mock 同源（verification.md 铁律）：壳帧会整体覆盖
+  // ["overview"] 缓存，透传真实后端会把 mock 候选清空（活动行消失）。
+  await page.routeWebSocket(/\/api\/sessions\/stream/, (ws) => {
+    ws.send(
+      JSON.stringify({
+        type: "sessions",
+        sessions: AGENTS.map((a) => ({
+          sessionId: a.id,
+          projectName: a.projectName,
+          displayName: a.displayName,
+          status: a.status,
+          provider: a.provider,
+          type: "agent",
+          createdAt: a.createdAt,
+          updatedAt: a.createdAt,
+        })),
+      }),
+    );
+  });
   await page.route(/\/api\/state\/overview\/pinned-sessions(\?.*)?$/, (r) =>
     r.fulfill({
       status: 200,
@@ -358,16 +377,24 @@ async function run() {
         rankTail.join(",") === "AAA-running,BBB-running",
         `置顶组后保持 rank 序（got "${rankTail.join(",")}"）`,
       );
+      // 紫底「置顶」文字徽章已退役（§4.8 统一行形）：置顶标识 = 行尾 pin 图标
+      // （InstanceRowTrail → ShellIcon name="pin" className="size-3 text-pin"）。
       const pinChip = await page
-        .locator("span", { hasText: /^置顶$/ })
+        .locator("span.text-pin")
         .first()
         .isVisible()
         .catch(() => false);
-      record(pinChip, "置顶行紫标可见");
+      record(pinChip, "置顶行 pin 图标可见");
     }
 
     // ── B 问题③：聚焦态 nav 两图标 + ⋯ 菜单关闭项 ──────────────────
     console.log("B. 聚焦态 header（问题③）");
+    // 全局活动段默认收起（行在 DOM 但 0 高，点击会落在标题行上）——先展开再点行。
+    const collapse = page.locator('[data-list-collapse][aria-expanded="false"]').first();
+    if (await collapse.count()) {
+      await collapse.click();
+      await page.waitForTimeout(400);
+    }
     await page
       .getByRole("button", { name: /AAA-running/ })
       .first()
