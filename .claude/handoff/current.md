@@ -1,91 +1,93 @@
 # 当前状态（current.md — 滚动更新）
 
-> 最后更新：2026-12-04 22:43（**批⑥ 三点反馈** 4 commit 已 push：`8072e2a0` `343c725b`
-> `5b019d7d` `87875f4a`；门禁 / 单测 1124 / 探针 / e2e 全绿。）
+> 最后更新：2026-12-05 03:12（**批⑦ 四点反馈** 4 commit 已完成：`aab38cca` `4175ac01`
+> `2cc3df5a` `d3bdb0b2`；门禁 / 单测 1127 / 探针 / e2e / CSS+tokens 机检全绿。**未 push**。）
 
 ## 一句话状态
 
-批⑥收口并 push：①全站 push 页 View Transitions（新页右滑入 + 旧页视差左移 + 返回反向，
-TabBar 静止）；②移动项目页项目行/会话行图标统一设置 29px `.sicon` 规格（独立图标列）；
-③工作台检视面板图标镜像为右侧栏形制。门禁全绿，e2e mobile-nav 6 通过，全部受影响探针
-通过。**下一步 = 交用户真机验证清单**（见下），通过后再排下一批。
+批⑦收口：①`/files` 两类行 + 桌面项目/会话列表统一 Apple 列表图标列（信息零丢弃）；
+②工作台返回改 pop-first + 转场升级「深度档 + 栈方向」双条件（进入左滑、返回右滑）；
+③图标四份重复实现收口为 `IconTile` / `InstanceTile` 单源（规格一套、尺寸跟面分档
+page 29 / panel 20 / compact 17）；④桌面设置/文件/插件一级标题 26/32。门禁全绿，
+**下一步 = push + 交用户真机验证清单**（见下）。
 
-## 本 session 焦点（批⑥，已收口）
+## 本 session 焦点（批⑦，已收口）
 
-1. **push/pop 转场**：`lib/view-transition.ts`（typed VT 双判 + 深度页集合 + 方向纯函数 +
-   runViewTransition）；router `defaultViewTransition` 仅在支持 typed VT 时挂载（否则 UA
-   默认 crossfade 会忽略 types 的 false）；设置内存栈 go/push/pop/back 同一条转场；底部浮动
-   TabBar 独立 group `mobile-tab-bar` 恒 static；`::view-transition { pointer-events:none }`。
-2. **项目页图标列**：29px `.sicon` + 17px 白色 fill（`--appicon-blue` project /
-   `--appicon-purple` sparkles / `--appicon-gray` terminal-window）；provider 白底
-   `.sicon.app` + 19px 品牌件；分隔线统一 `ml-[41px]`（29 + 12）。
-3. **面板图标**：`sidebar-simple` + `-scale-x-100`（Tailwind v4 独立 scale 属性）。
+1. **图标单源**：新增 `web/src/components/shell/icons/icon-tile.tsx`（`IconTile` 具名色 +
+   图标 / `InstanceTile` 会话类型 → 图标底色唯一映射）。删除 settings-dialog 的
+   `rowIcon`/`providerTile`、plugin-tile 内联块、mobile-projects-home 的 `activityRowIcon`、
+   桌面侧栏 `.dicon` 裸图标四份实现。
+2. **三档自适应**：`.sicon` 用 `--sicon-size` / `--radius-sicon` 局部变量 + `[data-density]`
+   覆写；`.frow .sicon` 默认 panel，`[data-density="page"]` → page，`[data-desktop-inspector]`
+   → compact。字形按比例派生（线性 0.586 / 品牌件 0.655），不逐档写死。
+3. **`/files` 列表**：`.gfrow` / `.gfile` 统一 29px 白字方块；删 `.ic.off` 状态色（运行态归
+   `.live`）；两类行分隔线统一从 41px 起（桌面 right 0 / 移动 right -16）。项目名 / 统计副行 /
+   `● x/y` / 文件名 / mtime / hidden / git badge / 箭头 / 行菜单 / 只读根语义全部保留。
+4. **桌面两列**：侧栏项目行/会话行、`instance-area`「全部」列表 = panel 20；检视器文件树 =
+   compact 17；文字列零位移。
+5. **返回方向**：`mobile-workbench.tsx` header 与边缘手势从 `navigate({to:"/projects"})`
+   （push）改 `backNav(...)`（`useWorkbenchBack` pop-first）。`lib/view-transition.ts` 的
+   `isDeepPagePath` → `pageDepth` 0/1/2，方向 = 栈索引变化，深度方向一致才播。
+6. **桌面大标题**：`MainPageShell` + `SettingsMainPage` h1 → `text-large-title-compact`（26/32）。
 
 ## 关键决策（不可丢）
 
-1. **typed VT 必须在配置层 gate**：TanStack 只在 `CSS.supports("selector(:active-
-   view-transition-type(a))")` 为真时传 types；否则照样跑 UA 250ms 无类型 crossfade。
-   不支持 → 整个 `defaultViewTransition` 不挂载（不是靠 types 返回 false）。
-2. **只有「恰好一侧是深度页」才动画**：to 深 = forward，from 深 = back，两侧同深 = 瞬切
-   （会话间横切、git 页间切换）。一级 tab 与 `/projects/$key` 不算深度页；桌面 ≥1024px 与
-   reduced-motion 一律 false；`!fromLocation`（冷启动/深链）与 replace 也 false。
-3. **`::view-transition` 根伪元素必须 pointer-events:none**：UA 默认 auto 铺满视口，
-   漏掉则转场期整页不可点（Playwright actionability 全挂）。这是本方案最易漏的 P0。
-4. **TabBar 独立 group 且 old/new/group 全 animation:none**：否则被 root 整页快照带着滑走，
-   而 iOS tab bar 在 push/pop 期间静止。
-5. **图标列语义**：图标只表达「这一行属于哪类 / 是哪个 provider」，不携带状态（状态在
-   dot / trail）；同页两类行同规格，分隔线只跟随内容区。
-6. **动效数值单源在 index.css**：`--duration-page: 340ms` / `--ease-page:
-   cubic-bezier(0.32,0.72,0,1)`；tokens.json 无 motion 段，不建第二处镜像（与计划的偏离，
-   已记 redesign-v2 §6.35）。
+1. **图标规格一套、尺寸跟面分档**（用户拍板）：不做全站 29px；page 29/10、panel 20/7、
+   compact 17/6，字形比例派生。默认 page = `.sicon` 原行为，设置/插件/项目页零变化。
+2. **图标只表达类别，不携带状态**：`.gfrow` 删 `.off` 灰底；状态归副行 + `.live` 计数/徽章。
+3. **返回 = pop 不是 push**：动画层没问题，是历史栈语义错。深链 index=0 fallback push 时，
+   深度档守卫保证不误播 forward。
+4. **方向判定双条件**：栈方向（`__TSR_index`）与深度方向（`pageDepth`）必须一致；同档横切 /
+   方向冲突一律瞬切。`/projects/$key` 现在是 level 1（此前瞬切 → 现 forward，用户原观察即此）。
+5. **`.frow` 行高不改**（与计划的偏离）：图标在行内居中，行高仍由面密度档决定；只有检视器
+   compact 17 方块无需变。已记 redesign-v2 §6.36。
 
 ## 进度（已完成）
 
-- 4 个 commit 已 push 到 origin/main（`71d8a8f6..87875f4a`）。
-- 门禁：format / lint 0/0 / typecheck / 单测 **1124 pass**（cgroup 2G）/ tokens 0 违例 /
-  CSS 落盘闸通过。
-- e2e：`mobile-nav.spec.ts` 6 passed（4G cgroup；VT 未影响 actionability）。
-- 探针全绿：`probe-push-transition` 16（新）、`probe-grouped-list-seps` 8、
-  `probe-mobile-projects-home` 26、`probe-optical-alignment` 13、`probe-mobile-motion` 43、
-  `probe-v16-batch16` 9、`probe-settings-pi-dialog` 81、`probe-settings-acp-dialog` 12、
-  `probe-v2-m7-settings-auth` 81、`probe-mobile-nav-header` 74、`probe-grid-panel` 15、
-  `probe-v2-m9-d-desktop-pages` 68。
-- 文档：design_spec §7.11（push/pop 转场）+ §7.10 行图标规格 + §7.6 镜像说明；
-  redesign-v2 §6.35（决策日志，含推翻「页面切换动效不做」旧决策）。
+- 4 commit（本地 main，**未 push**）：
+  - `aab38cca` feat(web): IconTile 共享图标原语（按面分档）+ 文件与桌面列表统一图标列
+  - `4175ac01` fix(web): 工作台返回改 pop-first + 转场深度档模型
+  - `2cc3df5a` feat(web): 桌面一级页大标题 26px
+  - `d3bdb0b2` docs+test: 设计规格 + 探针跟随（图标三档 / 深度转场 / 桌面大标题）
+- 门禁：format / lint 0/0 / typecheck / 单测 **1127 pass**（cgroup 2G）/ tokens 0 违例 /
+  CSS 落盘闸通过（每 commit 均跑）。
+- 探针：`probe-icon-tile` 42（新）、`probe-push-transition` 21、`probe-mobile-projects-home`
+  26、`probe-surface-density` 36、`probe-v2-m9-d-desktop-pages` 68、`probe-grouped-list-seps`
+  8、`probe-optical-alignment` 13、`probe-mobile-motion` 43、`probe-v15-batch4-desktop` 60、
+  `probe-inspector-row-menus` 全通过。
+- e2e：`file-browser.spec.ts` 2 + `mobile-nav.spec.ts` 6（4G cgroup）。
+- 文档：design_spec §7.1/§7.9/§7.10/§7.11 更新；redesign-v2 §6.36 决策日志。
 
 ## 待办
 
-1. **真机验证清单（下）交用户**——通过后收口本批。
-2. `probe-m10-feedback-fixes` 仍为历史过期断言（非本批回归），待单独翻新批次。
+1. **push 4 个 commit 到 origin/main**（用户此前流程：收口后 push）。
+2. **真机验证清单（下）交用户**——通过后收口本批。
 3. `.claude/skills/gen-ui/` 未跟踪、非本任务文件，未提交（保持现状）。
 
-### 真机验证清单（批⑥）
+### 真机验证清单（批⑦）
 
-① 项目页：活动行/项目行行首都是 **29px 彩色圆角方块 + 白色实心图标**（agent 紫、
-   terminal 灰、项目蓝；provider 白底品牌 logo）；分隔线从图标列右侧起，右端贴卡缘。
-② 工作台右上角「检视面板」钮：图标竖线在**右**（右侧栏形制）。
-③ 设置深层页 / 插件详情 / 插件市场 / 文件预览 / 会话详情：push 后**新页从右滑入、
-   旧页左移约 30% 视差**；返回时新页右滑出、上一页从左侧回来。
-④ **底部浮动 tab bar 全程静止**，不随页面滑动。
-⑤ 一级 tab 切换（项目/文件/插件）与同一会话列表内横切**不播动画**（瞬切）。
-⑥ 系统开启「减少动态效果」后无转场。
-⑦ 桌面（≥1024px）不整窗滑动；Firefox 等不支持 VT 的浏览器正常瞬切。
+① `/files`（桌面 + 移动）：项目目录行与散文件行行首都是 **29px 彩色圆角方块 + 白色实心
+   图标**（项目蓝 / 文件灰），分隔线从图标列右侧起、右端贴卡缘；**项目统计副行、`● x/y`
+   计数、文件名、相对 mtime、hidden 标记、git 徽章、箭头、行菜单一个都不能少**。
+② 桌面左栏：项目行与会话行行首 **20px** 彩色方块；检视器文件树 **17px**；文字位置不跳。
+③ 移动端：**点项目行进入工作台 = 新页从右滑入**；**返回（左上「项目」钮与左缘右滑手势
+   一致）= 新页向右滑出、上一页从左侧回来**。工作台内进会话仍为进入方向。
+④ 桌面设置 / 文件 / 插件：左上角一级标题明显大于行文本（26px），三页标题高度一致。
+⑤ 深链直接打开工作台后返回：正常回到项目页（无反向动画错乱）。
 
 ## 需要留意的回归面
 
-- `useSettingsNav` 的 go/push/pop/back 全部包了 runViewTransition：新增消费点别绕过；
-  `back` 的栈空判定用 `stack.length`（闭包依赖已补）。
-- `useSettingsScrollOnDepth` 现在靠 scroll 事件缓存最后位置（push 时旧页已 hidden，
-  当场读会被 clamp 0）。
-- 项目页行结构变了：探针按 `:has(span.text-subhead)` 定位活动行；**"任意 29px 方块"**
-  会命中活动卡（骨架/图标同尺寸），选择器要限定作用域。
-- 新增 push 页路由时必须同步 `DEEP_PAGE_PATTERNS`（lib/view-transition.ts），否则新页
-  不播转场（或同深规则误判）。
+- `pageDepth` 取代 `isDeepPagePath`：新增 push 页路由时必须同步档位表（`lib/view-transition.ts`），
+  否则该页不播转场或误判同档。
+- `IconTile` 只在非 page 档落 `data-density`；新消费点若要 page 默认档不要传 density。
+- `.sicon > .tile-glyph{,-brand}` 定尺寸 + `flex:none`（WebKit 无显式尺寸会收缩到 0）。
+- 文件树依赖祖先选择器分档：新容器若既无 `[data-density="page"]` 也无
+  `[data-desktop-inspector]`，会落默认 panel 档。
 
 ## 阻塞 / 风险
 
-- 无阻塞。真机未验证的残余风险：VT 快照在长列表页的开销、Radix 浮层退场瞬间被快照
-  定格一帧（计划里记为可接受，真机观察到再议）。
+- 无阻塞。真机未验证的残余风险：`/projects → /projects/$key` 由瞬切变 forward 的观感；
+  VT 快照在长文件列表的开销；Radix 浮层退场瞬间被快照定格一帧（沿用批⑥ 记档）。
 
 ## 易丢的关键上下文
 
@@ -93,8 +95,12 @@ TabBar 静止）；②移动项目页项目行/会话行图标统一设置 29px 
   （web window = index 1）；重启 = `respawn-pane -k -t ar-dev:1 'scripts/ar-dev-web.sh'`。
 - 门禁：format/lint/typecheck/test（cgroup 2G）；e2e 4G 且 **run-e2e 只接受 spec 路径
   位置参数**（`bun run e2e mobile-nav.spec.ts`），`--grep` 不支持；改 web 后必跑
-  `scripts/ar-verify-css.mjs`。
+  `scripts/ar-verify-css.mjs` + `bun scripts/ar-verify-tokens.mjs`。
 - 探针 `bun scripts/X.mjs`；密码自读不打印；禁截图/vision 验证（DOM 几何/computed）。
 - commit 标准 `git add && git commit`，尾行 Co-Authored-By: Claude Opus 5.5。
 
-最后更新：2026-12-04 22:43 / 触发原因：批⑥三点反馈收口（4 commit push + 门禁/探针/e2e 全绿）。
+最后更新：2026-12-05 03:12 / 触发原因：批⑦ 四点反馈收口（4 commit + 门禁/探针/e2e 全绿，待 push 与真机验证）。
+
+## 提醒
+- 开干前读 .claude/gtd/next-actions.md；守 .claude/constitution.md 底线。
+- 到达里程碑或感知将 compact 时，主动 /handoff save。
