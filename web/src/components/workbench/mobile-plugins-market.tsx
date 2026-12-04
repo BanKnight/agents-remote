@@ -146,9 +146,9 @@ export function MobileMarket() {
  */
 function MarketCardSkeleton() {
   return (
-    <>
+    <div aria-hidden="true" className="sgroup">
       {Array.from({ length: 3 }, (_, i) => (
-        <div aria-hidden="true" className="mcard" key={i}>
+        <div className="mcard setrow h-auto" key={i}>
           <div className="pbody">
             <div className="r1">
               <span className="skeleton-shimmer block h-5 w-40 rounded" />
@@ -161,7 +161,7 @@ function MarketCardSkeleton() {
           </div>
         </div>
       ))}
-    </>
+    </div>
   );
 }
 
@@ -220,45 +220,49 @@ function SkillMarketTab() {
         ) : skills.length === 0 ? (
           <p className="px-4 py-2 text-caption text-ink-2">{t("skills.empty")}</p>
         ) : (
-          skills.map((e) => {
-            const isInstalled = installedNames.has(e.name);
-            const isInstalling = install.isPending && installingId === e.id;
-            return (
-              <div className="mcard" key={e.id}>
-                <PluginTile kind="market" />
-                <div className="pbody">
-                  <div className="r1">
-                    {e.name}
-                    <span className="src">{e.source}</span>
-                  </div>
-                  <div className="d2">{t("skills.installs", { n: e.installs })}</div>
-                  {isInstalled ? (
-                    <div className="r3">
-                      <span className="installed">✓ {t("skills.installedChip")}</span>
+          /* 市场列表 = sgroup 分组行（2026-12-04 用户拍板全站统一）：卡壳退化 + 行间
+             分隔线；行首图标列不参与分隔线（.sgroup .setrow:has(.sicon)）。 */
+          <div className="sgroup">
+            {skills.map((e) => {
+              const isInstalled = installedNames.has(e.name);
+              const isInstalling = install.isPending && installingId === e.id;
+              return (
+                <div className="mcard setrow h-auto" key={e.id}>
+                  <PluginTile kind="market" />
+                  <div className="pbody">
+                    <div className="r1">
+                      {e.name}
+                      <span className="src">{e.source}</span>
                     </div>
-                  ) : isInstalling ? (
-                    <>
-                      <div className="prog">
-                        <i className="w-[42%] animate-pulse" />
+                    <div className="d2">{t("skills.installs", { n: e.installs })}</div>
+                    {isInstalled ? (
+                      <div className="r3">
+                        <span className="installed">✓ {t("skills.installedChip")}</span>
                       </div>
-                      <div className="pct">{t("skills.installing")}</div>
-                    </>
-                  ) : (
-                    <div className="r3">
-                      <button
-                        className="btn2 cursor-pointer"
-                        disabled={install.isPending}
-                        onClick={() => setPending(e)}
-                        type="button"
-                      >
-                        {t("skills.install")}
-                      </button>
-                    </div>
-                  )}
+                    ) : isInstalling ? (
+                      <>
+                        <div className="prog">
+                          <i className="w-[42%] animate-pulse" />
+                        </div>
+                        <div className="pct">{t("skills.installing")}</div>
+                      </>
+                    ) : (
+                      <div className="r3">
+                        <button
+                          className="btn2 cursor-pointer"
+                          disabled={install.isPending}
+                          onClick={() => setPending(e)}
+                          type="button"
+                        >
+                          {t("skills.install")}
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            );
-          })
+              );
+            })}
+          </div>
         )}
         {/* mfoot（原型）：来源与类型绑定说明 */}
         <p className="mfoot">{t("plugins.marketFoot")}</p>
@@ -340,47 +344,52 @@ function McpMarketTab() {
         ) : servers.length === 0 ? (
           <p className="px-4 py-2 text-caption text-ink-2">{t("skills.empty")}</p>
         ) : (
-          servers.map((e) => {
-            const isInstalled = installedNames.has(e.name);
-            const installable = e.remote !== null || e.package !== null;
-            return (
-              <div className="mcard" key={e.registryName}>
-                <PluginTile kind="market" />
-                <div className="pbody">
-                  <div className="r1">
-                    {e.name}
-                    {e.repositorySource ? <span className="src">{e.repositorySource}</span> : null}
+          /* 市场列表 = sgroup 分组行（同技能 tab，2026-12-04 全站统一）。 */
+          <div className="sgroup">
+            {servers.map((e) => {
+              const isInstalled = installedNames.has(e.name);
+              const installable = e.remote !== null || e.package !== null;
+              return (
+                <div className="mcard setrow h-auto" key={e.registryName}>
+                  <PluginTile kind="market" />
+                  <div className="pbody">
+                    <div className="r1">
+                      {e.name}
+                      {e.repositorySource ? (
+                        <span className="src">{e.repositorySource}</span>
+                      ) : null}
+                    </div>
+                    {e.description || e.version ? (
+                      <div className="d2">
+                        {[e.description, e.version ? `v${e.version}` : null]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </div>
+                    ) : null}
+                    {isInstalled ? (
+                      <div className="r3">
+                        <span className="installed">✓ {t("skills.installedChip")}</span>
+                      </div>
+                    ) : (
+                      <div className="r3">
+                        <button
+                          className="btn2 cursor-pointer disabled:opacity-45"
+                          disabled={!installable}
+                          onClick={() => setPending(e)}
+                          type="button"
+                        >
+                          {t("skills.install")}
+                        </button>
+                      </div>
+                    )}
+                    {!isInstalled && !installable ? (
+                      <div className="d2">{t("plugins.mcpManualConfigNote")}</div>
+                    ) : null}
                   </div>
-                  {e.description || e.version ? (
-                    <div className="d2">
-                      {[e.description, e.version ? `v${e.version}` : null]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </div>
-                  ) : null}
-                  {isInstalled ? (
-                    <div className="r3">
-                      <span className="installed">✓ {t("skills.installedChip")}</span>
-                    </div>
-                  ) : (
-                    <div className="r3">
-                      <button
-                        className="btn2 cursor-pointer disabled:opacity-45"
-                        disabled={!installable}
-                        onClick={() => setPending(e)}
-                        type="button"
-                      >
-                        {t("skills.install")}
-                      </button>
-                    </div>
-                  )}
-                  {!isInstalled && !installable ? (
-                    <div className="d2">{t("plugins.mcpManualConfigNote")}</div>
-                  ) : null}
                 </div>
-              </div>
-            );
-          })
+              );
+            })}
+          </div>
         )}
         <p className="mfoot">{t("plugins.marketFoot")}</p>
       </div>
@@ -606,74 +615,75 @@ export function MobileMarketSources() {
       <div className="min-h-0 flex-1 overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]">
         <p className="hint">{t("plugins.sourcesHint")}</p>
 
-        {/* 官方精选（内置，静态卡） */}
-        <div className="scard">
-          <PluginTile kind="source" />
-          <div className="pbody">
-            <div className="r1">
-              {t("plugins.officialCurated")}
-              <span className="tag builtin">{t("plugins.builtinTag")}</span>
-            </div>
-            <div className="d">{t("plugins.curatedDesc")}</div>
-          </div>
-        </div>
-
-        {/* skills.sh（官方源，静态卡） */}
-        <div className="scard">
-          <PluginTile kind="source" />
-          <div className="pbody">
-            <div className="r1">
-              skills.sh
-              <span className="tag official">{t("plugins.officialTag")}</span>
-            </div>
-            <div className="url">skills.sh/registry</div>
-            <div className="d">{t("plugins.skillsShDesc")}</div>
-          </div>
-        </div>
-
-        {/* 自定义源（removeSource 有真实能力，卡内 danger 钮为出口；失败 error 行渲染）。
-            加载/错误分支（批 2 收敛）：原零分支——pending 期列表区直接空（静态卡与添加表单
-            之间裸断）、失败同样空。骨架 = .scard 壳 ×2 垫 shimmer 条（r1 名行 + url 行）。 */}
-        {sources.isLoading ? (
-          <>
-            {[0, 1].map((i) => (
-              <div aria-hidden="true" className="scard" key={i}>
-                <div className="pbody">
-                  <div className="r1">
-                    <span className="skeleton-shimmer block h-5 w-40 rounded" />
-                  </div>
-                  <span className="skeleton-shimmer mt-1 block h-4 w-56 rounded" />
-                </div>
+        {/* 源列表 = 单一 sgroup 分组行（2026-12-04 用户拍板全站统一）：静态源 + 骨架 +
+            自定义源同组，行间分隔线不覆盖行首图标列。加载/错误分支（批 2 收敛）：骨架 =
+            .scard 行 ×2 垫 shimmer 条（r1 名行 + url 行）。 */}
+        <div className="sgroup">
+          {/* 官方精选（内置，静态行） */}
+          <div className="scard setrow h-auto">
+            <PluginTile kind="source" />
+            <div className="pbody">
+              <div className="r1">
+                {t("plugins.officialCurated")}
+                <span className="tag builtin">{t("plugins.builtinTag")}</span>
               </div>
-            ))}
-          </>
-        ) : sources.isLoadingError ? (
+              <div className="d">{t("plugins.curatedDesc")}</div>
+            </div>
+          </div>
+
+          {/* skills.sh（官方源，静态行） */}
+          <div className="scard setrow h-auto">
+            <PluginTile kind="source" />
+            <div className="pbody">
+              <div className="r1">
+                skills.sh
+                <span className="tag official">{t("plugins.officialTag")}</span>
+              </div>
+              <div className="url">skills.sh/registry</div>
+              <div className="d">{t("plugins.skillsShDesc")}</div>
+            </div>
+          </div>
+
+          {/* 自定义源（removeSource 有真实能力，行内 danger 钮为出口）。 */}
+          {sources.isLoading
+            ? [0, 1].map((i) => (
+                <div aria-hidden="true" className="scard setrow h-auto" key={i}>
+                  <div className="pbody">
+                    <div className="r1">
+                      <span className="skeleton-shimmer block h-5 w-40 rounded" />
+                    </div>
+                    <span className="skeleton-shimmer mt-1 block h-4 w-56 rounded" />
+                  </div>
+                </div>
+              ))
+            : list.map((source) => (
+                <div className="scard setrow h-auto" key={source.id}>
+                  <PluginTile kind="source" />
+                  <div className="pbody">
+                    <div className="r1">
+                      {source.label || source.repo || source.path || source.id}
+                      <span className="tag builtin">{t("plugins.customSourceTag")}</span>
+                      <button
+                        className="ml-auto cursor-pointer text-footnote font-semibold text-error"
+                        disabled={removeSource.isPending}
+                        onClick={() => removeSource.mutate(source.id)}
+                        type="button"
+                      >
+                        {t("skills.removeSource")}
+                      </button>
+                    </div>
+                    {source.repo || source.path ? (
+                      <div className="url">{source.repo ?? source.path}</div>
+                    ) : null}
+                  </div>
+                </div>
+              ))}
+        </div>
+        {sources.isLoadingError ? (
           <p className="mx-4 mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
             {t("plugins.sourcesLoadFailed")}
           </p>
         ) : null}
-        {list.map((source) => (
-          <div className="scard" key={source.id}>
-            <PluginTile kind="source" />
-            <div className="pbody">
-              <div className="r1">
-                {source.label || source.repo || source.path || source.id}
-                <span className="tag builtin">{t("plugins.customSourceTag")}</span>
-                <button
-                  className="ml-auto cursor-pointer text-footnote font-semibold text-error"
-                  disabled={removeSource.isPending}
-                  onClick={() => removeSource.mutate(source.id)}
-                  type="button"
-                >
-                  {t("skills.removeSource")}
-                </button>
-              </div>
-              {source.repo || source.path ? (
-                <div className="url">{source.repo ?? source.path}</div>
-              ) : null}
-            </div>
-          </div>
-        ))}
         {removeSource.error ? (
           <p className="mx-4 mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
             {removeSource.error.message}

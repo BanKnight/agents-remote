@@ -115,6 +115,37 @@ async function setupPluginMocks(page) {
 const radiusOf = async (locator, prop = "borderRadius") =>
   locator.evaluate((el, key) => (el ? getComputedStyle(el)[key] : null), prop);
 
+/** 分组列表行圆角语义（2026-12-04 全站统一）：行自身不再整卡圆角，所在 .sgroup 持
+ * card 档圆角，行只承担组首（上两角）/组末（下两角），中间行为 0。单行组两条件同时命中
+ * → 四角均为 card。 */
+const rowSemantics = async (locator, label) => {
+  const r = await locator.evaluate((el) => {
+    const group = el.closest(".sgroup");
+    const s = getComputedStyle(el);
+    const corner = (key) => parseFloat(s[key]);
+    return {
+      inGroup: Boolean(group),
+      groupRadius: group ? getComputedStyle(group).borderRadius : null,
+      first: group ? group.firstElementChild === el : false,
+      last: group ? group.lastElementChild === el : false,
+      tl: corner("borderTopLeftRadius"),
+      tr: corner("borderTopRightRadius"),
+      bl: corner("borderBottomLeftRadius"),
+      br: corner("borderBottomRightRadius"),
+    };
+  });
+  ok(
+    r.inGroup && r.groupRadius === "20px",
+    `${label}：所在 .sgroup radius 20（got ${r.groupRadius}）`,
+  );
+  const topOk = r.first ? r.tl === 20 && r.tr === 20 : r.tl === 0 && r.tr === 0;
+  const bottomOk = r.last ? r.bl === 20 && r.br === 20 : r.bl === 0 && r.br === 0;
+  ok(
+    topOk && bottomOk,
+    `${label}：行角随组首尾（first=${r.first} last=${r.last}；${r.tl}/${r.tr}/${r.bl}/${r.br}）`,
+  );
+};
+
 const PILL = "999px";
 
 const browser = await chromium.launch();
@@ -134,8 +165,7 @@ try {
   await page.goto(`${ORIGIN}/plugins`);
   const card = page.locator(".pcard", { hasText: "demo-skill" }).first();
   await card.waitFor({ state: "visible", timeout: 10_000 });
-  const pcardR = await radiusOf(card);
-  ok(pcardR === "20px", `技能卡 radius 20（tokens radius.card，iOS 26 更圆）（got ${pcardR}）`);
+  await rowSemantics(card, "技能行");
 
   const upd = card.locator(".upd").first();
   // .upd 只在 hasUpdate 渲染——先触发更新链（home 手动检测入口）。
@@ -151,15 +181,13 @@ try {
   await page.locator(".app-search input").fill("demo");
   const mrow = page.locator(".mrow").first();
   await mrow.waitFor({ state: "visible", timeout: 10_000 });
-  const mrowR = await radiusOf(mrow);
-  ok(mrowR === "20px", `搜索融合行 radius 20（card 档）（got ${mrowR}）`);
+  await rowSemantics(mrow, "搜索融合行");
 
   console.log("Part 2: /plugins/sources 圆角");
   await page.goto(`${ORIGIN}/plugins/sources`);
   const scard = page.locator(".scard").first();
   await scard.waitFor({ state: "visible", timeout: 10_000 });
-  const scardR = await radiusOf(scard);
-  ok(scardR === "20px", `源卡 radius 20（card 档）（got ${scardR}）`);
+  await rowSemantics(scard, "来源行");
   const tagR = await radiusOf(scard.locator(".tag").first());
   ok(tagR === PILL, `源卡徽章 pill（got ${tagR}）`);
   const addsrcR = await radiusOf(page.locator(".addsrc").first());

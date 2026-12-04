@@ -193,71 +193,79 @@ export function SkillUpdatesView() {
                 {update.isPending ? t("skills.updating") : t("plugins.updateAll")}
               </button>
             </div>
-            {renderItems.map((item) => {
-              const isDone = donePhase.has(item.name) || exitPhase.has(item.name);
-              const isUpdating = !isDone && update.isPending && activeName === item.name;
-              // §6.18④：排队态必须排除失败项——批量中已失败项已不在队列里，显「排队中…」
-              // 是谎言态（会一直挂到批量结束）；该项显「更新」灰禁、批量结束后可重试。
-              const queued = !isDone && !isUpdating && batchMode && !(item.name in itemErrors);
-              return (
-                <div
-                  className="updrow"
-                  data-exit={exitPhase.has(item.name) ? "" : undefined}
-                  key={item.name}
-                >
-                  <div className="updrow-in">
-                    <div className={isDone ? "pcard done" : "pcard"}>
-                      <PluginTile kind="update" />
-                      <div className="pbody">
-                        <div className="r1">
-                          <span className="min-w-0 truncate">{item.name}</span>
-                          <button
-                            aria-label={
-                              isUpdating
-                                ? t("skills.updating")
-                                : isDone
-                                  ? t("skills.updatedDone")
-                                  : undefined
-                            }
-                            // done 相位 aria-live（design-review P3）：SR 用户对「更新成功」
-                            // 的唯一播报通道（视觉有 tint+✓+塌缩三重，行随即卸载）。
-                            aria-live={isDone ? "polite" : undefined}
-                            className={`upd shrink-0 cursor-pointer disabled:opacity-60${queued ? " queued" : ""}${isUpdating ? " updating" : ""}`}
-                            disabled={update.isPending || isDone}
-                            onClick={() => updateOne(item.name)}
-                            type="button"
-                          >
-                            {/* sizer：恒渲染「更新中…」隐藏文本定宽（v2-primitives .upd-s）——
+            {/* 更新清单 = sgroup 分组行（2026-12-04 全站统一）：行被 .updrow 塌缩壳间隔，
+                .setrow + .setrow 相邻选择器失效 → 非首行显式 row-sep。 */}
+            <div className="sgroup">
+              {renderItems.map((item, index) => {
+                const isDone = donePhase.has(item.name) || exitPhase.has(item.name);
+                const isUpdating = !isDone && update.isPending && activeName === item.name;
+                // §6.18④：排队态必须排除失败项——批量中已失败项已不在队列里，显「排队中…」
+                // 是谎言态（会一直挂到批量结束）；该项显「更新」灰禁、批量结束后可重试。
+                const queued = !isDone && !isUpdating && batchMode && !(item.name in itemErrors);
+                return (
+                  <div
+                    className="updrow"
+                    data-exit={exitPhase.has(item.name) ? "" : undefined}
+                    key={item.name}
+                  >
+                    <div className="updrow-in">
+                      <div
+                        className={`pcard setrow h-auto${isDone ? " done" : ""}${
+                          index > 0 ? " row-sep" : ""
+                        }`}
+                      >
+                        <PluginTile kind="update" />
+                        <div className="pbody">
+                          <div className="r1">
+                            <span className="min-w-0 truncate">{item.name}</span>
+                            <button
+                              aria-label={
+                                isUpdating
+                                  ? t("skills.updating")
+                                  : isDone
+                                    ? t("skills.updatedDone")
+                                    : undefined
+                              }
+                              // done 相位 aria-live（design-review P3）：SR 用户对「更新成功」
+                              // 的唯一播报通道（视觉有 tint+✓+塌缩三重，行随即卸载）。
+                              aria-live={isDone ? "polite" : undefined}
+                              className={`upd shrink-0 cursor-pointer disabled:opacity-60${queued ? " queued" : ""}${isUpdating ? " updating" : ""}`}
+                              disabled={update.isPending || isDone}
+                              onClick={() => updateOne(item.name)}
+                              type="button"
+                            >
+                              {/* sizer：恒渲染「更新中…」隐藏文本定宽（v2-primitives .upd-s）——
                               四态（更新/环/✓/排队）同位同宽，点击前后零跳版。 */}
-                            <span aria-hidden="true" className="upd-s">
-                              {t("skills.updating")}
-                            </span>
-                            {isUpdating ? (
-                              <span
-                                aria-hidden="true"
-                                className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-primary/40 border-t-primary"
-                              />
-                            ) : isDone ? (
-                              <span aria-hidden="true">✓</span>
-                            ) : queued ? (
-                              <span>{t("plugins.updateQueued")}</span>
-                            ) : (
-                              <span>{t("skills.update")}</span>
-                            )}
-                          </button>
+                              <span aria-hidden="true" className="upd-s">
+                                {t("skills.updating")}
+                              </span>
+                              {isUpdating ? (
+                                <span
+                                  aria-hidden="true"
+                                  className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-primary/40 border-t-primary"
+                                />
+                              ) : isDone ? (
+                                <span aria-hidden="true">✓</span>
+                              ) : queued ? (
+                                <span>{t("plugins.updateQueued")}</span>
+                              ) : (
+                                <span>{t("skills.update")}</span>
+                              )}
+                            </button>
+                          </div>
+                          {item.sourceUrl ? <div className="d2">{item.sourceUrl}</div> : null}
+                          {itemErrors[item.name] ? (
+                            <p className="mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+                              {itemErrors[item.name]}
+                            </p>
+                          ) : null}
                         </div>
-                        {item.sourceUrl ? <div className="d2">{item.sourceUrl}</div> : null}
-                        {itemErrors[item.name] ? (
-                          <p className="mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
-                            {itemErrors[item.name]}
-                          </p>
-                        ) : null}
                       </div>
                     </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </>
         )}
       </div>

@@ -210,8 +210,10 @@ ok(
   (await page.locator(".mchips .chip2.on").textContent())?.includes("官方 Registry") === true,
   "单源 chip「✓ 官方 Registry」恒 on",
 );
+// 只查 Actions 区（header 里还有带 aria-label 的返回钮——2026-12-02 玻璃胶囊导航后
+// 返回钮即 aria-label button，通配 header 会恒命中，属探针过期）。
 ok(
-  (await page.locator("header button[aria-label]").count()) === 0,
+  (await page.locator("header > div.ml-auto button[aria-label]").count()) === 0,
   "MCP 段无管理源入口（⚙ 仅技能段）",
 );
 // 未搜索 → hint 态（emptyMarket）。

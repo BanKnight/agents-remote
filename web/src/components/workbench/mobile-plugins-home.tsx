@@ -353,105 +353,111 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
               </div>
               {servers.isPending ? (
                 // 首载骨架（§6.12o 容器壳）：仅 isPending 显，防 pending 闪「无 MCP」伪空态。
-                // 真实行是独立 .pcard 卡（margin 0 16px 10px + border sep + r16 + padding
-                // 10px 16px），divide-y 列表骨架会在加载完每行凭空长出卡壳——逐卡垫壳，
-                // 卡内双条 mirror .r1 名 + .d2 副行。
-                Array.from({ length: 2 }, (_, i) => (
-                  <div aria-hidden="true" className="pcard" key={i}>
-                    <div className="pbody">
-                      <span className="skeleton-shimmer block h-5 w-40 rounded" />
-                      <span className="skeleton-shimmer mt-1.5 block h-4 w-24 rounded" />
+                // 2026-12-04 插件列表统一为 sgroup 分组行（卡壳退化 + 分隔线）：骨架逐行垫壳，
+                // 行形 mirror .r1 名 + .d2 副行。
+                <div aria-hidden="true" className="sgroup">
+                  {Array.from({ length: 2 }, (_, i) => (
+                    <div className="pcard setrow h-auto" key={i}>
+                      <div className="pbody">
+                        <span className="skeleton-shimmer block h-5 w-40 rounded" />
+                        <span className="skeleton-shimmer mt-1.5 block h-4 w-24 rounded" />
+                      </div>
                     </div>
-                  </div>
-                ))
+                  ))}
+                </div>
               ) : (
                 <>
-                  {mcpList.map((s) =>
-                    projectName ? (
-                      /* project scope MCP 卡暂无详情容器（/plugins/mcp/$ 只承载 global），记档 M6-b。 */
-                      <div className="pcard" key={s.name}>
-                        <PluginTile kind="mcp" />
-                        <div className="pbody">
-                          <div className="r1">
-                            {s.name}
-                            {s.disabled ? (
-                              <span className="upd">{t("plugins.disabledChip")}</span>
-                            ) : null}
-                          </div>
-                          <div className="d2">{describeMcpTarget(s)}</div>
-                        </div>
-                      </div>
-                    ) : (
-                      /* 可点卡 = button：宽度由 .pcard 内 width:stretch 填满（勿加 w-full——100% 不扣
-                       margin，叠 .pcard 横向 margin 即右侧溢出 32px，M10 第五轮用户真机复验）。
-                       勿加 `block`——Tailwind utility 胜 @layer components 的 .pcard{display:flex}，
-                       卡变 block 后 .sicon 图标方块独占一行（2026-12-03 真机反馈②）。 */
-                      <div
-                        className="pcard cursor-pointer text-left"
-                        key={s.name}
-                        role="button"
-                        tabIndex={0}
-                        onClick={(e) => {
-                          // §4:portal fiber 冒泡守卫（frontend-notes §4）——菜单 sheet/popover
-                          // dismiss click 冒泡到卡会误导航；contains 只接受卡内真实 click。
-                          if (
-                            e.target !== e.currentTarget &&
-                            !e.currentTarget.contains(e.target as Node)
-                          )
-                            return;
-                          if (longPress.guardClick()) return;
-                          void navigate({ to: "/plugins/mcp/$", params: { _splat: s.name } });
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key !== "Enter" && e.key !== " ") return;
-                          void navigate({ to: "/plugins/mcp/$", params: { _splat: s.name } });
-                        }}
-                        onContextMenu={(e) => ctx.openAt(`mcp:${s.name}`, e)}
-                        {...longPress.bind(`mcp:${s.name}`)}
-                      >
-                        <PluginTile kind="mcp" />
-                        <div className="pbody">
-                          <div className="r1">
-                            {s.name}
-                            {s.disabled ? (
-                              <span className="upd off">{t("plugins.disabledChip")}</span>
-                            ) : null}
-                          </div>
-                          <div className="d2">{describeMcpTarget(s)}</div>
-                          <ActionMenu
-                            items={mcpMenuItems(s)}
-                            trigger={
-                              <button
-                                aria-hidden="true"
-                                className="hidden"
-                                tabIndex={-1}
-                                type="button"
-                              />
-                            }
-                            contextMenuPoint={ctx.pointFor(`mcp:${s.name}`)}
-                            onContextMenuClose={ctx.close}
-                          />
-                        </div>
-                      </div>
-                    ),
-                  )}
                   {mcpList.length === 0 ? (
                     <p className="px-4 py-2 text-caption text-ink-2">{t("plugins.emptyMcp")}</p>
                   ) : null}
-                  {!projectName && mcpMarketHits.length > 0
-                    ? mcpMarketHits.map((e) => (
-                        <button
-                          className="mrow cursor-pointer"
-                          key={`market:${e.name}`}
-                          onClick={() => setMcpPending(e)}
-                          type="button"
-                        >
-                          <span className="n">{e.name}</span>
-                          <span className="c">{t("plugins.installFromMarket")}</span>
-                          <span className="ar">›</span>
-                        </button>
-                      ))
-                    : null}
+                  {mcpList.length > 0 || (!projectName && mcpMarketHits.length > 0) ? (
+                    <div className="sgroup">
+                      {mcpList.map((s) =>
+                        projectName ? (
+                          /* project scope MCP 行暂无详情容器（/plugins/mcp/$ 只承载 global），记档 M6-b。 */
+                          <div className="pcard setrow h-auto" key={s.name}>
+                            <PluginTile kind="mcp" />
+                            <div className="pbody">
+                              <div className="r1">
+                                {s.name}
+                                {s.disabled ? (
+                                  <span className="upd">{t("plugins.disabledChip")}</span>
+                                ) : null}
+                              </div>
+                              <div className="d2">{describeMcpTarget(s)}</div>
+                            </div>
+                          </div>
+                        ) : (
+                          /* 可点行 = role=button：行盒由 .sgroup .setrow 接管（出血贴卡缘，
+                           按压高亮 edge-to-edge）。勿加 `block`——Tailwind utility 胜
+                           @layer components 的 .pcard{display:flex}，行变 block 后 .sicon
+                           图标方块独占一行（2026-12-03 真机反馈②）。 */
+                          <div
+                            className="pcard setrow h-auto cursor-pointer text-left"
+                            key={s.name}
+                            role="button"
+                            tabIndex={0}
+                            onClick={(e) => {
+                              // §4:portal fiber 冒泡守卫（frontend-notes §4）——菜单 sheet/popover
+                              // dismiss click 冒泡到卡会误导航；contains 只接受卡内真实 click。
+                              if (
+                                e.target !== e.currentTarget &&
+                                !e.currentTarget.contains(e.target as Node)
+                              )
+                                return;
+                              if (longPress.guardClick()) return;
+                              void navigate({ to: "/plugins/mcp/$", params: { _splat: s.name } });
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key !== "Enter" && e.key !== " ") return;
+                              void navigate({ to: "/plugins/mcp/$", params: { _splat: s.name } });
+                            }}
+                            onContextMenu={(e) => ctx.openAt(`mcp:${s.name}`, e)}
+                            {...longPress.bind(`mcp:${s.name}`)}
+                          >
+                            <PluginTile kind="mcp" />
+                            <div className="pbody">
+                              <div className="r1">
+                                {s.name}
+                                {s.disabled ? (
+                                  <span className="upd off">{t("plugins.disabledChip")}</span>
+                                ) : null}
+                              </div>
+                              <div className="d2">{describeMcpTarget(s)}</div>
+                              <ActionMenu
+                                items={mcpMenuItems(s)}
+                                trigger={
+                                  <button
+                                    aria-hidden="true"
+                                    className="hidden"
+                                    tabIndex={-1}
+                                    type="button"
+                                  />
+                                }
+                                contextMenuPoint={ctx.pointFor(`mcp:${s.name}`)}
+                                onContextMenuClose={ctx.close}
+                              />
+                            </div>
+                          </div>
+                        ),
+                      )}
+                      {/* 市场命中行 = 无图标行 → 分隔线更长（画满文字列），符合 iOS 行规则。 */}
+                      {!projectName && mcpMarketHits.length > 0
+                        ? mcpMarketHits.map((e) => (
+                            <button
+                              className="mrow setrow cursor-pointer"
+                              key={`market:${e.name}`}
+                              onClick={() => setMcpPending(e)}
+                              type="button"
+                            >
+                              <span className="n">{e.name}</span>
+                              <span className="c">{t("plugins.installFromMarket")}</span>
+                              <span className="ar">›</span>
+                            </button>
+                          ))
+                        : null}
+                    </div>
+                  ) : null}
                 </>
               )}
 
@@ -525,95 +531,102 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
               ) : null}
               {installed.isPending ? (
                 // 同上（§6.12o 容器壳）：仅 isPending 显骨架，防 pending 闪「暂无技能」伪空态。
-                Array.from({ length: 3 }, (_, i) => (
-                  <div aria-hidden="true" className="pcard" key={i}>
-                    <div className="pbody">
-                      <span className="skeleton-shimmer block h-5 w-40 rounded" />
-                      <span className="skeleton-shimmer mt-1.5 block h-4 w-24 rounded" />
-                    </div>
-                  </div>
-                ))
-              ) : (
-                <>
-                  {skillList.map((s) => (
-                    <div
-                      className="pcard cursor-pointer text-left"
-                      key={s.name}
-                      role="button"
-                      tabIndex={0}
-                      onClick={(e) => {
-                        if (
-                          e.target !== e.currentTarget &&
-                          !e.currentTarget.contains(e.target as Node)
-                        )
-                          return;
-                        if (longPress.guardClick()) return;
-                        openSkillDetail(s.name);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key !== "Enter" && e.key !== " ") return;
-                        openSkillDetail(s.name);
-                      }}
-                      onContextMenu={(e) => ctx.openAt(`skill:${s.name}`, e)}
-                      {...longPress.bind(`skill:${s.name}`)}
-                    >
-                      <PluginTile kind="skill" />
+                <div aria-hidden="true" className="sgroup">
+                  {Array.from({ length: 3 }, (_, i) => (
+                    <div className="pcard setrow h-auto" key={i}>
                       <div className="pbody">
-                        <div className="r1">
-                          {s.name}
-                          {/* project 技能与全局同名撞名时 updates 缓存会误报——chip 收敛全局段。 */}
-                          {!projectName && hasUpdateNames.has(s.name) ? (
-                            <span className="upd">{t("skills.hasUpdate")}</span>
-                          ) : null}
-                          {s.disabled ? (
-                            <span className="upd off">{t("plugins.disabledChip")}</span>
-                          ) : null}
-                          {/* 来源 chip（2026-10-04 用户拍板「右上角标注来源」）：skills 锁记录
-                          slug，手写（无锁记录）= 本地；中性灰变体——元信息不与「有更新」
-                          蓝 tint 抢注意力。副行 d2 回归纯描述：line-clamp 2 下长描述占满
-                          副行会截掉「描述 · 来源」里的来源段，chip 位始终可见。 */}
-                          <span className="upd off">
-                            {s.source
-                              ? t("plugins.skillSource", { source: s.source })
-                              : t("plugins.skillLocal")}
-                          </span>
-                        </div>
-                        {/* 副行 = 纯描述（frontmatter；来源已挪右上角 chip）。path 不上列表
-                       （原型语义；长路径串换行即用户反馈的观感差异，字段保留给调试/深度页）。 */}
-                        {s.description ? <div className="d2">{s.description}</div> : null}
-                        <ActionMenu
-                          items={skillMenuItems(s)}
-                          trigger={
-                            <button
-                              aria-hidden="true"
-                              className="hidden"
-                              tabIndex={-1}
-                              type="button"
-                            />
-                          }
-                          contextMenuPoint={ctx.pointFor(`skill:${s.name}`)}
-                          onContextMenuClose={ctx.close}
-                        />
+                        <span className="skeleton-shimmer block h-5 w-40 rounded" />
+                        <span className="skeleton-shimmer mt-1.5 block h-4 w-24 rounded" />
                       </div>
                     </div>
                   ))}
+                </div>
+              ) : (
+                <>
                   {skillList.length === 0 ? (
                     <p className="px-4 py-2 text-caption text-ink-2">{t("plugins.emptySkills")}</p>
                   ) : null}
-                  {!projectName && skillMarketHits.length > 0
-                    ? skillMarketHits.map((e) => (
-                        <button
-                          className="mrow cursor-pointer"
-                          key={`market:${e.id}`}
-                          onClick={() => setSkillPending(e)}
-                          type="button"
+                  {skillList.length > 0 || (!projectName && skillMarketHits.length > 0) ? (
+                    <div className="sgroup">
+                      {skillList.map((s) => (
+                        <div
+                          className="pcard setrow h-auto cursor-pointer text-left"
+                          key={s.name}
+                          role="button"
+                          tabIndex={0}
+                          onClick={(e) => {
+                            if (
+                              e.target !== e.currentTarget &&
+                              !e.currentTarget.contains(e.target as Node)
+                            )
+                              return;
+                            if (longPress.guardClick()) return;
+                            openSkillDetail(s.name);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key !== "Enter" && e.key !== " ") return;
+                            openSkillDetail(s.name);
+                          }}
+                          onContextMenu={(e) => ctx.openAt(`skill:${s.name}`, e)}
+                          {...longPress.bind(`skill:${s.name}`)}
                         >
-                          <span className="n">{e.name}</span>
-                          <span className="c">{t("plugins.installFromMarket")}</span>
-                          <span className="ar">›</span>
-                        </button>
-                      ))
-                    : null}
+                          <PluginTile kind="skill" />
+                          <div className="pbody">
+                            <div className="r1">
+                              {s.name}
+                              {/* project 技能与全局同名撞名时 updates 缓存会误报——chip 收敛全局段。 */}
+                              {!projectName && hasUpdateNames.has(s.name) ? (
+                                <span className="upd">{t("skills.hasUpdate")}</span>
+                              ) : null}
+                              {s.disabled ? (
+                                <span className="upd off">{t("plugins.disabledChip")}</span>
+                              ) : null}
+                              {/* 来源 chip（2026-10-04 用户拍板「右上角标注来源」）：skills 锁记录
+                              slug，手写（无锁记录）= 本地；中性灰变体——元信息不与「有更新」
+                              蓝 tint 抢注意力。副行 d2 回归纯描述：line-clamp 2 下长描述占满
+                              副行会截掉「描述 · 来源」里的来源段，chip 位始终可见。 */}
+                              <span className="upd off">
+                                {s.source
+                                  ? t("plugins.skillSource", { source: s.source })
+                                  : t("plugins.skillLocal")}
+                              </span>
+                            </div>
+                            {/* 副行 = 纯描述（frontmatter；来源已挪右上角 chip）。path 不上列表
+                           （原型语义；长路径串换行即用户反馈的观感差异，字段保留给调试/深度页）。 */}
+                            {s.description ? <div className="d2">{s.description}</div> : null}
+                            <ActionMenu
+                              items={skillMenuItems(s)}
+                              trigger={
+                                <button
+                                  aria-hidden="true"
+                                  className="hidden"
+                                  tabIndex={-1}
+                                  type="button"
+                                />
+                              }
+                              contextMenuPoint={ctx.pointFor(`skill:${s.name}`)}
+                              onContextMenuClose={ctx.close}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                      {/* 市场命中行 = 无图标行 → 分隔线更长（同 MCP 组）。 */}
+                      {!projectName && skillMarketHits.length > 0
+                        ? skillMarketHits.map((e) => (
+                            <button
+                              className="mrow setrow cursor-pointer"
+                              key={`market:${e.id}`}
+                              onClick={() => setSkillPending(e)}
+                              type="button"
+                            >
+                              <span className="n">{e.name}</span>
+                              <span className="c">{t("plugins.installFromMarket")}</span>
+                              <span className="ar">›</span>
+                            </button>
+                          ))
+                        : null}
+                    </div>
+                  ) : null}
                 </>
               )}
             </>

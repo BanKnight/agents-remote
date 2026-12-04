@@ -1,0 +1,250 @@
+// 分组列表分隔线探针（2026-12-04 全站统一，iOS grouped list 惯例）。
+//
+// 规则（用户拍板）：分隔线只跟随右侧内容区——行首图标列不参与分隔：
+//   有图标行 ::before left = 16（行内边距）+ 29（sicon）+ 12（间距）= 57px；
+//   无图标行更长 = 16px；右端恒贴卡缘。
+// 覆盖三处消费面：设置 sgroup / 项目页两张卡（活动行 24、项目行 40）/ 插件 sgroup 行。
+//
+// 只读探针（全 mock，无数据创建/删除）。密码自读，不打印值。
+// 用法：bun scripts/probe-grouped-list-seps.mjs
+import { chromium } from "@playwright/test";
+import { readAppPassword } from "./lib/deploy-config.mjs";
+import { verifyCssFlushed } from "./ar-verify-css.mjs";
+
+const ORIGIN = process.env.AR_WEB_ORIGIN ?? "http://127.0.0.1:43012";
+
+let passCount = 0;
+let failCount = 0;
+function ok(cond, msg) {
+  if (cond) {
+    passCount++;
+    console.log(`  ✓ ${msg}`);
+  } else {
+    failCount++;
+    console.error(`  ✗ ${msg}`);
+  }
+}
+
+const json = (body) => ({
+  status: 200,
+  contentType: "application/json",
+  body: JSON.stringify(body),
+});
+
+async function login(page) {
+  await page.goto(`${ORIGIN}/`);
+  await page.waitForSelector('input[type="password"]', { timeout: 15000 });
+  await page.getByLabel("访问密码").fill(await readAppPassword());
+  await page.getByRole("button", { name: "登录" }).click();
+  await page.waitForTimeout(800);
+}
+
+const CANDIDATES = [
+  {
+    sessionId: "s-aaa",
+    projectName: "proj1",
+    displayName: "AAA-running",
+    status: "running",
+    provider: "claude",
+    type: "agent",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    updatedAt: "2026-12-01T00:10:00.000Z",
+  },
+  {
+    sessionId: "s-bbb",
+    projectName: "proj2",
+    displayName: "BBB-running",
+    status: "running",
+    provider: "claude",
+    type: "agent",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    updatedAt: "2026-12-01T00:05:00.000Z",
+  },
+];
+
+async function setupMocks(page) {
+  await page.route(/\/api\/overview$/, (r) =>
+    r.fulfill(json({ projectNames: ["proj1", "proj2"], candidates: CANDIDATES })),
+  );
+  // WS 帧与 REST 同源（verification.md 铁律）：壳帧整体覆盖 overview 缓存。
+  await page.routeWebSocket(/\/api\/sessions\/stream/, (ws) => {
+    ws.send(JSON.stringify({ type: "sessions", sessions: CANDIDATES }));
+  });
+  await page.route(/\/api\/state\/overview\/pinned-sessions(?:\/[^/]+)?$/, (r) =>
+    r.fulfill(json({ sessions: [] })),
+  );
+  await page.route(/\/api\/mcp$/, (r) =>
+    r.fulfill(
+      json({ servers: [{ name: "demo-server", type: "stdio", command: "uvx", args: [] }] }),
+    ),
+  );
+  await page.route(/\/api\/skills\/installed(?:\?.*)?$/, (r) =>
+    r.fulfill(
+      json({
+        skills: [
+          {
+            name: "demo-skill",
+            path: "/tmp/demo-skill/SKILL.md",
+            scope: "global",
+            agents: ["claude"],
+            description: "Demo skill.",
+            source: "probe/demo-slug",
+          },
+          {
+            name: "demo-skill-2",
+            path: "/tmp/demo-skill-2/SKILL.md",
+            scope: "global",
+            agents: ["claude"],
+            description: "Demo skill 2.",
+          },
+        ],
+      }),
+    ),
+  );
+  await page.route(/\/api\/skills\/sources(?:\?.*)?$/, (r) => r.fulfill(json({ sources: [] })));
+  await page.route(/\/api\/skills\/updates(?:\?.*)?$/, (r) => r.fulfill(json({ updates: [] })));
+  await page.route(/\/api\/mcp\/search(?:\?.*)?$/, (r) =>
+    r.fulfill(json({ servers: [{ name: "demo-market-server", type: "stdio", command: "uvx" }] })),
+  );
+  await page.route(/\/api\/skills\/search(?:\?.*)?$/, (r) => r.fulfill(json({ skills: [] })));
+}
+
+const browser = await chromium.launch();
+try {
+  const css = await verifyCssFlushed({
+    origin: ORIGIN,
+    expectClasses: ["border-sep-row"],
+  });
+  if (!css.pass) {
+    console.error("CSS 落盘验证失败，探针中止：");
+    css.details.forEach((d) => console.error(`  ${d}`));
+    process.exit(1);
+  }
+  console.log("✓ CSS 落盘 + content-type 正常");
+
+  const ctx = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 3,
+    isMobile: true,
+    hasTouch: true,
+    locale: "zh-CN",
+  });
+  const page = await ctx.newPage();
+  await setupMocks(page);
+  await login(page);
+
+  // ── Part 1: 设置 sgroup（图标行 57 / 无图标行 16） ───────────────────────
+  console.log("Part 1: 设置分组行分隔线 inset");
+  await page.goto(`${ORIGIN}/settings`);
+  await page.waitForSelector(".sgroup .setrow", { timeout: 10000 });
+  const sSeps = await page.evaluate(() =>
+    [...document.querySelectorAll(".sgroup .setrow")]
+      .map((el) => {
+        const s = getComputedStyle(el, "::before");
+        return {
+          hasIcon: Boolean(el.querySelector(":scope > .sicon")),
+          left: s.left,
+          height: s.height,
+        };
+      })
+      .filter((x) => x.height === "1px"),
+  );
+  const sIcon = sSeps.filter((x) => x.hasIcon);
+  const sPlain = sSeps.filter((x) => !x.hasIcon);
+  ok(
+    sIcon.length > 0 && sIcon.every((x) => x.left === "57px"),
+    `设置图标行分隔 57（${sIcon.length} 行）`,
+  );
+  // 设置组当前全部行都有行首图标（无图标样本由插件市场行覆盖）。
+  ok(
+    sPlain.every((x) => x.left === "16px"),
+    `设置无图标行分隔 16（${sPlain.length} 行）`,
+  );
+
+  // ── Part 2: 项目页两张卡（活动行 24 / 项目行 40，右端贴卡缘） ────────────
+  console.log("Part 2: 项目页活动/项目行分隔线");
+  await page.goto(`${ORIGIN}/projects`);
+  await page.waitForSelector("span.truncate.text-subhead", { timeout: 10000 });
+  // 活动段默认收起（分隔 div 在 DOM 但行 0 高）——展开取得真实几何。
+  const collapse = page.locator('[data-list-collapse][aria-expanded="false"]').first();
+  if (await collapse.count()) {
+    await collapse.click();
+    await page.waitForTimeout(400);
+  }
+  const pSeps = await page.evaluate(() =>
+    [...document.querySelectorAll("div.border-t.border-sep-row")].map((el) => {
+      const s = getComputedStyle(el);
+      const card = el.closest(".mx-4");
+      return {
+        ml: s.marginLeft,
+        right: el.getBoundingClientRect().right,
+        cardRight: card ? card.getBoundingClientRect().right : null,
+      };
+    }),
+  );
+  const actSeps = pSeps.filter((x) => x.ml === "24px");
+  const projSeps = pSeps.filter((x) => x.ml === "40px");
+  ok(actSeps.length > 0, `活动行分隔 ml=24（${actSeps.length}）`);
+  ok(projSeps.length > 0, `项目行分隔 ml=40（${projSeps.length}）`);
+  ok(
+    pSeps.every((x) => x.cardRight !== null && Math.abs(x.right - x.cardRight) < 0.5),
+    `项目页分隔线右端贴卡缘（${pSeps.length} 条）`,
+  );
+
+  // ── Part 3: 插件 sgroup（行盒贴组缘；图标行 57 / 市场无图标行 16） ───────
+  console.log("Part 3: 插件分组行");
+  await page.goto(`${ORIGIN}/plugins`);
+  await page.waitForSelector(".sgroup .pcard.setrow", { timeout: 10000 });
+  const flush = await page.evaluate(() => {
+    const group = document.querySelector(".sgroup");
+    const row = group?.querySelector(".pcard.setrow");
+    if (!group || !row) return null;
+    const g = group.getBoundingClientRect();
+    const r = row.getBoundingClientRect();
+    return { dl: r.left - g.left, dr: g.right - r.right, w: r.width };
+  });
+  ok(
+    flush !== null && Math.abs(flush.dl) < 0.5 && Math.abs(flush.dr) < 0.5,
+    `插件行盒贴组缘（Δleft ${flush?.dl?.toFixed(2)} / Δright ${flush?.dr?.toFixed(2)}）`,
+  );
+  const pRowSeps = await page.evaluate(() =>
+    [...document.querySelectorAll(".sgroup .setrow")]
+      .map((el) => {
+        const s = getComputedStyle(el, "::before");
+        return {
+          hasIcon: Boolean(el.querySelector(":scope > .sicon")),
+          left: s.left,
+          height: s.height,
+        };
+      })
+      .filter((x) => x.height === "1px"),
+  );
+  ok(
+    pRowSeps.length > 0 && pRowSeps.filter((x) => x.hasIcon).every((x) => x.left === "57px"),
+    `插件图标行分隔 57（${pRowSeps.filter((x) => x.hasIcon).length} 行）`,
+  );
+
+  // 市场命中行（无图标）与已装技能同行组 → 线更长。
+  await page.locator(".obtn.srch").click();
+  await page.locator(".app-search input").fill("demo");
+  const mrow = page.locator(".mrow").first();
+  await mrow.waitFor({ state: "visible", timeout: 10000 });
+  const mrowSep = await mrow.evaluate((el) => {
+    const s = getComputedStyle(el, "::before");
+    return {
+      hasIcon: Boolean(el.querySelector(":scope > .sicon")),
+      left: s.left,
+      height: s.height,
+    };
+  });
+  ok(
+    !mrowSep.hasIcon && mrowSep.height === "1px" && mrowSep.left === "16px",
+    `市场命中行（无图标）分隔 16（实际 ${mrowSep.height} / ${mrowSep.left}）`,
+  );
+
+  const pass = failCount === 0;
+  console.log(`\n${pass ? "ALL PASS" : "FAIL"}（${passCount}/${passCount + failCount}）`);
+  process.exit(pass ? 0 : 1);
+} finally {
+  await browser.close();
+}
