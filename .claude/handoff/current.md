@@ -1,89 +1,100 @@
 # 当前状态（current.md — 滚动更新）
 
-> 最后更新：2026-12-04 17:35（**Pi 预设编辑真机文字堆叠修复** commit `50e787e2` 已 push；
-> 批⑤ 4 commit 早前已 push，门禁 / 单测 1115 / 探针全绿。）
+> 最后更新：2026-12-04 22:43（**批⑥ 三点反馈** 4 commit 已 push：`8072e2a0` `343c725b`
+> `5b019d7d` `87875f4a`；门禁 / 单测 1124 / 探针 / e2e 全绿。）
 
 ## 一句话状态
 
-Pi 预设编辑真机文字堆叠已修复并 push（`50e787e2`）：provider/api 两行值行漏 `h-auto`，
-`.setrow` 基类 44px 固定高、窄列 hint 换行溢出压相邻行；两处补 `h-auto` + 探针加移动
-390 窄列 Part（行生长 / 零溢出 / 卡内相邻子元素无重叠，81 pass）。批⑤三点反馈
-（`32e45719` `3cbff4c0` `dfee06e6` `f3531179`）均已 push。下一批 = 用户新布置的三点：
-①项目页会话列表图标改独立图标列（跟随标题 → 参考既有做法）；②工作台右上角侧边栏
-图标方向反了（右侧出侧边栏）；③push 页缺 Apple 滑入动画。
+批⑥收口并 push：①全站 push 页 View Transitions（新页右滑入 + 旧页视差左移 + 返回反向，
+TabBar 静止）；②移动项目页项目行/会话行图标统一设置 29px `.sicon` 规格（独立图标列）；
+③工作台检视面板图标镜像为右侧栏形制。门禁全绿，e2e mobile-nav 6 通过，全部受影响探针
+通过。**下一步 = 交用户真机验证清单**（见下），通过后再排下一批。
 
-## 本 session 焦点（真机反馈批⑤，已收口）
+## 本 session 焦点（批⑥，已收口）
 
-1. **卡内裸输入单源**：激活段 5 处 + quick-commands 3 处 → `settingsBareInputClasses`；
-   `settingsInputClasses` 常量删除。
-2. **分隔线规则 `--row-lead` + `:has(> .sicon)`**：图标行 57 / 无图标行 16 / 右端贴卡缘；
-   `.gfrow` 42、项目页 24/40。插件卡壳退化块只碰 margin-bottom/top、border-radius、
-   gap、border——出血三分量（margin-inline/width/padding-inline）绝不能声明。
-3. **插件四页卡→行**：`setrow h-auto` + `.sgroup` 包裹；`.updrow` 壳撑到卡缘 +
-   壳内行 `width:100%`；非首行显式 `row-sep`（相邻选择器跨壳失效）。
+1. **push/pop 转场**：`lib/view-transition.ts`（typed VT 双判 + 深度页集合 + 方向纯函数 +
+   runViewTransition）；router `defaultViewTransition` 仅在支持 typed VT 时挂载（否则 UA
+   默认 crossfade 会忽略 types 的 false）；设置内存栈 go/push/pop/back 同一条转场；底部浮动
+   TabBar 独立 group `mobile-tab-bar` 恒 static；`::view-transition { pointer-events:none }`。
+2. **项目页图标列**：29px `.sicon` + 17px 白色 fill（`--appicon-blue` project /
+   `--appicon-purple` sparkles / `--appicon-gray` terminal-window）；provider 白底
+   `.sicon.app` + 19px 品牌件；分隔线统一 `ml-[41px]`（29 + 12）。
+3. **面板图标**：`sidebar-simple` + `-scale-x-100`（Tailwind v4 独立 scale 属性）。
 
 ## 关键决策（不可丢）
 
-1. **分隔线只跟随内容区（iOS grouped list）**：图标列不参与分隔，无图标行更长。
-   CSS 单源 `.sgroup .setrow`；项目页两类行同规则换算（活动 24 / 项目 40）。
-2. **首/尾行圆角必须长属性分写**：单行组同时命中 :first/:last，shorthand 互清
-   （探针实抓 `0 0 20 20`）。
-3. **同特异性源序相撞要显式归位**：`.setrow .ar`(ink-2) 压过 `.mrow .ar`(ink-3) →
-   `.sgroup .mrow .ar` 显式归位（frontend-notes §11/§20 家族）。
-4. **`.updrow-in` overflow 裁出血** → 壳撑到卡缘 + 壳内行不额外出血 + 卡角给整组首末行。
-5. 下一批三点已排队（见一句话状态）；`probe-m10-feedback-fixes` 为历史探针，多数断言
-   已被后续设计变更取代（h1 34/700、card 20、badge 10、搜索 36/r10 等），本批只修了
-   探针环境漂移（WS 同源/活动段展开/pin 图标），**过期断言待单独翻新批次**。
+1. **typed VT 必须在配置层 gate**：TanStack 只在 `CSS.supports("selector(:active-
+   view-transition-type(a))")` 为真时传 types；否则照样跑 UA 250ms 无类型 crossfade。
+   不支持 → 整个 `defaultViewTransition` 不挂载（不是靠 types 返回 false）。
+2. **只有「恰好一侧是深度页」才动画**：to 深 = forward，from 深 = back，两侧同深 = 瞬切
+   （会话间横切、git 页间切换）。一级 tab 与 `/projects/$key` 不算深度页；桌面 ≥1024px 与
+   reduced-motion 一律 false；`!fromLocation`（冷启动/深链）与 replace 也 false。
+3. **`::view-transition` 根伪元素必须 pointer-events:none**：UA 默认 auto 铺满视口，
+   漏掉则转场期整页不可点（Playwright actionability 全挂）。这是本方案最易漏的 P0。
+4. **TabBar 独立 group 且 old/new/group 全 animation:none**：否则被 root 整页快照带着滑走，
+   而 iOS tab bar 在 push/pop 期间静止。
+5. **图标列语义**：图标只表达「这一行属于哪类 / 是哪个 provider」，不携带状态（状态在
+   dot / trail）；同页两类行同规格，分隔线只跟随内容区。
+6. **动效数值单源在 index.css**：`--duration-page: 340ms` / `--ease-page:
+   cubic-bezier(0.32,0.72,0,1)`；tokens.json 无 motion 段，不建第二处镜像（与计划的偏离，
+   已记 redesign-v2 §6.35）。
 
 ## 进度（已完成）
 
-- 4 个 commit 已 push（批⑤全部内容 + 文档 + 探针跟随）+ Pi 堆叠修复 `50e787e2` 已 push。
-- 门禁：format / lint 0/0 / typecheck / 单测 1115 pass（cgroup 2G）/ CSS 落盘闸通过。
-- 探针：`probe-grouped-list-seps` 8（新）、`probe-v2-m7-settings-auth` 81、
-  `probe-plugin-radii` 15、`probe-plugin-type-scale` 20、`probe-v2-m6-plugins` 131、
-  `probe-v2-m6c-mcp-market` 53、`probe-surface-density` 36、`probe-project-plugins` 28、
-  `probe-settings-acp-dialog` 12、`probe-settings-pi-dialog` 76、`probe-control-metrics` 38、
-  `probe-settings-boot` 11、`probe-mobile-nav-header` 70+、`probe-quick-keys-editor` 44 全绿。
-- e2e：mobile-nav 6 + desktop-side 6 全绿（4G cgroup）。
-- 文档：spec §7.8 铁律 + §3.6 hairline + §3.5 插件列表形态；redesign-v2 §6.34 + §6.33 更正。
+- 4 个 commit 已 push 到 origin/main（`71d8a8f6..87875f4a`）。
+- 门禁：format / lint 0/0 / typecheck / 单测 **1124 pass**（cgroup 2G）/ tokens 0 违例 /
+  CSS 落盘闸通过。
+- e2e：`mobile-nav.spec.ts` 6 passed（4G cgroup；VT 未影响 actionability）。
+- 探针全绿：`probe-push-transition` 16（新）、`probe-grouped-list-seps` 8、
+  `probe-mobile-projects-home` 26、`probe-optical-alignment` 13、`probe-mobile-motion` 43、
+  `probe-v16-batch16` 9、`probe-settings-pi-dialog` 81、`probe-settings-acp-dialog` 12、
+  `probe-v2-m7-settings-auth` 81、`probe-mobile-nav-header` 74、`probe-grid-panel` 15、
+  `probe-v2-m9-d-desktop-pages` 68。
+- 文档：design_spec §7.11（push/pop 转场）+ §7.10 行图标规格 + §7.6 镜像说明；
+  redesign-v2 §6.35（决策日志，含推翻「页面切换动效不做」旧决策）。
 
 ## 待办
 
-1. 真机验证清单（下）交用户。
-2. **下一批（用户已布置）**：①项目页会话列表图标独立列；②侧边栏图标方向；③push 页
-   滑入动画。
+1. **真机验证清单（下）交用户**——通过后收口本批。
+2. `probe-m10-feedback-fixes` 仍为历史过期断言（非本批回归），待单独翻新批次。
+3. `.claude/skills/gen-ui/` 未跟踪、非本任务文件，未提交（保持现状）。
 
-### 真机验证清单（批⑤ + Pi 修复）
+### 真机验证清单（批⑥）
 
-⓪ 设置 → Pi → New preset：Provider / API protocol 两行值行的说明文字换行后**不再与
-   相邻行重叠**（行高随内容生长）；
-① 设置 → RUNTIME 段：ACP/Codex/Firecrawl 的 API Key / Base URL 输入在**白卡内裸输入**
-   （无边框、无底色，hint 在输入下方）；
-② 任意带图标分组列表（设置 RUNTIME / 插件主页）：分隔线**从文字列起**（图标列不被线
-   覆盖），市场命中行（无图标）分隔线**更长**；
-③ 项目页：活动行分隔线缩到标记列右侧、项目行分隔线缩到图标列右侧，右端贴卡缘；
-④ 插件主页 / 市场 / 来源 / 更新清单：卡片消失、变分组列表行（组圆角、行间细线、
-   按压整行高亮）；更新清单就地进度/完成 tint/塌缩动画不回归；
-⑤ 快捷命令表单（设置内）：三个输入也应是卡内裸输入。
+① 项目页：活动行/项目行行首都是 **29px 彩色圆角方块 + 白色实心图标**（agent 紫、
+   terminal 灰、项目蓝；provider 白底品牌 logo）；分隔线从图标列右侧起，右端贴卡缘。
+② 工作台右上角「检视面板」钮：图标竖线在**右**（右侧栏形制）。
+③ 设置深层页 / 插件详情 / 插件市场 / 文件预览 / 会话详情：push 后**新页从右滑入、
+   旧页左移约 30% 视差**；返回时新页右滑出、上一页从左侧回来。
+④ **底部浮动 tab bar 全程静止**，不随页面滑动。
+⑤ 一级 tab 切换（项目/文件/插件）与同一会话列表内横切**不播动画**（瞬切）。
+⑥ 系统开启「减少动态效果」后无转场。
+⑦ 桌面（≥1024px）不整窗滑动；Firefox 等不支持 VT 的浏览器正常瞬切。
 
-## 需要留意的回归面（下一批摸文件时先想这些）
+## 需要留意的回归面
 
-- `.sgroup .setrow` 出血规则对**所有** sgroup 行生效（含 ACP/Codex/Firecrawl 消费点）。
-- 插件行退化块**只碰安全长属性**，出血三分量绝不能在覆盖块声明。
-- 探针写新断言时：icon 样本可能为 0（设置组全带图标）——every 空数组恒真，别加
-  `length>0` 前置（lint no-useless-length-check 会被 --deny-warnings 拦）。
+- `useSettingsNav` 的 go/push/pop/back 全部包了 runViewTransition：新增消费点别绕过；
+  `back` 的栈空判定用 `stack.length`（闭包依赖已补）。
+- `useSettingsScrollOnDepth` 现在靠 scroll 事件缓存最后位置（push 时旧页已 hidden，
+  当场读会被 clamp 0）。
+- 项目页行结构变了：探针按 `:has(span.text-subhead)` 定位活动行；**"任意 29px 方块"**
+  会命中活动卡（骨架/图标同尺寸），选择器要限定作用域。
+- 新增 push 页路由时必须同步 `DEEP_PAGE_PATTERNS`（lib/view-transition.ts），否则新页
+  不播转场（或同深规则误判）。
 
 ## 阻塞 / 风险
 
-- 无阻塞。`probe-m10-feedback-fixes` 仍红（历史过期断言，非本批回归），待翻新批次。
+- 无阻塞。真机未验证的残余风险：VT 快照在长列表页的开销、Radix 浮层退场瞬间被快照
+  定格一帧（计划里记为可接受，真机观察到再议）。
 
 ## 易丢的关键上下文
 
 - web 跑 prod preview（`scripts/ar-dev-web.sh`，43012）；api dev 43011；tmux `ar-dev`
   （web window = index 1）；重启 = `respawn-pane -k -t ar-dev:1 'scripts/ar-dev-web.sh'`。
-- 门禁：format/lint/typecheck/test（cgroup 2G）；e2e 4G；改 web 后必跑
-  `scripts/ar-verify-css.mjs`；CSS 改后 `touch web/src/main.tsx` 等产物含特征串再验证。
+- 门禁：format/lint/typecheck/test（cgroup 2G）；e2e 4G 且 **run-e2e 只接受 spec 路径
+  位置参数**（`bun run e2e mobile-nav.spec.ts`），`--grep` 不支持；改 web 后必跑
+  `scripts/ar-verify-css.mjs`。
 - 探针 `bun scripts/X.mjs`；密码自读不打印；禁截图/vision 验证（DOM 几何/computed）。
 - commit 标准 `git add && git commit`，尾行 Co-Authored-By: Claude Opus 5.5。
 
-最后更新：2026-12-04 17:35 / 触发原因：Pi 预设编辑文字堆叠修复收口（`50e787e2` push + 探针 81 pass）。
+最后更新：2026-12-04 22:43 / 触发原因：批⑥三点反馈收口（4 commit push + 门禁/探针/e2e 全绿）。
