@@ -285,6 +285,7 @@ tokens.typography = **HIG 完整阶梯（11 档 + 桌面紧凑档）**。每档�
 - **两个标题角色必须分开**：段标题 SectionTitle = 页面级二级（20/600，sentence case，项目页 / 插件页组 / 设置段）与组内标签 GroupLabel = 卡内小标题（13/400，ink-2，如详情页 SKILL.md）。iOS 26 起两者都**不用全大写**（list title 改 sentence case 并加大字号）；同一语义只允许一个共享实现（`SectionTitle`）。
 - **徽章并入 `micro`**：旧 `chip 11.5` 非 HIG 档，已删除；徽章类短文本用 caption-2，可交互项不得使用。
 - **桌面紧凑档**（macOS HIG）：`large-title-compact` 26/32、`title-1-compact` 22/26、`title-2-compact` 17/22、`title-3-compact` 15/20、`title-compact`/`body-compact` 13/16、`callout-compact` 12/15、`subhead-compact` 11/14、`footnote-compact` 10/13。桌面密度面（`.side` / 中栏 / 设置弹窗）显式消费；共享原语用 `text-body sm:text-body-compact` 双档（`sm` = 1024px）。`@theme inline` 把值内联进 utility，禁止用 media query 覆盖 `--text-*` 做全局切换（frontend-notes §40）。
+- **桌面一级页标题 = `large-title-compact` 26/32**（2026-12-05 批⑦）：`MainPageShell`（文件 / 插件 / 设置 mainPage 共用）与 `SettingsMainPage` 的 h1 消费该档——此前 `text-title` 17 与行文本同级，层级只剩字重。header 钉高 44px 不变（32 行高上下各 6px），三页标题基线/高度零位移；插件详情、市场、文件推送预览共用 `MainPageShell` 自动同步。
 - Web 端用 rem（16px=1rem）等价 Dynamic Type；终端/代码 mono 栈。**字重档位只用 400/600/700**（HIG 无 800）。
 
 ### 7.2 横向标签条 · 指针设备规范（v1.5 新增；适用：检视器 ptabs / 中栏 tabstrip / 附件 chips 行等所有横向滚动条）
@@ -389,18 +390,28 @@ iOS 26 基线 =「everything's rounder and more spacious」+ Apple **concentric*
 - **按面的角色选档，不按设备**。同一组件（如文件行 `.frow`）在手机全屏工具页是 page 档、在桌面侧栏是 panel 档、在桌面右栏检视器是 compact 档——差异由所在面的语义属性表达：`[data-density="page"]`（根容器声明）、`[data-desktop-inspector]`（检视器既有作用域），其余默认 panel。
 - **同一屏不得跨档混排**。L1 `/files` 根层卡、子目录行、散文件行必须同档（此前根层 `.gfrow` 17、子目录 `.frow` 13 = 用户反馈「层次不对劲」的根因）。
 - **档内保留二级层次**：同档内主文本 / 次文本仍按上表拉开（如侧栏 15 主文本 / 13 实例试点行 / 12 live 计数 / 13 组头）。
+- **行首图标方块（`.sicon`）独立分档**：上表「图标」列是行内裸图标（`.ic` / `.frow .ic`）的尺寸；带底色的行首方块另按 §7.10 的三档表（page 29 / panel 20 / compact 17）——方块是行首的视觉锚点，等比放大一圈，与裸图标不是同一个量。
 - 档位取舍见 redesign-v2 §6.28；`panel.label` 取 HIG subhead（15）而非设计包旧值 14——14 不在 HIG 字阶内，回退只需改 token 一处。
 
-### 7.10 行图标（设置 / 插件，2026-12-03）
+### 7.10 行图标（设置 / 插件 / 列表，2026-12-05 三档收口）
 
-Apple 设置页每行以「彩色圆角方块 + 白色实心字形」起头，插件 / 列表页也用类型图标帮助扫读。唯一数值源 = tokens.json `component.settingIconTile`（29px）+ `radius.tile`（10）+ `color.appIcon`（十色，深浅两档）。
+Apple 设置页每行以「彩色圆角方块 + 白色实心字形」起头，插件 / 列表页也用类型图标帮助扫读。**规格全站一套**（彩色底 + 白色 fill 字形 + 同比例圆角），尺寸跟面分档（§7.9）。唯一数值源 = tokens.json `component.settingIconTile{,Panel,Compact}` + `radius.tile{,Panel,Compact}` + `color.appIcon`（十色，深浅两档）；**渲染单源** = `web/src/components/shell/icons/icon-tile.tsx` 的 `IconTile`（具名色 + 图标）与 `InstanceTile`（会话类型 → 图标/底色唯一映射：provider 品牌件 / terminal → gray + `terminal` / 其余 agent → purple + `sparkles`）。
+
+| 档 | 方块 | 圆角 | 线性字形 | 品牌件 | 用在哪 |
+| --- | --- | --- | --- | --- | --- |
+| `page`（默认） | 29 | 10（`--radius-tile`） | 17 | 19 | 设置行、插件行、移动项目页两卡、`/files` 两类行（桌面 + 移动） |
+| `panel` | 20 | 7（`--radius-tile-panel`） | 12 | 13 | 桌面工作台侧栏：项目行 / 会话行 |
+| `compact` | 17 | 6（`--radius-tile-compact`） | 10 | 11 | 桌面检视器文件树（`[data-desktop-inspector]`） |
+
+字形尺寸按**同一比例**从方块边长派生（线性 = 边长 × 0.586，品牌件 = 边长 × 0.655），token 记 `component.settingIconGlyphRatio` / `settingIconGlyphBrandRatio`，不逐档写死。
 
 | 项 | 规格 |
 | --- | --- |
-| 方块 | 29 × 29、圆角 10（`--radius-tile`）、居中；底色 = `--appicon-<name>` |
-| 字形 | 17px、**fill 字重**（身份位实心，§7.4）、白色（`#fff`，方块上是固定不变的白，不随主题） |
-| 行内距 | 方块与文字列间距 12；行内边距 / 行高沿用 `.setrow` 与面密度档 |
+| 字形 | **fill 字重**（身份位实心，§7.4）、白色（`#fff`，方块上是固定不变的白，不随主题） |
+| 行内距 | 方块与文字列间距 12；行内边距 / 行高沿用所在面的密度档 |
 | 文本列 | `min-w-0`，长值单行截断（省略号右对齐） |
+
+**一份 DOM 三档自适应（CSS 局部变量覆写，不靠透传 prop）**：`.sicon` 用 `--sicon-size` / `--radius-sicon` 两个局部变量承载尺寸与圆角；`IconTile` 仅在非 page 档落 `data-density` 属性（`[data-density="panel"|"compact"]` 覆写变量）。文件树 `.frow .sicon` 默认 panel，`[data-density="page"] .frow .sicon` → page，`[data-desktop-inspector] .frow .sicon` → compact——与既有 `.frow .ic` 的分档选择器同构（frontend-notes §43 面密度档）。
 
 取色表（`color.appIcon`）：
 
@@ -425,7 +436,9 @@ Apple 设置页每行以「彩色圆角方块 + 白色实心字形」起头，�
 - **同一语义跨页同图标同色**（设置「自动重试」与插件「更新」都用 `arrow-clockwise` + orange）。
 - **推入选择页行**（决策 49）：设置内多值选择 = 推入页，页体 = `[可选手填行] + [选项行 × N]`。选项行 = `.setrow`（label + 可选 description 副行 + 右 ✓），**选中项 ✓ 用 accent 色（`text-primary`）14px 裸 svg**——裸 svg 才能吃到 `.setrow .ar svg` 定尺寸规则（ShellIcon 的 utilities 层 `.size-full` 会压过 components 层，同 RowChevron 的 cascade 注释）；未选中项无右附件；**选中即提交并返回**。手填行 = `CardField` 卡内堆叠行（label + **裸输入** `settingsBareInputClasses`，2026-12-04 与编辑器白卡同语言），用于 provider 自定义 id / tier 自定义模型。
 - 插件行类型：技能 `sparkle`(purple)、MCP `plugs`(blue)、市场 `storefront`(green)、来源 `link`(teal)、更新 `arrow-clockwise`(orange)。
-- **项目 Tab 主页两类行（2026-12-04 用户拍板「项目行和会话行都统一成设置中的规格」）**：行首图标 = **独立图标列**（此前的「内联在标题行首的小 logo」「30px tint 底色块」均退役）。项目行 = `project`(blue) 方块；活动行 = provider 品牌件（`.sicon.app` 白底 + 品牌件 **19px**，无 provider 的 agent 用 `sparkles`(purple)、终端用 `terminal`(gray)）；方块内字形仍 17px fill。**图标不携带状态**（同本条总则）——项目行不再用 tint/灰表达「有无实例」，状态由副行文案与行尾 `● 运行中/实例数` 徽章承担。行文字块 = 两行（名 + 副行），与图标列 `gap 12`；分隔线从文字列起（29 + 12 = **41px**，§7.8 规则同源）。仅移动 page 档；桌面左栏 panel 档（`.dicon` 20px）不动。
+- **项目 Tab 主页两类行（2026-12-04 用户拍板「项目行和会话行都统一成设置中的规格」）**：行首图标 = **独立图标列**（此前的「内联在标题行首的小 logo」「30px tint 底色块」均退役）。项目行 = `project`(blue) 方块；活动行 = provider 品牌件（`.sicon.app` 白底 + 品牌件 **19px**，无 provider 的 agent 用 `sparkles`(purple)、终端用 `terminal`(gray)）；方块内字形仍 17px fill。**图标不携带状态**（同本条总则）——项目行不再用 tint/灰表达「有无实例」，状态由副行文案与行尾 `● 运行中/实例数` 徽章承担。行文字块 = 两行（名 + 副行），与图标列 `gap 12`；分隔线从文字列起（29 + 12 = **41px**，§7.8 规则同源）。
+- **覆盖面（2026-12-05 批⑦ 收口，原「仅移动 page 档」已作废）**：`IconTile` / `InstanceTile` 一份实现覆盖——移动项目页两卡（page）、`/files` 项目目录行与散文件行（page，桌面与移动同档；文件行此为**唯一允许的图标改动**，运行计数 / 统计副行 / 文件名 / mtime / hidden 标记 / git badge / 箭头 / 行菜单全部保留）、桌面工作台侧栏项目行与会话行（panel）、桌面「全部」会话列表（panel）、桌面检视器文件树（compact）。此前 `settings-dialog` 的 `rowIcon`/`providerTile`、`plugin-tile`、`mobile-projects-home` 的 `activityRowIcon`、桌面侧栏 `.dicon` **四份各自拼的实现已全部删除**，只留这一处映射。
+- **不动的**：底部 TabBar 与桌面 `footnav`（导航位保持单色，与移动一致）；`sessionMarker` 的 `sm` / `lg` 头像式（历史列表 / 会话切换 sheet / 置顶条）；全部移动 sheet 行。
 
 ### 7.11 页面 push / pop 转场（View Transitions，2026-12-04）
 
@@ -436,14 +449,15 @@ Apple 设置页每行以「彩色圆角方块 + 白色实心字形」起头，�
 | 时长 / 曲线 | `--duration-page: 340ms` / `--ease-page: cubic-bezier(0.32, 0.72, 0, 1)`（motion token 单源 = `index.css`，见 redesign-v2 §6.35 的 tokens.json 分叉说明） |
 | forward | new `translateX(100%) → 0`；old `0 → translateX(-30%)` |
 | back | new `translateX(-30%) → 0`；old `0 → translateX(100%)` |
-| 触发范围 | **恰好一侧是深层页**才转场：进入 = forward、返回 = back；两侧同深（会话间横切、git 页间切换）与一级 tab 切换 = 瞬切 |
-| 深层页集合 | `/settings`、会话详情（`/projects/$key/session/*`、`/projects/session/*`、`/chat/*`）、文件预览（`/projects/$key/file/*`、`/files/file/*`）、插件（`/projects/$key/skill/*`、`/plugins/skill|mcp/*`、`/plugins/market|sources|updates`）、git（`/projects/$key/git/*`）、wiki（`/projects/$key/wiki/*`） |
+| 触发范围 | **深度档与栈方向同时一致**才转场：`to` 更深且历史栈前进（`__TSR_index` 递增）= forward；`to` 更浅且历史栈后退 = back；其余（两侧同档横切、方向冲突、replace、仅 search 变化）= 瞬切 |
+| 深度档 | `pageDepth(pathname)`：**0** = 一级 tab（`/`、`/projects`、`/files`、`/plugins`）；**1** = `/projects/$key`（工作台）、`/settings`、`/chat/*`、`/files/file/*`、`/plugins/{market,sources,updates,skill/*,mcp/*}`、`/projects/session/*`；**2** = `/projects/$key/{session,file,skill,wiki,git}/…` |
+| 工作台 | `/projects → /projects/$key` = forward（批⑦ 起由瞬切升级；此前用户观察到的「进入动画」即此），`/projects/$key → /projects` 必须走 **pop** 才是 back。header 返回钮与左缘手势返回都消费 `useWorkbenchBack()`（`workbench-model.ts`，pop-first：`__TSR_index > 0` 时 `router.history.back()`，深链 index=0 才 fallback `navigate({ to: "/projects" })`——方向冲突守卫保证不误播 forward）。原先两处用 `navigate({ to: "/projects" })`（push，栈索引递增）是「进入与返回都播同一个左滑」的真根因 |
 | 底部浮动 TabBar | 独立 group（`view-transition-name: mobile-tab-bar`），转场期间**静止**不随整页快照滑走（iOS 惯例） |
 | 禁用条件 | 桌面 `≥1024px`（三栏壳不整窗滑）、`prefers-reduced-motion: reduce`、冷启动 / 深链（无 fromLocation）、replace / 仅 search 变化 |
 | 兼容降级 | `document.startViewTransition` + `:active-view-transition-type()` 双判；不满足（旧 Safari / Firefox）→ **完全不挂载转场配置**（直接切换，零动画；不能只让 types 返回 false——那会退化成 UA 默认 250ms 无类型 crossfade） |
 | 指针事件 | `::view-transition { pointer-events: none }`（UA 默认 auto 且覆盖全屏，漏掉则转场期间整页不可点） |
 
-设置页推入（含 root → 分区 detail）走同一套转场（`useSettingsNav` 内 `runViewTransition`），两端消费点自动生效。证据：`probe-push-transition.mjs`（16 断言：typed 支持、TabBar group、pointer-events、四组规则、设置/插件 forward+back、tab 切换与 reduce 不转场）。
+设置页推入（含 root → 分区 detail）走同一套转场（`useSettingsNav` 内 `runViewTransition`），两端消费点自动生效。证据：`probe-push-transition.mjs`（21 断言：typed 支持、TabBar group、pointer-events、四组规则、设置/插件 forward+back、**工作台进入 forward / header 与边缘手势返回 back 且 `__TSR_index` 递减**、tab 切换与 reduce 不转场）；方向纯函数单测见 `web/src/lib/view-transition.test.ts`（三档前进/返回、同档横切、方向冲突）。
 
 ## 8. 数据模型与实现要点
 

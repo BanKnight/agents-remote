@@ -76,6 +76,53 @@ async function setupMocks(page) {
   await page.route("**/api/projects", (r) =>
     r.fulfill(json([{ name: "proj1", path: "/p/proj1" }])),
   );
+  // 工作台（/projects/proj1）内容 mock：壳/会话列表/文件树读取不 404。
+  await page.route(/\/api\/projects\/proj1\/agent-sessions(?:\?.*)?$/, (r) =>
+    r.fulfill(
+      json({
+        sessions: [
+          {
+            id: "agent_vt-1",
+            type: "agent",
+            provider: "claude",
+            projectName: "proj1",
+            displayName: "VT Probe 1",
+            status: "running",
+            createdAt: CANDIDATES[0].createdAt,
+            updatedAt: CANDIDATES[0].updatedAt,
+          },
+        ],
+        total: 1,
+      }),
+    ),
+  );
+  await page.route(/\/api\/projects\/proj1\/terminal-sessions(?:\?.*)?$/, (r) =>
+    r.fulfill(json({ sessions: [], total: 0 })),
+  );
+  await page.route(/\/api\/projects\/proj1\/agent-history(?:\?.*)?$/, (r) =>
+    r.fulfill(
+      json({
+        entries: [],
+        counts: { all: 0, active: 0, ended: 0 },
+        nextCursor: null,
+        filter: "all",
+      }),
+    ),
+  );
+  await page.route(/\/api\/projects\/proj1\/files(?:\?.*)?$/, (r) =>
+    r.fulfill(
+      json({
+        projectName: "proj1",
+        path: "",
+        parentPath: null,
+        rootPath: "/p/proj1",
+        entries: [
+          { name: "src", path: "src", type: "directory", hidden: false, size: 0 },
+          { name: "README.md", path: "README.md", type: "file", hidden: false, size: 512 },
+        ],
+      }),
+    ),
+  );
   await page.route(/\/api\/settings$/, (r) => r.fulfill(json(SETTINGS)));
   await page.route(/\/api\/agent-providers$/, (r) => r.fulfill(json({ providers: [] })));
   await page.route(/\/api\/pi\/providers$/, (r) => r.fulfill(json({ providers: [] })));
@@ -234,6 +281,94 @@ try {
   ok(
     calls.length === 1 && calls[0].types.join() === "back",
     `出设置 = back（实际 ${JSON.stringify(calls.map((c) => c.types))}）`,
+  );
+
+  // ── Part 1.5: 工作台（/projects → /projects/proj1）进入 forward / 返回 back ──
+  // 批⑦：此前 header/边缘手势返回走 navigate push，__TSR_index 递增 → 恒播「进入」。
+  console.log("Part 1.5: 工作台进入/返回方向");
+  await page.goto(`${ORIGIN}/projects`);
+  await page.waitForSelector(".mx-4", { timeout: 10000 });
+  const projectsCollapsed = page
+    .locator('[data-list-collapse][aria-expanded="false"]')
+    .filter({ hasText: "项目" });
+  if (await projectsCollapsed.count()) {
+    await projectsCollapsed.first().click();
+    await page.waitForTimeout(400);
+  }
+  const enterWorkbench = async () => {
+    await page
+      .getByRole("button", { name: /^proj1/ })
+      .first()
+      .click();
+    await page.waitForURL(/\/projects\/proj1$/, { timeout: 5000 });
+    await page.waitForTimeout(VT_SETTLE);
+  };
+  const tsrIndex = () => page.evaluate(() => window.history.state?.__TSR_index ?? null);
+
+  await resetVt(page);
+  await enterWorkbench();
+  calls = await vtCalls(page);
+  ok(
+    calls.length === 1 && calls[0].types.join() === "forward",
+    `项目行 → 工作台 = forward（实际 ${JSON.stringify(calls.map((c) => c.types))}）`,
+  );
+
+  // header 返回钮（aria-label「实例列表」）= pop → back，栈索引递减。
+  const indexAtWorkbench = await tsrIndex();
+  await resetVt(page);
+  await page.locator('[data-nav-bar] button[aria-label="项目"]').click();
+  await page.waitForURL(/\/projects$/, { timeout: 5000 });
+  await page.waitForTimeout(VT_SETTLE);
+  calls = await vtCalls(page);
+  const indexAfterHeaderBack = await tsrIndex();
+  ok(
+    calls.length === 1 && calls[0].types.join() === "back",
+    `header 返回 = back（实际 ${JSON.stringify(calls.map((c) => c.types))}）`,
+  );
+  ok(
+    indexAtWorkbench !== null &&
+      indexAfterHeaderBack !== null &&
+      indexAfterHeaderBack < indexAtWorkbench,
+    `header 返回走 pop（__TSR_index ${indexAtWorkbench} → ${indexAfterHeaderBack}）`,
+  );
+
+  // 边缘手势返回（同 hook）：合成 pointer 序列验证接线（真机手势行为交用户）。
+  await resetVt(page);
+  await enterWorkbench();
+  const indexAtWorkbench2 = await tsrIndex();
+  await resetVt(page);
+  await page.evaluate(() => {
+    const el = document.querySelector('[data-density="page"]');
+    if (!el) throw new Error("swipe root 未找到");
+    const ev = (type, x, y) =>
+      new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        pointerId: 1,
+        pointerType: "touch",
+        isPrimary: true,
+        clientX: x,
+        clientY: y,
+        buttons: type === "pointerup" ? 0 : 1,
+      });
+    el.dispatchEvent(ev("pointerdown", 5, 420));
+    el.dispatchEvent(ev("pointermove", 40, 421));
+    el.dispatchEvent(ev("pointermove", 120, 422));
+    el.dispatchEvent(ev("pointerup", 120, 422));
+  });
+  await page.waitForURL(/\/projects$/, { timeout: 5000 });
+  await page.waitForTimeout(VT_SETTLE);
+  calls = await vtCalls(page);
+  const indexAfterSwipeBack = await tsrIndex();
+  ok(
+    calls.length === 1 && calls[0].types.join() === "back",
+    `边缘手势返回 = back（实际 ${JSON.stringify(calls.map((c) => c.types))}）`,
+  );
+  ok(
+    indexAtWorkbench2 !== null &&
+      indexAfterSwipeBack !== null &&
+      indexAfterSwipeBack < indexAtWorkbench2,
+    `边缘手势返回走 pop（__TSR_index ${indexAtWorkbench2} → ${indexAfterSwipeBack}）`,
   );
 
   // ── Part 2: 插件 → 市场（路由 push / 浏览器返回） ───────────────────────

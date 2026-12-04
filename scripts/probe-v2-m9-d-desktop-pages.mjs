@@ -445,8 +445,8 @@ async function sideOverviewVisible(page) {
       await page
         .locator("h1")
         .first()
-        .evaluate((el) => getComputedStyle(el).fontSize === "17px"),
-      "E7 mhead h1 17px（07m 原型字号）",
+        .evaluate((el) => getComputedStyle(el).fontSize === "26px"),
+      "E7 mhead h1 26px（桌面一级大标题档，批⑦）",
     );
 
     // ── E 补充. 设置 → [文件] footnav 导航闭环 ──

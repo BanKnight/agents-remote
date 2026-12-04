@@ -280,11 +280,12 @@ ok(
 );
 // v2 M3-b：project scope 是 push 二级页（03 原型）——底 nav 只在全局一级页，项目工作台
 // 由导航行文字返回「项目」承担（MobileNavBar 单源，data-nav-bar 锚点；2026-12-01 顶部导航换代）。
-const hasBack = await page.evaluate(() =>
-  [...document.querySelectorAll("[data-nav-bar] button[aria-label]")].some(
-    (b) => b.getAttribute("aria-label") === "项目",
-  ),
-);
+// 批⑦ 起「/projects → /projects/$key」升级为深度档 forward 转场：URL 先变、DOM 在 VT
+// 回调内提交 → 必须等导航行就绪再断言（否则读到旧快照）。
+const hasBack = await page
+  .waitForSelector('[data-nav-bar] button[aria-label="项目"]', { timeout: 5000 })
+  .then(() => true)
+  .catch(() => false);
 ok(hasBack, "进项目后是工作台二级页（导航行返回「项目」入口在，03 原型 push 形态）");
 
 await ctx.close();

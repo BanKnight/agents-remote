@@ -2176,6 +2176,25 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 
 **风险与回退**：VT 兼容性 → 不支持即零动画（不是半吊子 crossfade）；连续快速导航 → VT skipTransition，终态正确；转场瞬间 Radix 浮层退场可能被快照定格一帧（视觉短暂，真机观察到再议）。
 
+### §6.36 列表规格三处收口 + 工作台返回方向 + 图标单源 + 桌面大标题（2026-12-05，真机反馈批⑦）
+
+**用户反馈**（四点）：① Apple 分组列表规格在 `/files`、桌面项目列表、桌面会话列表三处没对齐（特别点名文件「别丢信息」）；② 移动端进工作台和从工作台返回**都是同一个左滑进入**，返回应右滑；③ 图标已统一为「底色块 + 图标」结构，桌面端还有无底色裸图标，「说明代码没统一、有冗余」；④ 桌面设置 / 文件 / 插件的一级标题字号与行文本同级，层级不合规范（移动端没问题）。
+
+**拍板**（AskUserQuestion 四问）：图标 = **「规格统一、尺寸跟面分档」**（不做全站 29px）；文件范围 = **全部文件行**（根层两类行 + 文件树 + 检视器）；桌面大标题 = **26px / 32 行高**（`--text-large-title-compact`）；图标密度 = **规格统一、尺寸跟面分档**。
+
+**决策**：
+1. **图标一份实现（消灭四份重复）**：新增 `shell/icons/icon-tile.tsx` 的 `IconTile`（具名色 + 图标）与 `InstanceTile`（会话类型 → 图标/底色唯一映射）。删除 `settings-dialog.tsx` 的 `rowIcon`/`providerTile`、`plugin-tile.tsx` 的内联块、`mobile-projects-home.tsx` 的 `activityRowIcon`、桌面侧栏 `.dicon` 裸图标四份实现。尺寸跟面三档（page 29 / panel 20 / compact 17），字形按**同一比例**派生（线性 0.586 / 品牌件 0.655）——用户第③点的判词「有冗余」被正面回应为「一份映射 + 一套 CSS 局部变量」，而不是四处各自改尺寸。
+2. **一份 DOM 三档自适应**：`.sicon` 改用 `--sicon-size` / `--radius-sicon` 局部变量，`[data-density="panel"|"compact"]` 覆写；文件树 `.frow .sicon` 默认 panel、`[data-density="page"] .frow .sicon` → page、`[data-desktop-inspector] .frow .sicon` → compact（与既有 `.frow .ic` 分档同构，不需要逐处透传 prop）。默认 page 档零变化，设置 / 插件 / 项目页现有 29px 消费点用探针对照确认未动。
+3. **`/files` 列表收口且信息零丢弃**：项目目录行 `.gfrow` 从「30px tint 方块 + 蓝图标 + `.ic.off` 灰底表无运行」改为 `IconTile color="blue" icon="project"`（29px 白字），**删 `.off` 状态色**（图标只表达类别，运行态归 `.live` 计数——与 §6.35 项目页同一原则）；散文件行 `.gfile` 从 22px 裸图标改为 `IconTile color="gray" icon="file"`；两类行分隔线统一从 **41px**（29 + 12）起、右端贴卡缘。项目名 / 统计副行 / `● x/y` / 文件名 mono / 相对 mtime / hidden 标记 / GitStatusBadge / 箭头 / 行菜单 / 只读根语义**逐项保留**（探针逐条断言，禁截图）。
+4. **桌面两列同规格**：侧栏项目行与会话行、`instance-area`「全部」会话列表统一 panel 档（20/7，文字列零位移）；检视器文件树 compact（17/6）。此前 `.srow2` 行结构、状态点、时间、组头全部不动。
+5. **工作台返回方向的真根因 = push 冒充 pop**：`mobile-workbench.tsx` 的 header 返回（`:1620`）与边缘手势（`:1488`）都用 `navigate({ to: "/projects" })`——这是**入栈**，`__TSR_index` 递增，方向判定必然 forward，所以返回也播「进入」。改为消费既有 `useWorkbenchBack()`（pop-first，深链 index=0 才 fallback `navigate`，与 `SettingsRoute` 同款）。**不是动画层的问题，是历史栈语义错了**——与 frontend-notes §22「先定位断点再修」同法：先查 `__TSR_index` 而不是调曲线。
+6. **转场判定升级为「深度档 + 栈方向」双条件**（`lib/view-transition.ts` 的 `pageDepth`）：0 一级 tab / 1 `/projects/$key`、`/settings`、`/chat/*`、`/files/file/*`、插件各页 / 2 `/projects/$key/{session,file,skill,wiki,git}/…`。`to` 更深且栈前进 = forward；`to` 更浅且栈后退 = back；其余瞬切（含方向冲突——深链 fallback 的 push 因此不误播 forward）。这是原布尔模型（「恰好一侧是深层页」）的严格泛化，除新增 `/projects/$key` 这一档外其余结果不变。**行为变化**：`/projects → /projects/$key` 从瞬切变为 forward（用户看到的「进入动画」原本就是它）。
+7. **桌面一级页大标题 26/32**：`MainPageShell`（文件 / 插件 / 设置 mainPage 共用）与 `SettingsMainPage` 的 h1 从 `text-title`（17，与行文本同级）改为 `text-large-title-compact`（26/32，tokens 早已就绪但零消费）。header 仍 h-11，32 行高在 44 内上下各 6px，三页标题基线 / 高度零位移；插件详情 / 市场 / 文件推送预览共用 `MainPageShell` 自动同步。
+
+**与计划的偏离（记档）**：计划写「`.frow` 行高 page 44 → 51」，实施时确认行高不改——图标方块在行内居中，行高仍由面密度档 `size` 决定（29px 方块在 44 行高内上下各 7.5px），只有检视器 compact 档因 17px 方块无需变。故探针断言行高保持原档。
+
+**证据**：新增 `probe-icon-tile.mjs` **42 断言**（桌面 `/files` 5 个 29/10/白字/17 字形 + 分隔线 41/0 + 信息保全 7 项 + 只读根无行菜单；侧栏 20/7/字形 11.72|13.1 + panel `data-density`；检视器 17/6/10 + hidden 标记 + `.ar`；三页 h1 26/32；移动 `/files` 29/10 + 分隔线 41/−16 + `.live`）；`probe-push-transition` 扩展到 **21 断言**（工作台进入 forward / header 返回 back 且 `__TSR_index` 1→0 / 边缘手势返回 back 且索引递减）；`probe-mobile-projects-home` 26（VT 时序改为 waitForSelector）；`probe-surface-density` 36（分隔线 41）；`probe-v2-m9-d-desktop-pages` 68、`probe-grouped-list-seps` 8、`probe-optical-alignment` 13、`probe-mobile-motion` 43、`probe-v15-batch4-desktop` 60、`probe-inspector-row-menus` 全通过；e2e `file-browser` 2 + `mobile-nav` 6；门禁 1127 tests pass。
+
 ## 附录：v1→v2 token 映射表（M0 交付，M1 施工图）
 
 > v2 CSS 变量命名以设计包 `assets/tokens.css` 为准（kebab-case 直译 tokens.json）。
