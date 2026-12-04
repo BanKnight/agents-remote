@@ -2193,6 +2193,11 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 
 **与计划的偏离（记档）**：计划写「`.frow` 行高 page 44 → 51」，实施时确认行高不改——图标方块在行内居中，行高仍由面密度档 `size` 决定（29px 方块在 44 行高内上下各 7.5px），只有检视器 compact 档因 17px 方块无需变。故探针断言行高保持原档。
 
+**追加反馈（2026-12-05，同日真机复看两点）**：
+- ①「文件的还是没有完全对齐，因为图标理应是单独列的」——`/files` 根层卡行与子目录文件树行原先各自算列（图标 x 284 vs 286、文字 x 71 vs 73），且「`..`」上一级行**没有图标槽**（裸文字起头）。修法 = 统一「行内距 16 + 图标 + gap 12」，桌面 286/327、移动 32/73 跨行型一致；`ParentDirRow` 补 `IconTile color="blue" icon="project"`（父级仍是目录）；文件树 page 档由通栏 `border-top` 改 `::before`（左 57 / 右 16），与卡行同口径。
+- ②「苹果规范中，分割线是不会触碰到右边缘才对的」——项目页两张卡的行分隔 `div` 带 `-mr-3`（吃掉了卡的 `px-3`，线贴卡缘），插件 / 设置 `.sgroup .setrow::before` 右端 `0`（贴组缘）。修法 = 分隔线**只走内容区、两端都不贴边**：项目页去掉负 margin（线止于内容尾缘，距卡缘 12）；`.sgroup` 右端 `0 → 16`；`/files` 桌面 `.gfrow`/`.gfile` 右端 `0 → 16`、移动卡行 `-16 → 0`（移动卡自身 padding 16，线止于内容尾缘即 `right:0`）。§7.8 立规更新。
+- **证据**：`probe-icon-tile` 扩到 **50 断言**（两跳进入子目录断图标/文字/「..」列同 x、树行分隔 57/16）；`probe-grouped-list-seps` **11 断言**（设置 / 插件 right 16；项目页「线右缘 == 紧随行盒右缘」+ 距卡缘 ≥8 双断言，实测 362/362、内缩 12）。
+
 **证据**：新增 `probe-icon-tile.mjs` **42 断言**（桌面 `/files` 5 个 29/10/白字/17 字形 + 分隔线 41/0 + 信息保全 7 项 + 只读根无行菜单；侧栏 20/7/字形 11.72|13.1 + panel `data-density`；检视器 17/6/10 + hidden 标记 + `.ar`；三页 h1 26/32；移动 `/files` 29/10 + 分隔线 41/−16 + `.live`）；`probe-push-transition` 扩展到 **21 断言**（工作台进入 forward / header 返回 back 且 `__TSR_index` 1→0 / 边缘手势返回 back 且索引递减）；`probe-mobile-projects-home` 26（VT 时序改为 waitForSelector）；`probe-surface-density` 36（分隔线 41）；`probe-v2-m9-d-desktop-pages` 68、`probe-grouped-list-seps` 8、`probe-optical-alignment` 13、`probe-mobile-motion` 43、`probe-v15-batch4-desktop` 60、`probe-inspector-row-menus` 全通过；e2e `file-browser` 2 + `mobile-nav` 6；门禁 1127 tests pass。
 
 ## 附录：v1→v2 token 映射表（M0 交付，M1 施工图）

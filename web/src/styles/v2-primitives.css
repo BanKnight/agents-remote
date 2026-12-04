@@ -1924,15 +1924,15 @@
     padding: 10px 0;
     text-align: left;
   }
-  /* 行间 hairline 不覆盖行首图标列（iOS grouped list 惯例，2026-12-04 拍板全站统一；
-     2026-12-05 批⑦ 图标改 29px 设置行方块）：线从文字列起（图标 29 + gap 12 = 41），
-     右端伸到卡缘（gfcard padding-inline 16）。 */
+  /* 行间 hairline 只走内容区（iOS grouped list 惯例，2026-12-04 拍板全站统一；
+     2026-12-05 用户反馈：右端不贴卡缘）：起始 = 文字列（图标 29 + gap 12 = 41），
+     终点 = 内容尾缘（移动卡 padding-inline 16 → 行盒即内容盒，right 0）。 */
   .gfrow + .gfrow::before {
     content: "";
     position: absolute;
     top: 0;
     left: 41px;
-    right: -16px;
+    right: 0;
     height: 1px;
     background: var(--sep-row);
     pointer-events: none;
@@ -1984,13 +1984,13 @@
     padding: 10px 0;
     text-align: left;
   }
-  /* 散文件行 hairline 与项目行同口径：从文字列起（29 + 12 = 41），不覆盖图标列。 */
+  /* 散文件行 hairline 与项目行同口径：文字列起（29 + 12 = 41）、内容尾缘止。 */
   .gfile + .gfile::before {
     content: "";
     position: absolute;
     top: 0;
     left: 41px;
-    right: -16px;
+    right: 0;
     height: 1px;
     background: var(--sep-row);
     pointer-events: none;
@@ -2024,19 +2024,22 @@
       padding: 0;
       margin: 0;
     }
+    /* 桌面卡 padding 归零，内容内距由行承担——与文件树 .frow（16）统一，图标列跨行型
+       对齐（2026-12-05 用户反馈「图标理应是单独列的」）。 */
     .gfrow {
-      padding: 10px 14px;
+      padding: 10px 16px;
     }
-    /* 桌面卡 padding 归零 → hairline 右端不再需要 -16 抵消卡内边距（2026-12-05 批⑦）。 */
+    /* 行内距 16 → hairline 起点 16 + 41 = 57（文字列），终点 16（内容尾缘，不贴卡缘）。 */
     .gfrow + .gfrow::before,
     .gfile + .gfile::before {
-      right: 0;
+      left: 57px;
+      right: 16px;
     }
     .gfrow .n {
       font-size: 13px;
     }
     .gfile {
-      padding: 8px 14px;
+      padding: 8px 16px;
     }
     .gfile .p {
       font-size: 13px;
@@ -4282,7 +4285,7 @@
   /* 行几何出血（2026-12-04 真机反馈④「高亮宽度不铺满」）：行盒贴卡缘（负 margin +
      padding 回移对齐内容），按压高亮才能 edge-to-edge（iOS grouped list 惯例）；
      分隔线随之从 border 迁 ::before——出血盒上 border-top 必通栏，iOS 形态 = 左缩
-     到文字（16px）、右贴卡缘。首/尾行圆角贴合卡角（bg 高亮不溢出圆角，免 overflow
+     到文字列、右端止于内容尾缘（两端同 16 内距，不贴卡缘）。首/尾行圆角贴合卡角（bg 高亮不溢出圆角，免 overflow
      裁剪——quick-keys 拖拽行阴影等溢出绘制不受影响）。 */
   .sgroup .setrow {
     position: relative;
@@ -4327,8 +4330,10 @@
     content: "";
     position: absolute;
     top: 0;
+    /* 只走内容区（2026-12-05 用户反馈：右端不贴卡缘）：行盒出血到卡缘（-16），
+       线两端各回到内容盒——起点 16 + 图标列，终点 16。 */
     left: calc(16px + var(--row-lead, 0px));
-    right: 0;
+    right: 16px;
     height: 1px;
     background: var(--sep-row);
     pointer-events: none;
@@ -4340,7 +4345,7 @@
     position: absolute;
     top: 0;
     left: calc(16px + var(--row-lead, 0px));
-    right: 0;
+    right: 16px;
     height: 1px;
     background: var(--sep-row);
     pointer-events: none;
@@ -4984,8 +4989,35 @@
    （design_spec §7.9 / redesign-v2 §6.28）。横向 padding 保留各端现有档。 ---- */
 @layer components {
   [data-density="page"] .frow {
+    /* hairline 绝对定位的包含块（下面把通栏 border-top 换成内容区 inset 线）。 */
+    position: relative;
     padding: 11px 16px;
     font-size: 17px;
+    /* 与 /files 根层卡行（.gfrow/.gfile gap 12）对齐：图标列 → 文字列跨行型同一点。 */
+    gap: 12px;
+  }
+  /* 文件树行分隔线同根层卡行口径（2026-12-05 用户反馈「文件没有完全对齐」）：通栏
+     border-top 压过图标列且两端贴边 → 伪元素线只走内容区。起点 = 行内距 16 + 图标 29 +
+     间距 12 = 57（文字列），终点 = 内容尾缘（right 16）。相邻组合与下方基础规则同构
+     （DragSourceCard wrapper 打断兄弟链的四种情形）。 */
+  [data-density="page"] .frow + .frow,
+  [data-density="page"] .frow-host + .frow,
+  [data-density="page"] .frow + .frow-host .frow,
+  [data-density="page"] .frow-host + .frow-host .frow {
+    border-top: 0;
+  }
+  [data-density="page"] .frow + .frow::before,
+  [data-density="page"] .frow-host + .frow::before,
+  [data-density="page"] .frow + .frow-host .frow::before,
+  [data-density="page"] .frow-host + .frow-host .frow::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 57px;
+    right: 16px;
+    height: 1px;
+    background: var(--sep-row);
+    pointer-events: none;
   }
   /* 全屏文件页的文件树行图标 = page 档 29（设置行范式）；检视器 compact 与侧栏 panel
      由 ancestors 各自档位承担。 */

@@ -1,8 +1,8 @@
 // 分组列表分隔线探针（2026-12-04 全站统一，iOS grouped list 惯例）。
 //
-// 规则（用户拍板）：分隔线只跟随右侧内容区——行首图标列不参与分隔：
+// 规则（用户拍板）：分隔线只走内容区——行首图标列不参与分隔，右端不贴卡缘：
 //   有图标行 ::before left = 16（行内边距）+ 29（sicon）+ 12（间距）= 57px；
-//   无图标行更长 = 16px；右端恒贴卡缘。
+//   无图标行更长 = 16px；右端止于内容尾缘（= 卡内距，2026-12-05 用户反馈）。
 // 覆盖三处消费面：设置 sgroup / 项目页两张卡（活动行 24、项目行 40）/ 插件 sgroup 行。
 //
 // 只读探针（全 mock，无数据创建/删除）。密码自读，不打印值。
@@ -144,6 +144,7 @@ try {
         return {
           hasIcon: Boolean(el.querySelector(":scope > .sicon")),
           left: s.left,
+          right: s.right,
           height: s.height,
         };
       })
@@ -160,8 +161,12 @@ try {
     sPlain.every((x) => x.left === "16px"),
     `设置无图标行分隔 16（${sPlain.length} 行）`,
   );
+  ok(
+    sSeps.length > 0 && sSeps.every((x) => x.right === "16px"),
+    `设置行分隔右端不贴卡缘 16（实测 ${sSeps.map((x) => x.right).join(" / ")}）`,
+  );
 
-  // ── Part 2: 项目页两张卡（活动行 24 / 项目行 40，右端贴卡缘） ────────────
+  // ── Part 2: 项目页两张卡（左 = 文字列 41；右端止于内容尾缘，不贴卡缘） ────
   console.log("Part 2: 项目页活动/项目行分隔线");
   await page.goto(`${ORIGIN}/projects`);
   await page.waitForSelector("span.truncate.text-subhead", { timeout: 10000 });
@@ -178,6 +183,8 @@ try {
       return {
         ml: s.marginLeft,
         right: el.getBoundingClientRect().right,
+        // 行内容右缘 = 紧邻的行盒右缘（分隔线应与内容对齐、不贴卡缘）。
+        rowRight: el.nextElementSibling?.getBoundingClientRect().right ?? null,
         cardRight: card ? card.getBoundingClientRect().right : null,
       };
     }),
@@ -190,8 +197,17 @@ try {
     `项目页两类行分隔线一致（${pSeps.length} 条）`,
   );
   ok(
-    pSeps.every((x) => x.cardRight !== null && Math.abs(x.right - x.cardRight) < 0.5),
-    `项目页分隔线右端贴卡缘（${pSeps.length} 条）`,
+    pSeps.length > 0 &&
+      pSeps.every((x) => x.rowRight !== null && Math.abs(x.rowRight - x.right) < 0.5),
+    `项目页分隔线止于内容尾缘（与行内容右缘对齐，实测 ${pSeps
+      .map((x) => `${x.right}/${x.rowRight}`)
+      .join(" / ")}）`,
+  );
+  ok(
+    pSeps.length > 0 && pSeps.every((x) => x.cardRight !== null && x.cardRight - x.right >= 8),
+    `项目页分隔线右端不贴卡缘（实测内缩 ${pSeps
+      .map((x) => (x.cardRight !== null ? (x.cardRight - x.right).toFixed(2) : "?"))
+      .join(" / ")}px）`,
   );
 
   // ── Part 3: 插件 sgroup（行盒贴组缘；图标行 57 / 市场无图标行 16） ───────
@@ -217,6 +233,7 @@ try {
         return {
           hasIcon: Boolean(el.querySelector(":scope > .sicon")),
           left: s.left,
+          right: s.right,
           height: s.height,
         };
       })
@@ -225,6 +242,10 @@ try {
   ok(
     pRowSeps.length > 0 && pRowSeps.filter((x) => x.hasIcon).every((x) => x.left === "57px"),
     `插件图标行分隔 57（${pRowSeps.filter((x) => x.hasIcon).length} 行）`,
+  );
+  ok(
+    pRowSeps.every((x) => x.right === "16px"),
+    `插件行分隔右端不贴卡缘 16（实测 ${pRowSeps.map((x) => x.right).join(" / ")}）`,
   );
 
   // 市场命中行（无图标）与已装技能同行组 → 线更长。
@@ -237,12 +258,16 @@ try {
     return {
       hasIcon: Boolean(el.querySelector(":scope > .sicon")),
       left: s.left,
+      right: s.right,
       height: s.height,
     };
   });
   ok(
-    !mrowSep.hasIcon && mrowSep.height === "1px" && mrowSep.left === "16px",
-    `市场命中行（无图标）分隔 16（实际 ${mrowSep.height} / ${mrowSep.left}）`,
+    !mrowSep.hasIcon &&
+      mrowSep.height === "1px" &&
+      mrowSep.left === "16px" &&
+      mrowSep.right === "16px",
+    `市场命中行（无图标）分隔 16/16（实际 ${mrowSep.height} / ${mrowSep.left} / ${mrowSep.right}）`,
   );
 
   const pass = failCount === 0;

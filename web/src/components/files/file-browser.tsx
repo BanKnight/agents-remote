@@ -1043,6 +1043,8 @@ export function rootDisplayName(rootPath: string | undefined, fallback: string):
  * 全局文件子目录层缺——父行收敛本单源组件，两容器同一份 DOM）。parentPath 语义（服务端
  * parentProjectPath）：项目根/服务器根 = null（不渲染，「服务器根无『..』」）；一级子目录 =
  * ""（空串，点击回项目根）；更深层 = 父相对路径。渲染判定在调用方（两处口径等价）。
+ * 图标列：父级仍是目录，行首占与目录行同款图标槽（2026-12-05 用户反馈「图标理应是单独
+ * 列的」——此前无图标，`..` 文字整列脱离图标列/文字列基准）。
  */
 export function ParentDirRow({
   onNavigate,
@@ -1057,6 +1059,7 @@ export function ParentDirRow({
       onClick={() => onNavigate(parentPath)}
       type="button"
     >
+      <IconTile color="blue" icon="project" />
       <span className="p dir">..</span>
     </button>
   );
