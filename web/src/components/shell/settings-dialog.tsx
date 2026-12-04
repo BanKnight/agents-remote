@@ -1724,7 +1724,7 @@ function PiPresetEditorPage({
             选择页（手填行 + 内置列表，页内一键提交/返回）。行显示 = 内置显示名，否则
             原值，否则占位（枚举失败静默降级为纯手填，provider 列表是可选便利）。 */}
         <button
-          className="setrow cursor-pointer gap-2 py-2.5"
+          className="setrow h-auto cursor-pointer gap-2 py-2.5"
           onClick={() =>
             nav.push({
               key: "pi-preset-provider",
@@ -1818,7 +1818,7 @@ function PiPresetEditorPage({
         </CardField>
         {showApiSelect && (
           <button
-            className="setrow cursor-pointer gap-2 py-2.5"
+            className="setrow h-auto cursor-pointer gap-2 py-2.5"
             onClick={() =>
               nav.push({
                 key: "pi-preset-api",

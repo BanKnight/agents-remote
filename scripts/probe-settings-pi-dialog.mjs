@@ -15,7 +15,10 @@
 //   - Claude effort 选择页：勾选 + 选中即返回；
 //   - 「未保存编辑不丢」：改 effort 不保存 → 进预设编辑器 → 返回 → effort 行仍是新值；
 //   - Claude 预设编辑器：新建态无删除行；既有时删除行 → 确认 alert（Cancel 不删数据）；
-//   - model tier 选择页：手填行镜像回编辑器行（页面自持 + 父级 setState 在栈后仍生效）。
+//   - model tier 选择页：手填行镜像回编辑器行（页面自持 + 父级 setState 在栈后仍生效）；
+//   - 移动窄列（390，Part 10）：Pi 编辑器 provider/api 两行值行（label + 说明 hint）
+//     必须 h-auto——漏加时 .setrow 基类 44px 固定高、窄列 hint 换行内容溢出行盒压相邻行
+//     （真机文字堆叠回归；桌面宽列 hint 单行放下，1280 视口掩盖该缺陷）。
 //   Save 落盘/重启读回/mask 已由 api 单测覆盖（settings-routes.test.ts），此处不写盘。
 //
 // locale=en-US 对齐 nav.settings / settings.section.pi 稳定文案。密码自读不打印。
@@ -377,6 +380,69 @@ async function run() {
     await back();
     ok(await page.getByText("General", { exact: true }).isVisible(), "Back 后回 root");
     ok((await overlayCount()) === 0, "全程结束后无任何浮层");
+
+    console.log("Part 10: 移动窄列（390）— 编辑器两行值行 h-auto（真机文字堆叠回归）");
+    // 真机回归（2026-12-04）：provider/api 值行 = label + 说明 hint 两行内容，
+    // 漏 h-auto 时 .setrow 基类 44px 固定高，窄列 hint 换行后内容溢出行盒压相邻行
+    // （桌面宽列 hint 单行放下 → 1280 视口探针全绿掩盖）。390 视口复现真机几何。
+    const mctx = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 3,
+      isMobile: true,
+      hasTouch: true,
+      locale: "en-US",
+    });
+    const mpage = await mctx.newPage();
+    await mpage.goto(`${WEB_ORIGIN}/`);
+    await mpage.getByLabel("Access password").fill(await readAppPassword());
+    await mpage.getByRole("button", { name: "Sign in" }).click();
+    await mpage.goto(`${WEB_ORIGIN}/settings`);
+    await mpage.getByRole("button", { name: "Provider" }).waitFor({ timeout: 10000 });
+    await mpage.getByRole("button", { name: "Provider" }).click();
+    await mpage.getByRole("button", { name: "Add preset" }).click();
+    const mProviderRow = mpage.locator('button:has(span:text-is("Provider"))');
+    await mProviderRow.waitFor({ timeout: 5000 });
+    // 两层断言：① 行随内容生长（> 44 基类固定高）；② 行盒无内容溢出
+    // （scrollHeight == clientHeight = 盒装得下内容，堆叠的结构性免疫）。
+    const mRowGeo = await mProviderRow.evaluate((el) => ({
+      h: Math.round(el.getBoundingClientRect().height),
+      overflowY: el.scrollHeight - el.clientHeight,
+    }));
+    ok(mRowGeo.h > 44, `移动窄列 provider 行随内容生长（h ${mRowGeo.h} > 44，hint 换行撑开）`);
+    ok(
+      mRowGeo.overflowY <= 1,
+      `provider 行盒无溢出（scrollHeight - clientHeight = ${mRowGeo.overflowY}）`,
+    );
+    await mpage.getByRole("textbox", { name: "Base URL" }).fill("http://localhost:11434/v1");
+    const mApiRow = mpage.locator('button:has(span:text-is("API protocol"))');
+    await mApiRow.waitFor({ timeout: 5000 });
+    const mApiGeo = await mApiRow.evaluate((el) => ({
+      h: Math.round(el.getBoundingClientRect().height),
+      overflowY: el.scrollHeight - el.clientHeight,
+    }));
+    ok(mApiGeo.h > 44, `api 行随内容生长（h ${mApiGeo.h} > 44）`);
+    ok(mApiGeo.overflowY <= 1, `api 行盒无溢出（${mApiGeo.overflowY}）`);
+    // 文字堆叠的本质 = 行盒溢出压到相邻子元素 → 凭证卡内相邻子元素无垂直重叠。
+    const mGaps = await mpage.evaluate(() => {
+      const card = [...document.querySelectorAll("main .sgroup")].find(
+        (c) => c.getBoundingClientRect().width > 0,
+      );
+      if (!card) return null;
+      const rects = [...card.children]
+        .map((c) => c.getBoundingClientRect())
+        .filter((r) => r.height > 0)
+        .sort((a, b) => a.top - b.top);
+      const out = [];
+      for (let i = 1; i < rects.length; i++) {
+        out.push(Math.round((rects[i].top - rects[i - 1].bottom) * 10) / 10);
+      }
+      return out;
+    });
+    ok(
+      mGaps !== null && mGaps.length > 0 && mGaps.every((g) => g >= -0.5),
+      `凭证卡相邻子元素无垂直重叠（gap 序列 [${mGaps?.join(", ")}]）`,
+    );
+    await mctx.close();
   } finally {
     await browser.close();
   }
