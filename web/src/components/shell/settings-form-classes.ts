@@ -7,10 +7,6 @@
 // `rounded-md` 之类——数字档是重映射的中间产物，角色一多就对不上（2026-12-04 真机反馈
 // 「保存钮圆角不符合 token」）。
 
-// 输入框：elevated2 内嵌面 + sep-strong 描边 + radius.input（14，表单字段档）。
-export const settingsInputClasses =
-  "w-full rounded-input border border-sep-strong bg-elevated2 px-3 py-2 text-sm text-ink-1 placeholder:text-ink-2 transition focus:border-primary focus:outline-none";
-
 // 卡内裸输入（2026-12-04 真机反馈：编辑器换「底 + 白卡 + 内容」后拍板透明无边框——
 // 白卡即输入面，iOS 添加账户分组表单同款）。字号随行档继承（.setrow 17 / 桌面 13）；
 // placeholder 用 ink-3 弱化（输入值 ink-1 区分）；无框无底，focus 指示 = 光标本身。

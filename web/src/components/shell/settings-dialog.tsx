@@ -32,7 +32,6 @@ import {
   settingsBareInputClasses,
   settingsGhostButtonClasses,
   settingsHintClasses,
-  settingsInputClasses,
   settingsPrimaryBlockButtonClasses,
   settingsPrimaryButtonClasses,
   settingsTextButtonClasses,
@@ -1149,35 +1148,31 @@ function AcpRuntimeContent({
     <div>
       <div className="sect">{info.label}</div>
       <div className="sgroup">
-        {/* apiKey 输入行（v2 输入形态：elevated2 内嵌 + sep-strong 描边 + r10）。 */}
-        <div className="setrow h-auto flex-col items-stretch gap-1.5 py-2.5">
-          <span className="text-footnote text-ink-2">{t("settings.apiKey")}</span>
-          <p className="text-caption leading-5 text-ink-2">{t("settings.apiKeyHint")}</p>
+        {/* apiKey 输入行：卡内裸输入（白卡即输入面，2026-12-04 编辑器同语言）。 */}
+        <CardField hint={t("settings.apiKeyHint")} label={t("settings.apiKey")}>
           <input
             aria-label={t("settings.apiKey")}
             autoComplete="off"
-            className={settingsInputClasses}
+            className={settingsBareInputClasses}
             onChange={(e) => setApiKey(e.target.value)}
             placeholder={hasApiKey ? credentials?.apiKeyMasked : t("settings.acpApiKeyBlank")}
             type="text"
             value={apiKey}
           />
-        </div>
+        </CardField>
 
         {/* baseUrl 输入行 */}
-        <div className="setrow h-auto flex-col items-stretch gap-1.5 py-2.5">
-          <span className="text-footnote text-ink-2">{t("settings.baseUrl")}</span>
-          <p className="text-caption leading-5 text-ink-2">{t("settings.acpBaseUrlHint")}</p>
+        <CardField hint={t("settings.acpBaseUrlHint")} label={t("settings.baseUrl")}>
           <input
             aria-label={t("settings.baseUrl")}
             autoComplete="off"
-            className={settingsInputClasses}
+            className={settingsBareInputClasses}
             onChange={(e) => setBaseUrl(e.target.value)}
             placeholder="https://api.anthropic.com"
             type="text"
             value={baseUrl}
           />
-        </div>
+        </CardField>
 
         {/* 保存行（组末行）：显式保存语义不变。 */}
         <div className="setrow">
@@ -1261,35 +1256,31 @@ function CodexRuntimeSection({
     <div>
       <SectionTitle>{t("settings.section.codex")}</SectionTitle>
       <div className="sgroup">
-        {/* apiKey 输入行（v2 输入形态：elevated2 内嵌 + sep-strong 描边 + r10）。 */}
-        <div className="setrow h-auto flex-col items-stretch gap-1.5 py-2.5">
-          <span className="text-footnote text-ink-2">{t("settings.apiKey")}</span>
-          <p className="text-caption leading-5 text-ink-2">{t("settings.codexApiKeyHint")}</p>
+        {/* apiKey 输入行：卡内裸输入（白卡即输入面，2026-12-04 编辑器同语言）。 */}
+        <CardField hint={t("settings.codexApiKeyHint")} label={t("settings.apiKey")}>
           <input
             aria-label={t("settings.apiKey")}
             autoComplete="off"
-            className={settingsInputClasses}
+            className={settingsBareInputClasses}
             onChange={(e) => setApiKey(e.target.value)}
             placeholder={hasApiKey ? credentials?.apiKeyMasked : t("settings.codexApiKeyBlank")}
             type="text"
             value={apiKey}
           />
-        </div>
+        </CardField>
 
         {/* baseUrl 输入行 */}
-        <div className="setrow h-auto flex-col items-stretch gap-1.5 py-2.5">
-          <span className="text-footnote text-ink-2">{t("settings.baseUrl")}</span>
-          <p className="text-caption leading-5 text-ink-2">{t("settings.codexBaseUrlHint")}</p>
+        <CardField hint={t("settings.codexBaseUrlHint")} label={t("settings.baseUrl")}>
           <input
             aria-label={t("settings.baseUrl")}
             autoComplete="off"
-            className={settingsInputClasses}
+            className={settingsBareInputClasses}
             onChange={(e) => setBaseUrl(e.target.value)}
             placeholder="https://api.openai.com/v1"
             type="text"
             value={baseUrl}
           />
-        </div>
+        </CardField>
 
         {/* 保存行（组末行）：显式保存语义不变。 */}
         <div className="setrow">
@@ -1414,34 +1405,37 @@ function PiRuntimeContent({
           </span>
         </button>
 
-        {/* firecrawl 输入行（清除/取消小钮内嵌行首行右侧）。 */}
-        <div className="setrow h-auto flex-col items-stretch gap-1.5 py-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-footnote text-ink-2">{t("settings.firecrawlKey")}</span>
-            {hasFirecrawlKey && !firecrawlClearing ? (
-              <button
-                className={`shrink-0 ${settingsTextButtonClasses}`}
-                onClick={() => setFirecrawlClearing(true)}
-                type="button"
-              >
-                {t("settings.clear")}
-              </button>
-            ) : null}
-            {firecrawlClearing ? (
-              <button
-                className={`shrink-0 ${settingsTextButtonClasses}`}
-                onClick={() => setFirecrawlClearing(false)}
-                type="button"
-              >
-                {t("cancel")}
-              </button>
-            ) : null}
-          </div>
-          <p className="text-caption leading-5 text-ink-2">{t("settings.firecrawlKeyHint")}</p>
+        {/* firecrawl 输入行：卡内裸输入；清除/取消小钮落在行首 label 行右侧。 */}
+        <CardField
+          hint={t("settings.firecrawlKeyHint")}
+          label={
+            <span className="flex items-center justify-between gap-2">
+              {t("settings.firecrawlKey")}
+              {hasFirecrawlKey && !firecrawlClearing ? (
+                <button
+                  className={`shrink-0 ${settingsTextButtonClasses}`}
+                  onClick={() => setFirecrawlClearing(true)}
+                  type="button"
+                >
+                  {t("settings.clear")}
+                </button>
+              ) : null}
+              {firecrawlClearing ? (
+                <button
+                  className={`shrink-0 ${settingsTextButtonClasses}`}
+                  onClick={() => setFirecrawlClearing(false)}
+                  type="button"
+                >
+                  {t("cancel")}
+                </button>
+              ) : null}
+            </span>
+          }
+        >
           <input
             aria-label={t("settings.firecrawlKey")}
             autoComplete="off"
-            className={settingsInputClasses}
+            className={settingsBareInputClasses}
             onChange={(e) => setFirecrawlKey(e.target.value)}
             placeholder={
               hasFirecrawlKey ? pi?.firecrawlApiKeyMasked : t("settings.firecrawlKeyBlank")
@@ -1449,7 +1443,7 @@ function PiRuntimeContent({
             type="text"
             value={firecrawlKey}
           />
-        </div>
+        </CardField>
 
         {/* 保存行（组末行）：显式保存语义不变。 */}
         <div className="setrow">
@@ -2316,7 +2310,8 @@ function CardField({
   hint,
   children,
 }: {
-  label: string;
+  /** ReactNode：首行可能混入行动作（如 Firecrawl 的清除/取消），文字样式由调用方保留。 */
+  label: ReactNode;
   hint?: string;
   children: ReactNode;
 }) {

@@ -117,6 +117,20 @@ async function run() {
     );
     const baseUrlInput = page.locator('input[placeholder="https://api.anthropic.com"]');
     ok(await baseUrlInput.isVisible(), "baseUrl 输入框（明文回填，官方端点 placeholder）");
+    // 卡内输入 = 裸输入（2026-12-04 拍板，白卡即输入面）：无边框、无自身底色。
+    for (const [label, input] of [
+      ["apiKey", apiKeyInput],
+      ["baseUrl", baseUrlInput],
+    ]) {
+      const s = await input.evaluate((el) => {
+        const cs = getComputedStyle(el);
+        return { bg: cs.backgroundColor, border: cs.borderTopWidth, outline: cs.outlineStyle };
+      });
+      ok(
+        (s.bg === "rgba(0, 0, 0, 0)" || s.bg === "transparent") && s.border === "0px",
+        `${label} 裸输入（bg ${s.bg} / border ${s.border}）`,
+      );
+    }
 
     console.log("Part 5: 初始无 dirty → Save disabled（三态语义入口就绪，不落盘）");
     const saveButtons = page.getByRole("button", { name: "Save", exact: true });

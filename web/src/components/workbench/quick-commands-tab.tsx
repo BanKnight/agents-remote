@@ -4,7 +4,7 @@ import { useT } from "../../i18n";
 import { groupedCommands, newCommandId, type QuickCommand } from "../../routes/console-model";
 import { PhosphorIcon } from "../shell/phosphor-icon";
 import {
-  settingsInputClasses,
+  settingsBareInputClasses,
   settingsPrimaryButtonClasses,
   settingsTextButtonClasses,
 } from "../shell/settings-form-classes";
@@ -169,7 +169,7 @@ export function QuickCommandsTab({
                 {t("session.quickCommandsNameLabel")}
               </label>
               <input
-                className={settingsInputClasses}
+                className={settingsBareInputClasses}
                 id="qc-form-label"
                 maxLength={QUICK_COMMAND_LABEL_MAX}
                 onChange={(e) => setForm({ ...form, label: e.target.value })}
@@ -183,7 +183,7 @@ export function QuickCommandsTab({
               </label>
               {/* 分组 = 自由文本标签 + datalist 提示既有组名（空 = 默认分组；不做组管理页）。 */}
               <input
-                className={settingsInputClasses}
+                className={settingsBareInputClasses}
                 id="qc-form-group"
                 list="qc-group-options"
                 onChange={(e) => setForm({ ...form, group: e.target.value })}
@@ -201,7 +201,7 @@ export function QuickCommandsTab({
                 {t("session.quickCommandsScriptLabel")}
               </label>
               <textarea
-                className={`${settingsInputClasses} resize-none font-mono`}
+                className={`${settingsBareInputClasses} resize-none font-mono`}
                 id="qc-form-script"
                 onChange={(e) => setForm({ ...form, script: e.target.value })}
                 placeholder={t("session.quickCommandsScriptPlaceholder")}
