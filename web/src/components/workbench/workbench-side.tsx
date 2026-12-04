@@ -15,7 +15,7 @@ import {
 import { RenameDialog } from "../files/rename-dialog";
 import { PhosphorIcon } from "../shell/phosphor-icon";
 import { ShellIcon } from "../shell/icons";
-import { ProviderIcon } from "../shell/icons/provider-icon";
+import { IconTile, InstanceTile } from "../shell/icons/icon-tile";
 import {
   ProjectDeleteDialog,
   ProjectRenameImpactDialog,
@@ -530,9 +530,7 @@ export function WorkbenchSide({
                 type="button"
                 {...longPress.bind(row.name)}
               >
-                <span className="dicon">
-                  <ShellIcon className="size-full" name="project" />
-                </span>
+                <IconTile color="blue" density="panel" icon="project" />
                 <span className="min-w-0 truncate">{row.name}</span>
                 {row.running > 0 ? (
                   <span className="live">
@@ -732,13 +730,11 @@ function SideInstanceRow({
       type="button"
       {...longPressBind}
     >
-      <span className="dicon">
-        {"provider" in entry.session ? (
-          <ProviderIcon className="size-full" provider={entry.session.provider} />
-        ) : (
-          <ShellIcon className="size-full" name={isTerminal ? "terminal" : "sparkles"} />
-        )}
-      </span>
+      <InstanceTile
+        density="panel"
+        provider={"provider" in entry.session ? entry.session.provider : undefined}
+        type={isTerminal ? "terminal" : "agent"}
+      />
       <span className="min-w-0 truncate">{entry.session.displayName}</span>
       <InstanceRowTrail
         className="ml-auto"

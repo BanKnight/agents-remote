@@ -54,8 +54,8 @@ import {
   toggleSwitchKnobClasses,
   toggleSwitchTrackClasses,
 } from "./shell-primitives";
-import { ShellIcon, type ShellIconName } from "./icons";
-import { ProviderIcon } from "./icons/provider-icon";
+import { IconTile, type AppIconColor } from "./icons/icon-tile";
+import type { ShellIconName } from "./icons";
 import { RowChevron } from "../files/file-tree-rows";
 import { useConfirm } from "./confirm-dialog";
 import {
@@ -260,19 +260,12 @@ function SettingsRootView({
   const { confirm, holder: confirmHolder } = useConfirm();
   const logoutMutation = useLogout();
 
-  /** 行首图标方块（design_spec §7.10）：29px 彩色方块 + 白色 fill 字形；底色取
-   *  `--appicon-*`（tokens.json color.appIcon）。图标只表达「这一行属于哪类」，不携带状态。 */
-  const rowIcon = (color: string, name: ShellIconName) => (
-    <span className="sicon" style={{ background: `var(--appicon-${color})` }}>
-      <ShellIcon className="size-[17px]" name={name} weight="fill" />
-    </span>
+  /** 行首图标方块 = 共享 IconTile（design_spec §7.10，规格单源）；本页是设置页 = page 档。 */
+  const rowIcon = (color: AppIconColor, name: ShellIconName) => (
+    <IconTile color={color} icon={name} />
   );
   /** provider 预设行放品牌件（Apple 对第三方 app 同样放其 app 图标）：白底方块 + 品牌原色。 */
-  const providerTile = (provider: "claude" | "codex" | "omp") => (
-    <span className="sicon app">
-      <ProviderIcon className="size-[19px]" provider={provider} />
-    </span>
-  );
+  const providerTile = (provider: "claude" | "codex" | "omp") => <IconTile provider={provider} />;
 
   /** 值行：整行点击进 detail（无 detail 的行不传 onClick，渲染为静态行）。
    *  可点行的值内缀 `.ar` ›（07 原型：通用/RUNTIME 行有 chevron、自动重试/PWA 静态行无）。 */

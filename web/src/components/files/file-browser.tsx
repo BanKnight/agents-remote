@@ -37,6 +37,7 @@ import {
   shellSurfaceClasses,
 } from "../shell/shell-primitives";
 import { ShellIcon } from "../shell/icons";
+import { IconTile } from "../shell/icons/icon-tile";
 import { IS_WEBKIT } from "../shell/mobile-nav-bar";
 import { ActionMenu, type ActionMenuItem, useRowContextMenu } from "../ui/action-menu";
 import type { CardDragStartHandler } from "../workbench/drag-source";
@@ -278,7 +279,7 @@ export function FileEntryList({
       return (
         // 首载骨架（§6.12o 容器壳 + review 消化）：根层真实结构是 .gfcard 卡（border sep +
         // r16 + 卡内 16px 边距）。逐行内联垫壳而非 ListRowSkeleton——后者行硬编码 px-3 会与
-        // 卡壳叠加成 28px 双重内缩（加载完左跳 12px）；行形 mirror gfrow（ic 30×30 徽章块 +
+        // 卡壳叠加成 28px 双重内缩（加载完左跳 12px）；行形 mirror gfrow（29×29 图标方块 +
         // 名/副双条 + live 位短条，行间 sep-row 分隔），行 padding 10px 0 同真实。
         <div aria-hidden="true" className="gfcard">
           {Array.from({ length: 5 }, (_, i) => (
@@ -286,7 +287,7 @@ export function FileEntryList({
               className={`flex items-center gap-3 py-2.5${i > 0 ? " border-t border-sep-row" : ""}`}
               key={i}
             >
-              <span className="skeleton-shimmer block h-[30px] w-[30px] shrink-0 rounded-lg" />
+              <span className="skeleton-shimmer block h-[var(--setting-icon-tile)] w-[var(--setting-icon-tile)] shrink-0 rounded-[var(--radius-tile)]" />
               <span className="min-w-0 flex-1">
                 <span className="skeleton-shimmer block h-4 w-32 rounded" />
                 <span className="skeleton-shimmer mt-1.5 block h-3.5 w-24 rounded" />
@@ -330,9 +331,7 @@ export function FileEntryList({
                       onClick={() => onOpenDirectory(entry.path)}
                       type="button"
                     >
-                      <span className={active ? "ic" : "ic off"}>
-                        <ShellIcon name="project" />
-                      </span>
+                      <IconTile color="blue" icon="project" />
                       <span className="tx">
                         <span className="n">{entry.name}</span>
                         {stat ? (
@@ -374,9 +373,7 @@ export function FileEntryList({
                     onClick={() => (filesClickable ? onPreviewFile(entry.path) : undefined)}
                     type="button"
                   >
-                    <span className="ic flex-none">
-                      <ShellIcon name="file" />
-                    </span>
+                    <IconTile color="gray" icon="file" />
                     <span className="p">{entry.name}</span>
                     <span className="tm">
                       {entry.mtimeMs ? relativeTime(new Date(entry.mtimeMs).toISOString(), t) : ""}

@@ -15,7 +15,7 @@ import type { ReactNode } from "react";
 import { useEffect, useRef } from "react";
 
 import { useT } from "../../i18n";
-import { ShellIcon } from "../shell/icons";
+import { IconTile } from "../shell/icons/icon-tile";
 import { ActionMenu, useLongPressActions, useRowContextMenu } from "../ui/action-menu";
 import { DragSourceCard } from "../workbench/drag-source";
 import { relativeTime } from "../workbench/history-list";
@@ -108,12 +108,14 @@ export function FileTreeRows({
         const clickable = isDirectory || filesClickable;
         const isRenaming = entry.path === renaming?.path;
 
-        // 行 body = .ic + (.p | rename input) + .tm + trailing + .ar + ActionMenu(hidden)。
+        // 行 body = 图标方块 + (.p | rename input) + .tm + trailing + .ar + ActionMenu(hidden)。
+        // 图标尺寸由祖先面档决定（全屏文件页 29 / 侧栏 panel 20 / 检视器 compact 17）。
         const rowBody = (
           <>
-            <span className="ic">
-              <ShellIcon className="size-[17px]" name={isDirectory ? "project" : "file"} />
-            </span>
+            <IconTile
+              color={isDirectory ? "blue" : "gray"}
+              icon={isDirectory ? "project" : "file"}
+            />
             {isRenaming ? (
               <input
                 ref={renameInputRef}

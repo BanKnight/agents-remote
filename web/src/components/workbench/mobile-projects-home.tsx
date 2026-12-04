@@ -14,7 +14,7 @@ import {
 } from "../shell/project-row-actions";
 import { AppSearchField } from "../shell/app-search-field";
 import { ShellIcon } from "../shell/icons";
-import { ProviderIcon } from "../shell/icons/provider-icon";
+import { IconTile, InstanceTile } from "../shell/icons/icon-tile";
 import {
   InstanceRowTrail,
   isSettledView,
@@ -56,27 +56,12 @@ type ActivityRow = {
 };
 
 /**
- * 行首图标槽 = 设置行同规格（29px `.sicon` 彩色方块 + 白色实心字形 / provider 白底品牌件，
- * 2026-12-04 用户拍板「项目行和会话行都统一成设置中的规格」）。视觉单源在 v2-primitives.css
- * 的 `.sicon`（design_spec §7.10），此处只给底色与字形。
+ * 行首图标槽 = 共享 InstanceTile（设置行同规格 29px 彩色方块 + 白色实心字形 / provider
+ * 白底品牌件，2026-12-04 用户拍板「项目行和会话行都统一成设置中的规格」）。视觉单源在
+ * v2-primitives.css 的 `.sicon`（design_spec §7.10）。
  */
 function activityRowIcon(candidate: GlobalInstanceCandidate): ReactNode {
-  if (candidate.type === "agent" && candidate.provider) {
-    return (
-      <span className="sicon app">
-        <ProviderIcon className="size-[19px]" provider={candidate.provider} />
-      </span>
-    );
-  }
-  const terminal = candidate.type === "terminal";
-  return (
-    <span
-      className="sicon"
-      style={{ background: terminal ? "var(--appicon-gray)" : "var(--appicon-purple)" }}
-    >
-      <ShellIcon className="size-[17px]" name={terminal ? "terminal" : "sparkles"} weight="fill" />
-    </span>
-  );
+  return <InstanceTile provider={candidate.provider} type={candidate.type} />;
 }
 
 /**
@@ -362,11 +347,9 @@ export function MobileProjectsHome() {
         type="button"
         {...longPress.bind(row.name)}
       >
-        {/* 行首图标 = 设置页同规格（`.sicon` 29px 彩色方块 + 17px 白 fill 字形）：图标只
-            表达「这一行属于哪类」，不携带状态（settings-dialog rowIcon 契约）。 */}
-        <span className="sicon" style={{ background: "var(--appicon-blue)" }}>
-          <ShellIcon className="size-[17px]" name="project" weight="fill" />
-        </span>
+        {/* 行首图标 = 共享 IconTile（设置页同规格 29px 彩色方块 + 白 fill 字形）：图标只
+            表达「这一行属于哪类」，不携带状态。 */}
+        <IconTile color="blue" icon="project" />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-body font-semibold text-ink-1">{row.name}</span>
           <span className="mt-0.5 block truncate pr-2 text-caption text-ink-2">

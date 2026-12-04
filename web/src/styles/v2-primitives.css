@@ -1836,11 +1836,12 @@
     border-top: 1px solid var(--sep-row);
   }
 
-  .frow .ic {
-    width: 17px;
-    height: 17px;
-    flex: none;
-    color: var(--ink-2);
+  /* 文件树行图标方块：默认 panel 档（桌面侧栏 / 面板）；全屏文件页（[data-density="page"]
+     根）与桌面检视器（[data-desktop-inspector]）由下方祖先规则覆写——一份 DOM 三档自适应，
+     无需逐层透传 density。 */
+  .frow .sicon {
+    --sicon-size: var(--setting-icon-tile-panel, 20px);
+    --radius-sicon: var(--radius-tile-panel, 7px);
   }
   .frow .p {
     font-family: ui-monospace, "SF Mono", Consolas, monospace;
@@ -1888,6 +1889,11 @@
   [data-desktop-inspector] .frow {
     padding: 7px 14px;
   }
+  /* 文件树行图标统一设置行形制（2026-12-05 批⑦）：检视器 = compact 17 档。 */
+  [data-desktop-inspector] .frow .sicon {
+    --sicon-size: var(--setting-icon-tile-compact, 17px);
+    --radius-sicon: var(--radius-tile-compact, 6px);
+  }
   [data-desktop-inspector] .sect {
     margin-inline: 14px;
   }
@@ -1918,38 +1924,18 @@
     padding: 10px 0;
     text-align: left;
   }
-  /* 行间 hairline 不覆盖行首图标列（iOS grouped list 惯例，2026-12-04 拍板全站统一）：
-     线从文字列起（图标 30 + gap 12 = 42），右端伸到卡缘（gfcard padding-inline 16）。 */
+  /* 行间 hairline 不覆盖行首图标列（iOS grouped list 惯例，2026-12-04 拍板全站统一；
+     2026-12-05 批⑦ 图标改 29px 设置行方块）：线从文字列起（图标 29 + gap 12 = 41），
+     右端伸到卡缘（gfcard padding-inline 16）。 */
   .gfrow + .gfrow::before {
     content: "";
     position: absolute;
     top: 0;
-    left: 42px;
+    left: 41px;
     right: -16px;
     height: 1px;
     background: var(--sep-row);
     pointer-events: none;
-  }
-  .gfrow .ic {
-    width: 30px;
-    height: 30px;
-    border-radius: var(--radius-tile);
-    background: var(--tint-blue);
-    flex: none;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .gfrow .ic svg {
-    width: 17px;
-    height: 17px;
-    color: var(--c-primary);
-  }
-  .gfrow .ic.off {
-    background: color-mix(in srgb, var(--ink-2) 12%, transparent);
-  }
-  .gfrow .ic.off svg {
-    color: var(--ink-2);
   }
   .gfrow .tx {
     flex: 1;
@@ -1990,6 +1976,7 @@
     font-weight: 400;
   }
   .gfile {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 12px;
@@ -1997,19 +1984,16 @@
     padding: 10px 0;
     text-align: left;
   }
-  .gfile + .gfile {
-    border-top: 1px solid var(--sep-row);
-  }
-  /* 散文件行 17px 文件图标（10-tab:36 .file .ic）：span 定尺寸（svg size-full 跟随），
-     stroke 走 currentColor = ink-2。 */
-  .gfile .ic {
-    width: 17px;
-    height: 17px;
-    flex: none;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--ink-2);
+  /* 散文件行 hairline 与项目行同口径：从文字列起（29 + 12 = 41），不覆盖图标列。 */
+  .gfile + .gfile::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 41px;
+    right: -16px;
+    height: 1px;
+    background: var(--sep-row);
+    pointer-events: none;
   }
   .gfile .p {
     flex: 1 1 auto;
@@ -2043,25 +2027,16 @@
     .gfrow {
       padding: 10px 14px;
     }
-    .gfrow .ic {
-      width: 20px;
-      height: 20px;
-      border-radius: 0;
-      background: transparent;
-    }
-    .gfrow .ic svg {
-      width: 20px;
-      height: 20px;
-      color: var(--ink-2);
+    /* 桌面卡 padding 归零 → hairline 右端不再需要 -16 抵消卡内边距（2026-12-05 批⑦）。 */
+    .gfrow + .gfrow::before,
+    .gfile + .gfile::before {
+      right: 0;
     }
     .gfrow .n {
       font-size: 13px;
     }
     .gfile {
       padding: 8px 14px;
-    }
-    .gfile .ic {
-      display: none;
     }
     .gfile .p {
       font-size: 13px;
@@ -4437,17 +4412,43 @@
      component.settingIconTile + radius.tile）+ 白色 fill 字形（ShellIcon currentColor），
      方块与文字列间距 12。provider 行放品牌件（.app）：白底方块 + 品牌原色字形——
      Apple 对第三方 app 同样放其 app 图标（白底即其图标底色，深色态也不变）。 */
-  /* 行图标方块共享底座（design_spec §7.10）：29px / radius.tile / 白色 fill 字形。
-     消费方只管底色（--appicon-*）与间距（.setrow margin / 卡片容器 gap）。 */
+  /* 行图标方块共享底座（design_spec §7.10）：彩色圆角方块 + 白色 fill 字形。规格全站一套
+     （配色 / 白色字形 / 圆角比例），尺寸跟面分档（tokens.json component.settingIconTile*）：
+     默认 page 29（设置行范式，radius.tile 10）；[data-density="panel"] 20 / 7；
+     [data-density="compact"] 17 / 6。字形 = 方块边长 × 比例（线性 0.586 / 品牌件 0.655），
+     不逐档写死。消费方只管底色（--appicon-*）与间距（.setrow margin / 容器 gap）。
+     语义：图标只表达「这一行是哪类 / 哪个 provider」，不携带状态。 */
   .sicon {
+    --sicon-size: var(--setting-icon-tile, 29px);
+    --radius-sicon: var(--radius-tile, 10px);
     flex: none;
-    width: var(--setting-icon-tile, 29px);
-    height: var(--setting-icon-tile, 29px);
-    border-radius: var(--radius-tile, 10px);
+    width: var(--sicon-size);
+    height: var(--sicon-size);
+    border-radius: var(--radius-sicon);
     display: flex;
     align-items: center;
     justify-content: center;
     color: #fff;
+  }
+  .sicon[data-density="panel"] {
+    --sicon-size: var(--setting-icon-tile-panel, 20px);
+    --radius-sicon: var(--radius-tile-panel, 7px);
+  }
+  .sicon[data-density="compact"] {
+    --sicon-size: var(--setting-icon-tile-compact, 17px);
+    --radius-sicon: var(--radius-tile-compact, 6px);
+  }
+  /* 方块内字形随方块缩放：线性件 / 品牌件各一比例（品牌件 viewBox 自带留白略大）。
+     flex:none 防 WebKit 把无显式尺寸的 svg 收缩到 0（frontend-notes §15⑤）。 */
+  .sicon > .tile-glyph {
+    flex: none;
+    width: calc(var(--sicon-size) * var(--setting-icon-glyph-ratio, 0.586));
+    height: calc(var(--sicon-size) * var(--setting-icon-glyph-ratio, 0.586));
+  }
+  .sicon > .tile-glyph-brand {
+    flex: none;
+    width: calc(var(--sicon-size) * var(--setting-icon-glyph-brand-ratio, 0.655));
+    height: calc(var(--sicon-size) * var(--setting-icon-glyph-brand-ratio, 0.655));
   }
   /* provider 品牌件底：白底方块（品牌原色字形，Apple 第三方 app 图标形态）。 */
   .sicon.app {
@@ -4986,9 +4987,11 @@
     padding: 11px 16px;
     font-size: 17px;
   }
-  [data-density="page"] .frow .ic {
-    width: var(--size-icon-page);
-    height: var(--size-icon-page);
+  /* 全屏文件页的文件树行图标 = page 档 29（设置行范式）；检视器 compact 与侧栏 panel
+     由 ancestors 各自档位承担。 */
+  [data-density="page"] .frow .sicon {
+    --sicon-size: var(--setting-icon-tile, 29px);
+    --radius-sicon: var(--radius-tile, 10px);
   }
   [data-density="page"] .frow .p,
   [data-density="page"] .frow .p.dir {
@@ -5045,9 +5048,5 @@
   }
   [data-density="page"] .gfile .tm {
     font-size: 13px;
-  }
-  [data-density="page"] .gfile .ic {
-    width: var(--size-icon-page);
-    height: var(--size-icon-page);
   }
 }

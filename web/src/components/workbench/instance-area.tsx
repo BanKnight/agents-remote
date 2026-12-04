@@ -114,6 +114,7 @@ import {
   toggleSwitchKnobClasses,
   toggleSwitchTrackClasses,
 } from "../shell/shell-primitives";
+import { InstanceTile } from "../shell/icons/icon-tile";
 import {
   AgentTerminalPanel,
   AcpPanel,
@@ -504,7 +505,7 @@ export function AllSessionsGroupedList({
               type="button"
               {...longPress.bind(c.ref.sessionId)}
             >
-              {sessionMarker(c.type, "xs", c.provider)}
+              <InstanceTile density="panel" provider={c.provider} type={c.type} />
               <span className="min-w-0 flex-1 truncate">{c.displayName}</span>
               <InstanceRowTrail
                 dotClassName={`dot2 ${instanceDot2(c.status)}`}
@@ -541,7 +542,7 @@ export function AllSessionsGroupedList({
                 {...longPress.bind(c.ref.sessionId)}
               >
                 {/* §4.8 统一行形：品牌件 + 名 + 行尾簇（状态点 + 时间）；置顶标识退出列表行。 */}
-                {sessionMarker(c.type, "xs", c.provider)}
+                <InstanceTile density="panel" provider={c.provider} type={c.type} />
                 <span className="min-w-0 flex-1 truncate">{c.displayName}</span>
                 <InstanceRowTrail
                   dotClassName={`dot2 ${instanceDot2(c.status)}`}
@@ -573,7 +574,7 @@ export function AllSessionsGroupedList({
               type="button"
               {...longPress.bind(c.ref.sessionId)}
             >
-              {sessionMarker(c.type, "xs", c.provider)}
+              <InstanceTile density="panel" provider={c.provider} type={c.type} />
               <span className="min-w-0 flex-1 truncate">{c.displayName}</span>
               <InstanceRowTrail
                 time={t("workbench.settledAgo", {

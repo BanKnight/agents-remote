@@ -38,8 +38,15 @@
      mobile-primary-nav、各 session composer、SessionInputDrawer。见 redesign-v2 §6.21。 */
   --shell-floating-bottom-inset: 21px;
   /* 设置 / 插件行图标方块边长（tokens.json component.settingIconTile）：Apple 设置行
-     范式 = 29pt 彩色圆角方块 + 白色实心字形（圆角 = radius.tile 10）。消费点 .sicon。 */
+     范式 = 29pt 彩色圆角方块 + 白色实心字形（圆角 = radius.tile 10）。消费点 .sicon。
+     规格（配色 / 比例 / 圆角 / 白字）全站一套，尺寸跟面分档：page 29（设置行范式）/
+     panel 20（= size.panel 图标槽）/ compact 17（= size.compact 图标槽）；字形按比例
+     派生不逐档写死。消费点 IconTile（shell/icons/icon-tile.tsx）。 */
   --setting-icon-tile: 29px;
+  --setting-icon-tile-panel: 20px;
+  --setting-icon-tile-compact: 17px;
+  --setting-icon-glyph-ratio: 0.586;
+  --setting-icon-glyph-brand-ratio: 0.655;
   /* 移动导航条材质（tokens.json component.navMaterial*）：L1 大标题页内容滚进导航行背后
      即浮现的通栏玻璃（内容穿透到屏幕物理顶，见各页滚动容器注释）。bg = glisse
      --lg-glass 与透明混合 navMaterialFill（0.72）——2026-12-02 三条优化点②：整片 60% 白
@@ -691,6 +698,8 @@ body {
   --radius-thumb: 10px;
   --radius-pill: 999px;
   --radius-tile: 10px;
+  --radius-tile-panel: 7px;
+  --radius-tile-compact: 6px;
   /* 内嵌字形档（stop 方块 / 复选框 / kbd 键 / 指示条等 ≤20px 的非 surface 元素）——
      不属于 surface 圆角阶梯，单列一档避免被机检误判为离档散值。 */
   --radius-glyph: 4px;
