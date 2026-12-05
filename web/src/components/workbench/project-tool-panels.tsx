@@ -33,6 +33,7 @@ import { ActionButton, ListRowSkeleton } from "../shell/shell-primitives";
 import { useT } from "../../i18n";
 import { WIKI_QUERY_SCOPE, useWikiIndex } from "../../hooks/wiki";
 import { ShellIcon } from "../shell/icons";
+import { IconTile } from "../shell/icons/icon-tile";
 import {
   formatAheadBehind,
   gitDiffListQueryKey,
@@ -85,7 +86,7 @@ function ToolPanel({
 }) {
   return (
     <div
-      className="flex h-full min-h-0 w-full flex-col overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]"
+      className="sgroup plain flex h-full min-h-0 w-full flex-col overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]"
       data-mobile-tool={tool}
     >
       {children}
@@ -133,7 +134,8 @@ export type GitToolPanelProps = {
 
 /**
  * Git 工具面板（03m 移动原生形态，双端共享）：githead 分支态势行（04 原型，main ↑N ↓N ·
- * 工作区 N，恒渲染）→ sect「工作区改动」frow 列表（badge + path + ›；右键/长按 = 05e 2 项
+ * 工作区 N，恒渲染）→ sect「工作区改动」plain 行列表（.mk 状态徽章 + mono 路径 + ›；
+ * 右键/长按 = 05e 2 项
  * 菜单「查看 diff / 复制路径」，02c 单一菜单容器）→ sect「最近提交」crow×3（传 onOpenCommit
  * 才装配）→ links「全部历史 · 分支(N)」（传 onOpenHistory/onOpenBranches 才装配）。
  * diff/log query key 走 git-diff-viewer 的 key 工厂单源（gitDiffListQueryKey /
@@ -227,11 +229,11 @@ export function GitToolPanel({
         </div>
       ) : null}
       <div className="sect">{t("git.sectWorktree")}</div>
-      <div className="px-0">
+      <div>
         {diff.isPending ? (
           // 首载骨架（§6.12o）：仅 isPending（无缓存数据）显，防「加载中 = 无改动」伪空态；
-          // 后台刷新（isFetching）不走此分支，切回不闪。.frow 单行 38px → lines=1 同形
-          //（默认双条 62px 会在加载完整体塌缩）。
+          // 后台刷新（isFetching）不走此分支，切回不闪。行单条（面档 page 44 / panel 36）
+          // → lines=1 同形（默认双条 62px 会在加载完整体塌缩）。
           <ListRowSkeleton count={3} lines={1} />
         ) : diff.isLoadingError ? (
           // 错误态（批 2 收敛）：原落「暂无改动」伪空态（失败被当成没有文件）。
@@ -243,8 +245,10 @@ export function GitToolPanel({
         ) : (
           <>
             {files.map((file) => (
+              /* 2026-12-05 列表单源：行 = plain 行原语（状态徽章 = .mk，路径 = mono 标题，
+                 箭头 = .ar）。ToolPanel 根是 .sgroup.plain，行内距/分隔线/按压全由原语承担。 */
               <button
-                className="frow w-full cursor-pointer text-left"
+                className="setrow cursor-pointer"
                 key={`${file.scope}/${file.path}`}
                 onClick={() => {
                   // 长按后松手的合成 click 抑制（03w 文件行同款）。
@@ -255,15 +259,21 @@ export function GitToolPanel({
                 type="button"
                 {...lp.bind(`${file.scope}/${file.path}`)}
               >
-                <GitStatusBadge status={file.status} />
-                <span className="p">{file.path}</span>
+                <span className="mk">
+                  <GitStatusBadge status={file.status} />
+                </span>
+                <span className="tx">
+                  <span className="tt mono">{file.path}</span>
+                </span>
                 <span className="ar">
                   <RowChevron />
                 </span>
               </button>
             ))}
             {files.length === 0 ? (
-              <div className="px-4 py-2 text-footnote text-ink-2">{t("git.noChanges")}</div>
+              <div className="px-[var(--row-inset)] py-2 text-footnote text-ink-2">
+                {t("git.noChanges")}
+              </div>
             ) : null}
           </>
         )}
@@ -280,7 +290,9 @@ export function GitToolPanel({
           ) : null;
         })()}
       </div>
-      {copiedPath ? <div className="cap mt-2 px-4">{t("files.copied")}</div> : null}
+      {copiedPath ? (
+        <div className="cap mt-2 px-[var(--row-inset)]">{t("files.copied")}</div>
+      ) : null}
 
       {/* 段装配规则：onOpenCommit/onOpenHistory/onOpenBranches 传了才渲染最近提交/links 两段
           （当前三端都传齐——右栏 GitToolTab 栈承载，与移动同构）。 */}
@@ -309,7 +321,9 @@ export function GitToolPanel({
                   />
                 ))}
                 {commits.length === 0 ? (
-                  <div className="px-4 py-2 text-footnote text-ink-2">{t("git.noCommits")}</div>
+                  <div className="px-[var(--row-inset)] py-2 text-footnote text-ink-2">
+                    {t("git.noCommits")}
+                  </div>
                 ) : null}
               </>
             )}
@@ -581,35 +595,45 @@ export function FilesToolPanel({
             : t("files.searchCount", { n: matches.length })}
         </div>
         {matches.map((m) => (
+          /* 2026-12-05 列表单源：命中行 = plain 行原语（IconTile 图标列 + mono 路径 +
+             dirty 徽章归 .mt 行尾槽）。容器 = ToolPanel 的 .sgroup.plain。 */
           <button
-            className="xrow w-full cursor-pointer text-left"
+            className="setrow cursor-pointer"
             key={m.path}
             onClick={() => {
               onOpenFile(projectName, m.path);
             }}
             type="button"
           >
-            <span className="ic">
-              <ShellIcon
-                name={m.type === "directory" ? "project" : "file"}
-                className="h-[17px] w-[17px]"
-              />
+            <IconTile
+              color={m.type === "directory" ? "blue" : "gray"}
+              icon={m.type === "directory" ? "project" : "file"}
+            />
+            <span className="tx">
+              <span className="tt mono">{m.path}</span>
             </span>
-            <span className="p">{m.path}</span>
-            {dirty.has(m.path) ? <GitStatusBadge status={dirty.get(m.path)!.status} /> : null}
+            {dirty.has(m.path) ? (
+              <span className="mt">
+                <GitStatusBadge status={dirty.get(m.path)!.status} />
+              </span>
+            ) : null}
           </button>
         ))}
         {search.isPending ? (
           // 搜索首载骨架（§6.12o review 收敛）：与 wiki 搜索同款 ListRowSkeleton，替换原
           // 纯文案「正在加载文件...」；keepPreviousData 下逐键切 key 不再进入此分支。
-          // .xrow 单行（ic + mono path + badge）→ lines=1。
+          // 行单行（icon + mono path + badge）→ lines=1。
           <ListRowSkeleton count={3} lines={1} />
         ) : search.isLoadingError ? (
           // 搜索错误行（批 2 收敛）：原落「无匹配」伪空态；轻量形态（market MCP 段先例），
           // message 为第一手错误信息。
-          <p className="px-4 py-2 text-footnote text-error">{search.error.message}</p>
+          <p className="px-[var(--row-inset)] py-2 text-footnote text-error">
+            {search.error.message}
+          </p>
         ) : matches.length === 0 ? (
-          <div className="px-4 py-2 text-footnote text-ink-2">{t("files.searchEmpty")}</div>
+          <div className="px-[var(--row-inset)] py-2 text-footnote text-ink-2">
+            {t("files.searchEmpty")}
+          </div>
         ) : null}
       </ToolPanel>
     );
@@ -623,7 +647,7 @@ export function FilesToolPanel({
         <ParentDirRow onNavigate={changePath} parentPath={parentPath} />
       ) : null}
       {/* 首载骨架（§6.12o 批次 2）：仅 isPending（无缓存数据）显，与 FilesPanel 同款 count=5；
-        .frow 单行 38px → lines=1 同形；目录内容到后空目录仍走真空态（无行）。 */}
+        行单条（面档）→ lines=1 同形；目录内容到后空目录仍走真空态（无行）。 */}
       {listing.isPending ? (
         <ListRowSkeleton count={5} lines={1} />
       ) : listing.isLoadingError ? (
@@ -670,14 +694,16 @@ export function FilesToolPanel({
         }}
       />
       {copiedPath ? (
-        <div className="cap mt-2 px-4">{t("files.copied")}</div>
+        <div className="cap mt-2 px-[var(--row-inset)]">{t("files.copied")}</div>
       ) : (
         <>
           {/* 页脚提示分档（同一 DOM 两文案显隐，grplabel hidden lg:block 反向先例）：
               移动 = 03o 面包屑操作提示；桌面 = 05e:64 拖拽上传提示（长按语义在桌面
               不成立）。10e absolute 贴底不取——遮内容，文档流尾行记 diverge。 */}
-          <div className="cap mt-4 px-4 lg:hidden">{t("files.capBreadcrumb")}</div>
-          <div className="cap mt-4 hidden px-4 lg:block">{t("files.capDesktop")}</div>
+          <div className="cap mt-4 px-[var(--row-inset)] lg:hidden">{t("files.capBreadcrumb")}</div>
+          <div className="cap mt-4 hidden px-[var(--row-inset)] lg:block">
+            {t("files.capDesktop")}
+          </div>
         </>
       )}
       {/* 03y/03w2/03w3 受控 sheet/dialog（open = state 非空持有）+ 删除 confirm holder。
@@ -839,7 +865,9 @@ export function WikiToolPanel({
           <ListRowSkeleton count={2} marker={false} />
         ) : search.isLoadingError ? (
           // 搜索错误行（批 2 收敛）：原落「没有匹配的页面」伪空态（files 搜索同款轻量形态）。
-          <p className="px-4 py-2 text-footnote text-error">{search.error.message}</p>
+          <p className="px-[var(--row-inset)] py-2 text-footnote text-error">
+            {search.error.message}
+          </p>
         ) : (
           <>
             {matches.map((m) => (
@@ -861,7 +889,9 @@ export function WikiToolPanel({
               </button>
             ))}
             {matches.length === 0 ? (
-              <div className="px-4 py-2 text-footnote text-ink-2">{t("wiki.searchNoMatch")}</div>
+              <div className="px-[var(--row-inset)] py-2 text-footnote text-ink-2">
+                {t("wiki.searchNoMatch")}
+              </div>
             ) : null}
           </>
         )}
@@ -954,7 +984,9 @@ export function WikiToolPanel({
             );
           })}
           {groups.length === 0 ? (
-            <div className="px-4 py-2 text-footnote text-ink-2">{t("wiki.emptyDesc")}</div>
+            <div className="px-[var(--row-inset)] py-2 text-footnote text-ink-2">
+              {t("wiki.emptyDesc")}
+            </div>
           ) : null}
         </>
       )}
@@ -969,7 +1001,7 @@ export function WikiToolPanel({
           />
         ) : null;
       })()}
-      <div className="cap mt-4 px-4">{t("wiki.readOnlyCap")}</div>
+      <div className="cap mt-4 px-[var(--row-inset)]">{t("wiki.readOnlyCap")}</div>
     </ToolPanel>
   );
 }

@@ -52,53 +52,46 @@ describe("isSettledView", () => {
 });
 
 describe("listGroupClasses", () => {
-  test("plain 连续行：divide-y + neutral-line/40 separator", () => {
+  test("全站唯一列表容器：.sgroup 默认 plain（无卡）", () => {
     const cls = listGroupClasses();
-    expect(cls).toContain("divide-y");
-    expect(cls).toContain("divide-neutral-line/40");
+    expect(cls).toContain("sgroup");
+    expect(cls).toContain("plain");
+    // 旧 Tailwind 体系退役
+    expect(cls).not.toContain("divide-y");
   });
 
-  test("两端 plain：无圆角/边框/背景/margin/gap（纯贴边分隔，无响应式）", () => {
-    const cls = listGroupClasses();
-    expect(cls).not.toContain("rounded-xl");
-    expect(cls).not.toContain("max-sm:");
-    expect(cls).not.toContain("bg-surface-raised");
-    expect(cls).not.toContain("mx-3");
-    expect(cls).not.toContain("gap-");
+  test("grouped 变体：卡片外壳（无 plain）", () => {
+    const cls = listGroupClasses({ variant: "grouped" });
+    expect(cls).toContain("sgroup");
+    expect(cls).not.toContain("plain");
   });
 
-  test("className 透传", () => {
+  test("className 透传（兼容旧的字符串入参）", () => {
     expect(listGroupClasses("custom-group")).toContain("custom-group");
+    expect(listGroupClasses({ className: "custom-group" })).toContain("custom-group");
   });
 });
 
 describe("listRowClasses", () => {
-  test("连续行骨架：px-3 py-row-pad-y（行内 11 token）+ interactive-row，去圆角/独立背景", () => {
+  test("全站唯一列表行：.setrow（几何 / 分隔线全在 CSS 单源）", () => {
     const cls = listRowClasses();
-    expect(cls).toContain("px-3");
-    expect(cls).toContain("py-row-pad-y");
-    expect(cls).toContain("interactive-row");
-    // 连续行共享 ListGroup 底，行本身不带圆角/独立 raised 背景
+    expect(cls).toContain("setrow");
+    expect(cls).not.toContain("px-3");
+    expect(cls).not.toContain("interactive-row");
     expect(cls).not.toContain("rounded-xl");
-    expect(cls).not.toContain("raised");
   });
 
-  test("非 selected → 浅 hover 填充，无 selected 底色", () => {
-    const cls = listRowClasses({ selected: false });
-    expect(cls).toContain("hover:bg-on-surface/5");
-    expect(cls).not.toContain("bg-primary/10");
+  test("size=sm → panel 面档", () => {
+    expect(listRowClasses({ size: "sm" })).toContain("panel");
   });
 
-  test("selected → 纯 bg-primary/10，去 border（连续行 border 与 separator 打架）", () => {
+  test("selected → .sel（fill-selected）", () => {
     const cls = listRowClasses({ selected: true });
-    expect(cls).toContain("bg-primary/10");
-    expect(cls).not.toContain("border-primary");
-    expect(cls).not.toContain("hover:bg-on-surface/5");
+    expect(cls).toContain("sel");
+    expect(listRowClasses({ selected: false })).not.toContain("sel");
   });
 
-  test("className 透传且不破坏 selected 分支", () => {
-    const cls = listRowClasses({ selected: true, className: "extra-row" });
-    expect(cls).toContain("extra-row");
-    expect(cls).toContain("bg-primary/10");
+  test("className 透传", () => {
+    expect(listRowClasses({ selected: true, className: "extra-row" })).toContain("extra-row");
   });
 });

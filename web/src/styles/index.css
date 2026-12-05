@@ -82,6 +82,26 @@
   --size-row-pad-compact: 7px;
   --size-icon-compact: 17px;
   --size-field-compact: 28px;
+  /* 列表行横向内距（tokens.json size.*.rowInset，2026-12-05 列表单源）：横向内距由「面」
+     决定、不由「哪个列表」决定——同一面内所有列表共用同一值，容器不得再叠加水平 padding
+     （消灭「外层 px-4 + 行内 16 = 图标 x32」这类双层内距）。page 移动 16 / 桌面一级页 20
+     （= space.screenEdge，与页头 px-5 同值）；panel 16（= space.cardPadding）；
+     compact 14。消费点 .setrow / .sgroup.plain（v2-primitives.css）。 */
+  --size-row-inset-page: 16px;
+  --size-row-inset-panel: 16px;
+  --size-row-inset-compact: 14px;
+  /* 行主文本行高（tokens.json size.*.rowLineHeight）：rowHeight 由 min-height + padding
+     精确成立（page 22+2×11=44 / panel 20+2×8=36 / compact 18+2×7=32→min-height 31 取整）。 */
+  --size-row-line-page: 22px;
+  --size-row-line-panel: 20px;
+  --size-row-line-compact: 18px;
+  /* 双行行几何（tokens.json size.subtitle，2026-12-05 插件页拥挤反馈）：含副行的行（标题 +
+     副行）不再被单行 44 压死——行高由内容自适应，rowHeight 60 只是下限（Apple subtitle
+     cell ≈ 60pt），垂直内距 8 让两行文本不贴分隔线。单行行仍按面档固定。消费点
+     v2-primitives.css 的 grouped 双行规则。 */
+  --size-row-subtitle: 60px;
+  --size-row-pad-subtitle: 8px;
+  --size-row-gap-subtitle: 3px;
   /* viewport 收缩补偿（2026-11-27 Android pad IME 瞬时占位）：--viewport-shrink 仅在
      「同宽缩高」占位瞬态由 viewport-shrink.ts 写入（差值），常态未定义 → var fallback
      0px = 100dvh 原样，两平台常态逐字节不变（第二套 px 钉死方案因 iPhone clientHeight
@@ -302,6 +322,14 @@
   --sidebar-accent-foreground: var(--ink-1);
   --sidebar-border: var(--sep);
   --sidebar-ring: var(--c-primary);
+}
+
+/* 桌面一级页面（page 档）横向内距 = space.screenEdge 20，与 MainPageShell / 设置页头
+   px-5 同值——列表行不再自带 16 与页头错位 4px（2026-12-05 列表单源）。 */
+@media (min-width: 1024px) {
+  :root {
+    --size-row-inset-page: 20px;
+  }
 }
 
 /* ===== v2 语义 token — 浅色覆盖（tokens.json $value）===== */

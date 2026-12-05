@@ -365,7 +365,7 @@ export function MobileL3FilePreview({ projectName, path }: MobileL3FilePreviewPr
     return <LoadingBlock className="min-h-0 flex-1" label={t("files.loadingPreview")} />;
   }
   if (editor.preview.isError || !editor.previewData) {
-    return <div className="cap mt-4 px-4">{t("files.previewError")}</div>;
+    return <div className="cap mt-4 px-[var(--row-inset)]">{t("files.previewError")}</div>;
   }
   const data = editor.previewData;
 
@@ -405,7 +405,7 @@ export function MobileL3FilePreview({ projectName, path }: MobileL3FilePreviewPr
         <div className="fmeta">
           <span>{`${fmetaText.typeLabel} · ${fmetaText.metric}`}</span>
         </div>
-        <div className="cap mt-4 px-4">
+        <div className="cap mt-4 px-[var(--row-inset)]">
           {data.type === "too_large"
             ? t("files.tooLarge", { limit: formatBytes(data.limitBytes) })
             : t("files.unsupported")}
@@ -743,7 +743,7 @@ export const FilePreviewPane = forwardRef<FilePreviewPaneHandle, FilePreviewPane
       return <LoadingBlock className="min-h-0 flex-1" label={t("files.loadingPreview")} />;
     }
     if (editor.preview.isError || !data) {
-      return <div className="cap mt-4 px-4">{t("files.previewError")}</div>;
+      return <div className="cap mt-4 px-[var(--row-inset)]">{t("files.previewError")}</div>;
     }
     // 非 text 分支：image = fmeta + ImageViewer；unsupported = fmeta + .unsupported 空态
     //（原型 Binary 页：文档图标 + 标题 + 两行说明）；too_large = fmeta + .cap（原型无锚，
@@ -789,7 +789,7 @@ export const FilePreviewPane = forwardRef<FilePreviewPaneHandle, FilePreviewPane
           <div className="fmeta">
             <span>{paneFmetaLine}</span>
           </div>
-          <div className="cap mt-4 px-4">
+          <div className="cap mt-4 px-[var(--row-inset)]">
             {t("files.tooLarge", { limit: formatBytes(data.limitBytes) })}
           </div>
         </div>
@@ -1075,8 +1075,8 @@ export function MobileL3GitDiff({ projectName, path, scope }: MobileL3GitDiffPro
   if (fileDiff.isError || !fileDiff.data || fileDiff.data.repository !== true) {
     // PROJECT_GIT_FILE_NOT_CHANGED = 无变更非错误，显「没有变更」（2026-10-12 反馈③）。
     if (isApiErrorCode(fileDiff.error, "PROJECT_GIT_FILE_NOT_CHANGED"))
-      return <div className="cap mt-4 px-4">{t("git.noChanges")}</div>;
-    return <div className="cap mt-4 px-4">{t("git.fileError")}</div>;
+      return <div className="cap mt-4 px-[var(--row-inset)]">{t("git.noChanges")}</div>;
+    return <div className="cap mt-4 px-[var(--row-inset)]">{t("git.fileError")}</div>;
   }
 
   return (
@@ -1235,7 +1235,7 @@ export type L3GitCommitProps = {
 
 /**
  * 03u 提交详情页：cmsg 提交消息 + by（author · relative）+ dstat（numstat 求和）+ 变更文件
- * frow 列表（点行内嵌展开单文件 diff——对比基准 = 本次提交，getProjectGitCommitFileDiff +
+ * plain 列表（点行内嵌展开单文件 diff——对比基准 = 本次提交，getProjectGitCommitFileDiff +
  * DiffContent；不做独立 URL 层，展开态为本地 state）。
  */
 export function L3GitCommit({ projectName, hash }: L3GitCommitProps) {
@@ -1258,7 +1258,7 @@ export function L3GitCommit({ projectName, hash }: L3GitCommitProps) {
   }
   if (detail.isError || !detail.data || detail.data.repository !== true) {
     // commit 详情（getCommitDetail）只抛 scope/路径错误，无 NOT_CHANGED 语义——单分支即可。
-    return <div className="cap mt-4 px-4">{t("git.fileError")}</div>;
+    return <div className="cap mt-4 px-[var(--row-inset)]">{t("git.fileError")}</div>;
   }
   const { meta, files } = detail.data;
   const added = files.reduce((n, f) => n + (f.addedLines ?? 0), 0);
@@ -1279,20 +1279,27 @@ export function L3GitCommit({ projectName, hash }: L3GitCommitProps) {
         <span className="font-mono">{meta.hash}</span>
       </div>
       <div className="dlg">{t("git.commitFiles", { n: files.length })}</div>
-      <div>
+      {/* 2026-12-05 列表单源：变更文件行 = plain 行原语（Git 状态徽章 = 行首 .mk 槽，
+          路径 = mono 标题，增删数 = .v 值列，展开箭头 = .ar）。每行外层的 diff 容器打断
+          `.setrow + .setrow` 兄弟链 → 宿主标记 .setrow-host 承担行间发丝线。 */}
+      <div className="sgroup plain">
         {files.map((file) => {
           const open = expanded.has(file.path);
           return (
-            <div key={file.path}>
+            <div className="setrow-host" key={file.path}>
               <button
-                className="frow w-full cursor-pointer text-left text-footnote"
+                className="setrow cursor-pointer"
                 onClick={() => toggle(file.path)}
                 type="button"
               >
-                <GitStatusBadge status={file.status} />
-                <span className="p">{file.path}</span>
+                <span className="mk">
+                  <GitStatusBadge status={file.status} />
+                </span>
+                <span className="tx">
+                  <span className="tt mono">{file.path}</span>
+                </span>
                 {file.addedLines !== null && file.removedLines !== null ? (
-                  <span className="tm font-mono">
+                  <span className="v mono">
                     <span className="text-success-text">+{file.addedLines}</span>{" "}
                     <span className="text-error">-{file.removedLines}</span>
                   </span>
@@ -1308,7 +1315,7 @@ export function L3GitCommit({ projectName, hash }: L3GitCommitProps) {
           );
         })}
       </div>
-      <div className="cap mt-4 px-4">{t("git.commitFileCap")}</div>
+      <div className="cap mt-4 px-[var(--row-inset)]">{t("git.commitFileCap")}</div>
     </div>
   );
 }
@@ -1406,7 +1413,9 @@ export function L3GitBranches({ projectName, onOpenHistory }: L3GitBranchesProps
         <BranchRow key={b.name} branch={b} onClick={() => onOpenHistory(b.name)} />
       ))}
       {locals.length === 0 ? (
-        <div className="px-4 py-2 text-footnote text-ink-2">{t("git.noBranches")}</div>
+        <div className="px-[var(--row-inset)] py-2 text-footnote text-ink-2">
+          {t("git.noBranches")}
+        </div>
       ) : null}
       <div className="rocard">
         <div className="t">{t("git.rocardTitle")}</div>
@@ -1528,7 +1537,7 @@ export function L3WikiReader({
     );
   }
   if (page.isError || !page.data) {
-    return <div className="cap mt-4 px-4">{t("wiki.pageMissing")}</div>;
+    return <div className="cap mt-4 px-[var(--row-inset)]">{t("wiki.pageMissing")}</div>;
   }
   // rel 同组页：首 tag 相同的其他页（index 反查；无 tag 页同组 = 其他无 tag 页）。
   const groupPeers = (index.data?.pages ?? []).filter(
@@ -1574,7 +1583,9 @@ export function L3WikiReader({
           />
         </span>
       </div>
-      {injectError ? <div className="cap mt-2 px-4">{t("wiki.injectFailed")}</div> : null}
+      {injectError ? (
+        <div className="cap mt-2 px-[var(--row-inset)]">{t("wiki.injectFailed")}</div>
+      ) : null}
       {copyLinkInBody ? (
         <button
           className="wlink cursor-pointer"
@@ -1588,7 +1599,7 @@ export function L3WikiReader({
           {t("wiki.copyLink")}
         </button>
       ) : null}
-      <div className="px-4 py-2">
+      <div className="px-[var(--row-inset)] py-2">
         <MarkdownString text={page.data.body} />
       </div>
       {groupPeers.length > 0 ? (
@@ -1607,7 +1618,7 @@ export function L3WikiReader({
           ))}
         </>
       ) : null}
-      <div className="cap mt-4 px-4">{t("wiki.readOnlyCap")}</div>
+      <div className="cap mt-4 px-[var(--row-inset)]">{t("wiki.readOnlyCap")}</div>
     </div>
   );
 }

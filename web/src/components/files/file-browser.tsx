@@ -32,6 +32,8 @@ import { usePromptDialog } from "../shell/prompt-dialog";
 import { useConfirm } from "../shell/confirm-dialog";
 import {
   ActionButton,
+  ListGroup,
+  ListRow,
   ListRowSkeleton,
   LoadingBlock,
   shellSurfaceClasses,
@@ -270,33 +272,15 @@ export function FileEntryList({
     [t, menuItemsFor, ctx.pointFor, ctx.close],
   );
 
-  // 10-tab 全局文件总览卡形态（移动 /files mainPage 根层，M10 用户反馈⑥）：项目目录行 gfrow
-  //（ic 徽章 + 统计副行 + live）+ 散文件行 gfile（mono 名 + tm），分组双卡（原型结构）。
-  // overview 按项目名聚合，仅根层有意义——调用方只在根层传 globalCard，子目录层走下方 ListRow
-  //（行内 rename input 所在路径）。写操作 actions 保留（M8 全局写边界不受形态影响）。
+  // 10-tab 全局文件总览（移动 /files mainPage 根层；2026-12-05 列表单源：卡形态退役 → 与
+  // 子目录树 / 侧栏文件列表同一份 plain 行原语）。项目目录行 = 图标方块 + 名 + 统计副行 +
+  // `● x/y`；散文件行 = mono 文件名 + 相对 mtime 值列。分组标签仅桌面（移动无组标签）。
+  // overview 按项目名聚合，仅根层有意义——调用方只在根层传 globalCard，子目录层走下方
+  // FileTreeRows（行内 rename input 所在路径）。写操作 actions 保留（M8 全局写边界不受形态影响）。
   if (globalCard) {
     if (isLoading || globalCard.pending)
-      return (
-        // 首载骨架（§6.12o 容器壳 + review 消化）：根层真实结构是 .gfcard 卡（border sep +
-        // r16 + 卡内 16px 边距）。逐行内联垫壳而非 ListRowSkeleton——后者行硬编码 px-3 会与
-        // 卡壳叠加成 28px 双重内缩（加载完左跳 12px）；行形 mirror gfrow（29×29 图标方块 +
-        // 名/副双条 + live 位短条，行间 sep-row 分隔），行 padding 10px 0 同真实。
-        <div aria-hidden="true" className="gfcard">
-          {Array.from({ length: 5 }, (_, i) => (
-            <div
-              className={`flex items-center gap-3 py-2.5${i > 0 ? " border-t border-sep-row" : ""}`}
-              key={i}
-            >
-              <span className="skeleton-shimmer block h-[var(--setting-icon-tile)] w-[var(--setting-icon-tile)] shrink-0 rounded-[var(--radius-tile)]" />
-              <span className="min-w-0 flex-1">
-                <span className="skeleton-shimmer block h-4 w-32 rounded" />
-                <span className="skeleton-shimmer mt-1.5 block h-3.5 w-24 rounded" />
-              </span>
-              <span className="skeleton-shimmer block h-3 w-8 shrink-0 rounded" />
-            </div>
-          ))}
-        </div>
-      );
+      // 骨架 = 行原语同形（.sgroup.plain + .setrow），容器零内距，行自带面档 --row-inset。
+      return <ListRowSkeleton count={5} />;
     if (error)
       return (
         <ResourceStatePanel tone="danger" title={t("files.errorTitle")} message={error.message} />
@@ -310,118 +294,118 @@ export function FileEntryList({
         </div>
       );
     const rowActions = (entry: ProjectFileEntry) =>
-      entry.path === renamingPath || readOnly ? null : (
-        <span className="flex flex-none items-center">{renderActions(entry)}</span>
-      );
+      entry.path === renamingPath || readOnly ? null : renderActions(entry);
     return (
-      <div aria-label="Project files">
+      <div aria-label="Project files" className="flex flex-col gap-2.5 lg:gap-3">
         {dirs.length > 0 ? (
-          <>
+          <div>
             {/* 10m:72 组标签（桌面双分组；移动 10-tab 无组标签 → hidden lg:block 才渲染，
-                同构同一 DOM。左缘 = 容器 lg px-5 20px，卡 margin-inline 已归零）。 */}
+                同构同一 DOM。左缘 = 面档内距 .grplabel padding-inline，列表容器零内距）。 */}
             <div className="grplabel hidden lg:block">{t("files.groupProjectRoots")}</div>
-            <div className="gfcard animate-stagger-rows">
+            <ListGroup className="animate-stagger-rows" variant="plain">
               {dirs.map((entry) => {
                 const stat = globalCard.overview[entry.name];
                 const active = (stat?.running ?? 0) > 0;
                 return (
-                  <div className="gfrow group" key={`${entry.type}:${entry.path}`}>
-                    <button
-                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
-                      onClick={() => onOpenDirectory(entry.path)}
-                      type="button"
-                    >
-                      <IconTile color="blue" icon="project" />
-                      <span className="tx">
-                        <span className="n">{entry.name}</span>
-                        {stat ? (
-                          <span className="d">
-                            {stat.latestLabel
-                              ? active
-                                ? t("files.projectMetaActive", {
-                                    count: stat.instances,
-                                    time: stat.latestLabel,
-                                  })
-                                : t("files.projectMetaIdle", { time: stat.latestLabel })
-                              : t("home.idle")}
-                          </span>
-                        ) : null}
+                  <ListRow
+                    actions={rowActions(entry)}
+                    className="group"
+                    icon={<IconTile color="blue" icon="project" />}
+                    key={`${entry.type}:${entry.path}`}
+                    // x/y = working/总实例（用户拍板 2026-10-15）；无统计（0 实例）显示
+                    // 「—」，0/0 无信息量（用户反馈同日）。
+                    meta={
+                      <span className={active ? "live" : "live off"}>
+                        {stat && stat.instances > 0 ? `● ${stat.running}/${stat.instances}` : "—"}
                       </span>
-                    </button>
-                    {/* x/y = working/总实例（用户拍板 2026-10-15）；无统计（0 实例）显示
-                        「—」，0/0 无信息量（用户反馈同日）。 */}
-                    <span className={active ? "live" : "live off"}>
-                      {stat && stat.instances > 0 ? `● ${stat.running}/${stat.instances}` : "—"}
-                    </span>
-                    {rowActions(entry)}
-                  </div>
+                    }
+                    onClick={() => onOpenDirectory(entry.path)}
+                    subtitle={
+                      stat
+                        ? stat.latestLabel
+                          ? active
+                            ? t("files.projectMetaActive", {
+                                count: stat.instances,
+                                time: stat.latestLabel,
+                              })
+                            : t("files.projectMetaIdle", { time: stat.latestLabel })
+                          : t("home.idle")
+                        : undefined
+                    }
+                    title={entry.name}
+                  />
                 );
               })}
-            </div>
-          </>
+            </ListGroup>
+          </div>
         ) : null}
         {plainFiles.length > 0 ? (
-          <>
-            {/* 第二卡 margin：移动 10px（原型双卡间距）；桌面归零由外层 lg:gap-3 承担
-               （此前 inline style 优先级盖 lg 分档 margin:0，桌面多出 10px）。 */}
+          <div>
             <div className="grplabel hidden lg:block">{t("files.groupRootFiles")}</div>
-            <div className="gfcard mt-2.5 lg:mt-0 animate-stagger-rows">
+            <ListGroup className="animate-stagger-rows" variant="plain">
               {plainFiles.map((entry) => (
-                <div className="gfile group" key={`${entry.type}:${entry.path}`}>
-                  <button
-                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
-                    onClick={() => (filesClickable ? onPreviewFile(entry.path) : undefined)}
-                    type="button"
-                  >
-                    <IconTile color="gray" icon="file" />
-                    <span className="p">{entry.name}</span>
-                    <span className="tm">
-                      {entry.mtimeMs ? relativeTime(new Date(entry.mtimeMs).toISOString(), t) : ""}
-                    </span>
-                  </button>
-                  {rowActions(entry)}
-                </div>
+                <ListRow
+                  actions={rowActions(entry)}
+                  className="group"
+                  icon={<IconTile color="gray" icon="file" />}
+                  key={`${entry.type}:${entry.path}`}
+                  // 文件名 mono（原 .gfile .p 语义）：等宽字体承载「这是磁盘上的原始名字」。
+                  mono
+                  onClick={() => {
+                    if (filesClickable) onPreviewFile(entry.path);
+                  }}
+                  title={entry.name}
+                  /* 值列：hidden 文件优先标注「隐藏」（原 .gfile 语义，mtime 让位）。 */
+                  value={
+                    entry.hidden
+                      ? t("files.hidden")
+                      : entry.mtimeMs
+                        ? relativeTime(new Date(entry.mtimeMs).toISOString(), t)
+                        : undefined
+                  }
+                />
               ))}
-            </div>
-          </>
+            </ListGroup>
+          </div>
         ) : null}
         {/* 10-tab:85 / 10m:84 页脚说明（同一 DOM：移动 center + mt 14；桌面 lg 左对齐、
             间距由外层 gap 承担。10m 长文「视图切换原则」为桌面专有说明，单份文案取
             10-tab 共有语义，desktop 长文 diverge 记档；10m absolute bottom 不取——
-            遮内容，文档流尾行更安全）。 */}
-        <p className="cap mt-3.5 lg:mt-0 lg:text-left">{t("files.globalCap")}</p>
+            遮内容，文档流尾行更安全）。左缘与行同内距（容器零 padding）。 */}
+        <p className="cap px-[var(--row-inset)] lg:text-left">{t("files.globalCap")}</p>
       </div>
     );
   }
 
-  // 结构已知（ListRow 网格），用骨架 mirror loaded 网格，padding 由外层 p-3 提供。
-  // error/empty/skeleton 三态各自内缩 px-3（design-review 批 11：批 11 2c 只对 .frow 行
-  // 贴边统一——卡片态带面底/圆角，容器 0px 双边贴边像破版；行容器保持零水平 padding）。
+  // 结构已知（ListRow 网格），用骨架 mirror loaded 网格，padding 由外层承担。
+  // 三态与行同一条横向内距源（--row-inset：page 16 / panel 16 / compact 14）：容器零
+  // 水平 padding，三态各自 px-[var(--row-inset)]——曾用 px-3(12) 与行 16 相差 4px，
+  // 骨架/错误/空态与真行图标不同列（2026-12-05 列表单源）。
   if (isLoading)
     return (
-      <div className="px-3">
-        {/* .frow 单行 38px → lines=1 同形（默认双条 62px 加载完整体塌缩）；px-3 包裹是
-            批 11「三态统一内缩」决策，保留。 */}
+      <div className="px-[var(--row-inset)]">
+        {/* 行单条（面档）→ lines=1 同形（默认双条 62px 加载完整体塌缩）。 */}
         <ListRowSkeleton count={5} lines={1} />
       </div>
     );
   if (error)
     return (
-      <div className="px-3">
+      <div className="px-[var(--row-inset)]">
         <ResourceStatePanel tone="danger" title={t("files.errorTitle")} message={error.message} />
       </div>
     );
   if (entries.length === 0)
     return (
       <div className="flex flex-1 min-h-0 flex-col items-center justify-start pt-6 lg:justify-center lg:pt-0">
-        <div className="w-full px-3 lg:w-auto">
+        <div className="w-full px-[var(--row-inset)] lg:w-auto">
           <ResourceStatePanel title={t("files.emptyTitle")} message={t("files.emptyDesc")} />
         </div>
       </div>
     );
 
-  // .frow 通用行（批 11 真同构：行 DOM/守卫链/长按右键菜单收敛 FileTreeRows 单源——
-  // 与 FilesToolPanel 同一份代码；items 构造（menuItemsFor）/rename props/拖动注入经 props）。
+  // 通用行（批 11 真同构：行 DOM/守卫链/长按右键菜单收敛 FileTreeRows 单源——行本体
+  // 已是 .setrow plain 原语；与 FilesToolPanel 同一份代码；items 构造（menuItemsFor）/
+  // rename props/拖动注入经 props）。
   return (
     <FileTreeRows
       entries={entries}
@@ -1055,12 +1039,14 @@ export function ParentDirRow({
 }) {
   return (
     <button
-      className="frow w-full cursor-pointer text-left"
+      className="setrow cursor-pointer text-left"
       onClick={() => onNavigate(parentPath)}
       type="button"
     >
       <IconTile color="blue" icon="project" />
-      <span className="p dir">..</span>
+      <span className="tx">
+        <span className="tt">..</span>
+      </span>
     </button>
   );
 }
@@ -1112,13 +1098,6 @@ export type FilesPanelProps = {
    */
   scrollerClassName?: string;
   /**
-   * 追加到滚动内容（ScrollArea 视图内首层）的 className。移动 /files 用它承担内容横向
-   * padding（px-4）：滚动容器盒通铺到屏幕缘后，overlay 滚动条贴屏幕右缘（iOS 惯例），
-   * 内容边距由内容层 padding 承担（2026-12-02 真机反馈「文件列表滚动条偏内侧」——
-   * 此前边距在外层 wrapper padding 上，滚动条被内缩 16px）。
-   */
-  scrollerContentClassName?: string;
-  /**
    * 滚动容器顶部让位深度（glisse ScrollArea 的 bar）：内容滚到栏下时由 glisse 渐进模糊 +
    * 渐隐软化。默认 "0px"（无栏，桌面板/检视零软化）。
    */
@@ -1138,7 +1117,6 @@ export function FilesPanel({
   hideCrumbHeader = false,
   leading,
   scrollerClassName,
-  scrollerContentClassName,
   scrollerBar = "0px",
 }: FilesPanelProps) {
   const { t } = useT();
@@ -1393,9 +1371,9 @@ export function FilesPanel({
     <aside
       className={`min-h-0 min-w-0 flex-1 ${enablePreview ? "sm:flex-none sm:w-[19.375rem] sm:shrink-0 sm:border-r sm:border-neutral-line/60" : "sm:flex-1"} ${isPreviewOpen ? "hidden sm:flex sm:flex-col" : "flex flex-col"}`}
     >
-      {/* 批 11 真同构 2c：容器 px-3 移除——两侧 .frow 贴边统一 = 行自身 16px（v2-primitives
-          单源；此前全局侧 12+16=28px vs 工具侧 16px，用户实测「贴边间距不同」）。
-          [data-desktop-inspector] 桌面密度分档（7px 14px）保留不动（2026-09-29 真机拍板）。 */}
+      {/* 容器零水平 padding：横向内距只由面档 --row-inset 承担（行 / 三态 / 组标签 /
+          页脚同一变量，2026-12-05 列表单源）。[data-desktop-inspector] 切 compact 档
+          （--row-inset 14）由面档祖先承担，调用方不再逐点写档位。 */}
       {/* nav 避让 = 内容内 spacer（max-lg），滚动容器自身保持全高：内容可以滚到浮动玻璃
           胶囊背后（glass 透视 = iOS 质感，与项目/插件 L1 页一致），而 spacer 计入
           scrollHeight——任何内容高都产生滚动量，滚到底时尾行停在胶囊之上，不再有
@@ -1407,7 +1385,10 @@ export function FilesPanel({
           视图内首层（滚动条贴缘）；bar 由调用方给（移动 L1 = 导航栏深度，默认 0 无软化）。
           className 经 cn 合并：与 base 同属性类冲突时按调用方覆盖（frontend-notes §11/§20）。 */}
       <FilesScrollArea bar={scrollerBar} className={scrollerClassName}>
-        <div className={cn("pb-3", scrollerContentClassName)}>
+        {/* 滚动内容 = 一个 plain 列表组：ParentDirRow / 文件行同处 .sgroup 语境（行内距、
+            分隔线相邻组合、按压/hover 反馈都依赖 `.sgroup .setrow`）——容器零水平 padding，
+            内距由面档 --row-inset 单点决定（2026-12-05 列表单源）。 */}
+        <div className="sgroup plain pb-3">
           {leading}
           <UploadQueueCard />
           {/* 03o「..」上一级行（ParentDirRow 单源，与工具区 files 面板同构）：path 非空即渲染
@@ -1600,7 +1581,9 @@ export function FilesPanel({
           </div>
         ) : null}
         {mkdir.error instanceof Error ? (
-          <p className="text-caption text-error sm:hidden px-3 pt-2">{mkdir.error.message}</p>
+          <p className="text-caption text-error sm:hidden px-[var(--row-inset)] pt-2">
+            {mkdir.error.message}
+          </p>
         ) : null}
         {browserPanel}
         {enablePreview ? (

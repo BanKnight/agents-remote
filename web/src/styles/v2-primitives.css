@@ -1372,42 +1372,6 @@
     font-weight: 600;
     color: var(--c-primary);
   }
-  .tree {
-    margin: 12px 14px 0;
-    font-size: 13px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    color: var(--ink-1);
-  } /* 作用域限定：移动端 .trow/.frow 是另一种列表行组件 */
-  .tree .trow {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    padding: 6px 8px;
-  }
-  .tree .tw {
-    color: var(--ink-3);
-    font-size: 11px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    width: 12px;
-    flex: none;
-  }
-  .tree .frow {
-    font-family: ui-monospace, "SF Mono", Consolas, monospace;
-    font-size: 13px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    color: var(--term-ink);
-    padding: 6px 8px 6px 30px;
-    display: flex;
-    align-items: center;
-    gap: 5px;
-  }
-  .tree .frow.sel {
-    background: var(--fill-selected);
-    border-radius: var(--radius-tile);
-  }
 
   /* ---- 流内容终态原语（v2 M3-d；03c/03d/03i「仅本页样式」随流内容落地入单源）----
      .complete 03c 完成横幅 / .errcard 03d 错误红卡 / .count 03d 自动重试倒计时条 /
@@ -1504,7 +1468,8 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    margin: 14px 14px 0;
+    /* 横向内距跟面档（2026-12-05 列表单源：非行内容与行同一变量；曾 14 与行 16/20 不同列）。 */
+    margin: 14px var(--row-inset) 0;
     font-family: ui-monospace, "SF Mono", Consolas, monospace;
     font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
@@ -1770,12 +1735,12 @@
   .sect {
     /* GroupLabel（卡内 / 面板内小标题）：iOS 26 起 13/400 sentence case ink-2
        （tokens.typography.footnote；2026-12-02 字阶重建——页面级段标题走 20/600，见
-       .psect/.dsect 与共享 SectionTitle；不再全大写）。 */
+       .psect/.dsect 与共享 SectionTitle；不再全大写）。横向内距跟面档（列表单源）。 */
     font-size: 13px;
     line-height: 1.125rem;
     font-weight: 400;
     color: var(--ink-2);
-    margin: 16px 16px 6px;
+    margin: 16px var(--row-inset) 6px;
   }
   /* 04d:98/05i:108 Git 动作组（双端原型同构：iPad/移动 margin 16、Mac 14——右栏语境
      [data-desktop-inspector] 分档）。三枚等宽 32px 描边钮；取代实现自创的 .links 裸
@@ -1783,10 +1748,7 @@
   .gacts {
     display: flex;
     gap: 8px;
-    margin: 14px 16px 0;
-  }
-  [data-desktop-inspector] .gacts {
-    margin-inline: 14px;
+    margin: 14px var(--row-inset) 0;
   }
   .gacts button {
     flex: 1;
@@ -1804,256 +1766,6 @@
     color: var(--ink-1);
     cursor: pointer;
   }
-  .frow {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 9px 16px;
-    font-size: 13px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    /* button width:auto = fit-content（非 block 的 fill）——不设上限时内容宽先撑开按钮，
-       内部 min-width:0 的收缩/ellipsis 全部失效（M10 用户反馈：Git 面板 commit 行横向溢出）。
-       .crow/.xrow/.hrow 同族 button 行同护栏。 */
-    max-width: 100%;
-    /* 按压统一（移动端动效批），批 11 .frow 化（ListRow → .frow）时未随迁——文件树行按压
-      反馈丢失（probe Part 5 实抓）。写法同 .srow2 家族：scale 是独立 CSS 属性
-      （frontend-notes §19），transition 显式列 scale。 */
-    transition: scale var(--duration-fast) var(--ease-standard);
-  }
-  /* rename 编辑行（根仍是 .frow 的 div，input 占 .p 槽）不参与按压回缩——编辑时在
-     input 内按下/拖选不该让整行动画。 */
-  .frow:active:not(:has(input)) {
-    scale: 0.98;
-  }
-  /* 相邻选择器（原型语义）：sect 后首个 frow / 列表首行无线。DragSourceCard 包裹层 div
-     打断 .frow + .frow 兄弟链（FileEntryList .frow 化，反馈⑦）→ 四种相邻组合（裸/host）
-     全覆盖——h 不裹 f、f 裹 h、h 裹 h（code-review P2 合并，防两处声明漂移）。 */
-  .frow + .frow,
-  .frow-host + .frow,
-  .frow + .frow-host .frow,
-  .frow-host + .frow-host .frow {
-    border-top: 1px solid var(--sep-row);
-  }
-
-  /* 文件树行图标方块：默认 panel 档（桌面侧栏 / 面板）；全屏文件页（[data-density="page"]
-     根）与桌面检视器（[data-desktop-inspector]）由下方祖先规则覆写——一份 DOM 三档自适应，
-     无需逐层透传 density。 */
-  .frow .sicon {
-    --sicon-size: var(--setting-icon-tile-panel, 20px);
-    --radius-sicon: var(--radius-tile-panel, 7px);
-  }
-  .frow .p {
-    font-family: ui-monospace, "SF Mono", Consolas, monospace;
-    font-size: 13px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    color: var(--ink-1);
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .frow .p.dir {
-    font-family: inherit;
-    font-size: 13px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-  }
-  .frow .tm {
-    font-size: 11px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    color: var(--ink-2);
-    flex: none;
-  }
-  .frow .ar {
-    flex: none;
-    color: var(--c-primary);
-  }
-  .frow .ar svg {
-    width: 14px;
-    height: 14px;
-  }
-  /* 选中行（FileEntryList 与预览联动 selectedFilePath；fill-selected 与 .tree .frow.sel 同
-     token——通栏行不加圆角，缩进树语境的 10px 圆角留在 .tree 作用域内）。 */
-  .frow.sel {
-    background: var(--fill-selected);
-  }
-  /* ---- 桌面右栏语境分档（[data-desktop-inspector]，先例 ptabs margin-inline）——真机
-     反馈 2026-09-29「桌面右栏与设计差距非常大」：05e .tree .frow 31px 密度行（padding
-     7px 14px、栏边距 14）+ .sect 边距 16→14 + 05i .grow 33px 密度（.crow 分档）。
-     同一 DOM 语境分档，非两套 DOM。2026-10-08 批13 真机反馈④：「无 mtime/chevron」
-     display:none 分档被推翻已删——.frow .tm/.ar 恢复显示，密度分档仅留 padding。 ---- */
-  [data-desktop-inspector] .frow {
-    padding: 7px 14px;
-  }
-  /* 文件树行图标统一设置行形制（2026-12-05 批⑦）：检视器 = compact 17 档。 */
-  [data-desktop-inspector] .frow .sicon {
-    --sicon-size: var(--setting-icon-tile-compact, 17px);
-    --radius-sicon: var(--radius-tile-compact, 6px);
-  }
-  [data-desktop-inspector] .sect {
-    margin-inline: 14px;
-  }
-  [data-desktop-inspector] .crow {
-    padding: 7px 14px 0;
-    font-size: 11px;
-  }
-
-  /* 10 全局文件总览（移动 /files mainPage；10-tab-files-global.html）。与 03o .frow 同名不同物
-     → gf 前缀消歧（.psect/.dsect 先例）。项目目录行 = ic 徽章 + 名 + 副行 + live；散文件行 =
-     mono 名 + tm 相对时间。n/d 加 truncate（原型无，真实长名防溢出，实现层补非原型偏差）。
-     margin-inline 归零（真机反馈 2026-09-29：搜索框容器 px-4 与卡 margin 16 叠加 = 卡左缘
-     32px vs 搜索框 16px 不对齐）——两侧边距由外层 px-4 提供，与搜索框天然对齐。 */
-  .gfcard {
-    margin: 14px 0 0;
-    background: var(--bg-elevated);
-    /* 无外边框（design_spec §7.8）：grouped list 由填充 + 圆角 + 行间 inset hairline
-       （.gfrow + .gfrow）定义，不靠 1px 外描边——Apple 列表容器形态。 */
-    border-radius: var(--radius-card);
-    padding: 2px 16px;
-  }
-  .gfrow {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    width: 100%;
-    padding: 10px 0;
-    text-align: left;
-  }
-  /* 行间 hairline 只走内容区（iOS grouped list 惯例，2026-12-04 拍板全站统一；
-     2026-12-05 用户反馈：右端不贴卡缘）：起始 = 文字列（图标 29 + gap 12 = 41），
-     终点 = 内容尾缘（移动卡 padding-inline 16 → 行盒即内容盒，right 0）。 */
-  .gfrow + .gfrow::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: 41px;
-    right: 0;
-    height: 1px;
-    background: var(--sep-row);
-    pointer-events: none;
-  }
-  .gfrow .tx {
-    flex: 1;
-    min-width: 0;
-  }
-  .gfrow .n {
-    display: block;
-    font-size: 17px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    font-weight: 600;
-    color: var(--ink-1);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .gfrow .d {
-    display: block;
-    font-size: 11px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    color: var(--ink-2);
-    margin-top: 2px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .gfrow .live {
-    flex: none;
-    font-size: 11px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    font-weight: 600;
-    color: var(--c-success-text);
-  }
-  .gfrow .live.off {
-    color: var(--ink-2);
-    font-weight: 400;
-  }
-  .gfile {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    width: 100%;
-    padding: 10px 0;
-    text-align: left;
-  }
-  /* 散文件行 hairline 与项目行同口径：文字列起（29 + 12 = 41）、内容尾缘止。 */
-  .gfile + .gfile::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: 41px;
-    right: 0;
-    height: 1px;
-    background: var(--sep-row);
-    pointer-events: none;
-  }
-  .gfile .p {
-    flex: 1 1 auto;
-    font-family: ui-monospace, "SF Mono", Consolas, monospace;
-    font-size: 13px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    color: var(--ink-1);
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .gfile .tm {
-    font-size: 11px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    color: var(--ink-2);
-    flex: none;
-  }
-  /* 10m 桌面分档（10-mac-files-global.html）：同一 DOM 的容器级 @media lg 数值分档——
-     同构原则「行为收敛共享组件、两端只容器不同」落地为分档，而非两套 DOM（真机反馈
-     2026-09-28「iPhone 与桌面差距大」整改）。mbody 的 gap 12 + padding 20px 由消费方
-     utility 承担，此处卡 margin 归零。 */
-  @media (min-width: 1024px) {
-    .gfcard {
-      border-radius: var(--radius-card);
-      padding: 0;
-      margin: 0;
-    }
-    /* 桌面卡 padding 归零，内容内距由行承担——与文件树 .frow（16）统一，图标列跨行型
-       对齐（2026-12-05 用户反馈「图标理应是单独列的」）。 */
-    .gfrow {
-      padding: 10px 16px;
-    }
-    /* 行内距 16 → hairline 起点 16 + 41 = 57（文字列），终点 16（内容尾缘，不贴卡缘）。 */
-    .gfrow + .gfrow::before,
-    .gfile + .gfile::before {
-      left: 57px;
-      right: 16px;
-    }
-    .gfrow .n {
-      font-size: 13px;
-    }
-    .gfile {
-      padding: 8px 16px;
-    }
-    .gfile .p {
-      font-size: 13px;
-      color: var(--term-ink);
-    }
-    .gfile .tm {
-      color: var(--ink-3);
-      font-family:
-        system-ui,
-        -apple-system,
-        "Segoe UI",
-        sans-serif;
-    }
-  }
   /* 10m:22 分组标签（桌面「项目根目录 / 根目录散文件」双组；移动 10-tab 无组标签，
      消费方以 hidden lg:block 承载差异）。 */
   .grplabel {
@@ -2062,7 +1774,9 @@
     line-height: var(--line-height-ui);
     font-weight: 600;
     color: var(--ink-2);
-    margin: 2px 2px 0;
+    /* 左缘与行同内距（内距由面决定；容器零水平 padding——2026-12-05 列表单源）。 */
+    margin: 2px 0 0;
+    padding-inline: var(--row-inset, 16px);
   }
   .badge.lg {
     /* 语义标记变体：基类已是 v1.4 22×19/r4/11px/700 全量规格（真机反馈批次对齐），
@@ -2110,7 +1824,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 10px 16px 4px;
+    padding: 10px var(--row-inset) 4px;
     font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
@@ -2213,7 +1927,7 @@
     line-height: var(--line-height-ui);
     font-weight: 600;
     color: var(--ink-2);
-    margin: 14px 16px 2px;
+    margin: 14px var(--row-inset) 2px;
   }
   .loadmore {
     display: block;
@@ -2228,7 +1942,7 @@
     cursor: pointer;
   }
   .cmsg {
-    padding: 10px 16px 0;
+    padding: 10px var(--row-inset) 0;
     font-size: 16px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
@@ -2236,7 +1950,7 @@
     color: var(--ink-title);
   }
   .by {
-    padding: 6px 16px 0;
+    padding: 6px var(--row-inset) 0;
     font-size: 12px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
@@ -2246,7 +1960,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 8px 16px 10px;
+    padding: 8px var(--row-inset) 10px;
     font-size: 12px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
@@ -3320,7 +3034,8 @@
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-2);
-    margin-top: 3px;
+    /* 标题 → 副行间距（tokens size.subtitle.rowGap 单源；双行行几何 2026-12-05）。 */
+    margin-top: var(--size-row-gap-subtitle, 3px);
     /* 原型示意数据短；真实 stdio 命令/技能路径含无空格长串会横向撑破（M10 用户反馈⑦）——
        长词断行，属实现层防溢出非原型偏差。 */
     overflow-wrap: anywhere;
@@ -4282,17 +3997,48 @@
     border-radius: var(--radius-card);
     padding: 0 16px;
   }
-  /* 行几何出血（2026-12-04 真机反馈④「高亮宽度不铺满」）：行盒贴卡缘（负 margin +
+  /* plain 变体（2026-12-05 列表单源）：无卡片外壳的列表（文件 / Git / Wiki / 会话 / 历史
+     ……）。行盒通铺容器宽，横向内距只由 --row-inset（面档）承担——容器不得再加水平
+     padding，否则两层叠加（曾致移动 /files 子目录图标 x=32 vs 侧栏 16）。 */
+  .sgroup.plain {
+    margin: 0;
+    padding: 0;
+    background: none;
+    border-radius: 0;
+  }
+  .sgroup.plain .setrow {
+    width: 100%;
+    margin-inline: 0;
+    padding-inline: var(--row-inset);
+  }
+  /* grouped 的首/尾行圆角在 plain 下归零（长属性分写，同首尾规则）。 */
+  .sgroup.plain .setrow:first-child {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+  .sgroup.plain .setrow:last-child {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+  /* 行几何（2026-12-04 真机反馈④「高亮宽度不铺满」）：grouped 行盒贴卡缘（负 margin +
      padding 回移对齐内容），按压高亮才能 edge-to-edge（iOS grouped list 惯例）；
      分隔线随之从 border 迁 ::before——出血盒上 border-top 必通栏，iOS 形态 = 左缩
      到文字列、右端止于内容尾缘（两端同 16 内距，不贴卡缘）。首/尾行圆角贴合卡角（bg 高亮不溢出圆角，免 overflow
-     裁剪——quick-keys 拖拽行阴影等溢出绘制不受影响）。 */
+     裁剪——quick-keys 拖拽行阴影等溢出绘制不受影响）。
+     plain 行不出血（.sgroup.plain .setrow 通铺容器宽），但 ::before 分隔线两端同样按
+     --row-inset + --row-lead 内缩，故定位与 lead 默认值留在公共块。 */
   .sgroup .setrow {
     position: relative;
     /* 分隔线起点偏移（iOS grouped list 惯例，2026-12-04 拍板全站统一）：行首有图标时
        线从文字列起（图标列不参与分隔），无图标行线更长、从内容内边距起。:has 按行自算，
        混合图标组天然正确。 */
     --row-lead: 0px;
+  }
+  /* 出血几何只服务 grouped 卡：plain 行的横向内距由面档 --row-inset 决定（基类 / page /
+     compact），此处的定值 16 与负 margin 不得落到 plain 上（曾覆盖面档，致图标 x 漂移）。 */
+  .sgroup:not(.plain) .setrow {
+    /* 卡片内横向内距恒 = space.cardPadding 16（plain 变体另按面档取 --row-inset）。 */
+    --row-inset: 16px;
     /* width 必写 calc：.setrow 基类 width:100% 只取内容盒宽，负 margin 不吸收——
        行盒会停在内缩宽（实测 488 vs 卡 520），必须显式补回两侧出血量。 */
     width: calc(100% + 32px);
@@ -4301,6 +4047,13 @@
   }
   .sgroup .setrow:has(> .sicon) {
     --row-lead: calc(var(--setting-icon-tile, 29px) + 12px);
+  }
+  /* 图标列宽跟面档走（与 .sicon 尺寸同源），分隔线起点随之。 */
+  [data-density="panel"] .sgroup .setrow:has(> .sicon) {
+    --row-lead: calc(var(--setting-icon-tile-panel, 20px) + 12px);
+  }
+  [data-desktop-inspector] .sgroup .setrow:has(> .sicon) {
+    --row-lead: calc(var(--setting-icon-tile-compact, 17px) + 12px);
   }
   .sgroup .setrow:first-child {
     border-top-left-radius: var(--radius-card);
@@ -4323,29 +4076,41 @@
       background-color: var(--hover-overlay);
     }
   }
-  .sgroup .setrow + .setrow {
+  .sgroup .setrow + .setrow,
+  .sgroup .setrow-host + .setrow,
+  .sgroup .setrow + .setrow-host .setrow,
+  .sgroup .setrow-host + .setrow-host .setrow {
     border-top: 0;
+  }
+  /* 拖拽宿主（DragSourceCard 等）只作包裹层，不得引入几何。 */
+  .sgroup .setrow-host {
+    position: relative;
+    display: block;
+    width: 100%;
   }
   .sgroup .setrow + .setrow::before {
     content: "";
     position: absolute;
     top: 0;
-    /* 只走内容区（2026-12-05 用户反馈：右端不贴卡缘）：行盒出血到卡缘（-16），
-       线两端各回到内容盒——起点 16 + 图标列，终点 16。 */
-    left: calc(16px + var(--row-lead, 0px));
-    right: 16px;
+    /* 只走内容区（2026-12-05 用户反馈：右端不贴卡缘 / 栏缘）：行盒出血到卡缘（-16）或
+       通铺容器宽（plain），线两端各回到内容盒——起点内距 + 图标列，终点内距。 */
+    left: calc(var(--row-inset, 16px) + var(--row-lead, 0px));
+    right: var(--row-inset, 16px);
     height: 1px;
     background: var(--sep-row);
     pointer-events: none;
   }
-  /* 隔容器的显式分隔（预设列表滚动段 → 添加行）：同款内缩伪元素线，替代自带
-     border-t（出血盒上会通栏）。 */
-  .sgroup .setrow.row-sep::before {
+  /* 隔容器的显式分隔（预设列表滚动段 → 添加行 / 拖拽宿主打断兄弟链）：同款内缩伪元素线，
+     替代自带 border-t（出血盒上会通栏）。 */
+  .sgroup .setrow.row-sep::before,
+  .sgroup .setrow-host + .setrow::before,
+  .sgroup .setrow + .setrow-host .setrow::before,
+  .sgroup .setrow-host + .setrow-host .setrow::before {
     content: "";
     position: absolute;
     top: 0;
-    left: calc(16px + var(--row-lead, 0px));
-    right: 16px;
+    left: calc(var(--row-inset, 16px) + var(--row-lead, 0px));
+    right: var(--row-inset, 16px);
     height: 1px;
     background: var(--sep-row);
     pointer-events: none;
@@ -4399,16 +4164,151 @@
     border-bottom-left-radius: var(--radius-card);
     border-bottom-right-radius: var(--radius-card);
   }
+  /* 横向内距单源（2026-12-05 列表单源）：内距由「面」决定，不由「哪个列表」决定——行
+     （.setrow 的 padding-inline 与分隔线两端）与非行内容（组标签 / 页脚 / 面板头 / 搜索行，
+     消费 `px-[var(--row-inset)]`）共用同一变量。默认 = panel 16；page（L1 全屏页 /
+     桌面 /files）与 compact（检视器）由祖先面档覆写。**变量必须声明在面层而非行层**：
+     行级声明会压过继承，行就又跟着「哪个列表」走了。 */
+  :where(html) {
+    --row-inset: var(--size-row-inset-panel, 16px);
+  }
+  [data-density="page"] {
+    --row-inset: var(--size-row-inset-page, 16px);
+  }
+  [data-desktop-inspector] {
+    --row-inset: var(--size-row-inset-compact, 14px);
+  }
   .setrow {
+    /* 面档几何（2026-12-05 列表单源）：默认 panel（侧栏 / 面板 = 无 data-density 的常态），
+       page 由 [data-density="page"] 祖先显式声明；grouped（设置 / 插件）在下方显式回 page。
+       行高 = min-height + 上下 padding（panel 20+2×8=36；page 22+2×11=44），两行副文本
+       自动增高——旧 height 固定写法会截断 history / chat 类双行。 */
+    --row-min-h: var(--size-row-panel, 36px);
+    --row-pad-y: var(--size-row-pad-panel, 8px);
+    --row-line-h: var(--size-row-line-panel, 20px);
     display: flex;
     align-items: center;
-    height: 44px;
-    font-size: 17px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
+    min-height: var(--row-min-h);
+    padding-block: var(--row-pad-y);
+    font-size: 15px;
+    line-height: var(--row-line-h);
     color: var(--ink-1);
     width: 100%;
     text-align: left;
+  }
+  /* page 档（L1 全屏页 / 手机全屏面 / 桌面 /files 主页面）：44 / 17 / 11。 */
+  [data-density="page"] .setrow {
+    --row-min-h: var(--size-row-page, 44px);
+    --row-pad-y: var(--size-row-pad-page, 11px);
+    --row-line-h: var(--size-row-line-page, 22px);
+    font-size: 17px;
+  }
+  /* compact 档（检视器窄栏）：31 / 13 / 7。 */
+  [data-desktop-inspector] .setrow {
+    --row-min-h: var(--size-row-compact, 31px);
+    --row-pad-y: var(--size-row-pad-compact, 7px);
+    --row-line-h: var(--size-row-line-compact, 18px);
+    font-size: 13px;
+  }
+  /* grouped（设置 / 插件卡）：设置页范式 = page 档单行行（行高固定 44，29px 图标 + padding
+     会撑到 51px，设置 / 插件观感必须零变化）。 */
+  .sgroup:not(.plain) .setrow {
+    --row-inset: 16px;
+    --row-min-h: var(--size-row-page, 44px);
+    --row-pad-y: 0px;
+    --row-line-h: var(--size-row-line-page, 22px);
+    height: var(--row-min-h);
+    min-height: 0;
+    padding-block: 0;
+    font-size: 17px;
+  }
+  /* 双行行（标题 + 副行，2026-12-05 真机反馈「插件页两个列表非常拥挤」）：grouped 单行
+     仍固定 44（设置页零变化），但带副行的行（插件 MCP / 技能卡 .pcard、市场 / 来源卡
+     .mcard/.scard）不再被 44 压成「两行文字零内距」——行高改由内容自适应，下限 60
+     （tokens size.subtitle，Apple subtitle cell ≈ 60pt：22 标题 + 3 行距 + 18 副行 +
+     2×8 内距），垂直内距 8 给两行文本上下呼吸。选择器按行自算（:has），调用方零改动；
+     单行列表与 plain 面（page/panel/compact 各自 padding 已自适应）不受影响。 */
+  .sgroup:not(.plain) .setrow:has(.d2) {
+    height: auto;
+    min-height: var(--size-row-subtitle, 60px);
+    padding-block: var(--size-row-pad-subtitle, 8px);
+  }
+  /* 行主文本块（唯一结构：标题 + 可选副行）。 */
+  .setrow .tx {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .setrow .tt {
+    display: block;
+    overflow: hidden;
+    color: var(--ink-1);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* 等宽标题（文件名行）：字号取副行档 13（原 .gfile .p 同值），主文本档 17 太宽。 */
+  .setrow .tt.mono {
+    font-family: var(--font-mono);
+    font-size: 13px;
+  }
+  .setrow .st {
+    display: block;
+    margin-top: 2px;
+    overflow: hidden;
+    color: var(--ink-2);
+    font-size: 12px;
+    line-height: 16px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* page 档副行 13/18（配 17 主文本）——L1 全屏面与桌面 /files 主页。 */
+  [data-density="page"] .setrow .st {
+    font-size: 13px;
+    line-height: 18px;
+  }
+  [data-density="panel"] .setrow .st {
+    font-size: 12px;
+    line-height: 16px;
+  }
+  [data-desktop-inspector] .setrow .st {
+    font-size: 11px;
+    line-height: 13px;
+  }
+  /* 任意行首插槽（IconTile 之外的 marker）：与图标列同间距。 */
+  .setrow .mk {
+    flex: none;
+    margin-right: 12px;
+  }
+  /* 行尾值 / 元信息 / 操作附件（唯一行结构：icon · 文本块 · value · meta · chevron · actions）。 */
+  .setrow .mt,
+  .setrow .ac {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    margin-left: 8px;
+  }
+  /* 行尾运行态计数（`● x/y`；`.off` = 无实例的「—」占位）：图标只表达类别，状态归这里
+     （2026-12-05 批⑦ 拍板；原 .gfrow .live 随卡形态退役迁入行原语）。 */
+  .setrow .mt .live {
+    font-size: 11px;
+    line-height: var(--line-height-ui);
+    font-weight: 600;
+    color: var(--c-success-text);
+  }
+  .setrow .mt .live.off {
+    color: var(--ink-2);
+    font-weight: 400;
+  }
+  .sgroup :is(button, [role="button"]).setrow {
+    cursor: pointer;
+    transition: background-color var(--duration-fast);
+  }
+  /* 选中行（列表内单选 / 当前目录）：填充色，不加外框。 */
+  .setrow.sel {
+    background: var(--fill-selected);
   }
   .setrow + .setrow {
     border-top: 1px solid var(--sep-row);
@@ -4462,6 +4362,16 @@
   .setrow .sicon {
     margin-right: 12px;
   }
+  /* 行首图标方块随面的密度档（与 .frow 同构：一份 DOM 子树三档自适应，调用方不必逐点
+     传 density）。 */
+  [data-density="panel"] .setrow .sicon {
+    --sicon-size: var(--setting-icon-tile-panel, 20px);
+    --radius-sicon: var(--radius-tile-panel, 7px);
+  }
+  [data-desktop-inspector] .setrow .sicon {
+    --sicon-size: var(--setting-icon-tile-compact, 17px);
+    --radius-sicon: var(--radius-tile-compact, 6px);
+  }
   .setrow .v {
     margin-left: auto;
     margin-right: 6px;
@@ -4480,9 +4390,11 @@
     white-space: nowrap;
   }
   /* 桌面设置面（SettingsMainPage / 居中弹窗）走 macOS compact 档 13（HIG 桌面默认），
-     移动 sheet 仍是 17；两端同构、只密度不同（frontend-notes §40）。 */
+     移动 sheet 仍是 17；两端同构、只密度不同（frontend-notes §40）。
+     只收窄 grouped：plain 行的字号由面档决定（page 17 / panel 15 / compact 13），
+     不能被桌面 media 一并压成 13（侧栏 15 是 frontend-notes §43 的规定值）。 */
   @media (min-width: 1024px) {
-    .setrow {
+    .sgroup:not(.plain) .setrow {
       font-size: 13px;
     }
   }
@@ -4699,44 +4611,14 @@
     background: var(--c-primary);
     color: var(--on-accent);
   }
-  /* 03x 搜索结果行（03x 原型 .hrow；与 03n .hrow 历史行同名双义 → 落单源改名 .xrow）+ 计数行。 */
+  /* 03x 搜索结果计数行（行本体 = .setrow plain 原语，2026-12-05 列表单源）。横向内距
+     由面档承担（容器零 padding）。 */
   .res {
     font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--ink-2);
-    margin: 10px 0 4px;
-  }
-  .xrow {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 9px 0;
-    font-size: 13px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    border-top: 1px solid var(--sep-row);
-    max-width: 100%; /* button fit-content 护栏（见 .frow 注释） */
-  }
-  .xrow:first-of-type {
-    border-top: none;
-  }
-  .xrow .ic {
-    width: 17px;
-    height: 17px;
-    flex: none;
-    display: flex;
-    align-items: center;
-    color: var(--ink-2);
-  }
-  .xrow .p {
-    font-family: ui-monospace, "SF Mono", Consolas, monospace;
-    color: var(--ink-1);
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    margin: 10px var(--row-inset) 4px;
   }
   /* 03z 上传队列卡（.upcard）+ 队列行（.urow；与 03z 原型 .frow 同名双义 → 落单源改名）。 */
   .upcard {
@@ -4988,54 +4870,6 @@
    检视器 compact 档由既有 [data-desktop-inspector] 承担。同一屏禁止跨档混排
    （design_spec §7.9 / redesign-v2 §6.28）。横向 padding 保留各端现有档。 ---- */
 @layer components {
-  [data-density="page"] .frow {
-    /* hairline 绝对定位的包含块（下面把通栏 border-top 换成内容区 inset 线）。 */
-    position: relative;
-    padding: 11px 16px;
-    font-size: 17px;
-    /* 与 /files 根层卡行（.gfrow/.gfile gap 12）对齐：图标列 → 文字列跨行型同一点。 */
-    gap: 12px;
-  }
-  /* 文件树行分隔线同根层卡行口径（2026-12-05 用户反馈「文件没有完全对齐」）：通栏
-     border-top 压过图标列且两端贴边 → 伪元素线只走内容区。起点 = 行内距 16 + 图标 29 +
-     间距 12 = 57（文字列），终点 = 内容尾缘（right 16）。相邻组合与下方基础规则同构
-     （DragSourceCard wrapper 打断兄弟链的四种情形）。 */
-  [data-density="page"] .frow + .frow,
-  [data-density="page"] .frow-host + .frow,
-  [data-density="page"] .frow + .frow-host .frow,
-  [data-density="page"] .frow-host + .frow-host .frow {
-    border-top: 0;
-  }
-  [data-density="page"] .frow + .frow::before,
-  [data-density="page"] .frow-host + .frow::before,
-  [data-density="page"] .frow + .frow-host .frow::before,
-  [data-density="page"] .frow-host + .frow-host .frow::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: 57px;
-    right: 16px;
-    height: 1px;
-    background: var(--sep-row);
-    pointer-events: none;
-  }
-  /* 全屏文件页的文件树行图标 = page 档 29（设置行范式）；检视器 compact 与侧栏 panel
-     由 ancestors 各自档位承担。 */
-  [data-density="page"] .frow .sicon {
-    --sicon-size: var(--setting-icon-tile, 29px);
-    --radius-sicon: var(--radius-tile, 10px);
-  }
-  [data-density="page"] .frow .p,
-  [data-density="page"] .frow .p.dir {
-    font-size: 17px;
-  }
-  [data-density="page"] .frow .tm {
-    font-size: 13px;
-  }
-  [data-density="page"] .frow .ar svg {
-    width: 16px;
-    height: 16px;
-  }
   [data-density="page"] .crow {
     padding: 10px 16px 0;
     font-size: 15px;
@@ -5061,24 +4895,5 @@
   [data-density="page"] .wsearch svg {
     width: 15px;
     height: 15px;
-  }
-  [data-density="page"] .gfrow {
-    padding-block: var(--size-row-pad-page);
-  }
-  [data-density="page"] .gfrow .n {
-    font-size: 17px;
-  }
-  [data-density="page"] .gfrow .d,
-  [data-density="page"] .gfrow .live {
-    font-size: 13px;
-  }
-  [data-density="page"] .gfile {
-    padding-block: var(--size-row-pad-page);
-  }
-  [data-density="page"] .gfile .p {
-    font-size: 17px;
-  }
-  [data-density="page"] .gfile .tm {
-    font-size: 13px;
   }
 }

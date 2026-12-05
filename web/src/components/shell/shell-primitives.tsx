@@ -600,28 +600,69 @@ export function ModeTabGroup<T extends string>({
   );
 }
 
+/**
+ * 列表行尾 chevron（`.ar` 内 14×14，SF Symbols chevron.right 范式）。原在 file-tree-rows，
+ * 2026-12-05 列表单源上移到本模块（shell → files 单向依赖，叶模块反向 re-export）。
+ */
+export function RowChevron() {
+  return (
+    <svg aria-hidden="true" fill="none" viewBox="0 0 16 16">
+      <path
+        d="M6 3.5 10.5 8 6 12.5"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="2"
+      />
+    </svg>
+  );
+}
+
+/** 面密度档：page（一级页 / 手机全屏面，默认）/ panel（桌面侧栏 / 面板）/ compact（检视器）。 */
+export type ListDensity = "page" | "panel" | "compact";
+
 type ListGroupProps = {
   ariaLabel?: string;
   children: ReactNode;
   className?: string;
+  /** plain = 无卡片外壳（文件 / Git / Wiki / 会话 / 历史）；grouped = 设置 / 插件卡片。 */
+  variant?: "plain" | "grouped";
+  /** 列表容器声明面档；page 是默认（不落属性），compact 也可由检视器祖先提供。 */
+  density?: ListDensity;
 };
 
 /**
- * ListGroup 容器 className（DESIGN.md `list` 契约）。两端一致 `divide-y divide-neutral-line/40`
- *（Tailwind v4 实现 = 除末行外每行底部 1px separator，选择器 `> :not(:last-child)`，**非每行 gap**）。
- * **两种外壳由调用方决定**（本函数只出 divide-y）：① **plain**（Files / Git / history）= 无外框，
- * 贴外部 `p-3`；② **grouped**（Settings providers，Apple Settings 范式）= 外层 `Card className=
- * "gap-0 py-0"` + `CardContent className="p-0"` 圆角卡，ListGroup 填入。**ListRow 必须是直接子**
- *（`.map` + `key`，禁中间包 div/Fragment），否则 divide-y 的 `> :not(:last-child)` 选择器失效。
- * 抽纯函数便于单测（见 shell-primitives.test.ts）。
+ * ListGroup 容器 className（全站唯一列表实现，2026-12-05）。
+ *
+ * CSS 单源 = `v2-primitives.css` 的 `.sgroup`（grouped 卡片）/ `.sgroup.plain`（无卡）+
+ * `.setrow` 行 + `::before` inset 分隔线。两种外壳：
+ * ① **plain**（Files / Git / Wiki / 会话 / 历史）= 无外框，行通铺容器宽，横向内距只由
+ * `--row-inset`（面档）承担——容器不得再加水平 padding；
+ * ② **grouped**（Settings / 插件，Apple Settings 范式）= 圆角卡 + 行出血。
+ *
+ * 分隔线由 CSS 相邻选择器生成；行若被拖拽宿主（`.setrow-host`）包裹，已由 CSS 补齐四种组合。
  */
-export function listGroupClasses(className?: string): string {
-  return cn("divide-y divide-neutral-line/40", className);
+export function listGroupClasses(
+  options: string | { variant?: "plain" | "grouped"; className?: string } = {},
+): string {
+  const opts = typeof options === "string" ? { className: options } : options;
+  const variant = opts.variant ?? "plain";
+  return cn("sgroup", variant === "plain" && "plain", opts.className);
 }
 
-export function ListGroup({ ariaLabel, children, className }: ListGroupProps) {
+export function ListGroup({
+  ariaLabel,
+  children,
+  className,
+  variant = "plain",
+  density,
+}: ListGroupProps) {
   return (
-    <div aria-label={ariaLabel} className={listGroupClasses(className)}>
+    <div
+      aria-label={ariaLabel}
+      className={listGroupClasses({ variant, className })}
+      data-density={density && density !== "page" ? density : undefined}
+    >
       {children}
     </div>
   );
@@ -631,49 +672,51 @@ type ListRowProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "title"> & {
   actions?: ReactNode;
   /** 传入 = 行根渲染为 `<a target="_blank" rel="noopener noreferrer">`（外链行）。 */
   href?: string;
+  /** 行首图标槽（IconTile / InstanceTile；`.sicon` 随面档缩放）。 */
+  icon?: ReactNode;
+  /** 兼容旧调用：任意行首节点（IconMarker 头像等），与 icon 二选一。 */
   marker?: ReactNode;
+  /** 行尾 chevron（`.ar`，iOS 披露指示）。 */
+  chevron?: boolean;
+  /** 行尾值列（`.v`，ink-2 截断）。 */
+  value?: ReactNode;
   meta?: ReactNode;
+  /** 标题用等宽字体（文件名行；`.tt.mono`，字号跟 face 副行档）。 */
+  mono?: boolean;
   selected?: boolean;
   subtitle?: ReactNode;
   title: ReactNode;
-  /** sm = 侧栏行档：title 13px（.srow2.inst 规格）/ subtitle 10.5px（原型 meta 值）。 */
+  /** 兼容旧调用：sm = panel 档行（36/15）；新代码改用 ListGroup density="panel"。 */
   size?: "sm";
 };
 
 /**
- * ListRow 行样式（DESIGN.md `list` 行 token）。连续行去 `rounded-xl`/独立 `raised`
- * 背景（共享 ListGroup 底）；保留 `px-3 py-2.5`（≈50px 行高）；非 selected 用
- * `hover:bg-on-surface/5`；selected 用纯 `bg-primary/10` 去 border（连续行里
- * `border-primary/60` 与 separator 打架，是 `selected-row` 通用契约的连续行特化覆盖）。
- * 抽纯函数便于单测。
+ * ListRow 行样式（全站唯一列表行，2026-12-05）。几何与分隔线全在 CSS 单源
+ * `.setrow`（面档 = page 44 / panel 36 / compact 31；分隔线 `::before` 两端 inset）。
+ * selected 走 `.sel`（fill-selected）；按压走 `.sgroup` 的背景 overlay（不缩放）。
  */
 export function listRowClasses({
   selected = false,
   size,
   className,
 }: { selected?: boolean; className?: string; size?: ListRowProps["size"] } = {}): string {
-  return cn(
-    // 按压统一（移动端动效批）：行按下 scale 0.98（§19 独立 scale 属性——transition
-    // 必须显式列 scale 才有插值，写 transform 零作用）。selected 态同样参与按压。
-    "flex h-auto w-full min-w-0 cursor-pointer items-center justify-start px-3 py-row-pad-y text-left transition-[scale,background-color] duration-[var(--duration-fast)] interactive-row active:scale-[0.98]",
-    // sm = 侧栏行档（panel 档：主文本 15 = HIG subhead / tokens.size.panel.label；
-    // 默认档继承全局字号不动）。
-    size === "sm" && "text-subhead",
-    selected ? "bg-primary/10" : "hover:bg-on-surface/5",
-    className,
-  );
+  return cn("setrow", size === "sm" && "panel", selected && "sel", className);
 }
 
 export function ListRow({
   actions,
+  chevron,
   className,
   href,
+  icon,
   marker,
   meta,
+  mono,
   selected = false,
   size,
   subtitle,
   title,
+  value,
   ...props
 }: ListRowProps) {
   // href 在场 = 行即真链接：新标签语义交浏览器原生 target=_blank——比 JS window.open 跨引擎
@@ -683,34 +726,30 @@ export function ListRow({
   // 手制 Enter/Space 全不变。双分支而非动态 tag：联合 tag 的 JSX props 校验要求两元素属性
   // 交集（anchor 特有属性过不了 div 校验），body 抽变量共享避免内容复制。
   const rowBody = (
-    <span className="flex min-w-0 grow items-center justify-between gap-2">
-      <span className="flex min-w-0 items-center gap-3">
-        {marker}
-        <span className="min-w-0">
-          <span
-            className={cn(
-              "block truncate font-semibold text-on-surface",
-              // sm = panel 档：15（subhead）；默认档 = page 17 / 桌面紧凑 13。
-              size === "sm" ? "text-subhead" : "text-body sm:text-body-compact",
-            )}
-            data-list-row-title
-            title={typeof title === "string" ? title : undefined}
-          >
-            {title}
-          </span>
-          {subtitle ? (
-            <span
-              className={`mt-0.5 block truncate text-on-surface-muted ${
-                size === "sm" ? "text-caption" : "text-subhead sm:text-subhead-compact"
-              }`}
-              title={typeof subtitle === "string" ? subtitle : undefined}
-            >
-              {subtitle}
-            </span>
-          ) : null}
+    <>
+      {icon}
+      {marker ? <span className="mk">{marker}</span> : null}
+      <span className="tx">
+        <span
+          className={cn("tt", mono && "mono")}
+          data-list-row-title
+          title={typeof title === "string" ? title : undefined}
+        >
+          {title}
         </span>
+        {subtitle ? (
+          <span className="st" title={typeof subtitle === "string" ? subtitle : undefined}>
+            {subtitle}
+          </span>
+        ) : null}
       </span>
-      {meta ? <span className="flex shrink-0 items-center gap-1.5">{meta}</span> : null}
+      {value ? <span className="v">{value}</span> : null}
+      {meta ? <span className="mt">{meta}</span> : null}
+      {chevron ? (
+        <span className="ar">
+          <RowChevron />
+        </span>
+      ) : null}
       {/* actions 容器拦截 click 冒泡：行根响应 click（导航/打开详情），行内操作按钮（卸载/
           更新/编辑）的 click 不应触发行级 onClick。此前各调用方各自手动 stopPropagation 补此
           洞，根因修复收敛到此 primitive 层，所有 ListRow 自动受益。preventDefault 针对 href
@@ -720,7 +759,7 @@ export function ListRow({
           inClose=closest("button")，与 click 是不同事件）。 */}
       {actions ? (
         <span
-          className="flex shrink-0 items-center"
+          className="ac"
           onClick={(e) => {
             e.stopPropagation();
             e.preventDefault();
@@ -729,7 +768,7 @@ export function ListRow({
           {actions}
         </span>
       ) : null}
-    </span>
+    </>
   );
   if (href) {
     return (
@@ -798,37 +837,33 @@ export function ListRowSkeleton({
   return (
     <div aria-hidden="true" className={listGroupClasses()}>
       {Array.from({ length: count }, (_, index) => (
-        <div className="flex h-auto w-full items-center px-3 py-row-pad-y" key={index}>
-          <span className="flex min-w-0 grow items-center justify-between gap-2">
-            <span className="flex min-w-0 items-center gap-3">
-              {marker ? (
+        <div className="setrow" key={index}>
+          {marker ? (
+            <span
+              aria-hidden="true"
+              className={`skeleton-shimmer shrink-0 rounded-sm ${
+                lines === 1 ? "h-5 w-5" : "h-7 w-7"
+              }`}
+            />
+          ) : null}
+          <span className="tx">
+            {lines === 1 ? (
+              <span aria-hidden="true" className="skeleton-shimmer block h-5 w-40 rounded" />
+            ) : (
+              <>
+                <span aria-hidden="true" className="skeleton-shimmer block h-6 w-32 rounded" />
                 <span
                   aria-hidden="true"
-                  className={`skeleton-shimmer shrink-0 rounded-sm ${
-                    lines === 1 ? "h-5 w-5" : "h-7 w-7"
-                  }`}
+                  className="skeleton-shimmer mt-0.5 block h-4 w-24 rounded"
                 />
-              ) : null}
-              <span className="min-w-0">
-                {lines === 1 ? (
-                  <span aria-hidden="true" className="skeleton-shimmer block h-5 w-40 rounded" />
-                ) : (
-                  <>
-                    <span aria-hidden="true" className="skeleton-shimmer block h-6 w-32 rounded" />
-                    <span
-                      aria-hidden="true"
-                      className="skeleton-shimmer mt-0.5 block h-4 w-24 rounded"
-                    />
-                  </>
-                )}
-              </span>
-            </span>
-            {action === "square" ? (
-              <span aria-hidden="true" className="skeleton-shimmer h-6 w-6 shrink-0 rounded-md" />
-            ) : action === "meta" ? (
-              <span aria-hidden="true" className="skeleton-shimmer h-3 w-10 shrink-0 rounded" />
-            ) : null}
+              </>
+            )}
           </span>
+          {action === "square" ? (
+            <span aria-hidden="true" className="skeleton-shimmer h-6 w-6 shrink-0 rounded-md" />
+          ) : action === "meta" ? (
+            <span aria-hidden="true" className="skeleton-shimmer h-3 w-10 shrink-0 rounded" />
+          ) : null}
         </div>
       ))}
     </div>

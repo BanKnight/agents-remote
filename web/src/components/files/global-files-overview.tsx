@@ -157,7 +157,7 @@ export function GlobalFilesOverview({
   // 此前本行在导航行下方、大标题在滚动内容内，顺序颠倒）。
   const mobileHeaderRow =
     isMobile && !pageMode ? (
-      <div className="mt-2.5 flex items-center gap-1.5">
+      <div className="mx-[var(--row-inset)] mt-2.5 flex items-center gap-1.5">
         {searchOpen ? (
           /* 展开态 = CollapsibleSearchRow 单源（AppSearchField + ✕；与插件页/工具 chip 同构）。
               ⌘F 聚焦为桌面 gate（移动不 bump），searchInputRef 留在下方桌面常驻分支；
@@ -203,8 +203,7 @@ export function GlobalFilesOverview({
     >
       {/* 搜索：移动 = 地址栏 + 收缩搜索钮行（v1.6 files-global-tab ①），随大标题滚走（见
           mobileHeaderRow）；桌面 = 常驻 AppSearchField（38px/r12 移动档 / 34px/r10 桌面档）+ page
-          态 ⌘F 角标不变。容器与卡片同边距（移动 px-4 16 / 桌面 px-5 20），lg gap 12 接管
-          gfcard 桌面档归零的 margin（mbody gap 语义）。 */}
+          态 ⌘F 角标不变。 */}
       {/* nav 避让移交 FilesPanel 滚动内容末尾 spacer（v1.6.2）：此前本容器 max-lg pb 在 nav
           上方截断滚动链，虽消了死角，但内容永远进不了浮动玻璃胶囊背后 → 玻璃无内容可透视，
           与项目/插件 L1 页观感不一致（用户 2026-12-01 真机反馈）。现滚动链全高（内容可从
@@ -213,17 +212,19 @@ export function GlobalFilesOverview({
       {/* 移动档无上内距：滚动容器顶 = 导航行底（44px），大标题自带 pt-1——与项目/插件 L1
           同构；曾有 pt-2.5 造成 44–54px 不可滚的 10px 带（design review P2-1）。地址栏行的
           间距由 mobileHeaderRow 的 mt-2.5 承担。 */}
-      {/* 移动档无横向 padding：滚动容器（FilesPanel 列表 scroller）盒通铺到屏幕缘，overlay
-          滚动条贴屏幕右缘（iOS 惯例；2026-12-02 真机反馈「滚动条偏内侧」——此前 16px 边距
-          放在容器 padding 上，滚动条被内缩）。内容边距由滚动内容**单点**承担：FilesPanel
-          scrollerClassName px-4（大标题传 px-0、地址栏行无 px，均随滚动内容吃到同一内距——
-          design review P2，勿在标题/地址栏再补 px-4 会叠成 32px）。桌面档 px-5 不动
-          （左栏 250px 内无 overlay 滚动条贴缘诉求）。 */}
-      <div className="flex min-h-0 flex-1 flex-col lg:gap-3 lg:px-5 lg:pt-3">
+      {/* 横向内距单源（2026-12-05 列表单源）：滚动盒通铺到屏幕缘（overlay 滚动条贴缘，
+          iOS 惯例），内容内距**不再**由容器 padding 承担——容器零水平 padding，改由面档
+          `--row-inset`（page 移动 16 / 桌面 20）单点决定：文件行/组标签/页脚自带 padding，
+          大标题与地址栏行各自包一层 px-[var(--row-inset)]，搜索框走 mx-[var(--row-inset)]。
+          曾经的「容器 px-4 + 行内距」双层叠加会让图标 x 从 16 漂到 32（用户 2026-12-05
+          真机反馈「外边距做法不要变来变去」的根因）。 */}
+      <div className="flex min-h-0 flex-1 flex-col lg:gap-3 lg:pt-3">
         {isMobile && !pageMode ? null : (
           <AppSearchField
             ariaLabel={t("files.searchPlaceholder")}
-            className="shrink-0"
+            /* 横向内距由面档承担（--row-inset：page 16 / 桌面 20），容器零 padding——
+               列表行、组标签、搜索行同一条内距源（2026-12-05 列表单源，消除双层内距）。 */
+            className="mx-[var(--row-inset)] shrink-0"
             onValueChange={setFilter}
             placeholder={t("files.searchPlaceholder")}
             ref={searchInputRef}
@@ -245,9 +246,10 @@ export function GlobalFilesOverview({
           enablePreview={false}
           onOpenFile={onOpenFile}
           onCardDragStart={onCardDragStart}
-          // 卡形态仅根层（10-tab 原型描述的就是根层总览）：子目录层不传 → FilesPanel 退
-          // .frow 行（v1.5 批 10 反馈⑦ ListRow 同构替换；行内 rename input 所在路径——
-          // 卡分支无编辑 UI，code review 2026-09-22 修 rename 回归）。
+          // 项目统计仅根层（10-tab 原型描述的就是根层总览）：子目录层不传 → FilesPanel
+          // 走 FileTreeRows 的 .setrow 行（行内 rename input 所在路径——根层统计分支无
+          // 编辑 UI，code review 2026-09-22 修 rename 回归）。根层已同用 plain 行原语，
+          // 统计只作行数据（副行 / .mt 计数），不再是另一套卡形态。
           globalCard={
             (currentPath ?? "") === ""
               ? { overview: globalOverview ?? {}, pending: !isLoaded }
@@ -259,7 +261,8 @@ export function GlobalFilesOverview({
           // 滚动内容顶部插槽：大标题（调用方 leading）在上、地址栏/搜索行在下（iOS Files 节奏）。
           leading={
             <>
-              {leading}
+              {/* 大标题 / 地址栏行自带面档内距（容器零 padding，滚动条贴屏幕缘保留）。 */}
+              {leading ? <div className="px-[var(--row-inset)]">{leading}</div> : null}
               {mobileHeaderRow}
             </>
           }
@@ -269,7 +272,6 @@ export function GlobalFilesOverview({
           // （内容从玻璃材质背后穿过 = iOS 透视感，2026-12-02 三条优化点①；内容起点
           // 仍在行底）。桌面/panel 态不加。
           scrollerClassName={isMobile && !pageMode ? MOBILE_NAV_SCROLLER_BLEED : undefined}
-          scrollerContentClassName={isMobile && !pageMode ? "px-4" : undefined}
           scrollerBar={isMobile && !pageMode ? MOBILE_NAV_SCROLLER_BAR : "0px"}
         />
       </div>

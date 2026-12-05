@@ -3,9 +3,13 @@
 // 形制看似一样但代码不同（用户 2026-10-07 反馈：贴边间距不同、地址栏不同）。多端同构原则：
 // 行行为收敛共享组件层，差异经 props 表达（菜单编排/写操作 dialog 留各自容器）。
 //
+// 2026-12-05 列表单源：行不再是文件专属 `.frow`，改用全站唯一行原语 `.setrow`（.sgroup.plain
+// 组；行高/字号/内距/分隔线全由面档决定）。目录名 = `.tt`，文件名 = `.tt.mono`，右侧
+// mtime / hidden = `.v` 值列，chevron = `.ar`。
+//
 // 差异面全部 props 化：
 //   - menuItemsFor(entry)：行菜单 items（容器各自构造；目录行由回调内按 entry.type 分支）
-//   - renderTrailing(entry)：.tm 之后追加槽（工具侧 GitStatusBadge）
+//   - renderTrailing(entry)：值列之后追加槽（工具侧 GitStatusBadge）
 //   - renaming / selectedFilePath / onCardDragStart / readOnly / filesClickable：global 侧特有
 
 import type { ProjectFileEntry } from "@agents-remote/shared";
@@ -16,26 +20,14 @@ import { useEffect, useRef } from "react";
 
 import { useT } from "../../i18n";
 import { IconTile } from "../shell/icons/icon-tile";
+import { RowChevron } from "../shell/shell-primitives";
 import { ActionMenu, useLongPressActions, useRowContextMenu } from "../ui/action-menu";
 import { DragSourceCard } from "../workbench/drag-source";
 import { relativeTime } from "../workbench/history-list";
 
-/** frow 行尾进入指示 chevron（.ar 内 14×14，SF Symbols chevron.right；与 SettingsChevron 同范式）。
- *  原在 project-tool-panels（批 10 起导出供全局树复用）——批 11 单源后行组件在本文件，
- *  下沉到叶模块消除 files/ ↔ workbench/ 模块环（code-review 批 11）；workbench 侧反向导入。 */
-export function RowChevron() {
-  return (
-    <svg aria-hidden="true" fill="none" viewBox="0 0 16 16">
-      <path
-        d="M6 3.5 10.5 8 6 12.5"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="2"
-      />
-    </svg>
-  );
-}
+/** 行尾 chevron 已上移 shell-primitives（列表单源，2026-12-05）；此处保留 re-export，
+ *  既有 `import { RowChevron } from ".../file-tree-rows"` 调用点零改动。 */
+export { RowChevron };
 
 export type FileTreeRowsProps = {
   entries: ProjectFileEntry[];
@@ -45,7 +37,7 @@ export type FileTreeRowsProps = {
   /** 行菜单 items（容器各自构造——菜单编排是容器层职责，留各自容器）。
    *  目录行菜单由回调内按 entry.type 分支（tool 侧包装 dirMenuItems）。 */
   menuItemsFor: (entry: ProjectFileEntry) => ActionMenuItem[];
-  /** .tm 之后追加槽（工具侧 = GitStatusBadge）。undefined = 无。 */
+  /** 值列（.v）之后追加槽（工具侧 = GitStatusBadge）。undefined = 无。 */
   renderTrailing?: (entry: ProjectFileEntry) => ReactNode;
   /** 根目录只读模式：无菜单/右键/长按（global 侧根层 gate）。 */
   readOnly?: boolean;
@@ -98,46 +90,52 @@ export function FileTreeRows({
     return () => document.removeEventListener("keydown", handler);
   }, [renaming?.path, renaming?.onCancel]);
 
-  // 根 div 带 frow-host 标记（批 10 分隔线组合选择器）：工具侧前置「..」裸 .frow 与本列表
-  // 首行之间恢复发丝线（.frow + .frow-host .frow；全局侧前置非 .frow 零副作用——design-review 批 11）。
+  // 根 = plain 列表组（.sgroup.plain，行 = .setrow）：面板容器（FilesPanel 滚动内容 /
+  // ToolPanel）与「..」行同处一个 .sgroup 语境，列表首行与「..」之间的发丝线由
+  // `.sgroup .setrow + .setrow-host .setrow` 组合选择器承担（host 标记在本根上——容器
+  // 打断兄弟链，与 DragSourceCard 包裹层同一形状）。
   return (
-    <div aria-label="Project files" className="frow-host animate-stagger-rows">
+    <div aria-label="Project files" className="sgroup plain setrow-host animate-stagger-rows">
       {entries.map((entry) => {
         const selected = entry.path === selectedFilePath;
         const isDirectory = entry.type === "directory";
         const clickable = isDirectory || filesClickable;
         const isRenaming = entry.path === renaming?.path;
 
-        // 行 body = 图标方块 + (.p | rename input) + .tm + trailing + .ar + ActionMenu(hidden)。
-        // 图标尺寸由祖先面档决定（全屏文件页 29 / 侧栏 panel 20 / 检视器 compact 17）。
+        // 行 body = 图标方块 + .tx(.tt | rename input) + .v + trailing + .ar +
+        // ActionMenu(hidden)。2026-12-05 列表单源：行样式全部落 .setrow（面档决定行高/字号/
+        // 内距），目录名 = .tt，文件名 = .tt.mono（原 .p / .p.dir 语义），右侧 mtime / hidden
+        // 归 .v 值列。图标尺寸由祖先面档决定（全屏文件页 29 / 侧栏 panel 20 / 检视器 compact 17）。
         const rowBody = (
           <>
             <IconTile
               color={isDirectory ? "blue" : "gray"}
               icon={isDirectory ? "project" : "file"}
             />
-            {isRenaming ? (
-              <input
-                ref={renameInputRef}
-                className="h-7 w-full min-w-0 rounded-lg border border-primary/60 bg-surface-inset/70 px-2 text-footnote font-semibold text-on-surface font-mono focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                type="text"
-                value={renaming.name}
-                autoFocus
-                onFocus={(e) => e.target.select()}
-                onBlur={() => renaming.onCancel()}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") renaming.onSubmit(entry.path, renaming.name);
-                }}
-                onChange={(e) => renaming.onNameChange(e.target.value)}
-              />
-            ) : (
-              <span className={`p${isDirectory ? " dir" : ""}`}>{entry.name}</span>
-            )}
-            {/* .tm 槽：hidden 标注占 .tm 槽（mtime 让位）；文件行 mtime 相对时间。 */}
+            <span className="tx">
+              {isRenaming ? (
+                <input
+                  ref={renameInputRef}
+                  className="h-7 w-full min-w-0 rounded-lg border border-primary/60 bg-surface-inset/70 px-2 text-footnote font-semibold text-on-surface font-mono focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  type="text"
+                  value={renaming.name}
+                  autoFocus
+                  onFocus={(e) => e.target.select()}
+                  onBlur={() => renaming.onCancel()}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") renaming.onSubmit(entry.path, renaming.name);
+                  }}
+                  onChange={(e) => renaming.onNameChange(e.target.value)}
+                />
+              ) : (
+                <span className={isDirectory ? "tt" : "tt mono"}>{entry.name}</span>
+              )}
+            </span>
+            {/* .v 值列：hidden 标注占位（mtime 让位）；文件行 mtime 相对时间。 */}
             {entry.hidden ? (
-              <span className="tm">{t("files.hidden")}</span>
+              <span className="v">{t("files.hidden")}</span>
             ) : !isDirectory && entry.mtimeMs ? (
-              <span className="tm">{relativeTime(new Date(entry.mtimeMs).toISOString(), t)}</span>
+              <span className="v">{relativeTime(new Date(entry.mtimeMs).toISOString(), t)}</span>
             ) : null}
             {renderTrailing?.(entry)}
             <span className="ar">
@@ -155,12 +153,12 @@ export function FileTreeRows({
         // 重命名态行 = div（HTML 内容模型禁 button 含交互式后代 input；此态行本就不可
         // 交互——onClick/onContextMenu/bind 全部早退，code-review P1）。
         const row = isRenaming ? (
-          <div className="frow w-full select-none text-left" key={`${entry.type}:${entry.path}`}>
+          <div className="setrow w-full select-none text-left" key={`${entry.type}:${entry.path}`}>
             {rowBody}
           </div>
         ) : (
           <button
-            className={`frow w-full cursor-pointer select-none text-left${selected ? " sel" : ""}`}
+            className={`setrow w-full cursor-pointer select-none text-left${selected ? " sel" : ""}`}
             key={`${entry.type}:${entry.path}`}
             onClick={(e) => {
               // §4:行内 ActionMenu scrim click 按 fiber 冒泡到行,target 在 body 不在行内
@@ -179,12 +177,12 @@ export function FileTreeRows({
             {rowBody}
           </button>
         );
-        // 文件行（非目录 + 已知项目名 + 拖动注入）→ DragSourceCard 包 .frow 拖到中栏开
+        // 文件行（非目录 + 已知项目名 + 拖动注入）→ DragSourceCard 包 .setrow 拖到中栏开
         // file tab（inClose 判定命中行根 button：单击走行自身 onClick、拖动走序列）。
         if (onCardDragStart && fileProjectName && !isDirectory) {
           return (
             <DragSourceCard
-              className="frow-host"
+              className="setrow-host"
               dragRef={{ kind: "file", path: `${fileProjectName}/${entry.path}` }}
               key={`${entry.type}:${entry.path}`}
               onDragStart={onCardDragStart}
