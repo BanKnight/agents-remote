@@ -1,9 +1,9 @@
 // 面密度档（page / panel / compact）+ 搜索框平铺材质探针（2026-12-03，redesign-v2 §6.28）。
 //
 // 覆盖单测验不到的真实浏览器行为（DOM 几何 / computed 硬数据，禁截图）：
-//   A. 移动 390：/files 根层 .gfrow（page 档 17 / 13）+ 进目录 .frow（17 / 行高 ≥44 / 图标 22）；
+//   A. 移动 390：/files 根层 .setrow（page 档 17 / 副行 13）+ 进目录（17 / 行高 ≥44 / 图标 29）；
 //      首页 .app-search 材质 = 平铺 --fill-search（无 backdrop / 无阴影），几何 36 / r14 / 17。
-//   B. 桌面 1440：/files 主页面 .gfrow / .frow 同为 page 档；/projects 搜索框桌面档 32 / 13；
+//   B. 桌面 1440：/files 主页面根层与子目录同为 page 档（内距 20）；/projects 搜索框桌面档 32 / 13；
 //      工作台左栏 panel 档（.srow2 15 / 36、.srow2.inst 13、live 12）；右栏检视器仍 compact。
 //   C. 深色：搜索框填充 = --fill-search 深色值（#1c1c1e），无玻璃残留。
 //
@@ -93,35 +93,35 @@ ok(mSearch?.bgImage === "none", `搜索框无 rim 背景图（实际 ${mSearch?.
 ok(mSearch?.shadow === "none", `搜索框无阴影 / 描边（实际 ${mSearch?.shadow}）`);
 
 await mp.goto(`${ORIGIN}/files`);
-await mp.waitForSelector(".gfrow", { timeout: 15000 });
+await mp.waitForSelector("[aria-label='Project files'] .setrow", { timeout: 15000 });
 const mRoot = await mp.evaluate(() => {
-  const n = document.querySelector(".gfrow .n");
-  const d = document.querySelector(".gfrow .d");
+  const row = document.querySelector("[aria-label='Project files'] .setrow");
+  const n = row?.querySelector(".tt");
+  const d = row?.querySelector(".st");
   return n ? { n: getComputedStyle(n).fontSize, d: d ? getComputedStyle(d).fontSize : null } : null;
 });
-ok(mRoot?.n === "17px", `/files 根层卡标题 17（实际 ${mRoot?.n}）`);
-ok(!mRoot?.d || mRoot.d === "13px", `/files 根层卡副行 13（实际 ${mRoot?.d}）`);
+ok(mRoot?.n === "17px", `/files 根层行标题 17（实际 ${mRoot?.n}）`);
+ok(!mRoot?.d || mRoot.d === "13px", `/files 根层行副行 13（实际 ${mRoot?.d}）`);
 
-// 无外边框（design_spec §7.8）：容器 borderTopWidth = 0，行间分隔靠 hairline = 1px。
+// plain 列表（2026-12-05 列表单源）：无卡片外壳，行间分隔靠 ::before，两端由面档内距决定。
 const mBorders = await mp.evaluate(() => {
-  const card = document.querySelector(".gfcard");
-  const rows = document.querySelectorAll(".gfrow");
-  // 分隔 2026-12-04 起迁 ::before（左缩图标列 = 29 图标 + 12 间距 = 41px，右贴卡缘；
-  // 出血盒上 border-top 会通栏）。
+  const rows = document.querySelectorAll("[aria-label='Project files'] .setrow");
   const sep = rows[1] ? getComputedStyle(rows[1], "::before") : null;
   return {
-    card: card ? getComputedStyle(card).borderTopWidth : null,
     sepH: sep ? sep.height : null,
     sepBg: sep ? sep.backgroundColor : null,
     sepLeft: sep ? sep.left : null,
+    sepRight: sep ? sep.right : null,
   };
 });
-ok(mBorders.card === "0px", `文件组容器无外边框（实际 ${mBorders.card}）`);
 ok(
   mBorders.sepH === "1px" && mBorders.sepBg !== "rgba(0, 0, 0, 0)",
-  `文件组行间分隔 ::before 1px（实际 ${mBorders.sepH} / ${mBorders.sepBg}）`,
+  `文件行间分隔 ::before 1px（实际 ${mBorders.sepH} / ${mBorders.sepBg}）`,
 );
-ok(mBorders.sepLeft === "41px", `文件组分隔线左缩图标列 41（实际 ${mBorders.sepLeft}）`);
+ok(
+  mBorders.sepLeft === "57px" && mBorders.sepRight === "16px",
+  `文件分隔线只走内容区 57/16（移动 page 内距 16 + 图标 29 + 间距 12；实际 ${mBorders.sepLeft}/${mBorders.sepRight}）`,
+);
 
 await mp.goto(`${ORIGIN}/settings`);
 await mp.waitForSelector(".sgroup", { timeout: 15000 });
@@ -151,24 +151,25 @@ const pBorder = await mp.evaluate(() => {
 ok(pBorder === "0px", `插件卡无外边框（实际 ${pBorder}）`);
 
 await mp.goto(`${ORIGIN}/files`);
-await mp.waitForSelector(".gfrow", { timeout: 15000 });
+await mp.waitForSelector("[aria-label='Project files'] .setrow", { timeout: 15000 });
 
 const enteredDir = await mp.evaluate(() => {
-  const btn = document.querySelector(".gfrow button");
+  const btn = document.querySelector("[aria-label='Project files'] .setrow");
   if (!btn) return false;
   btn.click();
   return true;
 });
 ok(enteredDir, "/files 根层有可进入的项目目录行");
 if (enteredDir) {
-  await mp.waitForSelector(".frow", { timeout: 15000 });
+  // 项目根层（组标签 = 根层总览专有；消失即项目文件列表已就绪）。
+  await mp.waitForFunction(() => !document.querySelector(".grplabel"), null, { timeout: 15000 });
   const mDir = await mp.evaluate(() => {
-    const row = document.querySelector(".frow");
-    const p = row?.querySelector(".p");
-    const ic = row?.querySelector(".ic");
+    const row = document.querySelector("[aria-label='Project files'] .setrow");
+    const tt = row?.querySelector(".tt");
+    const ic = row?.querySelector(".sicon");
     return row
       ? {
-          font: p ? getComputedStyle(p).fontSize : null,
+          font: tt ? getComputedStyle(tt).fontSize : null,
           h: Math.round(row.getBoundingClientRect().height),
           ic: ic ? Math.round(ic.getBoundingClientRect().width) : null,
         }
@@ -176,7 +177,7 @@ if (enteredDir) {
   });
   ok(mDir?.font === "17px", `子目录行主文本 17（实际 ${mDir?.font}）`);
   ok((mDir?.h ?? 0) >= 44, `子目录行高 ≥ 44（实际 ${mDir?.h}）`);
-  ok(!mDir?.ic || mDir.ic === 22, `子目录行图标 22（实际 ${mDir?.ic}）`);
+  ok(!mDir?.ic || mDir.ic === 29, `子目录行图标 29（page 档，实际 ${mDir?.ic}）`);
 }
 
 // ── B. 桌面 1440 ─────────────────────────────────────────────────────────────
@@ -189,7 +190,7 @@ const dp = await desktop.newPage();
 await login(dp);
 
 await dp.goto(`${ORIGIN}/files`);
-await dp.waitForSelector(".gfrow", { timeout: 15000 });
+await dp.waitForSelector("[aria-label='Project files'] .setrow", { timeout: 15000 });
 await dp.waitForSelector(".app-search input", { timeout: 15000 });
 const dSearch = await dp.evaluate(readSearchField);
 ok(dSearch?.height === 32, `桌面搜索框高 32（实际 ${dSearch?.height}）`);
@@ -201,25 +202,25 @@ ok(
 ok(dSearch?.backdrop === "none" && dSearch?.shadow === "none", "桌面搜索框无玻璃残留");
 
 const dRoot = await dp.evaluate(() => {
-  const n = document.querySelector(".gfrow .n");
+  const n = document.querySelector("[aria-label='Project files'] .setrow .tt");
   return n ? getComputedStyle(n).fontSize : null;
 });
-ok(dRoot === "17px", `桌面 /files 主页面卡标题 17（实际 ${dRoot}）`);
+ok(dRoot === "17px", `桌面 /files 主页面行标题 17（实际 ${dRoot}）`);
 const firstProject = await dp.evaluate(() => {
-  const row = document.querySelector(".gfrow");
-  return row?.textContent?.trim().split("\n")[0] ?? null;
+  const row = document.querySelector("[aria-label='Project files'] .setrow");
+  return row?.querySelector(".tt")?.textContent?.trim() ?? null;
 });
 const dEntered = await dp.evaluate(() => {
-  const btn = document.querySelector(".gfrow button");
+  const btn = document.querySelector("[aria-label='Project files'] .setrow");
   if (!btn) return false;
   btn.click();
   return true;
 });
 if (dEntered) {
-  await dp.waitForSelector(".frow", { timeout: 15000 });
+  await dp.waitForFunction(() => !document.querySelector(".grplabel"), null, { timeout: 15000 });
   const dDir = await dp.evaluate(() => {
-    const p = document.querySelector(".frow .p");
-    return p ? getComputedStyle(p).fontSize : null;
+    const tt = document.querySelector("[aria-label='Project files'] .setrow .tt");
+    return tt ? getComputedStyle(tt).fontSize : null;
   });
   ok(dDir === "17px", `桌面子目录行主文本 17（page 档，实际 ${dDir}）`);
 }
@@ -239,7 +240,7 @@ if (firstProject) {
     const h = (el) => (el ? Math.round(el.getBoundingClientRect().height) : null);
     // 右栏检视器（有则断）：compact 档不得被 page 档污染。
     const inspector = pick("[data-desktop-inspector]");
-    const insRow = inspector?.querySelector(".frow, .crow");
+    const insRow = inspector?.querySelector(".setrow .tt, .crow");
     return {
       rowFont: px(row),
       rowH: h(row),

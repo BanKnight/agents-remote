@@ -171,8 +171,8 @@ async function run() {
         part: "git",
         scopeSelector: '[data-mobile-tool="git"]',
       });
-      // 数据到后：伪空态消失，真实 frow（含 git badge 的文件行）渲染。
-      await page.waitForSelector('button.frow:has-text("src/probe.ts")', { timeout: 6000 });
+      // 数据到后：伪空态消失，真实 .setrow 行（含 git 状态徽章的文件行）渲染。
+      await page.waitForSelector('.setrow:has-text("src/probe.ts")', { timeout: 6000 });
       const noChanges = await page
         .getByText("没有变更")
         .isVisible()
@@ -267,7 +267,7 @@ async function run() {
     }
 
     // ── Part 5：中栏 LoadingBlock（桌面 focus 不存在 session）─────────────
-    console.log("\n===== Part 5. 中栏会话面板 LoadingBlock（原 return null 空白点）=====");
+    console.log("\n===== Part 5. 中栏会话面板首载气泡骨架（ChatSkeleton）=====");
     {
       const ctx = await browser.newContext(DESKTOP_CTX);
       const page = await ctx.newPage();
@@ -282,26 +282,28 @@ async function run() {
       );
       await login(page);
       await page.goto(`${ORIGIN}/projects/session/${AGENT_S.sessionId}`);
-      // LoadingBlock ping 圆点 + 文案（原 detail.isLoading → return null 最大空白点）。
-      await page.waitForSelector(".animate-ping", { timeout: 6000 });
-      const label = await page
-        .getByText("加载会话…", { exact: true })
-        .first()
-        .isVisible()
-        .catch(() => false);
-      ok(label, "center: LoadingBlock 显「加载会话…」文案");
-      // 垂直居中几何：ping 圆点中心 ≈ 面板可视区中心（flex-1 撑满 + justify-center）。
+      // 首载 = ChatSkeleton 气泡骨架（2026-10-10 起独立 LoadingBlock「加载会话…」+ ping 圆点
+      // 退役：两段加载被用户判读为分段漫长，claude 主场景改骨架→骨架零跳变；终态见
+      // instance-area.tsxAgentPanelRouterInner 的 detail.isLoading 分支）。
+      await page.waitForSelector(".skeleton-shimmer", { timeout: 6000 });
       const geo = await page.evaluate(() => {
-        const dot = document.querySelector(".animate-ping");
-        const block = dot?.closest('[class*="flex-col"]');
-        if (!dot || !block) return null;
-        const dotR = dot.getBoundingClientRect();
-        const blockR = block.getBoundingClientRect();
-        return { dotY: dotR.top + dotR.height / 2, blockY: blockR.top + blockR.height / 2 };
+        const shimmers = [...document.querySelectorAll(".skeleton-shimmer")];
+        const bubbles = [...document.querySelectorAll("[aria-hidden='true'] .rounded-2xl")];
+        return {
+          shimmers: shimmers.length,
+          bubbles: bubbles.length,
+          firstTop: shimmers[0]?.getBoundingClientRect().top ?? null,
+        };
       });
+      // 骨架形状固定 4 个气泡 / 2+3+1+4 = 10 条扫光行（ChatSkeleton 单源）。
       ok(
-        geo != null && Math.abs(geo.dotY - geo.blockY) < 40,
-        `center: ping 圆点垂直居中（偏差 ${geo ? Math.round(geo.dotY - geo.blockY) : "n/a"}px < 40px）`,
+        geo.bubbles >= 4 && geo.shimmers >= 10,
+        `center: 气泡骨架在场（${geo.bubbles} 个气泡 / ${geo.shimmers} 条扫光行）`,
+      );
+      // 骨架真实占位而非整片空白：首条扫光落在面板上部，且面板内确实有布局（宽 > 0）。
+      ok(
+        geo.firstTop !== null && geo.firstTop > 0 && geo.firstTop < 400,
+        `center: 骨架贴面板上部渲染（首条扫光 top=${geo.firstTop}）`,
       );
       await ctx.close();
     }

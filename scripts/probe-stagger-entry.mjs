@@ -48,23 +48,26 @@ const json = (body) => ({
   body: JSON.stringify(body),
 });
 
+const candidates = AGENTS.map((a) => ({
+  type: "agent",
+  projectName: PROJECT,
+  sessionId: a.id,
+  displayName: a.displayName,
+  status: a.status,
+  provider: "claude",
+  createdAt: a.createdAt,
+}));
+
 async function setupMocks(page) {
   await page.route(/\/api\/overview$/, (r) =>
-    r.fulfill(
-      json({
-        projectNames: [PROJECT],
-        candidates: AGENTS.map((a) => ({
-          type: "agent",
-          projectName: PROJECT,
-          sessionId: a.id,
-          displayName: a.displayName,
-          status: a.status,
-          provider: "claude",
-          createdAt: a.createdAt,
-        })),
-      }),
-    ),
+    r.fulfill(json({ projectNames: [PROJECT], candidates })),
   );
+  // WS 帧与 REST 同源（verification.md 铁律 2026-11-07）：壳帧会用服务端会话**整体覆盖**
+  // overview 缓存——不透传真实后端，否则真实会话顶掉 12 行 fixture（实测只剩真实 2 行，
+  // 第 9/12 行断言恒 undefined）。
+  await page.routeWebSocket(/\/api\/sessions\/stream/, (ws) => {
+    ws.send(JSON.stringify({ type: "sessions", sessions: candidates }));
+  });
   await page.route(new RegExp(`/api/projects/${PROJECT}/agent-sessions(?:\\?.*)?$`), (r) =>
     r.fulfill(json({ sessions: AGENTS })),
   );
@@ -132,7 +135,8 @@ async function setupMocks(page) {
       }),
     ),
   );
-  await page.routeWebSocket(/stream/, (ws) => ws.connectToServer());
+  // 注：不再注册 /stream/ 的 connectToServer 兜底——它注册在特定的 sessions 帧 mock 之后，
+  // 后注册者胜，会把 fixtures 顶掉（实测真实空会话覆盖 → 组段只剩 0 行）。
 }
 
 async function login(page) {
@@ -217,14 +221,17 @@ async function rowAnim(page, containerSel, nth) {
   // ── Part 2：文件树 ListGroup stagger（project 目录层） ──
   console.log("Part 2: 文件树 ListGroup stagger 在场");
   await page.goto(`${WEB_ORIGIN}/files`);
-  // 等根层渲染（固定 waitForTimeout 是慢机竞态）再判 gfcard 行是否存在。
+  // 等根层渲染（固定 waitForTimeout 是慢机竞态）再判行是否存在（2026-12-05 列表单源：
+  // 根层 = plain .setrow 行，卡形态已退役）。
   await page
-    .locator(".gfcard, [aria-label='Project files']")
+    .locator("[aria-label='Project files'] .setrow")
     .first()
     .waitFor({ timeout: 10000 })
     .catch(() => {});
-  // 项目目录层入口：点 proj1 目录行进子目录（FileEntryList ListRow 分支）。
-  const projRow = page.locator(".gfcard button", { hasText: "proj1" }).first();
+  // 项目目录层入口：点 proj1 目录行进子目录（FileTreeRows 分支）。
+  const projRow = page
+    .locator("[aria-label='Project files'] .setrow", { hasText: "proj1" })
+    .first();
   if (await projRow.isVisible().catch(() => false)) {
     await projRow.click();
     await page
@@ -237,7 +244,7 @@ async function rowAnim(page, containerSel, nth) {
       `文件行动画名 = stagger-row-enter（实测 ${fileRow?.name ?? "无容器"}）`,
     );
   } else {
-    console.log("  ⚠ /files 根层无 gfcard 行（形态未渲染），跳过文件树分支");
+    console.log("  ⚠ /files 根层无 proj1 行（形态未渲染），跳过文件树分支");
   }
 
   // ── Part 2b：history-list 不挂 stagger（批C review P1 防回归：lastActivityAt

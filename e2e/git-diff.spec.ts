@@ -12,7 +12,7 @@ test("authenticated user can inspect Git worktree and staged diffs", async ({ pa
   // Desktop workbench: enter the project, then drive the Git inspection tab via
   // the URL-visible ?rightTab=git state. §6.12j 批次 3 检视 IA 收敛：左栏 middle tab
   // [Git] 已删，Git 检视归右栏 Inspector。第十二轮批次 3：右栏 git tab = GitToolPanel
-  //（03m 形态：githead 态势行 + 工作区改动 .frow）——点行 → 栏内 diff 详情态
+  //（03m 形态：githead 态势行 + 工作区改动 .setrow）——点行 → 栏内 diff 详情态
   //（data-role="l3-git-diff"，移动 L3 同一份，列表 ↔ 详情切换）。批次 4+ 复验拍板：
   // 右栏与移动端同构承载 git 三段（最近提交/全部历史/分支）——links 进栏内历史/分支，
   // 历史点 commit 进详情，返回逐级弹栈。
@@ -31,9 +31,9 @@ test("authenticated user can inspect Git worktree and staged diffs", async ({ pa
     "aria-selected",
     "true",
   );
-  // .frow 查询限定 git 叠层容器：ptabs 叠层保活下 files 标签的同名树行（README.md 等）
+  // .setrow 查询限定 git 叠层容器：ptabs 叠层保活下 files 标签的同名树行（README.md 等）
   // 仍在 DOM（invisible）——不限定的多匹配会 strict violation。
-  const gitRows = files.locator('[data-panel-tab-body="git"] .frow');
+  const gitRows = files.locator('[data-panel-tab-body="git"] .setrow');
   await expect(gitRows.filter({ hasText: /README\.md/ })).toBeVisible();
   await expect(gitRows.filter({ hasText: /src\/index\.ts/ })).toBeVisible();
   await expect(gitRows.filter({ hasText: /notes\.txt/ })).toBeVisible();
@@ -79,7 +79,7 @@ test("authenticated user can commit selected changes from the worktree panel", a
 
   await page.goto(`/projects/${projectName}?rightTab=git`);
   const files = page.getByRole("complementary").nth(1);
-  const gitRows = files.locator('[data-panel-tab-body="git"] .frow');
+  const gitRows = files.locator('[data-panel-tab-body="git"] .setrow');
   await expect(gitRows.filter({ hasText: /notes\.txt/ })).toBeVisible();
 
   // 03m2 提交入口：links「Commit…」（有工作区改动才显）。开 sheet（桌面 = 居中 Dialog）。

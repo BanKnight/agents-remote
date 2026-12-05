@@ -2,7 +2,7 @@
 // 第十一轮复验问题⑤（用户拍板）：右栏「文件/Git/Wiki」行都要 05e 同款右键/长按菜单；
 // 右栏无「历史」段（与 iPhone focus 工具同构，多端同构只是容器不同）。
 // 第十二轮批次 3 适配：右栏三段 render 换共享三件套（project-tool-panels 03o/03m/03p
-// 形态，与移动项目工具态同一份），断言对象随组件更新——行定位 .frow、Files 菜单 =
+// 形态，与移动项目工具态同一份），断言对象随组件更新——行定位 .setrow、Files 菜单 =
 // 03w∪05e 并集、详情态 = 栏内切换（L3WikiReader，批次 4 归一）。
 // 断言：①右栏 seg4 恰三段 ②Files 行右键 6 项并集菜单（无 dirty）③Git 变更行右键 2 项 +
 // 复制路径落剪贴板 ④Wiki 行右键 2 项 + 「打开页面」进详情态 ⑤触屏长按（合成
@@ -338,8 +338,8 @@ try {
   await aside.getByRole("tab", { name: "文件" }).click();
   await page.waitForTimeout(300);
   // 第十二轮批次 3:右栏三段换共享三件套(03o/03m/03p 形态)——行定位从 ListRow 显式
-  // role=button 换 .frow 原生 button(隐式 role,getByRole 仍可达)。
-  await page.waitForSelector("main > div > aside:nth-of-type(2) .frow", {
+  // role=button 换 .setrow 原生 button(隐式 role,getByRole 仍可达；2026-12-05 列表单源)。
+  await page.waitForSelector("main > div > aside:nth-of-type(2) .setrow", {
     timeout: 5000,
   });
   const fileRow = page
@@ -422,11 +422,11 @@ try {
   await page
     .locator("main > div > aside")
     .nth(1)
-    .locator(".frow")
+    .locator(".setrow")
     .first()
     .waitFor({ timeout: 5000 })
     .catch(() => {});
-  const backRows = await page.locator("main > div > aside").nth(1).locator(".frow").count();
+  const backRows = await page.locator("main > div > aside").nth(1).locator(".setrow").count();
   ok(backRows > 0, "G5 diff 详情态返回回变更列表");
 
   // 批次 4+（用户复验拍板：右栏与移动同构承载 git 三段）——最近提交 crow + links 全部历史。

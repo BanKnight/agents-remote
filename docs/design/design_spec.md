@@ -393,6 +393,8 @@ iOS 26 基线 =「everything's rounder and more spacious」+ Apple **concentric*
 - **行首图标方块（`.sicon`）独立分档**：上表「图标」列是行内裸图标（`.ic` / `.frow .ic`）的尺寸；带底色的行首方块另按 §7.10 的三档表（page 29 / panel 20 / compact 17）——方块是行首的视觉锚点，等比放大一圈，与裸图标不是同一个量。
 - 档位取舍见 redesign-v2 §6.28；`panel.label` 取 HIG subhead（15）而非设计包旧值 14——14 不在 HIG 字阶内，回退只需改 token 一处。
 
+**行内容形态是第二维（单行 / 双行，2026-12-05）**：面档只决定**单行行**的几何，不决定行能有多高。带副行的行（列表行 `title + subtitle`、插件 MCP / 技能卡 `r1 + d2`）按 tokens `size.subtitle` 自适应——行高下限 60（22 标题 + 3 行距 + 18 副行 + 2×8 内距；Apple subtitle cell ≈ 60pt），垂直内距 8，`height: auto` 由内容撑开。判据是**内容**而不是调用方传参：CSS `:has(.d2)` / `.st` 按行自算，单行行仍按上表固定（设置 44 / 侧栏 36 / 检视器 31）。参考形态：Files app / App Store 行（大、双行）vs 设置页行（中、单行）——同一设计风格，不同尺寸规格。**禁止把双行内容压进单行固定高**（会得到「两行文字贴分隔线、零内距」的拥挤观感；2026-12-05 插件页真机反馈「两个列表非常拥挤」即此根因）。
+
 ### 7.10 行图标（设置 / 插件 / 列表，2026-12-05 三档收口）
 
 Apple 设置页每行以「彩色圆角方块 + 白色实心字形」起头，插件 / 列表页也用类型图标帮助扫读。**规格全站一套**（彩色底 + 白色 fill 字形 + 同比例圆角），尺寸跟面分档（§7.9）。唯一数值源 = tokens.json `component.settingIconTile{,Panel,Compact}` + `radius.tile{,Panel,Compact}` + `color.appIcon`（十色，深浅两档）；**渲染单源** = `web/src/components/shell/icons/icon-tile.tsx` 的 `IconTile`（具名色 + 图标）与 `InstanceTile`（会话类型 → 图标/底色唯一映射：provider 品牌件 / terminal → gray + `terminal` / 其余 agent → purple + `sparkles`）。

@@ -165,6 +165,24 @@ try {
     sSeps.length > 0 && sSeps.every((x) => x.right === "16px"),
     `设置行分隔右端不贴卡缘 16（实测 ${sSeps.map((x) => x.right).join(" / ")}）`,
   );
+  // 行规格零变化（tokens size.page）：设置 = grouped 单行，高固定 44、零垂直内距。
+  // 双行副行规格（size.subtitle）只对含 .d2/.st 的行生效，见 Part 3。
+  const setGeo = await page.evaluate(() =>
+    [...document.querySelectorAll(".sgroup .setrow")].map((el) => {
+      const s = getComputedStyle(el);
+      return {
+        h: +el.getBoundingClientRect().height.toFixed(1),
+        pt: s.paddingTop,
+        pb: s.paddingBottom,
+        twoLine: Boolean(el.querySelector(".d2, .st")),
+      };
+    }),
+  );
+  ok(
+    setGeo.length > 0 &&
+      setGeo.every((r) => !r.twoLine && r.h === 44 && r.pt === "0px" && r.pb === "0px"),
+    `设置单行行 = 44 / 0 垂直内距（实测 ${setGeo.map((r) => `${r.h}/${r.pt}/${r.pb}`).join(" / ")}）`,
+  );
 
   // ── Part 2: 项目页两张卡（左 = 文字列 41；右端止于内容尾缘，不贴卡缘） ────
   console.log("Part 2: 项目页活动/项目行分隔线");
@@ -247,6 +265,30 @@ try {
     pRowSeps.every((x) => x.right === "16px"),
     `插件行分隔右端不贴卡缘 16（实测 ${pRowSeps.map((x) => x.right).join(" / ")}）`,
   );
+  // 双行行规格（tokens size.subtitle，2026-12-05 真机「插件页两个列表非常拥挤」）：
+  // 含副行的插件卡自适应到 ≥60 + 上下 8 内距，标题与副行间距 3——两行文本不贴分隔线。
+  const twoLineGeo = await page.evaluate(() => {
+    const row = document.querySelector(".sgroup .pcard.setrow");
+    const d2 = row?.querySelector(".d2");
+    if (!row || !d2) return null;
+    const s = getComputedStyle(row);
+    return {
+      h: +row.getBoundingClientRect().height.toFixed(1),
+      pt: s.paddingTop,
+      pb: s.paddingBottom,
+      gap: getComputedStyle(d2).marginTop,
+      twoLines: Boolean(row.querySelector(".r1")),
+    };
+  });
+  ok(
+    twoLineGeo !== null &&
+      twoLineGeo.twoLines &&
+      twoLineGeo.h >= 60 &&
+      twoLineGeo.pt === "8px" &&
+      twoLineGeo.pb === "8px" &&
+      twoLineGeo.gap === "3px",
+    `插件双行卡 = 副行规格（高 ${twoLineGeo?.h} ≥ 60 / 内距 ${twoLineGeo?.pt}/${twoLineGeo?.pb} / 行距 ${twoLineGeo?.gap}）`,
+  );
 
   // 市场命中行（无图标）与已装技能同行组 → 线更长。
   await page.locator(".obtn.srch").click();
@@ -269,6 +311,9 @@ try {
       mrowSep.right === "16px",
     `市场命中行（无图标）分隔 16/16（实际 ${mrowSep.height} / ${mrowSep.left} / ${mrowSep.right}）`,
   );
+  // 单行行不受副行规格影响：市场命中行仍 44（一行内容 = 标准行高）。
+  const mrowH = await mrow.evaluate((el) => +el.getBoundingClientRect().height.toFixed(1));
+  ok(mrowH === 44, `市场命中行 = 单行规格 44（实测 ${mrowH}）`);
 
   const pass = failCount === 0;
   console.log(`\n${pass ? "ALL PASS" : "FAIL"}（${passCount}/${passCount + failCount}）`);

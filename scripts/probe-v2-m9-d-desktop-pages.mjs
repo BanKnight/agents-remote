@@ -348,7 +348,10 @@ async function sideOverviewVisible(page) {
       (await page.locator(".app-search").getByText("⌘F", { exact: true }).count()) === 1,
       "A3c ⌘F 角标恰 1",
     );
-    ok((await page.locator(".gfcard").count()) >= 1, "A3d 根层分组卡形态在（10m gfcard）");
+    ok(
+      (await page.locator("[aria-label='Project files'] .sgroup.plain .setrow").count()) >= 1,
+      "A3d 根层 plain 列表行在（2026-12-05 卡形态退役）",
+    );
 
     // ── B5-B7. market/sources 桌面可达断言（§6.12j 批次 4）──
     await page.goto(`${WEB_ORIGIN}/plugins/market`);

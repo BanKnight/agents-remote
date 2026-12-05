@@ -1,13 +1,15 @@
-// 行图标方块（IconTile）分档 + /files 列表规格 + 桌面一级大标题探针（批⑦）。
+// 行图标方块（IconTile）分档 + /files 列表规格 + 桌面一级大标题探针（批⑦；2026-12-05
+// 列表单源后选择器跟随：行 = .setrow plain 原语，不再有 .gfrow/.gfile/.frow）。
 //
 // 规格（design_spec §7.10 / Apple 设置行范式）：图标方块规格全站一套（彩色底 + 白色 fill
 // 字形 + 同比例圆角），尺寸跟面分档——page 29 / panel 20 / compact 17（radius 10 / 7 / 6）。
 // 覆盖面：
-//   - /files 根层两类行（项目目录 gfrow / 散文件 gfile）= page 29，桌面与移动同档；
-//   - /files 根层卡行与子目录树行同一图标列/文字列（含「..」上一级行）；
-//   - 行分隔线只走内容区：左 = 内距 + 29 + 12，右 = 内容尾缘（不贴卡缘，2026-12-05）；
+//   - /files 根层两类行（项目目录 / 散文件）= page 29，桌面与移动同档；
+//   - /files 根层、项目文件根、子目录三层同一图标列 / 文字列（含「..」上一级行）；
+//   - 行分隔线只走内容区：左 = 面内距 + 29 + 12，右 = 面内距（桌面 page 20 → 61/20；
+//     移动 page 16 → 57/16；检视器 compact 14 → 43/14）；
 //   - 桌面侧栏项目行 / 会话行 = panel 20；
-//   - 桌面检视器文件树（[data-desktop-inspector] .frow）= compact 17；
+//   - 桌面检视器文件树 = compact 17；
 //   - 桌面一级页（设置 / 文件 / 插件）h1 = 26px / 32px。
 // 附带信息保全断言（批⑦ 用户点名「文件别丢信息」）：项目名 / 统计副行 / live 计数 /
 // 文件名 / mtime / hidden 标记 / 行菜单按钮均在位。
@@ -67,11 +69,11 @@ const ROOT_FILES = {
   ],
 };
 
-/** 子目录层：parentPath = "" → 渲染「..」上一级行（行首必须有图标槽）。 */
-const SUB_FILES = {
+/** 项目根（path 非空 → 渲染「..」上一级行，行首必须有图标槽；parentPath null 回服务器根）。 */
+const PROJECT_ROOT_FILES = {
   projectName: "alpha",
   path: "alpha",
-  parentPath: "",
+  parentPath: null,
   rootPath: "/srv/projects",
   entries: [
     { name: "nested", path: "alpha/nested", type: "directory", hidden: false, size: 0 },
@@ -82,6 +84,25 @@ const SUB_FILES = {
       hidden: false,
       size: 512,
       mtimeMs: now - 1_800_000,
+    },
+    // 隐藏文件：检视器/项目树的值列语义（hidden 优先占 .v，mtime 让位）必须有样本。
+    { name: ".env", path: "alpha/.env", type: "file", hidden: true, size: 12 },
+  ],
+};
+
+/** 更深一层子目录（parentPath = "" 指回项目根）。 */
+const DEEP_FILES = {
+  ...PROJECT_ROOT_FILES,
+  path: "alpha/nested",
+  parentPath: "",
+  entries: [
+    {
+      name: "deep.md",
+      path: "alpha/nested/deep.md",
+      type: "file",
+      hidden: false,
+      size: 128,
+      mtimeMs: now - 900_000,
     },
   ],
 };
@@ -121,10 +142,11 @@ async function setupMocks(page) {
   await page.route(/\/api\/state\/overview\/pinned-sessions(?:\/[^/]+)?$/, (r) =>
     r.fulfill(json({ sessions: [] })),
   );
-  // 根层 = 服务器根（只读、无「..」）；带 path 查询 = 子目录层（有「..」，parentPath 空串）。
+  // 根层 = 服务器根（只读、无「..」）；项目根 = path 非空（有「..」）；再带 path 查询 = 更深层。
   const filesByPath = (r) => {
     const path = new URL(r.request().url()).searchParams.get("path");
-    return path ? SUB_FILES : ROOT_FILES;
+    if (/\/api\/root\/files/.test(r.request().url())) return path ? PROJECT_ROOT_FILES : ROOT_FILES;
+    return path ? DEEP_FILES : PROJECT_ROOT_FILES;
   };
   await page.route(/\/api\/root\/files(?:\?.*)?$/, (r) => r.fulfill(json(filesByPath(r))));
   await page.route(/\/api\/projects\/alpha\/files(?:\?.*)?$/, (r) =>
@@ -207,14 +229,31 @@ function assertTiles(tiles, { size, radius, glyph, label }) {
   );
 }
 
-/** 行分隔线（::before）计算值。 */
+/** 行分隔线（::before）计算值（只在真有 line 的行上采样）。 */
 async function readSeps(page, selector) {
   return page.$$eval(selector, (els) =>
-    els.map((el) => {
-      const s = getComputedStyle(el, "::before");
-      return { left: s.left, right: s.right, height: s.height };
-    }),
+    els
+      .map((el) => {
+        const s = getComputedStyle(el, "::before");
+        return { left: s.left, right: s.right, height: s.height };
+      })
+      .filter((x) => x.height === "1px"),
   );
+}
+
+/** 行内图标列 / 文字列 x（跨行型对齐）。 */
+async function columnX(page, selector) {
+  return page.evaluate((sel) => {
+    const row = document.querySelector(sel);
+    const icon = row?.querySelector(".sicon");
+    const text = row?.querySelector(".tx");
+    if (!icon || !text) return null;
+    return {
+      icon: +icon.getBoundingClientRect().left.toFixed(2),
+      text: +text.getBoundingClientRect().left.toFixed(2),
+      label: text.textContent?.trim() ?? "",
+    };
+  }, selector);
 }
 
 async function readH1(page, path) {
@@ -226,11 +265,100 @@ async function readH1(page, path) {
   });
 }
 
+/** /files 列表断言组（桌面 20 / 移动 16 两档同构）。 */
+async function assertFilesList(page, { inset, label }) {
+  const lead = 29 + 12;
+  const tiles = await readTiles(page, "[aria-label='Project files'] .setrow .sicon");
+  assertTiles(tiles, { size: 29, radius: 10, glyph: 17, label: `${label}（page 档）` });
+  ok(tiles.length === 5, `${label}：两类行图标数量 = 目录 2 + 文件 3（实测 ${tiles.length}）`);
+
+  const seps = await readSeps(page, "[aria-label='Project files'] .setrow");
+  ok(seps.length >= 3, `${label}：行分隔线存在（${seps.length} 条）`);
+  ok(
+    seps.every((s) => s.left === `${inset + lead}px`),
+    `${label}：分隔线起点 ${inset + lead}px（内距 ${inset} + 图标 29 + 间距 12；实测 ${seps.map((s) => s.left).join(" / ")}）`,
+  );
+  ok(
+    seps.every((s) => s.right === `${inset}px`),
+    `${label}：分隔线止于内容尾缘 ${inset}px（实测 right ${seps.map((s) => s.right).join(" / ")}）`,
+  );
+
+  const info = await page.evaluate(() => {
+    const rows = [...document.querySelectorAll("[aria-label='Project files'] .setrow")];
+    const proj = rows.find((r) => r.querySelector(".mt .live"));
+    const file = rows.find((r) => r.querySelector(".tt.mono"));
+    return {
+      projName: proj?.querySelector(".tt")?.textContent?.trim() ?? "",
+      projMeta: proj?.querySelector(".st")?.textContent?.trim() ?? "",
+      live: proj?.querySelector(".mt .live")?.textContent?.trim() ?? "",
+      projMenu: Boolean(proj?.querySelector("button[aria-label$='actions']")),
+      fileName: file?.querySelector(".tt")?.textContent?.trim() ?? "",
+      fileMenu: Boolean(file?.querySelector("button[aria-label$='actions']")),
+      times: [...document.querySelectorAll("[aria-label='Project files'] .setrow .v")].map(
+        (e) => e.textContent?.trim() ?? "",
+      ),
+      liveCount: document.querySelectorAll("[aria-label='Project files'] .setrow .mt .live").length,
+      captions: document.querySelectorAll(".grplabel").length,
+    };
+  });
+  ok(info.projName === "alpha", `信息保全：项目名（${info.projName}）`);
+  ok(info.projMeta.length > 0, `信息保全：项目统计副行（${info.projMeta}）`);
+  ok(/● \d+\/\d+|—/.test(info.live), `信息保全：live 计数（${info.live}）`);
+  ok(info.liveCount > 0, `信息保全：live 徽章元素在场（${info.liveCount} 个）`);
+  ok(info.fileName === "notes.md", `信息保全：文件名（${info.fileName}）`);
+  ok(info.times.length >= 3, `信息保全：文件行值列（${info.times.length} 条）`);
+  ok(
+    info.times.some((t) => /前|ago|分钟|小时/.test(t)),
+    "信息保全：相对 mtime 仍在",
+  );
+  // 服务器根只读（既有语义）：行菜单按钮本就不渲染，图标列改造不得改变这一点。
+  ok(!info.projMenu && !info.fileMenu, "只读根目录：行操作菜单保持不渲染（既有语义）");
+
+  // ── 图标列跨行型对齐（2026-12-05 用户反馈「图标理应是单独列的」）──────────
+  const SCOPE = "[aria-label='Project files'] .setrow";
+  const rootCol = await columnX(page, SCOPE);
+  // 进入项目（path 非空 → 首行渲染「..」上一级行 = 真切换完成的判据；根层无该行）。
+  // 「..」行是 FilesPanel 内容的直接子行（不在 FileTreeRows 的 aria-label 作用域内），
+  // 故父行单独按面板直接子 button 定位。
+  const PARENT = "div.sgroup.plain.pb-3 > button.setrow";
+  await page.evaluate(() =>
+    document.querySelector("[aria-label='Project files'] .setrow")?.click(),
+  );
+  await page.waitForFunction(
+    () =>
+      document.querySelector("div.sgroup.plain.pb-3 > button.setrow .tt")?.textContent?.trim() ===
+      "..",
+    null,
+    { timeout: 15000 },
+  );
+  const parentCol = await columnX(page, PARENT);
+  ok(
+    parentCol !== null &&
+      parentCol.label === ".." &&
+      Math.abs(parentCol.icon - rootCol.icon) < 0.5 &&
+      Math.abs(parentCol.text - rootCol.text) < 0.5,
+    `${label}：根层行与「..」上一级行同图标列/文字列（图标 ${rootCol?.icon} vs ${parentCol?.icon} / 文字 ${rootCol?.text} vs ${parentCol?.text}，首行「${parentCol?.label}」）`,
+  );
+  const fileCol = await columnX(page, `${SCOPE}:has(.tt.mono)`);
+  ok(
+    fileCol !== null &&
+      Math.abs(fileCol.icon - rootCol.icon) < 0.5 &&
+      Math.abs(fileCol.text - rootCol.text) < 0.5,
+    `${label}：项目内文件行同列（图标 ${fileCol?.icon} / 文字 ${fileCol?.text}）`,
+  );
+  const treeSeps = await readSeps(page, SCOPE);
+  ok(
+    treeSeps.length > 0 &&
+      treeSeps.every((s) => s.left === `${inset + lead}px` && s.right === `${inset}px`),
+    `${label}：文件树分隔线只走内容区 ${inset + lead}/${inset}（实测 ${treeSeps.map((s) => `${s.left}/${s.right}`).join(" / ")}）`,
+  );
+}
+
 const browser = await chromium.launch();
 try {
   const css = await verifyCssFlushed({
     origin: ORIGIN,
-    expectClasses: ["tile-glyph", "tile-glyph-brand"],
+    expectClasses: ["tile-glyph", "tile-glyph-brand", "setrow", "sgroup"],
   });
   if (!css.pass) {
     console.error("CSS 落盘验证失败，探针中止：");
@@ -239,7 +367,7 @@ try {
   }
   console.log("✓ CSS 落盘 + content-type 正常");
 
-  // ══ Part 1: 桌面 /files（page 档 29 + 分隔线 41 + 信息保全） ══════════════
+  // ══ Part 1: 桌面 /files（page 档 29 + 分隔线 61/20 + 信息保全 + 三层同列） ══
   console.log("Part 1: 桌面 /files 列表");
   const desktop = await browser.newContext({
     viewport: { width: 1440, height: 900 },
@@ -249,107 +377,8 @@ try {
   await setupMocks(page);
   await login(page);
   await page.goto(`${ORIGIN}/files`);
-  await page.waitForSelector(".gfrow .sicon", { timeout: 15000 });
-
-  const fileTiles = await readTiles(page, ".gfrow .sicon, .gfile .sicon");
-  assertTiles(fileTiles, { size: 29, radius: 10, glyph: 17, label: "桌面 /files（page 档）" });
-  ok(
-    fileTiles.length === 5,
-    `桌面 /files：两类行图标数量 = 目录 2 + 文件 3（实测 ${fileTiles.length}）`,
-  );
-
-  const fileSeps = await readSeps(page, ".gfrow + .gfrow, .gfile + .gfile");
-  ok(fileSeps.length >= 3, `桌面 /files：行分隔线存在（${fileSeps.length} 条）`);
-  ok(
-    fileSeps.every((s) => s.height === "1px"),
-    `桌面 /files：分隔线高 1px（实测 ${fileSeps.map((s) => s.height).join(" / ")}）`,
-  );
-  ok(
-    fileSeps.every((s) => s.left === "57px"),
-    `桌面 /files：分隔线起点 57px（行内距 16 + 图标 29 + 间距 12；实测 ${fileSeps.map((s) => s.left).join(" / ")}）`,
-  );
-  ok(
-    fileSeps.every((s) => s.right === "16px"),
-    `桌面 /files：分隔线止于内容尾缘 16px（不贴卡缘；实测 right ${fileSeps.map((s) => s.right).join(" / ")}）`,
-  );
-
-  const info = await page.evaluate(() => {
-    const proj = document.querySelector(".gfrow");
-    const file = document.querySelector(".gfile");
-    return {
-      projName: proj?.querySelector(".tx .n")?.textContent?.trim() ?? "",
-      projMeta: proj?.querySelector(".tx .d")?.textContent?.trim() ?? "",
-      live: proj?.querySelector(".live")?.textContent?.trim() ?? "",
-      projMenu: Boolean(proj?.querySelector("button[aria-label$='actions']")),
-      fileName: file?.querySelector(".p")?.textContent?.trim() ?? "",
-      fileMenu: Boolean(file?.querySelector("button[aria-label$='actions']")),
-      times: [...document.querySelectorAll(".gfile .tm")].map((e) => e.textContent?.trim() ?? ""),
-      captions: document.querySelectorAll(".grplabel").length,
-    };
-  });
-  ok(info.projName === "alpha", `信息保全：项目名（${info.projName}）`);
-  ok(info.projMeta.length > 0, `信息保全：项目统计副行（${info.projMeta}）`);
-  ok(/● \d+\/\d+|—/.test(info.live), `信息保全：live 计数（${info.live}）`);
-  ok(info.fileName === "notes.md", `信息保全：文件名（${info.fileName}）`);
-  ok(info.times.length >= 3, `信息保全：文件行 tm 槽（${info.times.length} 条）`);
-  ok(
-    info.times.some((t) => /前|ago|分钟|小时/.test(t)),
-    "信息保全：相对 mtime 仍在",
-  );
-  // 服务器根只读（既有语义）：行菜单按钮本就不渲染，图标列改造不得改变这一点。
-  ok(!info.projMenu && !info.fileMenu, "只读根目录：行操作菜单保持不渲染（既有语义）");
-
-  // ── 图标列跨行型对齐（2026-12-05 用户反馈「图标理应是单独列的」）──────────
-  // 根层卡行与子目录树行必须是同一图标列 / 文字列；「..」上一级行也要占图标槽。
-  const columnX = (selector) =>
-    page.evaluate((sel) => {
-      const row = document.querySelector(sel);
-      const icon = row?.querySelector(".sicon");
-      const text = row?.querySelector(".tx, .p");
-      if (!icon || !text) return null;
-      return {
-        icon: +icon.getBoundingClientRect().left.toFixed(2),
-        text: +text.getBoundingClientRect().left.toFixed(2),
-        label: text.textContent?.trim() ?? "",
-      };
-    }, selector);
-  const rootCol = await columnX(".gfrow");
-  // 根层卡行 → 项目文件根（path=""，无「..」）。
-  await page.evaluate(() => document.querySelector(".gfrow button")?.click());
-  await page.waitForSelector(".frow .sicon", { timeout: 15000 });
-  const projCol = await columnX(".frow");
-  ok(
-    rootCol !== null && projCol !== null && Math.abs(rootCol.icon - projCol.icon) < 0.5,
-    `桌面 /files：根层卡行与项目文件行图标列同 x（${rootCol?.icon} vs ${projCol?.icon}）`,
-  );
-  ok(
-    rootCol !== null && projCol !== null && Math.abs(rootCol.text - projCol.text) < 0.5,
-    `桌面 /files：根层卡行与项目文件行文字列同 x（${rootCol?.text} vs ${projCol?.text}）`,
-  );
-  // 项目文件根 → 子目录（path 非空 → 渲染「..」上一级行）。
-  await page.locator(".frow", { hasText: "alpha" }).first().click();
-  await page.waitForFunction(
-    () => [...document.querySelectorAll(".frow .p")].some((el) => el.textContent?.trim() === ".."),
-    null,
-    { timeout: 15000 },
-  );
-  const parentCol = await columnX(".frow");
-  ok(
-    parentCol !== null && parentCol.label === ".." && Math.abs(parentCol.text - projCol.text) < 0.5,
-    `桌面 /files：「..」上一级行占图标槽并落在文字列（图标 ${parentCol?.icon} / 文字 ${parentCol?.text}）`,
-  );
-  const treeSeps = await page.$$eval(".frow", (els) =>
-    els
-      .map((el) => {
-        const s = getComputedStyle(el, "::before");
-        return { left: s.left, right: s.right, height: s.height };
-      })
-      .filter((x) => x.height === "1px"),
-  );
-  ok(
-    treeSeps.length > 0 && treeSeps.every((s) => s.left === "57px" && s.right === "16px"),
-    `桌面 /files：文件树分隔线只走内容区 57/16（实测 ${treeSeps.map((s) => `${s.left}/${s.right}`).join(" / ")}）`,
-  );
+  await page.waitForSelector("[aria-label='Project files'] .setrow .sicon", { timeout: 15000 });
+  await assertFilesList(page, { inset: 20, label: "桌面 /files" });
 
   // ══ Part 2: 桌面侧栏 panel 20 + 检视器 compact 17 ════════════════════════
   console.log("Part 2: 桌面侧栏（panel）/ 检视器（compact）");
@@ -374,8 +403,8 @@ try {
     "桌面侧栏：panel 档显式落 data-density",
   );
 
-  await page.waitForSelector("[data-desktop-inspector] .frow .sicon", { timeout: 15000 });
-  const inspectorTiles = await readTiles(page, "[data-desktop-inspector] .frow .sicon");
+  await page.waitForSelector("[data-desktop-inspector] .setrow .sicon", { timeout: 15000 });
+  const inspectorTiles = await readTiles(page, "[data-desktop-inspector] .setrow .sicon");
   assertTiles(inspectorTiles, {
     size: 17,
     radius: 6,
@@ -385,16 +414,22 @@ try {
 
   // 文件树信息保全（hidden 标记 + 行箭头）。
   const treeInfo = await page.evaluate(() => ({
-    times: [...document.querySelectorAll("[data-desktop-inspector] .frow .tm")].map((e) =>
+    values: [...document.querySelectorAll("[data-desktop-inspector] .setrow .v")].map((e) =>
       e.textContent?.trim(),
     ),
-    chevrons: document.querySelectorAll("[data-desktop-inspector] .frow .ar").length,
+    chevrons: document.querySelectorAll("[data-desktop-inspector] .setrow .ar").length,
   }));
   ok(
-    treeInfo.times.includes("隐藏"),
-    `文件树：hidden 标记占 tm 槽（${treeInfo.times.join(" / ")}）`,
+    treeInfo.values.includes("隐藏"),
+    `文件树：hidden 标记占值列（${treeInfo.values.join(" / ")}）`,
   );
   ok(treeInfo.chevrons > 0, `文件树：行箭头 .ar 仍在（${treeInfo.chevrons} 个）`);
+
+  const inspectorSeps = await readSeps(page, "[data-desktop-inspector] .setrow:has(.sicon)");
+  ok(
+    inspectorSeps.length > 0 && inspectorSeps.every((s) => s.left === "43px" && s.right === "14px"),
+    `检视器：分隔线 43/14（compact 内距 14 + 图标 17 + 间距 12；实测 ${inspectorSeps.map((s) => `${s.left}/${s.right}`).join(" / ")}）`,
+  );
 
   // ══ Part 3: 桌面一级页大标题 26 / 32 ══════════════════════════════════════
   console.log("Part 3: 桌面一级页大标题");
@@ -411,7 +446,7 @@ try {
     );
   }
 
-  // ══ Part 4: 移动 /files（同 page 档 29 + 分隔线 41/内容尾缘 0） ═════════════
+  // ══ Part 4: 移动 /files（同 page 档 29 + 分隔线 57/16） ═══════════════════
   console.log("Part 4: 移动 /files");
   const mobile = await browser.newContext({
     viewport: { width: 390, height: 844 },
@@ -424,72 +459,8 @@ try {
   await setupMocks(mpage);
   await login(mpage);
   await mpage.goto(`${ORIGIN}/files`);
-  await mpage.waitForSelector(".gfrow .sicon", { timeout: 15000 });
-  const mobileTiles = await readTiles(mpage, ".gfrow .sicon, .gfile .sicon");
-  assertTiles(mobileTiles, { size: 29, radius: 10, glyph: 17, label: "移动 /files（page 档）" });
-  const mobileSeps = await readSeps(mpage, ".gfrow + .gfrow, .gfile + .gfile");
-  ok(
-    mobileSeps.length > 0 && mobileSeps.every((s) => s.left === "41px"),
-    `移动 /files：分隔线起点 41px（实测 ${mobileSeps.map((s) => s.left).join(" / ")}）`,
-  );
-  ok(
-    mobileSeps.every((s) => s.right === "0px"),
-    `移动 /files：分隔线止于内容尾缘（卡 padding 16 → right 0，实测 ${mobileSeps.map((s) => s.right).join(" / ")}）`,
-  );
-  ok((await mpage.locator(".gfrow .live").count()) > 0, "移动 /files：live 计数仍在");
-
-  // 移动同口径：根层卡行（行盒 = 卡内容盒）与子目录树行（行自带 16 内距）图标/文字同列。
-  const mColumnX = (selector) =>
-    mpage.evaluate((sel) => {
-      const row = document.querySelector(sel);
-      const icon = row?.querySelector(".sicon");
-      const text = row?.querySelector(".tx, .p");
-      if (!icon || !text) return null;
-      return {
-        icon: +icon.getBoundingClientRect().left.toFixed(2),
-        text: +text.getBoundingClientRect().left.toFixed(2),
-        label: text.textContent?.trim() ?? "",
-      };
-    }, selector);
-  const mRootCol = await mColumnX(".gfrow");
-  // 根层卡行 → 项目文件根（path=""，无「..」）。
-  await mpage.evaluate(() => document.querySelector(".gfrow button")?.click());
-  await mpage.waitForSelector(".frow .sicon", { timeout: 15000 });
-  const mProjCol = await mColumnX(".frow");
-  ok(
-    mRootCol !== null && mProjCol !== null && Math.abs(mRootCol.icon - mProjCol.icon) < 0.5,
-    `移动 /files：根层卡行与项目文件行图标列同 x（${mRootCol?.icon} vs ${mProjCol?.icon}）`,
-  );
-  ok(
-    mRootCol !== null && mProjCol !== null && Math.abs(mRootCol.text - mProjCol.text) < 0.5,
-    `移动 /files：根层卡行与项目文件行文字列同 x（${mRootCol?.text} vs ${mProjCol?.text}）`,
-  );
-  // 项目文件根 → 子目录（path 非空 → 渲染「..」上一级行）。
-  await mpage.locator(".frow", { hasText: "alpha" }).first().click();
-  await mpage.waitForFunction(
-    () => [...document.querySelectorAll(".frow .p")].some((el) => el.textContent?.trim() === ".."),
-    null,
-    { timeout: 15000 },
-  );
-  const mParentCol = await mColumnX(".frow");
-  ok(
-    mParentCol !== null &&
-      mParentCol.label === ".." &&
-      Math.abs(mParentCol.text - mProjCol.text) < 0.5,
-    `移动 /files：「..」上一级行占图标槽并落在文字列（图标 ${mParentCol?.icon} / 文字 ${mParentCol?.text}）`,
-  );
-  const mTreeSeps = await mpage.$$eval(".frow", (els) =>
-    els
-      .map((el) => {
-        const s = getComputedStyle(el, "::before");
-        return { left: s.left, right: s.right, height: s.height };
-      })
-      .filter((x) => x.height === "1px"),
-  );
-  ok(
-    mTreeSeps.length > 0 && mTreeSeps.every((s) => s.left === "57px" && s.right === "16px"),
-    `移动 /files：文件树分隔线只走内容区 57/16（实测 ${mTreeSeps.map((s) => `${s.left}/${s.right}`).join(" / ")}）`,
-  );
+  await mpage.waitForSelector("[aria-label='Project files'] .setrow .sicon", { timeout: 15000 });
+  await assertFilesList(mpage, { inset: 16, label: "移动 /files" });
 
   const pass = failCount === 0;
   console.log(`\n${pass ? "ALL PASS" : "FAIL"}（${passCount}/${passCount + failCount}）`);

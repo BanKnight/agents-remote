@@ -20,7 +20,7 @@
 //   Part 3（移动）：底 nav ＝ glisse TabBar（三 Tab / SPA 链接 / 选中态 / 固定底距 21px）；
 //     自绘 NavItemContent 按压原语已随 glisse 迁移退役，不再断言 scale 过渡。
 //   Part 4（桌面 1440×900，共享行原语）：侧栏 srow2.inst 行（CSS 单源）按住 scale 0.98。
-//   Part 5（桌面 1440×900，共享行原语）：文件树 .frow 行（批 11 后原语，原 ListRow）按住
+//   Part 5（桌面 1440×900，共享行原语）：文件树 .setrow 行（批 11 后原语，原 ListRow）
 //     scale 0.98——行按压两端同构（多端同构原则）。
 //
 // mock 数据不污染真环境；密码自读，不进 agent 上下文、不打印值。
@@ -114,19 +114,23 @@ async function login(page) {
 /** 打开移动底部 action sheet（fixture = 文件行长按）。
  *  2026-12-02 起项目头部 ⋯ 改 `mobilePlacement="anchored"`（Radix popper），不再是 sheet；
  *  真正 sheet 形态的入口 = 行/卡长按（ActionMenu 默认 mobilePlacement="sheet"）。移动
- *  /files 项目文件行（FileTreeRows 的 button.frow）长按 = sheet，菜单项 3 项 + 取消，
+ *  /files 项目文件行（FileTreeRows 的 button.setrow）长按 = sheet，菜单项 3 项 + 取消，
  *  stagger、拖拽物理、渐入重播全部照常可测。长按阈值 500ms（useLongPressActions），
  *  pointerType 必须 touch 否则 hook 直接 return。 */
 async function openRowSheet(page) {
   // 首次调用前可能还在 /projects；统一落到 /files → proj1 文件列表（已在该页则复用）。
-  if (!(await page.locator('[aria-label="Project files"]').count())) {
+  if (
+    !(await page.locator('[aria-label="Project files"] .setrow', { hasText: "README.md" }).count())
+  ) {
     await page.goto(`${WEB_ORIGIN}/files`);
-    const proj = page.locator(".gfrow button", { hasText: PROJECT }).first();
+    const proj = page.locator('[aria-label="Project files"] .setrow', { hasText: PROJECT }).first();
     await proj.waitFor({ state: "visible", timeout: 15000 });
     await proj.click();
     await page.locator('[aria-label="Project files"]').waitFor({ timeout: 15000 });
   }
-  const row = page.locator("button.frow", { hasText: "README.md" }).first();
+  const row = page
+    .locator('[aria-label="Project files"] .setrow', { hasText: "README.md" })
+    .first();
   await row.waitFor({ state: "visible", timeout: 10000 });
   const box = await row.boundingBox();
   if (!box) throw new Error("文件行无 boundingBox，无法长按开 sheet");
@@ -722,18 +726,50 @@ async function waitStillTop(page) {
     "srow2 行",
   );
 
-  console.log("Part 5: 桌面文件树 .frow 行按住 scale 0.98（共享行原语）");
+  console.log("Part 5: 桌面文件树 .setrow 行按压 = 高亮不缩放（iOS 列表行惯例）");
   await page.goto(`${WEB_ORIGIN}/files`);
-  const projRow = page.locator(".gfcard button", { hasText: "proj1" }).first();
+  const projRow = page
+    .locator('[aria-label="Project files"] .setrow', { hasText: "proj1" })
+    .first();
   await projRow.waitFor({ timeout: 10000 });
   await projRow.click();
   await page.locator('[aria-label="Project files"]').waitFor({ timeout: 8000 });
-  await pressAssert(
-    page,
-    '[aria-label="Project files"] > :nth-child(1)',
-    page.locator('[aria-label="Project files"] > :nth-child(1)').first(),
-    ".frow 行",
+  // 2026-12-04 设计拍板：列表行按压 = 背景高亮（--active-overlay），不做整行缩放
+  //（原 interactive-row + active:scale 的「灰底 + 缩窄」双症状已退役）。断言改为
+  //：过渡属性含 background-color、按下后背景确实变深（与常态不同）。
+  const rowSel = '[aria-label="Project files"] .setrow';
+  const restBg = await page.evaluate(
+    (s) => getComputedStyle(document.querySelector(s)).backgroundColor,
+    rowSel,
   );
+  const rowTp = await page.evaluate(
+    (s) => getComputedStyle(document.querySelector(s)).transitionProperty,
+    rowSel,
+  );
+  ok(rowTp.includes("background-color"), `.setrow 行过渡含 background-color（实测 ${rowTp}）`);
+  const rowBox = await page.locator(rowSel).first().boundingBox();
+  await page.mouse.move(rowBox.x + rowBox.width / 2, rowBox.y + rowBox.height / 2);
+  await page.mouse.down();
+  await page
+    .waitForFunction(
+      (s) => getComputedStyle(document.querySelector(s)).backgroundColor !== "rgba(0, 0, 0, 0)",
+      rowSel,
+      { timeout: 1200 },
+    )
+    .catch(() => {});
+  const pressBg = await page.evaluate(
+    (s) => getComputedStyle(document.querySelector(s)).backgroundColor,
+    rowSel,
+  );
+  ok(pressBg !== restBg, `.setrow 行按下背景高亮（常态 ${restBg} → 按下 ${pressBg}）`);
+  await page.mouse.move(0, 0);
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  const afterBg = await page.evaluate(
+    (s) => getComputedStyle(document.querySelector(s)).backgroundColor,
+    rowSel,
+  );
+  ok(afterBg === restBg, `.setrow 行松手背景回落（实测 ${afterBg}）`);
 
   await ctx.close();
   await browser.close();

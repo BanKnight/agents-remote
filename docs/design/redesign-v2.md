@@ -2298,6 +2298,23 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 
 **伴生修复：`/p/` serve 面错误 HTML 化**（用户真机报障「点击条目跳转报错 `PROJECT_FILE_NOT_FOUND` JSON」）：默认根指向的 site/ 未建时点击预览 → 裸 JSON 对浏览器访客不可读。serve 面（含 token 401）错误一律返回极简内联 CSS 中文错误页（404「页面不存在/还没有内容」等），不回显 error.message（PATH_OUTSIDE_ROOT 等含服务端路径细节，不泄露给公开面）；config 端点（UI 消费）保持 JSON。
 
+### §6.37 列表单源（批⑧ 批A）+ 行副行规格（2026-12-05，真机反馈批⑧）
+
+**用户反馈**（四点，逐字要点）：①「从分割线以及分割线长度事实，我察觉到，你并没有重用列表……这些都是相同列表，理应只有一份实现」；②「全局文件和侧边栏出现的文件列表，有轻微的区别……外边距却不一样，我们可以通过观察图标位置注意到这一点」；③「侧栏 git 页面的布局，不符合苹果规范」；④「pages 以及 wiki 也有类似于 3 的问题」。中途追加：「在插件中，两个列表里面的内容都显得非常拥挤……说明列表组件没有提供自适应或者说是多规格（例如小中大）。例如文件 app 和商店 app，他们的看起来是同个设计风格但是不同大小」。
+
+**拍板**：文件列表统一到**无外围容器（plain list）**；列表**全站收敛为一份实现**；分两批验收（批A 列表单源 + 文件列表容器统一；批B Git / Wiki / Pages 改造）。
+
+**批A 决策**：
+1. **单源 = `.sgroup` / `.setrow` / `.sicon` 与 `ListGroup` / `ListRow`**。旧 `ListRow` 的 Tailwind 实现改为渲染同一套 CSS 原语；文件专用的 `.gfrow/.gfile/.frow` 三档覆写与 `.gfcard` 卡壳删除（卡形态退役，plain 为默认变体，grouped 保留给设置 / 插件）。
+2. **横向内距由「面」决定，不由「哪个列表」决定**：`--row-inset` 在面层声明（`:where(html)` panel 16 / `[data-density="page"]` 移动 16 桌面 20 / `[data-desktop-inspector]` compact 14），行 `padding-inline`、分隔线两端、非行内容（组标签 / 页脚 / 搜索行）共用同一变量；**容器不得再叠加水平 padding**。双层内距 bug 根因：移动 `/files` 子目录 = 外层 `px-4` 16 + 行内 16 → 图标 x=32，而侧栏无外层 → x=16（用户从图标位置察觉的正是这个）。
+3. **行高 = `min-height` + `padding-block`**（page 44/11、panel 36/8、compact 31/7），两行内容自动增高；旧固定 `height` 会截断双行。
+4. **按压 = 高亮不缩放**（`.sgroup :is(button,[role=button]).setrow:active { background-color: var(--active-overlay) }`，transition 只列 `background-color`）；hover 仅 `(hover:hover) and (pointer:fine)`。
+5. **双行行是规格第二维（同日新增，回应「插件页拥挤」）**：面档只管单行行；含副行的行按 tokens `size.subtitle` 自适应——下限 60 / 垂直内距 8 / 行距 3，CSS `:has(.d2)` 按内容自算，单行行零变化（设置 44 / 市场命中行 44）。插件页两列表由此 45 → 61px，两行文本不再贴分隔线。判据是内容而不是调用方传参——插件卡、市场卡、来源卡、更新清单行自动受益。
+
+**批A 范围外**：Git / Wiki / Pages 三面板（批B）；MoveSheet `.mvrow` 迁入单源推迟到批B（需先定 sheet 面内距契约）。
+
+**证据**：`probe-icon-tile`（58：三层同列 / 分隔线 57·61 / 图标三档）、`probe-grouped-list-seps`（14：设置 44/0 零变化 + 插件双行 61/8/3 + 单行 44）、`probe-surface-density`（35）、`probe-optical-alignment`（13）、`probe-loading-states`（13，Part 5 首载骨架断言随 ChatSkeleton 换代更新）、`probe-v2-m9-d-desktop-pages`（68）、e2e `file-browser` / `git-diff`。
+
 ### §6.18 更新清单页反馈对齐 App Store 范式：就地进度环 / 批量排队 / 完成出列过渡（2026-11-13）
 
 **用户反馈**：「你为什么不参考苹果商店的设计呢？他们的 ui ux 在这方面就很棒」——详情页固定头（§6.15 批）已参考 App Store，但清单页更新过程反馈没对齐：点「更新」文字替换「更新中…」布局跳动、无进行中动效信号（apple-design §1：反馈必须贯穿交互全程，只有终态反馈 = 「系统死了？」）、成功项瞬时消失无结果感、批量更新无队列感、检测无 spinner。四项全做（用户 AskUserQuestion 全选）。
