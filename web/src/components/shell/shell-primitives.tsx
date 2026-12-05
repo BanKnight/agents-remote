@@ -661,6 +661,8 @@ export function ListGroup({
     <div
       aria-label={ariaLabel}
       className={listGroupClasses({ variant, className })}
+      // aria-label 只对具有 role 的元素生效；无 role 的 div 上它是死属性。
+      role={ariaLabel ? "group" : undefined}
       data-density={density && density !== "page" ? density : undefined}
     >
       {children}
@@ -668,7 +670,7 @@ export function ListGroup({
   );
 }
 
-type ListRowProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "title"> & {
+type ListRowProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "title" | "value"> & {
   actions?: ReactNode;
   /** 传入 = 行根渲染为 `<a target="_blank" rel="noopener noreferrer">`（外链行）。 */
   href?: string;
@@ -828,8 +830,8 @@ export function ListRowSkeleton({
   /** 右尾占位形状：square=小方块（status/icon，默认），meta=短文本条（相对时间/状态文字），none=无。 */
   action?: "meta" | "none" | "square";
   /**
-   * 文本条档（§6.12o 同形骨架）：2 = title+subtitle 双条（v1 ListRow 带 subtitle 行——历史/页
-   * 面行，默认）；1 = 单行紧凑条（v2 行原语 .frow/.crow/.srow2/ChatRow 一族，行高 ≈40px）。
+   * 文本条档（§6.12o 同形骨架）：2 = title+subtitle 双条（ListRow 带 subtitle 行——历史/页
+   * 面行，默认）；1 = 单行紧凑条（.setrow 单行档，行高随面）。
    * marker 尺寸不再随本档手写，统一 `.sicon`（跟随所在面的 `[data-density]`，与真实行一致）。
    */
   lines?: 1 | 2;
@@ -844,14 +846,17 @@ export function ListRowSkeleton({
               不触发 lead，骨架文字与分隔线起点都和真实行错位。 */}
           {marker ? <span aria-hidden="true" className="sicon skeleton-shimmer" /> : null}
           <span className="tx">
+            {/* 占位条高度走 CSS 面档（`.setrow .sk-*`）：compact 18/13、panel 20/16、
+                page 24/16 与真实行 line-height 对齐——同一骨架在检视器 / 侧栏 / 全屏页
+                三档不再共用一套 page 高度。 */}
             {lines === 1 ? (
-              <span aria-hidden="true" className="skeleton-shimmer block h-5 w-40 rounded" />
+              <span aria-hidden="true" className="skeleton-shimmer sk-line block w-40 rounded" />
             ) : (
               <>
-                <span aria-hidden="true" className="skeleton-shimmer block h-6 w-32 rounded" />
+                <span aria-hidden="true" className="skeleton-shimmer sk-title block w-32 rounded" />
                 <span
                   aria-hidden="true"
-                  className="skeleton-shimmer mt-0.5 block h-4 w-24 rounded"
+                  className="skeleton-shimmer sk-sub mt-0.5 block w-24 rounded"
                 />
               </>
             )}

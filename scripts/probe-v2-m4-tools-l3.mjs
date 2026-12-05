@@ -428,7 +428,7 @@ ok(crumb?.text.includes("proj1"), "crumb 根态含根名文字 proj1（v1.6 原�
 ok(crumb?.radius === "14px", `面板 crumb 圆角 14（输入档；实测 ${crumb?.radius}）`);
 ok(
   (await page
-    .locator('[data-inspection-panel="open"] [data-mobile-tool="files"] .frow')
+    .locator('[data-inspection-panel="open"] [data-mobile-tool="files"] .setrow')
     .count()) === 2,
   "files frow 2 行（面板内）",
 );
@@ -452,6 +452,10 @@ await page.locator(".ptabs .ptab", { hasText: "Git" }).first().click();
 await page.waitForTimeout(300);
 await page.locator('[data-inspection-panel="open"]').getByText("历史列表").click();
 await page.waitForURL(/\/git\/history/, { timeout: 5000 });
+// URL 先变、L3 主体后挂载（nav 标题随之更新）——等 L3 在场再读 nav，防竞态假 fail。
+await page
+  .locator('[data-inspection-panel="open"] [data-role="l3-git-history"]')
+  .waitFor({ timeout: 5000 });
 const nav = await navInfo(page);
 ok(nav?.back === "Git 检视", `history back = 「Git 检视」（实际 ${nav?.back}）`);
 ok(nav?.title === "提交历史", `history 标题 = 「提交历史」（实际 ${nav?.title}）`);
@@ -467,7 +471,7 @@ ok(
     .getByText("abc1234")
     .first()
     .isVisible(),
-  "crow 短 hash 显示",
+  "提交行短 hash 显示",
 );
 ok((await page.locator(".loadmore").count()) === 0, "total 已尽无 loadmore");
 // 叠层保活（perf-review m1）后 children 里 git 面板与覆盖层 L3 并存——L3 页内容查询
@@ -487,7 +491,7 @@ ok(
   "commit cmsg",
 );
 ok((await page.locator(".dstat").count()) === 1, "dstat 行存在");
-await page.locator('[data-inspection-panel="open"] [data-role="l3-page"] .frow').first().click();
+await page.locator('[data-inspection-panel="open"] [data-role="l3-page"] .setrow').first().click();
 await page
   .locator('[data-inspection-panel="open"] [data-role="l3-page"]')
   .getByText("const neu = 2;")
@@ -523,6 +527,9 @@ await page
   .getByText(/分支 \(3\)/)
   .click();
 await page.waitForURL(/\/git\/branches/, { timeout: 5000 });
+await page
+  .locator('[data-inspection-panel="open"] [data-role="l3-git-branches"]')
+  .waitFor({ timeout: 5000 });
 const bnav = await navInfo(page);
 ok(bnav?.back === "Git 检视", `branches back = 「Git 检视」（实际 ${bnav?.back}）`);
 ok((bnav?.title ?? "").startsWith("分支 · 3"), `branches 标题（${bnav?.title}）`);
@@ -552,7 +559,7 @@ await page.locator(".ptabs .ptab", { hasText: "文件" }).first().click();
 await page.waitForTimeout(300);
 // 树点文件 → 面板 file 标签新增/激活（批3 链接直达：不再 URL /file/ focus 导航）。
 await page
-  .locator('[data-inspection-panel="open"] [data-mobile-tool="files"] .frow', {
+  .locator('[data-inspection-panel="open"] [data-mobile-tool="files"] .setrow', {
     hasText: "README.md",
   })
   .click();
@@ -684,7 +691,7 @@ await openPanel(page);
 await page.getByLabel("新建标签").click();
 await page.getByRole("menuitem", { name: /Wiki/ }).click();
 await page.waitForTimeout(400);
-await page.locator('[data-inspection-panel="open"] .wpg', { hasText: "介绍" }).first().click();
+await page.locator('[data-inspection-panel="open"] .setrow', { hasText: "介绍" }).first().click();
 await page.waitForTimeout(600);
 const wikiReadTab = page.locator('[data-role="ptabs"] [role="tab"]').filter({ hasText: "介绍" });
 ok((await wikiReadTab.count()) >= 1, "wikiread 标签新增（介绍）");
@@ -727,7 +734,7 @@ ok(
 console.log("Part 7: 03w files 长按菜单（触屏可达，面板语境）");
 await gotoWorkbench(page, `${ORIGIN}/projects/${projectName}`);
 await openPanel(page);
-const lrow = page.locator('[data-inspection-panel="open"] [data-mobile-tool="files"] .frow', {
+const lrow = page.locator('[data-inspection-panel="open"] [data-mobile-tool="files"] .setrow', {
   hasText: "README.md",
 });
 const rb = await lrow.boundingBox();

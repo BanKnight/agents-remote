@@ -2324,6 +2324,17 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 3. **加载骨架 = 真实行的逐层投影**：插件 home / 市场 / 来源三处骨架原先缺 `.sicon` 图标列、副行未用 `.d2` 包装 → 骨架 44px vs 真实 61px、文字左移 41px、分隔线 lead 起点 16 vs 57（用户「没有完全对应上」）。改为真实行同构（`.sicon` + `.r1/.d2/.url/.r3`），通用 `ListRowSkeleton` 的 marker 同步换 `.sicon`。规则写入 design_spec §7.9；`probe-loading-states` Part 4b 断行高 ±1px、图标 x / 正文 x 相等（实测 60 vs 60.98 / 32=32 / 73=73）。
 4. **技能卡来源 chip 去标签前缀**：卡片右上角 chip 直接显示来源值（`anthropics/skills` / 「本地」），不再带「来源:」；详情页 `dmeta` 仍保留「来源:x」（有上下文才需要标签）。i18n 新增 `plugins.skillSourceChip` / `plugins.skillLocalChip`，原 detail 键不动。
 
+### §6.39 批B：Git / Wiki / Pages 三面板 Apple 化（2026-12-05，真机反馈批⑧ 之③④）
+
+**背景**：批⑧ 用户反馈③「侧栏 git 页面的布局，不符合苹果规范」④「pages 以及 wiki 也有类似于 3 的问题」——三面板虽已双端共用组件，但列表行是自绘的原型行（`.crow/.wpg/.frow`）＋底部 `.gacts` 三枚描边小按钮，没有采用 Apple 的列表 / 分组动作组件。批A 完成列表单源后，批B 把三面板迁入同一套 `ListGroup/ListRow`。
+
+1. **Git（`project-tool-panels.tsx` GitToolPanel）**：githead 分支态势行保留（分支名 ↑N↓N · 工作区 N）→ `.sect`「工作区改动」+ plain 行（`GitStatusBadge` 状态字母徽章 + mono 路径 + `.gcount` `+.N/ −.M` + ›）→ `.sect`「最近提交」+ 双行 plain 行（提交信息 / 作者 · 相对时间 / 短 hash mono + ›）→ 底部操作改 **`ListGroup variant="grouped"`**：历史列表（gray `IconTile` clock + ›）、提交…（blue `IconTile` git-commit 字形，着色动作行无 ›，工作区无改动时整行不出现）、分支 (N)（purple `IconTile` git + ›）。旧 `.gacts` 工具条删除。**提交行图标不用 `plus`**：Phosphor 的 `plus-fill` 是「实心方块挖空＋」，17px tile 上会铺成白方块盖掉蓝底；改用纯字形 `git-commit-fill`（横线 + 圆点），与其余白色字形件同语言。**偏离计划的一处**：状态没有改成纯色 `IconTile`——颜色不能是唯一信息载体（apple-design accessibility），保留 M/A/D/R 字母徽章，颜色作第二编码；`.gcount` 单侧未知只显示已知一侧（新增文件无删除数），不补 0 伪造信息。信息保全：状态、路径、增删计数、hash、作者、相对时间全在。
+2. **Wiki（WikiToolPanel）**：`.wpg` 页行删除 → `ListRow`（purple book `IconTile` + 页名 + slug 副行 + 更新时间 + ›）；引用标记 `.wref` ✦ 留在行尾 meta 位（计数进 `title` / `aria-label`）。**组头保留 `.tgrp` 元素而非静态 `.sect`**：它是可折叠按钮（`aria-expanded` + 计数 + 披露箭头），`.sect` 没有交互语义；排版统一到段标题规格（13/400 ink-2 sentence case、图标箭头替代字符三角）。搜索态 / 空态 / 错误态同批收敛：搜索也是 plain 行；面板级空态 / 错误统一 `ResourceStatePanel`（空 `inset` / 错 `danger` + 重试）+ 同形骨架，搜索态的无匹配 / 错误保留 Files 搜索的行内轻量文案（有意不升级为面板空态）。
+3. **Pages（`pages-panel.tsx`）**：`ListGroup` + `ListRow` + gray `IconTile`；标题 = 完整访问 URL（mono）+ auth 徽章 inline（公开 / 需登录两色）、副行 = `→ fsDir`（mono）、行尾编辑 / 删除 2×28 actions；行点击语义（PWA 内预览层 / 其他平台新标签、修饰键放行）不变。「添加根」入口已是右栏 FAB（2026-11-10 扩展），移动端无缺口，本批未再加第二入口。
+4. **几何（桌面检视器 = compact 面）**：行内距 14，单行 31–33（徽章行内容微撑），双行按 §7.9 副行规格自适应（提交行 / Wiki / Pages 行 47）；图标 17；分隔线 `::before` 左 = 14 + 17 + 12 = 43、右 = 14（`.mk` 无图标行左 = 14）；底部 grouped 动作卡外距 16 / 圆角 20 / 行高 44 / 图标 17。三面板在移动 L3 仍是 page 面（29 / 44+），同一份组件由容器面档决定。
+
+**验证**：新增 `scripts/probe-tool-panels-apple.mjs` **60 断言**（三面板段标题排版 / 行几何 / 分隔线两端 / 图标档 / 双行增高 / 信息保全（badge·计数·hash·slug·日期·URL·徽章·fsDir）/ 折叠交互 / 编辑与删除弹层 / 旧类零残留）；e2e `git-diff.spec.ts` 2/2、`file-browser.spec.ts` 2/2（4G cgroup）。**范围外**：MoveSheet `.mvrow` 迁入单源推迟——需先定 sheet 面内距契约（sheet 不是 page/panel/compact 任一现有面）。
+
 ### §6.18 更新清单页反馈对齐 App Store 范式：就地进度环 / 批量排队 / 完成出列过渡（2026-11-13）
 
 **用户反馈**：「你为什么不参考苹果商店的设计呢？他们的 ui ux 在这方面就很棒」——详情页固定头（§6.15 批）已参考 App Store，但清单页更新过程反馈没对齐：点「更新」文字替换「更新中…」布局跳动、无进行中动效信号（apple-design §1：反馈必须贯穿交互全程，只有终态反馈 = 「系统死了？」）、成功项瞬时消失无结果感、批量更新无队列感、检测无 spinner。四项全做（用户 AskUserQuestion 全选）。

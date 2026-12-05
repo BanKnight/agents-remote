@@ -265,7 +265,9 @@ body{background:var(--backdrop);color:var(--ink-1);padding:24px;
 .segc.mini span{font-size:12px;border-radius:6px}
 .segc.mini span{flex:none;padding:0 14px}
 
-/* ---- 共享：Git 底部操作行（三端同构 03m/04d/05i；页内只补 margin） ---- */
+/* ---- 共享：Git 底部操作行（三端同构 03m/04d/05i；页内只补 margin） ----
+   ⚠️ 已退役（2026-12-05 批B）：底部三钮改 grouped 动作组（ListGroup + ListRow + IconTile），
+   实现见 web/src/components/workbench/project-tool-panels.tsx；规范见 design_spec §4.4。 */
 .gacts{display:flex;gap:8px;position:relative}
 .gacts span{flex:1;height:32px;border-radius:9px;background:var(--bg-elevated);border:1px solid var(--sep);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;color:var(--ink-1);cursor:pointer}
 

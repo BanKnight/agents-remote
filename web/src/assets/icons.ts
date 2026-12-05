@@ -11,6 +11,7 @@ export type PhosphorIconName =
   | "folder-fill"
   | "file-fill"
   | "git-branch-fill"
+  | "git-commit-fill"
   | "squares-four-fill"
   | "puzzle-piece-fill"
   | "chat-circle-dots-fill"
@@ -56,6 +57,7 @@ export type PhosphorIconName =
   | "check"
   | "clock"
   | "clock-counter-clockwise"
+  | "clock-counter-clockwise-fill"
   | "dots-six-vertical"
   | "dots-three"
   | "download-simple"
@@ -94,6 +96,10 @@ export const PHOSPHOR_ICONS = {
   "git-branch-fill": {
     viewBox: "0 0 256 256",
     body: '<path d="M232,64a32,32,0,1,0-40,31v17a8,8,0,0,1-8,8H96a23.84,23.84,0,0,0-8,1.38V95a32,32,0,1,0-16,0v66a32,32,0,1,0,16,0V144a8,8,0,0,1,8-8h88a24,24,0,0,0,24-24V95A32.06,32.06,0,0,0,232,64ZM64,64A16,16,0,1,1,80,80,16,16,0,0,1,64,64ZM96,192a16,16,0,1,1-16-16A16,16,0,0,1,96,192Z"/>',
+  },
+  "git-commit-fill": {
+    viewBox: "0 0 256 256",
+    body: '<path d="M256,128a8,8,0,0,1-8,8H183.42a56,56,0,0,1-110.84,0H8a8,8,0,0,1,0-16H72.58a56,56,0,0,1,110.84,0H248A8,8,0,0,1,256,128Z"/>',
   },
   "squares-four-fill": {
     viewBox: "0 0 256 256",
@@ -274,6 +280,10 @@ export const PHOSPHOR_ICONS = {
   "clock-counter-clockwise": {
     viewBox: "0 0 256 256",
     body: '<path d="M136,80v43.47l36.12,21.67a8,8,0,0,1-8.24,13.72l-40-24A8,8,0,0,1,120,128V80a8,8,0,0,1,16,0Zm-8-48A95.44,95.44,0,0,0,60.08,60.15C52.81,67.51,46.35,74.59,40,82V64a8,8,0,0,0-16,0v40a8,8,0,0,0,8,8H72a8,8,0,0,0,0-16H49c7.15-8.42,14.27-16.35,22.39-24.57a80,80,0,1,1,1.66,114.75,8,8,0,1,0-11,11.64A96,96,0,1,0,128,32Z"/>',
+  },
+  "clock-counter-clockwise-fill": {
+    viewBox: "0 0 256 256",
+    body: '<path d="M224,128A96,96,0,0,1,62.11,197.82a8,8,0,1,1,11-11.64A80,80,0,1,0,71.43,71.43C67.9,75,64.58,78.51,61.35,82L77.66,98.34A8,8,0,0,1,72,112H32a8,8,0,0,1-8-8V64a8,8,0,0,1,13.66-5.66L50,70.7c3.22-3.49,6.54-7,10.06-10.55A96,96,0,0,1,224,128ZM128,72a8,8,0,0,0-8,8v48a8,8,0,0,0,3.88,6.86l40,24a8,8,0,1,0,8.24-13.72L136,123.47V80A8,8,0,0,0,128,72Z"/>',
   },
   "dots-six-vertical": {
     viewBox: "0 0 256 256",

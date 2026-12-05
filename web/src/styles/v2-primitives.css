@@ -1460,7 +1460,7 @@
   }
 
   /* ---- M4 工具与深度页原语（v2 M4；03m/03o/03p/03q/03r/03s/03t/03u/03v「仅本页样式」随工具页与 L3 落地入单源）----
-     header 工具 chip：.gitchip 03m / .crumb 03o / .wsearch 03p；列表原语 .frow/.crow/.tgrp/.wpg；
+     header 工具 chip：.gitchip 03m / .crumb 03o / .wsearch 03p；列表原语 .sgroup/.setrow（.tgrp 仅存折叠组头）；
      .githead Git 段分支态势行（04:22 原型；第十二轮批次 2 双端 GitToolPanel 恒渲染首行）；
      L3 元信息行 .meta/.csub/.dlg/.loadmore；03t 历史页 .cmsg/.by/.dstat；03v 分支页 .bcur/.brow/.bsub/.rocard；
      03s wiki reader .readbtn/.wmeta/.wlink/.rel。 */
@@ -1742,30 +1742,6 @@
     color: var(--ink-2);
     margin: 16px var(--row-inset) 6px;
   }
-  /* 04d:98/05i:108 Git 动作组（双端原型同构：iPad/移动 margin 16、Mac 14——右栏语境
-     [data-desktop-inspector] 分档）。三枚等宽 32px 描边钮；取代实现自创的 .links 裸
-     文字链降级形态（真机反馈 2026-09-29「Git 标签动作区降级」实锤，.links 类随之退役）。 */
-  .gacts {
-    display: flex;
-    gap: 8px;
-    margin: 14px var(--row-inset) 0;
-  }
-  .gacts button {
-    flex: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    height: 32px;
-    border-radius: var(--radius-tile);
-    background: var(--bg-elevated);
-    border: 1px solid var(--sep);
-    font-size: 12px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    font-weight: 600;
-    color: var(--ink-1);
-    cursor: pointer;
-  }
   /* 10m:22 分组标签（桌面「项目根目录 / 根目录散文件」双组；移动 10-tab 无组标签，
      消费方以 hidden lg:block 承载差异）。 */
   .grplabel {
@@ -1791,35 +1767,8 @@
     background: var(--tint-purple);
     color: var(--c-pin);
   }
-  .crow {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    padding: 8px 16px 0;
-    font-size: 13px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    max-width: 100%; /* button fit-content 护栏（见 .frow 注释） */
-  }
-  .crow .h {
-    font-family: ui-monospace, "SF Mono", Consolas, monospace;
-    color: var(--term-ink);
-  }
-  .crow .m {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--ink-1);
-  }
-  .crow .t {
-    font-size: 11px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    color: var(--ink-2);
-    flex: none;
-  }
+  /* Wiki 分组头 = 可折叠段标签（Apple 列表 section header：13/400 sentence case ink-2，
+     与 .sect 同档；可点 → 按压降透明）。披露箭头在 .tw 槽（12px，ShellIcon）。 */
   .tgrp {
     display: flex;
     align-items: center;
@@ -1828,12 +1777,23 @@
     font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
-    font-weight: 600;
-    color: var(--ink-1);
+    font-weight: 400;
+    color: var(--ink-2);
+    transition: opacity var(--duration-fast);
+  }
+  .tgrp:active {
+    opacity: 0.6;
+  }
+  /* 移动 page 面：组头本身是可点折叠按钮，触摸目标按 44 档（原 10+4 内距 + 18 行高 ≈ 32）；
+     panel / compact 面保持原节奏。 */
+  [data-density="page"] .tgrp {
+    min-height: 44px;
+    padding-block: 0;
   }
   .tgrp .tw {
     width: 12px;
-    color: var(--ink-3);
+    /* ink-3 在浅底 1.86:1，作披露箭头太弱；与 .setrow .ar 同档 ink-2。 */
+    color: var(--ink-2);
     font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
@@ -1848,25 +1808,9 @@
     font-weight: 400;
     color: var(--ink-2);
   }
-  .wpg {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 9px 16px 9px 38px;
-    font-size: 13px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    border-top: 1px solid var(--sep-row);
-    color: var(--ink-1);
-  }
-  .wpg .st {
-    margin-left: auto;
-    font-size: 11px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    color: var(--ink-2);
-  }
-  .wpg .ref {
+  /* Wiki 页行「已注入」标记（行尾 meta 槽，列表单源）：紫圆 ✦；注入会话数在
+     aria-label / title（列表行不再另起 refnote 副行）。 */
+  .wref {
     width: 14px;
     height: 14px;
     border-radius: var(--radius-pill);
@@ -1880,22 +1824,12 @@
     justify-content: center;
     flex: none;
   }
-  .wpg.sel {
-    font-weight: 600;
-  }
-  .wpg .refnote {
-    flex-basis: 100%;
-    font-size: 11px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    color: var(--ink-2);
-    margin-top: 2px;
-  }
   .meta {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 8px 16px;
+    /* 横向内距跟面档（与行同列）；L3 列表 / diff 同容器，检视器 14 不再错位 2px。 */
+    padding: 8px var(--row-inset);
     font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
@@ -1922,10 +1856,11 @@
     border-bottom: 1px solid var(--sep-row);
   }
   .dlg {
-    font-size: 12px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    font-weight: 600;
+    /* 段标签（历史日期分组 / 提交文件数 / 分支标题）与 `.sect`（GroupLabel）同档：
+       13/400 sentence case ink-2——同一屏两种组标题规格是「头重脚轻」的来源之一。 */
+    font-size: 13px;
+    line-height: 1.125rem;
+    font-weight: 400;
     color: var(--ink-2);
     margin: 14px var(--row-inset) 2px;
   }
@@ -2297,12 +2232,13 @@
     cursor: pointer;
   }
   .rel {
-    margin: 14px 16px 0;
+    /* Wiki 阅读页「相关页面」组头 = 段标签，不是可点的链接：与 `.sect` 同档
+       13/400 ink-2（主色 + 600 会被误读成链接/按钮）。 */
+    margin: 14px var(--row-inset) 0;
     font-size: 13px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    font-weight: 600;
-    color: var(--c-primary);
+    line-height: 1.125rem;
+    font-weight: 400;
+    color: var(--ink-2);
   }
   /* 流顶 wiki 引用卡（D13：客户端 wikiRefs atom 驱动；✕ 移除）。 */
   .wikiref {
@@ -4065,6 +4001,17 @@
     border-bottom-left-radius: var(--radius-card);
     border-bottom-right-radius: var(--radius-card);
   }
+  /* plain 容器内嵌 grouped 卡（工具面板底部动作组）：上两条 plain 圆角归零规则特异性
+     （0,4,0）高于贴卡角的公共规则（0,3,0），会让卡内首/尾行丢圆角、hover 高亮方角盖出
+     卡缘。只对「plain 里的 grouped 直接行」补回，plain 行与 Wiki 树 wrapper 行不受影响。 */
+  .sgroup.plain .sgroup:not(.plain) > .setrow:first-child {
+    border-top-left-radius: var(--radius-card);
+    border-top-right-radius: var(--radius-card);
+  }
+  .sgroup.plain .sgroup:not(.plain) > .setrow:last-child {
+    border-bottom-left-radius: var(--radius-card);
+    border-bottom-right-radius: var(--radius-card);
+  }
   /* 按压 = 高亮不缩放（iOS 列表行惯例；原 interactive-row + active:scale-[0.98] 的
      「灰底 + 整行缩窄」双症状 2026-12-04 退役）。hover 只给 hover-capable——触屏
      tap 后 :hover 粘滞（frontend-notes §7），选中行会永久挂灰。 */
@@ -4263,6 +4210,33 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* 骨架占位条高度跟面档（ListRowSkeleton）：title = 主文本行高、sub = 副行行高、
+     line = 单行档占位；与真实行逐档对齐，骨架→真实不跳。 */
+  /* 默认面 = panel（与 .setrow 基类同档）：20 / 16 / 16。 */
+  .setrow .sk-title {
+    height: 20px;
+  }
+  .setrow .sk-sub {
+    height: 16px;
+  }
+  .setrow .sk-line {
+    height: 20px;
+  }
+  [data-density="page"] .setrow .sk-title {
+    height: 24px;
+  }
+  [data-density="page"] .setrow .sk-line {
+    height: 20px;
+  }
+  [data-desktop-inspector] .setrow .sk-title {
+    height: 18px;
+  }
+  [data-desktop-inspector] .setrow .sk-sub {
+    height: 13px;
+  }
+  [data-desktop-inspector] .setrow .sk-line {
+    height: 18px;
+  }
   /* page 档副行 13/18（配 17 主文本）——L1 全屏面与桌面 /files 主页。 */
   [data-density="page"] .setrow .st {
     font-size: 13px;
@@ -4406,6 +4380,20 @@
     font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
+  }
+  /* Git 改动行增删计数（行尾值列）：+N 绿 / −M 红，等宽数字与 diff 口径一致。
+     颜色只做强化——增减符号本身已携带语义（不靠颜色单独传意）。 */
+  .gcount {
+    display: inline-flex;
+    gap: 6px;
+    font-family: var(--font-mono);
+  }
+  .gcount .add {
+    color: var(--c-success-text);
+  }
+  .gcount .del {
+    /* 与 .add 对称走「文字档」：--c-danger 是填充/边框用色，作字色在浅底对比不足。 */
+    color: var(--c-danger-text);
   }
   /* 批次 e：ink-3 双主题 1.86/1.68 < WCAG 3:1 UI 下限，提 ink-2（5.94/3.26）。
      2026-10-20：字符「›」12px 换 RowChevron（.frow .ar 同款共享件：16 网格 strokeWidth2，
@@ -4870,21 +4858,6 @@
    检视器 compact 档由既有 [data-desktop-inspector] 承担。同一屏禁止跨档混排
    （design_spec §7.9 / redesign-v2 §6.28）。横向 padding 保留各端现有档。 ---- */
 @layer components {
-  [data-density="page"] .crow {
-    padding: 10px 16px 0;
-    font-size: 15px;
-  }
-  [data-density="page"] .crow .t {
-    font-size: 13px;
-  }
-  [data-density="page"] .tgrp {
-    padding: 10px 16px 4px;
-    font-size: 15px;
-  }
-  [data-density="page"] .tgrp .tw,
-  [data-density="page"] .tgrp .c {
-    font-size: 13px;
-  }
   [data-density="page"] .grplabel {
     font-size: 13px;
   }

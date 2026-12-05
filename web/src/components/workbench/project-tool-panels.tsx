@@ -22,14 +22,14 @@ import {
 } from "../../api/client";
 import { enqueueUploads, UploadQueueCard } from "../files/upload-queue";
 import { FileCrumb } from "../files/file-crumb";
-import { FileTreeRows, RowChevron } from "../files/file-tree-rows";
+import { FileTreeRows } from "../files/file-tree-rows";
 import { ParentDirRow, ResourceStatePanel } from "../files/file-browser";
 import { MoveSheet } from "../files/move-sheet";
 import { NewItemSheet } from "../files/new-item-sheet";
 import { RenameDialog } from "../files/rename-dialog";
 import { useConfirm } from "../shell/confirm-dialog";
 import { CollapsibleSearchRow } from "../shell/collapsible-search";
-import { ActionButton, ListRowSkeleton } from "../shell/shell-primitives";
+import { ActionButton, ListGroup, ListRow, ListRowSkeleton } from "../shell/shell-primitives";
 import { useT } from "../../i18n";
 import { WIKI_QUERY_SCOPE, useWikiIndex } from "../../hooks/wiki";
 import { ShellIcon } from "../shell/icons";
@@ -67,7 +67,7 @@ function useCopyFeedback() {
  * 项目三工具的双端共享面板（多端同构，2026-09-24 第十二轮复验批次 2 泛化：代码同一份，
  * 移动项目工具态 / 移动 focus 态 / 桌面右栏 Inspector 同渲染本三件套，设备适配 = 容器差异，
  * 由 ToolPanel 容器与调用方外壳表达）。形态基准 = v2 M4 移动原生形态（对标
- * 03m/03o/03p，frow/crow/tgrp/wpg 原语行 + header 工具 chip 联动）；与桌面左栏组件
+ * 03m/03o/03p，ListGroup/ListRow 行原语 + header 工具 chip 联动）；与桌面左栏组件
  * （FilesLeftPanel / GitChangesList；wiki-index 与移动 L3WikiReader）同数据管道：diff/files/
  * wiki-index key 一致缓存去重（log/branches 语义不同，见 GitToolPanel 内注释）。
  */
@@ -96,23 +96,25 @@ function ToolPanel({
 
 // ── 03m Git 工具（M4）────────────────────────────────────────────────────────
 
-/** 03m「最近提交」crow 行（三件套与移动 03t 提交历史同消费——批 C 单源）。
- *  h=短 hash mono、m=提交消息、t=相对时间；className 供容器档（移动 w-full）。 */
+/** 提交行（03m 最近提交 + 03t 提交历史同消费——列表单源）。
+ *  标题 = 提交信息，副行 = 作者 · 相对时间，行尾值 = 短 hash（mono），右侧披露箭头。
+ *  `data-commit-row` 是探针 / e2e 的稳定锚点（不再依赖排版类名）。 */
 export function GitCommitRow({
-  className = "cursor-pointer text-left",
   commit,
   onClick,
 }: {
-  className?: string;
   commit: GitCommitLogItem;
   onClick: () => void;
 }) {
   return (
-    <button className={`crow ${className}`} onClick={onClick} type="button">
-      <span className="h">{commit.hash}</span>
-      <span className="m">{commit.message}</span>
-      <span className="t">{commit.relativeTime}</span>
-    </button>
+    <ListRow
+      chevron
+      data-commit-row=""
+      onClick={onClick}
+      subtitle={`${commit.author} · ${commit.relativeTime}`}
+      title={commit.message}
+      value={<span className="font-mono">{commit.hash}</span>}
+    />
   );
 }
 
@@ -135,9 +137,9 @@ export type GitToolPanelProps = {
 /**
  * Git 工具面板（03m 移动原生形态，双端共享）：githead 分支态势行（04 原型，main ↑N ↓N ·
  * 工作区 N，恒渲染）→ sect「工作区改动」plain 行列表（.mk 状态徽章 + mono 路径 + ›；
- * 右键/长按 = 05e 2 项
- * 菜单「查看 diff / 复制路径」，02c 单一菜单容器）→ sect「最近提交」crow×3（传 onOpenCommit
- * 才装配）→ links「全部历史 · 分支(N)」（传 onOpenHistory/onOpenBranches 才装配）。
+ * 右键/长按 = 05e 3 项
+ * 菜单「查看 diff / 复制路径 / 放弃更改」，02c 单一菜单容器）→ sect「最近提交」ListRow×3（传 onOpenCommit
+ * 才装配）→ grouped 动作组「历史列表 / 提交… / 分支 (N)」（传 onOpenHistory/onOpenBranches 才装配）。
  * diff/log query key 走 git-diff-viewer 的 key 工厂单源（gitDiffListQueryKey /
  * gitLogQueryKey，缓存共享去重，单一数据管道）；log 请求不带 branch 参数（后端默认分支），
  * key 的 branch 维度恒 ""，与 L3GitHistory 的显式 branch 维度 key 区分开。
@@ -181,6 +183,10 @@ export function GitToolPanel({
   const commits = log.data?.commits.slice(0, 3) ?? [];
   const branchCount = branches.data?.branches.length ?? 0;
   const branch = diff.data?.repository === true ? diff.data.branch : undefined;
+  // 底部动作组只在「至少一行真实可见」时渲染——否则会留一张空分组卡（旧的空 .gacts
+  // 无背景不可见）。三行的门控与下面渲染条件逐字一致。
+  const hasActions =
+    onOpenHistory != null || files.length > 0 || (onOpenBranches != null && branches.data != null);
   // 03m2「提交…」入口开关 + 03m3 弃层目标行。
   const [commitOpen, setCommitOpen] = useState(false);
   const [discardTarget, setDiscardTarget] = useState<GitDiffFileSummary | null>(null);
@@ -245,30 +251,35 @@ export function GitToolPanel({
         ) : (
           <>
             {files.map((file) => (
-              /* 2026-12-05 列表单源：行 = plain 行原语（状态徽章 = .mk，路径 = mono 标题，
-                 箭头 = .ar）。ToolPanel 根是 .sgroup.plain，行内距/分隔线/按压全由原语承担。 */
-              <button
-                className="setrow cursor-pointer"
+              /* 列表单源：状态徽章（M/A/D/R 字母，颜色不是唯一信息载体）+ mono 路径 +
+                 行尾增删计数 + 披露箭头。ToolPanel 根是 .sgroup.plain，行内距/分隔线/
+                 按压全由原语承担。 */
+              <ListRow
+                chevron
                 key={`${file.scope}/${file.path}`}
+                marker={<GitStatusBadge status={file.status} />}
+                mono
                 onClick={() => {
                   // 长按后松手的合成 click 抑制（03w 文件行同款）。
                   if (lp.guardClick()) return;
                   onOpenGitFile(file);
                 }}
                 onContextMenu={(e) => ctx.openAt(`${file.scope}/${file.path}`, e)}
-                type="button"
+                title={file.path}
+                value={
+                  file.addedLines === null && file.removedLines === null ? undefined : (
+                    <span className="gcount">
+                      {file.addedLines !== null ? (
+                        <span className="add">+{file.addedLines}</span>
+                      ) : null}
+                      {file.removedLines !== null ? (
+                        <span className="del">−{file.removedLines}</span>
+                      ) : null}
+                    </span>
+                  )
+                }
                 {...lp.bind(`${file.scope}/${file.path}`)}
-              >
-                <span className="mk">
-                  <GitStatusBadge status={file.status} />
-                </span>
-                <span className="tx">
-                  <span className="tt mono">{file.path}</span>
-                </span>
-                <span className="ar">
-                  <RowChevron />
-                </span>
-              </button>
+              />
             ))}
             {files.length === 0 ? (
               <div className="px-[var(--row-inset)] py-2 text-footnote text-ink-2">
@@ -301,9 +312,9 @@ export function GitToolPanel({
           <div className="sect">{t("git.sectRecent")}</div>
           <div>
             {log.isPending ? (
-              // 首载骨架（§6.12o），同工作区段语义。.crow 单行（hash+message+time）无右尾
-              // 元素 → lines=1 + action="none"（默认 square 是幻影右块）。
-              <ListRowSkeleton count={2} marker={false} lines={1} action="none" />
+              // 首载骨架（§6.12o），同工作区段语义。提交行 = 标题 + 副行（作者·时间）+
+              // 行尾 hash → 双条 + meta 尾块，与真实行同形。
+              <ListRowSkeleton action="meta" count={2} marker={false} />
             ) : log.isLoadingError ? (
               // 错误态（批 2 收敛）：原落「暂无提交」伪空态。
               <ResourceStatePanel
@@ -331,30 +342,38 @@ export function GitToolPanel({
         </>
       ) : null}
 
-      {onOpenHistory || onOpenBranches ? (
-        // 04d:98/05i:108 gacts 动作组（真机反馈 2026-09-29：裸 .links 文字链 = 动作区
-        // 降级，换回原型三枚等宽 32px 描边钮；.links 形态仅存于 files 底部链）。
-        <div className="gacts">
+      {hasActions ? (
+        // 底部导航动作 = grouped 列表（列表单源）。旧 .gacts 三枚 32px 描边钮是自绘工
+        // 具条、非 Apple 列表组件（2026-12-05 批B 用户反馈「没采用苹果设计组件」）；
+        // 导航动作改行（chevron 披露），提交为着色动作行。语义 / 顺序 / 门控全保留：
+        // 改动清零隐藏提交（空变更提交无语义）、分支数据未到不渲染（防「分支 (0)」伪态）。
+        <ListGroup ariaLabel={t("git.toolTitle")} className="mt-4" variant="grouped">
           {onOpenHistory ? (
-            <button onClick={onOpenHistory} type="button">
-              {t("git.linkHistory")}
-            </button>
+            <ListRow
+              chevron
+              icon={<IconTile color="gray" icon="clock.arrow.circlepath" />}
+              onClick={onOpenHistory}
+              title={t("git.linkHistory")}
+            />
           ) : null}
           {files.length > 0 ? (
-            // 03m2 提交入口（gacts「历史列表|提交…|分支」中列）。改动清零即隐藏——
-            // 空变更提交无语义（原型恒显，记 diverge）。
-            <button onClick={() => setCommitOpen(true)} type="button">
-              {t("git.linkCommit")}
-            </button>
+            <ListRow
+              // 提交图谱字形（横线 + 圆点）：plus-fill 在 Phosphor 里是「实心方块挖空＋」，
+              // 17px tile 上会铺成白方块盖掉蓝底，与其余白色字形件不同语言。
+              icon={<IconTile color="blue" icon="git-commit" />}
+              onClick={() => setCommitOpen(true)}
+              title={t("git.linkCommit")}
+            />
           ) : null}
           {onOpenBranches && branches.data != null ? (
-            // 分支计数待数据（data 到手，isPending 与 error 都不渲染）不渲染按钮——
-            // 「分支 (0)」伪态消解（§6.12o；error 半边由 review 修复补上）。
-            <button onClick={onOpenBranches} type="button">
-              {t("git.linkBranches", { n: branchCount })}
-            </button>
+            <ListRow
+              chevron
+              icon={<IconTile color="purple" icon="git-nav" />}
+              onClick={onOpenBranches}
+              title={t("git.linkBranches", { n: branchCount })}
+            />
           ) : null}
-        </div>
+        </ListGroup>
       ) : null}
 
       {/* 03m2/03m3 写操作层（单源收 GitToolPanel 内部：装配点零改动；mutation 失败保持
@@ -786,8 +805,8 @@ export type WikiToolPanelProps = {
 
 /**
  * Wiki 工具面板（03p 移动原生形态，双端共享）：搜索态（query 非空 → searchWiki 匹配页列表）→
- * 分组树（tgrp 组头折叠 + wpg 页行）。wpg 行首 .ref 紫圆标记 = 该页已被注入过 agent 会话
- * （workbenchWikiRefsAtom 反查），refnote 行 = 注入会话数（03p 编号②「已注入」态）。wpg 行
+ * 分组树（.tgrp 折叠组头 + ListRow 页行）。页行行尾 .wref ✦ 紫标 = 该页已被注入过 agent 会话
+ * （workbenchWikiRefsAtom 反查），注入会话数在 title / aria-label（03p 编号②「已注入」态）。页行
  * 右键/长按 = 05e 2 项菜单「打开页面 / 复制链接」（第十一轮右栏 WikiPanel 同款迁移，02c 单一
  * 菜单容器）。同 key wiki-index 与移动 L3 wiki 阅读页去重。
  */
@@ -860,9 +879,8 @@ export function WikiToolPanel({
       <ToolPanel tool="wiki">
         <div className="sect">{t("wiki.searchPlaceholder")}</div>
         {search.isPending ? (
-          // 首载骨架（§6.12o）：防搜索请求在途显「无匹配」伪空态。.wpg 两行 wrap（标题+
-          // 摘要）无左 marker → marker=false 保双条。
-          <ListRowSkeleton count={2} marker={false} />
+          // 首载骨架（§6.12o）：防搜索请求在途显「无匹配」伪空态。
+          <ListRowSkeleton action="meta" count={2} marker={false} />
         ) : search.isLoadingError ? (
           // 搜索错误行（批 2 收敛）：原落「没有匹配的页面」伪空态（files 搜索同款轻量形态）。
           <p className="px-[var(--row-inset)] py-2 text-footnote text-error">
@@ -871,8 +889,8 @@ export function WikiToolPanel({
         ) : (
           <>
             {matches.map((m) => (
-              <button
-                className="wpg flex w-full flex-wrap cursor-pointer text-left"
+              <ListRow
+                chevron
                 key={m.slug}
                 onClick={() => {
                   if (lp.guardClick()) return;
@@ -880,13 +898,11 @@ export function WikiToolPanel({
                   onOpenPage(m.slug);
                 }}
                 onContextMenu={(e) => ctx.openAt(m.slug, e)}
-                type="button"
+                subtitle={m.lines[0] ?? undefined}
+                title={m.title}
+                value={m.updated}
                 {...lp.bind(m.slug)}
-              >
-                <span className="n flex-1 truncate">{m.title}</span>
-                <span className="st">{m.updated}</span>
-                <span className="refnote w-full truncate">{m.lines[0] ?? ""}</span>
-              </button>
+              />
             ))}
             {matches.length === 0 ? (
               <div className="px-[var(--row-inset)] py-2 text-footnote text-ink-2">
@@ -914,8 +930,8 @@ export function WikiToolPanel({
     <ToolPanel tool="wiki">
       {index.isPending ? (
         // 首载骨架（§6.12o）：防「加载中 = 暂无页面」伪空态；后台刷新（isFetching）不进来。
-        // .tgrp 组头 + .wpg 页行树无左 marker，组头单行主导 → marker=false + lines=1。
-        <ListRowSkeleton count={3} marker={false} lines={1} />
+        // 页行 = 图标方块 + 标题/副行 + 行尾时间 → 与真实行逐层同形。
+        <ListRowSkeleton action="meta" count={3} />
       ) : index.isError ? (
         // 错误态（批 2 收敛）：原落「Agent 通过 wiki MCP 工具写入的页面…」引导文案伪空态。
         // 重试按钮（真机报障：signal timed out 后原无恢复动作），与 pages 面板错误态同构。
@@ -944,12 +960,20 @@ export function WikiToolPanel({
             const isCollapsed = collapsed.has(group.key);
             return (
               <div key={group.key}>
+                {/* 组头 = 可折叠段标签（Apple 列表 section header 形态：13/400 ink-2、
+                    sentence case；披露箭头替代字符三角）。计数留在右侧。 */}
                 <button
+                  aria-expanded={!isCollapsed}
                   className="tgrp w-full cursor-pointer text-left"
                   onClick={() => toggle(group.key)}
                   type="button"
                 >
-                  <span className="tw">{isCollapsed ? "▸" : "▾"}</span>
+                  <span className="tw">
+                    <ShellIcon
+                      className="h-3 w-3"
+                      name={isCollapsed ? "chevron-right" : "chevron-down"}
+                    />
+                  </span>
                   <span className="n">{group.title}</span>
                   <span className="c">{t("wiki.pagesCount", { n: group.pages.length })}</span>
                 </button>
@@ -958,34 +982,42 @@ export function WikiToolPanel({
                   : group.pages.map((page) => {
                       const refCount = refsBySlug.get(page.slug) ?? 0;
                       return (
-                        <button
-                          className="wpg flex w-full cursor-pointer flex-wrap text-left"
+                        <ListRow
+                          chevron
+                          icon={<IconTile color="purple" icon="book" />}
                           key={page.slug}
+                          meta={
+                            refCount > 0 ? (
+                              <span
+                                aria-label={t("wiki.refnote", { n: refCount })}
+                                className="wref"
+                                // 纯装饰字形 + 文本标签：role="img" 才让 aria-label 生效
+                                //（无 role 的 span 上 aria-label 是死属性）。
+                                role="img"
+                                title={t("wiki.refnote", { n: refCount })}
+                              >
+                                ✦
+                              </span>
+                            ) : undefined
+                          }
                           onClick={() => {
                             if (lp.guardClick()) return;
                             onOpenPage(page.slug);
                           }}
                           onContextMenu={(e) => ctx.openAt(page.slug, e)}
-                          type="button"
+                          subtitle={page.slug}
+                          title={page.title}
+                          value={page.updated}
                           {...lp.bind(page.slug)}
-                        >
-                          <span className="n flex-1 truncate">{page.title}</span>
-                          <span className="st">{page.updated}</span>
-                          {refCount > 0 ? (
-                            <>
-                              <span className="ref">✦</span>
-                              <span className="refnote">{t("wiki.refnote", { n: refCount })}</span>
-                            </>
-                          ) : null}
-                        </button>
+                        />
                       );
                     })}
               </div>
             );
           })}
           {groups.length === 0 ? (
-            <div className="px-[var(--row-inset)] py-2 text-footnote text-ink-2">
-              {t("wiki.emptyDesc")}
+            <div className="px-[var(--row-inset)] py-4">
+              <ResourceStatePanel message={t("wiki.emptyDesc")} tone="inset" />
             </div>
           ) : null}
         </>

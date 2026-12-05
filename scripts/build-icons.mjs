@@ -40,6 +40,7 @@ const ICONS = [
   { name: "folder", weight: "fill" }, // ShellIcon project（项目行 / 底部 nav / 侧栏 nav）
   { name: "file", weight: "fill" }, // ShellIcon file / files-nav（文件树行首 / tab 标识）
   { name: "git-branch", weight: "fill" }, // ShellIcon git-nav（git 标签 / 导航）
+  { name: "git-commit", weight: "fill" }, // ShellIcon git-commit（Git 面板「提交…」动作行）
   { name: "squares-four", weight: "fill" }, // ShellIcon pages-nav（页面插件 tab，2x2 方格）
   { name: "puzzle-piece", weight: "fill" }, // ShellIcon puzzlepiece（插件 nav）
   { name: "chat-circle-dots", weight: "fill" }, // ShellIcon chat（chat 面板 tab 标识）
@@ -87,6 +88,7 @@ const ICONS = [
   { name: "check", weight: "regular" },
   { name: "clock", weight: "regular" },
   { name: "clock-counter-clockwise", weight: "regular" }, // 会话历史（⋯ 菜单导航行 / ShellIcon）
+  { name: "clock-counter-clockwise", weight: "fill" }, // Git 面板操作行 IconTile（历史）
   { name: "dots-six-vertical", weight: "regular" }, // 键位编辑面板行拖拽手柄
   { name: "dots-three", weight: "regular" }, // ShellIcon ellipsis（行菜单）
   { name: "download-simple", weight: "regular" },

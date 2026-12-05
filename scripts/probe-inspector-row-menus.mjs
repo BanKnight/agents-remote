@@ -429,14 +429,18 @@ try {
   const backRows = await page.locator("main > div > aside").nth(1).locator(".setrow").count();
   ok(backRows > 0, "G5 diff 详情态返回回变更列表");
 
-  // 批次 4+（用户复验拍板：右栏与移动同构承载 git 三段）——最近提交 crow + links 全部历史。
-  const recent = await page.locator("main > div > aside").nth(1).locator("button.crow").count();
-  ok(recent >= 1, "G6 Git 段最近提交 crow 渲染（右栏同构三段）");
+  // 批次 4+（用户复验拍板：右栏与移动同构承载 git 三段）——最近提交行 + links 全部历史。
+  const recent = await page
+    .locator("main > div > aside")
+    .nth(1)
+    .locator("[data-commit-row]")
+    .count();
+  ok(recent >= 1, "G6 Git 段最近提交行渲染（右栏同构三段）");
   await page.locator("main > div > aside").nth(1).getByRole("button", { name: "历史列表" }).click();
   const history = page.locator("main > div > aside").nth(1).locator('[data-role="l3-git-history"]');
   await history.waitFor({ timeout: 5000 }).catch(() => {});
-  ok((await history.count()) > 0, "G7 「历史列表」进栏内历史（03t 同组件；gacts 文案）");
-  await history.locator("button.crow").first().click();
+  ok((await history.count()) > 0, "G7 「历史列表」进栏内历史（03t 同组件；grouped 动作组）");
+  await history.locator("[data-commit-row]").first().click();
   const commitDetail = page
     .locator("main > div > aside")
     .nth(1)

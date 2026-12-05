@@ -38,7 +38,7 @@ import { useFileEditor, useFilePreview } from "../files/use-file-editor";
 import { useConfirm } from "../shell/confirm-dialog";
 import { MarkdownString } from "../markdown/MarkdownString";
 import { useT } from "../../i18n";
-import { ListRowSkeleton, LoadingBlock } from "../shell/shell-primitives";
+import { ListRow, ListRowSkeleton, LoadingBlock } from "../shell/shell-primitives";
 import { ActionMenu, type ActionMenuItem } from "../ui/action-menu";
 import { GitCommitRow } from "./project-tool-panels";
 import { WIKI_QUERY_SCOPE, useWikiIndex, useWikiPage } from "../../hooks/wiki";
@@ -1133,7 +1133,7 @@ export type L3GitHistoryProps = {
   onOpenCommit: (hash: string) => void;
 };
 
-/** 03t 单条提交行：crow（GitCommitRow 单源）+ csub（author）+ 可选日期组头。 */
+/** 03t 单条提交行：GitCommitRow 单源（作者已并入行副行）+ 可选日期组头。 */
 function HistoryCommitRow({
   commit,
   groupLabel,
@@ -1146,15 +1146,15 @@ function HistoryCommitRow({
   return (
     <>
       {groupLabel !== null ? <div className="dlg">{groupLabel}</div> : null}
-      <GitCommitRow className="w-full cursor-pointer text-left" commit={commit} onClick={onClick} />
-      <div className="csub">{commit.author}</div>
+      <GitCommitRow commit={commit} onClick={onClick} />
     </>
   );
 }
 
 /**
- * 03t 提交历史页：meta 行（historyMeta「branch · 共 N 次提交」）+ 日期分组（dlg）+ crow/csub
- * 列表 + loadMore（loaded < total 终止判断，offset 分页追加）。branch = "" 表示当前分支。
+ * 03t 提交历史页：meta 行（historyMeta「branch · 共 N 次提交」）+ 日期分组（dlg）+ csub
+ * 分组壳 + GitCommitRow（ListRow）列表 + loadMore（loaded < total 终止判断，offset 分页追加）。
+ * branch = "" 表示当前分支。
  */
 export function L3GitHistory({ projectName, branch, onOpenCommit }: L3GitHistoryProps) {
   const { t } = useT();
@@ -1178,14 +1178,15 @@ export function L3GitHistory({ projectName, branch, onOpenCommit }: L3GitHistory
 
   return (
     <div
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]"
+      // sgroup.plain：提交行走列表原语（行内距 / 按压反馈由面层承担；日期组头打断相邻
+      // 关系，只在同组内出现 inset 分隔线）。
+      className="sgroup plain flex min-h-0 flex-1 flex-col overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]"
       data-role="l3-git-history"
     >
       {log.isPending ? (
         // 首载骨架（§6.12o）：防 meta 行显「HEAD · 共 0 次提交」伪态；后台刷新不进来。
-        // .crow 单行（hash+message+time）无右尾元素 → lines=1 + action="none"
-        //（默认 square 是幻影右块；同栈 L3GitBranches 的 action="none" 同款修正）。
-        <ListRowSkeleton count={4} marker={false} lines={1} action="none" />
+        // 提交行 = 标题 + 副行 + 行尾 hash → 双条 + meta 尾块。
+        <ListRowSkeleton action="meta" count={4} marker={false} />
       ) : (
         <>
           <div className="meta">
@@ -1605,17 +1606,17 @@ export function L3WikiReader({
       {groupPeers.length > 0 ? (
         <>
           <div className="rel">{page.data.frontmatter.tags[0] || t("wiki.groupUngrouped")}</div>
-          {groupPeers.map((p) => (
-            <button
-              className="wpg flex w-full cursor-pointer text-left"
-              key={p.slug}
-              onClick={() => onOpenPage(p.slug)}
-              type="button"
-            >
-              <span className="n flex-1 truncate">{p.title}</span>
-              <span className="st">{p.updated}</span>
-            </button>
-          ))}
+          <div className="sgroup plain">
+            {groupPeers.map((p) => (
+              <ListRow
+                chevron
+                key={p.slug}
+                onClick={() => onOpenPage(p.slug)}
+                title={p.title}
+                value={p.updated}
+              />
+            ))}
+          </div>
         </>
       ) : null}
       <div className="cap mt-4 px-[var(--row-inset)]">{t("wiki.readOnlyCap")}</div>

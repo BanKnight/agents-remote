@@ -240,7 +240,7 @@ if (firstProject) {
     const h = (el) => (el ? Math.round(el.getBoundingClientRect().height) : null);
     // 右栏检视器（有则断）：compact 档不得被 page 档污染。
     const inspector = pick("[data-desktop-inspector]");
-    const insRow = inspector?.querySelector(".setrow .tt, .crow");
+    const insRow = inspector?.querySelector(".setrow .tt");
     return {
       rowFont: px(row),
       rowH: h(row),

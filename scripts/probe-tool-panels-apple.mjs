@@ -1,0 +1,670 @@
+// 探针：批B 三工具面板 Apple 列表语义（Git / Wiki / Pages，桌面右栏检视器面）。
+//
+// 覆盖批B（用户反馈「侧栏 Git / Wiki / Pages 没采用苹果设计组件」）的落地契约：
+//   ① 三面板共用列表单源 `.sgroup/.setrow`（无 `.gacts/.crow/.wpg/.frow` 旧原语残留）；
+//   ② 语义元素在场：段标签 .sect（13/400 ink-2）、状态徽章 .mk .badge、mono 路径、
+//      +N/−M 增删计数 .gcount、披露箭头 .ar、副行 .st、值列 .v、行图标 .sicon；
+//   ③ 几何跟面档：检视器 = compact（行 31 min / 内距 14 / 图标 17），底部动作组 =
+//      grouped 卡（行 44 / 内距 16 / 图标 17）；
+//   ④ 分隔线只走内容区：::before left = row-inset(14) + row-lead(图标 17+12)、right = 14；
+//   ⑤ Wiki 组头可折叠（aria-expanded 翻转、行数联动）；Pages 行 = 真链接 + 行内操作按钮
+//      不触发行导航。
+//
+// 只读探针（全 mock，无数据创建/删除）。密码自读不打印。
+// 用法：bun scripts/probe-tool-panels-apple.mjs
+import { chromium } from "@playwright/test";
+import { readAppPassword } from "./lib/deploy-config.mjs";
+import { verifyCssFlushed } from "./ar-verify-css.mjs";
+
+const ORIGIN = process.env.AR_WEB_ORIGIN ?? "http://127.0.0.1:43012";
+const projectName = "proj1";
+
+let passCount = 0;
+let failCount = 0;
+function ok(cond, msg) {
+  if (cond) {
+    passCount++;
+    console.log(`  ✓ ${msg}`);
+  } else {
+    failCount++;
+    console.error(`  ✗ ${msg}`);
+  }
+}
+
+const json = (body) => ({
+  status: 200,
+  contentType: "application/json",
+  body: JSON.stringify(body),
+});
+
+async function login(page) {
+  await page.goto(`${ORIGIN}/`);
+  await page.waitForSelector('input[type="password"]', { timeout: 15000 });
+  await page.getByLabel("访问密码").fill(await readAppPassword());
+  await page.getByRole("button", { name: "登录" }).click();
+  await page.waitForTimeout(800);
+}
+
+// git 数据：3 个改动文件（M/A/D，覆盖 +N −M / 单侧 / 另一侧三形态）+ 2 条提交。
+const GIT_DIFF = {
+  repository: true,
+  projectName,
+  branch: { name: "main", upstream: "origin/main", ahead: 1, behind: 0 },
+  files: [
+    {
+      path: "src/index.ts",
+      status: "modified",
+      scope: "worktree",
+      addedLines: 12,
+      removedLines: 3,
+    },
+    { path: "src/new.ts", status: "added", scope: "staged", addedLines: 8, removedLines: null },
+    {
+      path: "old/notes.md",
+      status: "deleted",
+      scope: "worktree",
+      addedLines: null,
+      removedLines: 5,
+    },
+  ],
+};
+const GIT_LOG = {
+  branch: "main",
+  total: 2,
+  commits: [
+    {
+      hash: "abc1234",
+      message: "最新提交",
+      author: "tester",
+      relativeTime: "2 小时前",
+      isoDate: "2026-12-04",
+    },
+    {
+      hash: "def5678",
+      message: "早期提交",
+      author: "tester",
+      relativeTime: "1 天前",
+      isoDate: "2026-12-03",
+    },
+  ],
+};
+// wiki：core 组 2 页（行间分隔线样本）+ 未分组 1 页（组头折叠样本）。
+const WIKI_INDEX = {
+  pages: [
+    { slug: "index-1", title: "架构总览", tags: ["core"], updated: "2026-12-04" },
+    { slug: "guide", title: "开发指南", tags: ["core"], updated: "2026-12-03" },
+    { slug: "intro", title: "介绍", tags: [], updated: "2026-12-02" },
+  ],
+};
+// pages：public + token 两根（徽章两态 / mono URL / → fsDir）。第二根 URL 刻意超长：
+// 窄右栏里 URL 必须截断（title 留全文）而徽章 shrink-0 完整可见——防「长 URL 把徽章裁掉」回归。
+const LONG_URL_PATH = "/documentation/getting-started/installation-guide";
+const PAGES_CONFIG = {
+  config: {
+    schemaVersion: 1,
+    roots: [
+      { urlPath: "/", fsDir: "site", auth: "public" },
+      { urlPath: LONG_URL_PATH, fsDir: "site/dist", auth: "token" },
+    ],
+  },
+};
+
+async function setupMocks(page) {
+  await page.route(/\/api\/overview$/, (r) =>
+    r.fulfill(json({ projectNames: [projectName], candidates: [] })),
+  );
+  // WS 帧与 REST 同源（verification.md 铁律）：壳帧整体覆盖 overview 缓存。
+  await page.routeWebSocket(/\/api\/sessions\/stream/, (ws) => {
+    ws.send(JSON.stringify({ type: "sessions", sessions: [] }));
+  });
+  await page.route(/\/api\/state\/overview\/pinned-sessions(?:\/[^/]+)?$/, (r) =>
+    r.fulfill(json({ sessions: [] })),
+  );
+  await page.route(/\/api\/approvals$/, (r) => r.fulfill(json({ approvals: [] })));
+  await page.route(/\/api\/approvals\/stream$/, (r) => r.abort());
+  await page.route(/\/api\/mcp$/, (r) => r.fulfill(json({ servers: [] })));
+  await page.route(/\/api\/projects\/proj1\/agent-sessions\?.*$/, (r) =>
+    r.fulfill(json({ sessions: [], total: 0 })),
+  );
+  await page.route(/\/api\/projects\/proj1\/terminal-sessions\?.*$/, (r) =>
+    r.fulfill(json({ sessions: [], total: 0 })),
+  );
+  // 文件 tab（右栏常驻挂载）：空目录即可。
+  await page.route(/\/api\/projects\/proj1\/files(\?.*)?$/, (r) =>
+    r.fulfill(json({ entries: [], path: "" })),
+  );
+  await page.route(/\/api\/projects\/proj1\/files\/search(?:\?.*)?$/, (r) =>
+    r.fulfill(json({ matches: [], truncated: false })),
+  );
+  await page.route(/\/api\/projects\/proj1\/git\/diff$/, (r) => r.fulfill(json(GIT_DIFF)));
+  await page.route(/\/api\/projects\/proj1\/git\/log(?:\?.*)?$/, (r) => r.fulfill(json(GIT_LOG)));
+  await page.route(/\/api\/projects\/proj1\/git\/branches(?:\?.*)?$/, (r) =>
+    r.fulfill(
+      json({
+        current: "main",
+        branches: [
+          {
+            name: "main",
+            type: "local",
+            isCurrent: true,
+            upstream: "origin/main",
+            ahead: 1,
+            behind: 0,
+          },
+          { name: "feature", type: "local", isCurrent: false, upstream: null, ahead: 0, behind: 0 },
+        ],
+      }),
+    ),
+  );
+  await page.route(/\/api\/projects\/proj1\/wiki$/, (r) => r.fulfill(json(WIKI_INDEX)));
+  await page.route(/\/api\/projects\/proj1\/wiki\/search(?:\?.*)?$/, (r) =>
+    r.fulfill(json({ matches: [], truncated: false })),
+  );
+  await page.route(/\/api\/projects\/proj1\/pages\/config$/, (r) => r.fulfill(json(PAGES_CONFIG)));
+}
+
+const browser = await chromium.launch();
+try {
+  const css = await verifyCssFlushed({
+    origin: ORIGIN,
+    expectClasses: ["setrow", "sgroup", "sicon", "gcount", "wref"],
+  });
+  if (!css.pass) {
+    console.error("CSS 落盘验证失败，探针中止：");
+    css.details.forEach((d) => console.error(`  ${d}`));
+    process.exit(1);
+  }
+  console.log("✓ CSS 落盘 + content-type 正常");
+
+  const ctx = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: "zh-CN",
+  });
+  const page = await ctx.newPage();
+  await setupMocks(page);
+  // 右栏默认展开（收起态持久化默认 true）；深链 ?rightTab= 映射激活标签。
+  await page.addInitScript(() => localStorage.setItem("workbenchRightCollapsed", "false"));
+  await login(page);
+
+  // ── Part 1: Git 面板（工作区改动 / 最近提交 / 底部动作组）────────────────
+  console.log("\nPart 1: Git 面板");
+  await page.goto(`${ORIGIN}/projects/${projectName}?rightTab=git`);
+  await page.waitForSelector('[data-panel-tab-body="git"] .setrow', { timeout: 15000 });
+  const git = await page.evaluate(() => {
+    const cs = (el, pseudo) => getComputedStyle(el, pseudo);
+    const body = document.querySelector('[data-panel-tab-body="git"]');
+    const rows = [...body.querySelectorAll(".setrow")];
+    const readRow = (row) => {
+      const rect = row.getBoundingClientRect();
+      const sep = cs(row, "::before");
+      const title = row.querySelector(".tt");
+      const sicon = row.querySelector(":scope > .sicon");
+      return {
+        text: row.textContent.trim(),
+        height: +rect.height.toFixed(1),
+        padLeft: cs(row).paddingLeft,
+        padRight: cs(row).paddingRight,
+        borderTopWidth: cs(row).borderTopWidth,
+        radiusTop: cs(row).borderTopLeftRadius,
+        radiusBottom: cs(row).borderBottomLeftRadius,
+        title: title ? title.textContent.trim() : null,
+        titleMono: title ? title.classList.contains("mono") : null,
+        titleFont: title ? cs(title).fontFamily : null,
+        titleColor: title ? cs(title).color : null,
+        subtitle: row.querySelector(".st") ? row.querySelector(".st").textContent.trim() : null,
+        subtitleColor: row.querySelector(".st") ? cs(row.querySelector(".st")).color : null,
+        value: row.querySelector(".v") ? row.querySelector(".v").textContent.trim() : null,
+        chevron: Boolean(row.querySelector(":scope > .ar svg")),
+        iconW: sicon ? +sicon.getBoundingClientRect().width.toFixed(1) : null,
+        iconH: sicon ? +sicon.getBoundingClientRect().height.toFixed(1) : null,
+        sep:
+          sep.content === "none"
+            ? null
+            : { left: sep.left, right: sep.right, height: sep.height, bg: sep.backgroundColor },
+      };
+    };
+    const fileRows = rows.filter((r) => r.querySelector(":scope > .mk"));
+    const commitRows = rows.filter((r) => r.hasAttribute("data-commit-row"));
+    const actionCard = body.querySelector(".sgroup:not(.plain)");
+    return {
+      sects: [...body.querySelectorAll(".sect")].map((el) => ({
+        text: el.textContent.trim(),
+        size: cs(el).fontSize,
+        weight: cs(el).fontWeight,
+        color: cs(el).color,
+        marginLeft: cs(el).marginLeft,
+      })),
+      files: fileRows.map((r) => ({
+        ...readRow(r),
+        badge: r.querySelector(".mk .badge")
+          ? r.querySelector(".mk .badge").textContent.trim()
+          : null,
+        badgeBg: r.querySelector(".mk .badge")
+          ? cs(r.querySelector(".mk .badge")).backgroundColor
+          : null,
+        add: r.querySelector(".v .gcount .add")
+          ? r.querySelector(".v .gcount .add").textContent.trim()
+          : null,
+        del: r.querySelector(".v .gcount .del")
+          ? r.querySelector(".v .gcount .del").textContent.trim()
+          : null,
+        countFont: r.querySelector(".v .gcount")
+          ? cs(r.querySelector(".v .gcount")).fontFamily
+          : null,
+      })),
+      commits: commitRows.map((r) => ({
+        ...readRow(r),
+        // hash 的 mono 落在 .v 内层 span（value={<span className="font-mono">…}）。
+        valueFont: r.querySelector(".v > *")
+          ? cs(r.querySelector(".v > *")).fontFamily
+          : r.querySelector(".v")
+            ? cs(r.querySelector(".v")).fontFamily
+            : null,
+      })),
+      card: actionCard
+        ? {
+            marginLeft: cs(actionCard).marginLeft,
+            radius: cs(actionCard).borderTopLeftRadius,
+            bg: cs(actionCard).backgroundColor,
+          }
+        : null,
+      actions: actionCard ? [...actionCard.querySelectorAll(".setrow")].map((r) => readRow(r)) : [],
+      legacy: {
+        gacts: body.querySelectorAll(".gacts").length,
+        crow: body.querySelectorAll(".crow").length,
+        wpg: body.querySelectorAll(".wpg").length,
+        frow: body.querySelectorAll(".frow").length,
+      },
+    };
+  });
+
+  ok(git.sects.length === 2, `G1 段标签两段（工作区改动 / 最近提交；实际 ${git.sects.length}）`);
+  ok(
+    git.sects.every((s) => s.size === "13px" && s.weight === "400"),
+    `G2 段标签 13/400 sentence case（实际 ${git.sects.map((s) => `${s.size}/${s.weight}`).join(" ")}）`,
+  );
+  ok(
+    git.sects.length === 2 &&
+      git.files.length > 0 &&
+      git.sects[0].color !== git.files[0].titleColor &&
+      git.sects[1].color === git.sects[0].color,
+    "G3 段标签用次级 ink（与行标题色不同、两段同色）",
+  );
+  ok(
+    git.sects.every((s) => s.marginLeft === "14px"),
+    `G4 段标签左缘跟面档内距 14（实际 ${git.sects.map((s) => s.marginLeft).join(" / ")}）`,
+  );
+
+  ok(git.files.length === 3, `G5 工作区改动 3 行（实际 ${git.files.length}）`);
+  ok(
+    git.files.every((r) => r.badge !== null),
+    `G6 每行状态徽章在场（M/A/D；实际 ${JSON.stringify(git.files.map((r) => r.badge))}）`,
+  );
+  ok(
+    git.files.every((r) => r.titleMono && r.titleFont.toLowerCase().includes("mono")),
+    "G7 路径列 mono（.tt.mono + 等宽字体）",
+  );
+  ok(
+    git.files[0]?.add === "+12" && git.files[0]?.del === "−3",
+    `G8 增删计数 +12/−3（实际 ${git.files[0]?.add} / ${git.files[0]?.del}）`,
+  );
+  ok(git.files[1]?.add === "+8" && git.files[1]?.del === null, "G9 新增文件仅 +N（无 − 计数）");
+  ok(git.files[2]?.add === null && git.files[2]?.del === "−5", "G10 删除文件仅 −M（无 + 计数）");
+  ok(
+    git.files.every((r) => r.countFont !== null && r.countFont.toLowerCase().includes("mono")),
+    "G11 增删计数 mono（.gcount）",
+  );
+  ok(
+    git.files.every((r) => r.chevron),
+    "G12 改动行披露箭头 .ar svg 在场",
+  );
+  ok(
+    git.files.every((r) => r.padLeft === "14px" && r.padRight === "14px"),
+    `G13 行内距 = compact 面档 14（实际 ${git.files.map((r) => r.padLeft).join(" / ")}）`,
+  );
+  ok(
+    git.files.every((r) => r.height >= 31 && r.height <= 34),
+    `G14 单行行高 = compact 31 档（实际 ${git.files.map((r) => r.height).join(" / ")}）`,
+  );
+  ok(
+    git.files.slice(1).every((r) => r.sep !== null) && git.files[0]?.sep === null,
+    "G15 仅第 2 行起有分隔线（首行无线）",
+  );
+  ok(
+    git.files.slice(1).every((r) => r.sep.height === "1px"),
+    "G16 分隔线 1px 发丝线",
+  );
+  ok(
+    git.files.slice(1).every((r) => r.sep.left === "14px" && r.sep.right === "14px"),
+    `G17 分隔线两端内缩 14（左 ${git.files
+      .slice(1)
+      .map((r) => r.sep.left)
+      .join("/")} 右 ${git.files
+      .slice(1)
+      .map((r) => r.sep.right)
+      .join("/")}）`,
+  );
+  ok(
+    git.files.every((r) => r.borderTopWidth === "0px"),
+    "G18 分隔线不再走 border-top（伪元素单源）",
+  );
+
+  ok(git.commits.length === 2, `G19 最近提交 2 行（实际 ${git.commits.length}）`);
+  ok(
+    git.commits[0]?.title === "最新提交" &&
+      git.commits[0]?.subtitle === "tester · 2 小时前" &&
+      git.commits[0]?.value === "abc1234",
+    `G20 提交行三列信息保全（实际 ${git.commits[0]?.title} / ${git.commits[0]?.subtitle} / ${git.commits[0]?.value}）`,
+  );
+  ok(
+    git.commits.every((r) => r.valueFont.toLowerCase().includes("mono") && r.chevron),
+    "G21 提交 hash mono + 披露箭头",
+  );
+  ok(
+    git.commits.every((r) => r.height > 40 && r.height < 52),
+    `G22 双行提交行按内容增高（compact 17/13 双行；实际 ${git.commits.map((r) => r.height).join(" / ")}）`,
+  );
+
+  ok(git.card !== null, "G23 底部动作 = grouped 卡（.sgroup:not(.plain)）");
+  ok(
+    git.card !== null && git.card.marginLeft === "16px",
+    `G24 动作卡外距 16（实际 ${git.card?.marginLeft}）`,
+  );
+  ok(
+    git.card !== null &&
+      Number.parseFloat(git.card.radius) >= 16 &&
+      git.card.bg !== "rgba(0, 0, 0, 0)",
+    `G25 动作卡有卡底与圆角（radius ${git.card?.radius} / bg ${git.card?.bg}）`,
+  );
+  ok(git.actions.length === 3, `G26 动作行 3 条（历史/提交/分支；实际 ${git.actions.length}）`);
+  ok(
+    git.actions.map((r) => r.title).join(",") === "历史列表,提交…,分支 (2)",
+    `G27 动作行语义与顺序（实际 ${JSON.stringify(git.actions.map((r) => r.title))}）`,
+  );
+  ok(
+    git.actions.every((r) => r.iconW === 17 && r.iconH === 17),
+    `G28 动作行图标 = compact 17（实际 ${git.actions.map((r) => r.iconW).join("/")}）`,
+  );
+  ok(
+    git.actions.every((r) => Math.abs(r.height - 44) < 0.5),
+    `G29 动作行 = grouped 单行 44（实际 ${git.actions.map((r) => r.height).join("/")}）`,
+  );
+  ok(
+    git.actions[0]?.chevron && !git.actions[1]?.chevron && git.actions[2]?.chevron,
+    "G30 披露箭头只在导航行（历史/分支有、提交动作无）",
+  );
+  ok(
+    Object.values(git.legacy).every((n) => n === 0),
+    `G31 旧原语零残留（gacts/crow/wpg/frow = ${JSON.stringify(git.legacy)}）`,
+  );
+  // 卡内首/尾行必须贴卡角：plain 容器的归零规则（0,4,0）曾压过公共贴角规则（0,3,0），
+  // hover 高亮方角盖出卡缘。
+  ok(
+    git.card !== null &&
+      git.actions.length > 0 &&
+      parseFloat(git.actions[0].radiusTop) === parseFloat(git.card.radius) &&
+      parseFloat(git.actions[0].radiusTop) > 0,
+    `G32 动作组首行贴卡角（行上角 ${git.actions[0]?.radiusTop} / 卡 ${git.card?.radius}）`,
+  );
+  ok(
+    git.card !== null &&
+      git.actions.length > 0 &&
+      parseFloat(git.actions[git.actions.length - 1].radiusBottom) === parseFloat(git.card.radius),
+    `G33 动作组尾行贴卡角（行下角 ${git.actions[git.actions.length - 1]?.radiusBottom} / 卡 ${git.card?.radius}）`,
+  );
+
+  // ── Part 2: Wiki 面板（组头 + 页行 + 折叠）─────────────────────────────
+  console.log("\nPart 2: Wiki 面板");
+  await page.goto(`${ORIGIN}/projects/${projectName}?rightTab=wiki`);
+  await page.waitForSelector('[data-panel-tab-body="wiki"] .setrow', { timeout: 15000 });
+  const wiki = await page.evaluate(() => {
+    const cs = (el, pseudo) => getComputedStyle(el, pseudo);
+    const body = document.querySelector('[data-panel-tab-body="wiki"]');
+    const readRow = (row) => {
+      const rect = row.getBoundingClientRect();
+      const sep = cs(row, "::before");
+      const title = row.querySelector(".tt");
+      const sicon = row.querySelector(":scope > .sicon");
+      return {
+        text: row.textContent.trim(),
+        height: +rect.height.toFixed(1),
+        padLeft: cs(row).paddingLeft,
+        title: title ? title.textContent.trim() : null,
+        titleColor: title ? cs(title).color : null,
+        subtitle: row.querySelector(".st") ? row.querySelector(".st").textContent.trim() : null,
+        subtitleColor: row.querySelector(".st") ? cs(row.querySelector(".st")).color : null,
+        value: row.querySelector(".v") ? row.querySelector(".v").textContent.trim() : null,
+        chevron: Boolean(row.querySelector(":scope > .ar svg")),
+        iconW: sicon ? +sicon.getBoundingClientRect().width.toFixed(1) : null,
+        iconH: sicon ? +sicon.getBoundingClientRect().height.toFixed(1) : null,
+        sep:
+          sep.content === "none" ? null : { left: sep.left, right: sep.right, height: sep.height },
+      };
+    };
+    return {
+      headers: [...body.querySelectorAll(".tgrp")].map((el) => ({
+        text: el.textContent.trim(),
+        size: cs(el).fontSize,
+        weight: cs(el).fontWeight,
+        color: cs(el).color,
+        expanded: el.getAttribute("aria-expanded"),
+        caret: Boolean(el.querySelector(".tw svg")),
+        count: el.querySelector(".c") ? el.querySelector(".c").textContent.trim() : null,
+      })),
+      rows: [...body.querySelectorAll(".setrow")].map(readRow),
+      wpg: body.querySelectorAll(".wpg").length,
+      tgrpIsButton: [...body.querySelectorAll(".tgrp")].every((el) => el.tagName === "BUTTON"),
+    };
+  });
+
+  ok(wiki.headers.length === 2, `W1 组头 2 个（core / 未分组；实际 ${wiki.headers.length}）`);
+  ok(
+    wiki.headers.every((h) => h.size === "13px" && h.weight === "400"),
+    `W2 组头 13/400 与段标签同档（实际 ${wiki.headers.map((h) => `${h.size}/${h.weight}`).join(" ")}）`,
+  );
+  ok(
+    wiki.headers.every((h) => h.expanded === "true" && h.caret),
+    "W3 组头可折叠（button + aria-expanded + 披露箭头）",
+  );
+  ok(
+    wiki.headers.map((h) => h.count).join(",") === "2 页,1 页",
+    `W4 组头计数保留（实际 ${JSON.stringify(wiki.headers.map((h) => h.count))}）`,
+  );
+  ok(
+    wiki.headers.length > 0 &&
+      wiki.rows.length > 0 &&
+      wiki.headers[0].color === wiki.rows[0].subtitleColor &&
+      wiki.headers[0].color !== wiki.rows[0].titleColor,
+    "W5 组头 = 次级 ink（同副行色、异于行标题主 ink）",
+  );
+
+  ok(wiki.rows.length === 3, `W6 页行 3 条（实际 ${wiki.rows.length}）`);
+  ok(
+    wiki.rows.every((r) => r.iconW === 17 && r.iconH === 17),
+    `W7 页行图标 = compact 17（实际 ${wiki.rows.map((r) => r.iconW).join("/")}）`,
+  );
+  ok(
+    wiki.rows[0]?.title === "架构总览" && wiki.rows[0]?.subtitle === "index-1",
+    `W8 页名 + slug 双行信息保全（实际 ${wiki.rows[0]?.title} / ${wiki.rows[0]?.subtitle}）`,
+  );
+  ok(
+    wiki.rows.every((r) => r.value !== null && /^2026-12-0\d$/.test(r.value)),
+    `W9 页行值列（更新时间）在场（实际 ${JSON.stringify(wiki.rows.map((r) => r.value))}）`,
+  );
+  ok(
+    wiki.rows.every((r) => r.chevron),
+    "W10 页行披露箭头在场",
+  );
+  ok(
+    wiki.rows.every((r) => Math.abs(r.height - 47) < 2),
+    `W11 双行页行按内容增高（compact 17/13 + padding；实际 ${wiki.rows.map((r) => r.height).join("/")}）`,
+  );
+  ok(
+    wiki.rows[1]?.sep?.left === "43px" && wiki.rows[1]?.sep?.right === "14px",
+    `W12 组内分隔线 = 内距 14 + 图标列 29 → 43（实测 ${JSON.stringify(wiki.rows[1]?.sep)}）`,
+  );
+  ok(wiki.wpg === 0 && wiki.tgrpIsButton, "W13 旧 .wpg 零残留、组头是真按钮");
+
+  // 折叠：core 组 2 行 → 收起后剩 1 行；再展开恢复 3 行。
+  const wikiBody = page.locator('[data-panel-tab-body="wiki"]');
+  await wikiBody.locator(".tgrp").first().click();
+  await page.waitForTimeout(250);
+  const collapsed = await wikiBody.evaluate((body) => ({
+    expanded: body.querySelector(".tgrp").getAttribute("aria-expanded"),
+    rows: body.querySelectorAll(".setrow").length,
+  }));
+  ok(
+    collapsed.expanded === "false" && collapsed.rows === 1,
+    `W14 组头点击折叠（aria-expanded=false、行 3→1；实际 ${JSON.stringify(collapsed)}）`,
+  );
+  await wikiBody.locator(".tgrp").first().click();
+  await page.waitForTimeout(250);
+  ok((await wikiBody.locator(".setrow").count()) === 3, "W15 再点展开恢复 3 行");
+
+  // ── Part 3: Pages 面板（真链接行 + 徽章 + 行内操作）─────────────────────
+  console.log("\nPart 3: Pages 面板");
+  await page.goto(`${ORIGIN}/projects/${projectName}?rightTab=pages`);
+  await page.waitForSelector('[data-panel-tab-body="pages"] .setrow', { timeout: 15000 });
+  const pages = await page.evaluate(() => {
+    const cs = (el, pseudo) => getComputedStyle(el, pseudo);
+    const body = document.querySelector('[data-panel-tab-body="pages"]');
+    const readRow = (row) => {
+      const rect = row.getBoundingClientRect();
+      const sep = cs(row, "::before");
+      const sicon = row.querySelector(":scope > .sicon");
+      const badge = row.querySelector(".tt .rounded-full");
+      const tt = row.querySelector(".tt");
+      const urlSpan = row.querySelector(".tt .truncate");
+      return {
+        height: +rect.height.toFixed(1),
+        // 徽章可见性（长 URL 回归防护）：徽章必须完整落在标题盒内（不得被 `.tt` 裁掉），
+        // 且 URL 自身按 scrollWidth > clientWidth 截断（title 属性留全文）。
+        badgeRight: badge ? +badge.getBoundingClientRect().right.toFixed(1) : null,
+        ttRight: tt ? +tt.getBoundingClientRect().right.toFixed(1) : null,
+        urlTruncated: urlSpan ? urlSpan.scrollWidth > urlSpan.clientWidth + 1 : null,
+        urlTitle: urlSpan ? urlSpan.getAttribute("title") : null,
+        tag: row.tagName,
+        href: row.getAttribute("href"),
+        target: row.getAttribute("target"),
+        rel: row.getAttribute("rel"),
+        badge: badge ? badge.textContent.trim() : null,
+        badgeColor: badge ? cs(badge).color : null,
+        // mono 落在副行内层 span（subtitle={<span className="font-mono">→ …}）。
+        subtitleMono: row.querySelector(".st > *")
+          ? cs(row.querySelector(".st > *")).fontFamily
+          : row.querySelector(".st")
+            ? cs(row.querySelector(".st")).fontFamily
+            : null,
+        subtitle: row.querySelector(".st") ? row.querySelector(".st").textContent.trim() : null,
+        title: row.querySelector(".tt") ? row.querySelector(".tt").textContent.trim() : null,
+        iconW: sicon ? +sicon.getBoundingClientRect().width.toFixed(1) : null,
+        iconH: sicon ? +sicon.getBoundingClientRect().height.toFixed(1) : null,
+        sep:
+          sep.content === "none" ? null : { left: sep.left, right: sep.right, height: sep.height },
+        actions: [...row.querySelectorAll(":scope > .ac button")].map((b) => ({
+          label: b.getAttribute("aria-label"),
+          w: +b.getBoundingClientRect().width.toFixed(1),
+          h: +b.getBoundingClientRect().height.toFixed(1),
+        })),
+      };
+    };
+    return [...body.querySelectorAll(".setrow")].map(readRow);
+  });
+
+  ok(pages.length === 2, `P1 页面根 2 行（实际 ${pages.length}）`);
+  ok(
+    pages.every((r) => r.tag === "A" && r.target === "_blank" && r.rel.includes("noopener")),
+    "P2 行根 = 真链接（a + target=_blank + rel=noopener）",
+  );
+  ok(
+    pages[0]?.href === "/p/proj1/" && pages[1]?.href === `/p/proj1${LONG_URL_PATH}`,
+    `P3 href = 服务 URL（实际 ${pages.map((r) => r.href).join(" / ")}）`,
+  );
+  ok(
+    pages[0]?.badge === "公开" && pages[1]?.badge === "需登录",
+    `P4 鉴权徽章两态（实际 ${pages.map((r) => r.badge).join(" / ")}）`,
+  );
+  ok(
+    pages[0]?.badgeColor !== pages[1]?.badgeColor,
+    "P5 徽章颜色区分 public / token（文案同时在场）",
+  );
+  ok(
+    pages.every(
+      (r) => r.subtitleMono.toLowerCase().includes("mono") && r.subtitle.startsWith("→ "),
+    ),
+    `P6 副行 = mono「→ fsDir」（实际 ${pages.map((r) => r.subtitle).join(" / ")}）`,
+  );
+  ok(
+    pages.every((r) => r.iconW === 17 && r.iconH === 17),
+    `P7 行图标 = compact 17（实际 ${pages.map((r) => r.iconW).join("/")}）`,
+  );
+  ok(
+    pages.every((r) => Math.abs(r.height - 47) < 2),
+    `P8 双行行高按内容（实际 ${pages.map((r) => r.height).join("/")}）`,
+  );
+  ok(
+    pages.every((r) => r.actions.length === 2 && r.actions.every((a) => a.w >= 28 && a.h >= 28)),
+    `P9 行内编辑/删除按钮在场且点击区 ≥28（实际 ${JSON.stringify(pages[0]?.actions)}）`,
+  );
+  ok(
+    pages[1]?.sep?.left === "43px" && pages[1]?.sep?.right === "14px",
+    `P10 分隔线 = 内距 14 + 图标列 29 → 43（实测 ${JSON.stringify(pages[1]?.sep)}）`,
+  );
+  // 长 URL 行：徽章完整可见（右缘不越出标题盒）+ URL 自身截断且 title 留全文。
+  ok(
+    pages.every(
+      (r) => r.badgeRight !== null && r.ttRight !== null && r.badgeRight <= r.ttRight + 1,
+    ),
+    `P15 徽章不被长 URL 裁掉（badge.right ≤ 标题盒右缘；实际 ${JSON.stringify(pages.map((r) => [r.badgeRight, r.ttRight]))}）`,
+  );
+  ok(
+    pages[1]?.urlTruncated === true &&
+      pages[1]?.urlTitle === `/p/proj1${LONG_URL_PATH}` &&
+      pages[0]?.urlTruncated === false,
+    `P16 长 URL 截断且 title 留全文（truncated=${pages[1]?.urlTruncated} / title=${pages[1]?.urlTitle}）`,
+  );
+
+  // 行内操作不触发行导航（ListRow .ac 拦截 click 冒泡 + 默认动作）：
+  const beforeUrl = page.url();
+  await page
+    .locator('[data-panel-tab-body="pages"] .setrow')
+    .first()
+    .getByRole("button", { name: "编辑" })
+    .click();
+  const editOpen = await page
+    .getByRole("dialog")
+    .filter({ hasText: "编辑页面根" })
+    .waitFor({ timeout: 5000 })
+    .then(() => true)
+    .catch(() => false);
+  ok(editOpen, "P11 编辑按钮打开编辑根弹层（行内操作可用）");
+  ok(page.url() === beforeUrl, "P12 行内操作不触发行导航（click 拦截生效）");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(300);
+
+  // 删除：确认弹层（不确认，取消后行数不变）。
+  await page
+    .locator('[data-panel-tab-body="pages"] .setrow')
+    .first()
+    .getByRole("button", { name: "删除" })
+    .click();
+  const confirmOpen = await page
+    .getByText("删除页面根？")
+    .waitFor({ timeout: 5000 })
+    .then(() => true)
+    .catch(() => false);
+  ok(confirmOpen, "P13 删除按钮弹确认层");
+  if (confirmOpen) {
+    await page.getByRole("button", { name: "取消" }).last().click();
+    await page.waitForTimeout(400);
+  }
+  ok(
+    (await page.locator('[data-panel-tab-body="pages"] .setrow').count()) === 2,
+    "P14 取消删除后行数不变（探针不改数据）",
+  );
+} finally {
+  await browser.close();
+}
+
+console.log(`\n${passCount} pass / ${failCount} fail`);
+process.exit(failCount === 0 ? 0 : 1);

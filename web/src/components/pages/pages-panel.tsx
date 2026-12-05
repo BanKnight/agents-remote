@@ -5,14 +5,9 @@ import { useT } from "../../i18n";
 import { pagesServeUrl } from "../../api/client";
 import { PAGES_QUERY_SCOPE, usePagesConfig, useUpdatePagesConfig } from "../../hooks/pages";
 import { isMobileStandaloneDisplay } from "../../lib/display-mode";
-import {
-  ActionButton,
-  IconMarker,
-  ListGroup,
-  ListRow,
-  ListRowSkeleton,
-} from "../shell/shell-primitives";
+import { ActionButton, ListGroup, ListRow, ListRowSkeleton } from "../shell/shell-primitives";
 import { ShellIcon } from "../shell/icons";
+import { IconTile } from "../shell/icons/icon-tile";
 import { ResourceStatePanel } from "../files/file-browser";
 import { useConfirm } from "../shell/confirm-dialog";
 import { PagesPreviewLayer } from "./pages-preview-layer";
@@ -92,7 +87,8 @@ export function PagesPanel({ createRequest, projectName }: PagesPanelProps) {
   if (config.isLoading) {
     return (
       <div className="flex h-full min-h-0 flex-col">
-        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 pt-3">
+        {/* 横向内距由行原语（--row-inset）承担，容器零水平 padding（列表单源）。 */}
+        <div className="min-h-0 flex-1 overflow-y-auto pb-3 pt-3">
           <ListRowSkeleton count={3} />
         </div>
       </div>
@@ -134,9 +130,9 @@ export function PagesPanel({ createRequest, projectName }: PagesPanelProps) {
       {/* 「添加根」入口 = 项目工作台右栏 FAB ＋（files/pages tab 共用，2026-11-10 用户
           拍板「FAB 扩展 pages」）——旧版 header ActionButton（v2 换底前残留，不符合
           设计 token）已删；移动端此前无入口的缺口随 FAB 扩展一并补齐。 */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 pt-3">
+      <div className="min-h-0 flex-1 overflow-y-auto pb-3 pt-3">
         {roots.length === 0 ? (
-          <div className="flex flex-1 min-h-0 flex-col items-center justify-start pt-2 lg:justify-center lg:pt-0">
+          <div className="flex flex-1 min-h-0 flex-col items-center justify-start px-[var(--row-inset)] pt-2 lg:justify-center lg:pt-0">
             <div className="w-full lg:w-auto">
               <ResourceStatePanel message={t("pages.emptyDesc")} title={t("pages.emptyTitle")} />
             </div>
@@ -166,7 +162,7 @@ export function PagesPanel({ createRequest, projectName }: PagesPanelProps) {
                   <>
                     <button
                       aria-label={t("pages.edit")}
-                      className="flex h-7 w-7 items-center justify-center rounded-md text-on-surface-soft transition hover:bg-primary/10 hover:text-primary"
+                      className="flex h-7 w-7 items-center justify-center rounded-md text-on-surface-soft transition hover:bg-primary/10 hover:text-primary touch:h-11 touch:w-11"
                       onClick={() => beginEdit({ mode: "edit", root })}
                       type="button"
                     >
@@ -174,7 +170,7 @@ export function PagesPanel({ createRequest, projectName }: PagesPanelProps) {
                     </button>
                     <button
                       aria-label={t("pages.delete")}
-                      className="flex h-7 w-7 items-center justify-center rounded-md text-on-surface-soft transition hover:bg-error/10 hover:text-error"
+                      className="flex h-7 w-7 items-center justify-center rounded-md text-on-surface-soft transition hover:bg-error/10 hover:text-error touch:h-11 touch:w-11"
                       onClick={() => void deleteRoot(root)}
                       type="button"
                     >
@@ -182,26 +178,29 @@ export function PagesPanel({ createRequest, projectName }: PagesPanelProps) {
                     </button>
                   </>
                 }
+                icon={<IconTile color="gray" icon="pages-nav" />}
                 key={root.urlPath}
-                marker={
-                  <IconMarker size="sm" tone="muted">
-                    <ShellIcon className="h-4 w-4" name="pages-nav" />
-                  </IconMarker>
-                }
-                subtitle={<span className="font-mono text-micro">→ {root.fsDir}</span>}
+                subtitle={<span className="font-mono">→ {root.fsDir}</span>}
                 title={
-                  <>
+                  // URL 与徽章同一行：URL 可截断（title 保留全文），徽章 shrink-0 不被
+                  // `.tt` 的 nowrap/overflow 裁掉——`:has` 结构不变，仅内层 flex 化。
+                  <span className="flex min-w-0 items-center gap-1.5">
                     {/* 主标题 = 完整访问 URL（§6.17 二轮收敛）：urlPath 已内含在 URL 里，
                         单独成字与 subtitle 的 URL 重复（用户真机反馈「有内容重复」）。 */}
-                    <span className="font-mono">{pagesServeUrl(projectName, root.urlPath)}</span>
+                    <span
+                      className="min-w-0 truncate font-mono"
+                      title={pagesServeUrl(projectName, root.urlPath)}
+                    >
+                      {pagesServeUrl(projectName, root.urlPath)}
+                    </span>
                     {/* auth 徽章紧跟主标题（§6.17）：meta 行尾位在宽行里只剩小徽章、
                         中间大片空白；收回 title 行内收紧。 */}
                     <span
-                      className={`ml-1.5 rounded-full bg-on-surface/5 px-2 py-0.5 text-micro font-semibold ${root.auth === "token" ? "text-warning" : "text-on-surface-muted"}`}
+                      className={`shrink-0 rounded-full bg-on-surface/5 px-2 py-0.5 text-micro font-semibold ${root.auth === "token" ? "text-warning" : "text-on-surface-muted"}`}
                     >
                       {root.auth === "token" ? t("pages.authToken") : t("pages.authPublic")}
                     </span>
-                  </>
+                  </span>
                 }
               />
             ))}

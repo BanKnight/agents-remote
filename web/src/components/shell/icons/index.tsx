@@ -37,6 +37,7 @@ export const TO_PHOSPHOR = {
   "files-nav": { name: "file", weight: "fill" }, // 与 file 同族（文件树行首 / tab 标识）
   "folder-plus": { name: "folder-plus", weight: "regular" },
   "git-nav": { name: "git-branch", weight: "fill" },
+  "git-commit": { name: "git-commit", weight: "fill" }, // Git 面板「提交…」动作行
   // SF clock.arrow.circlepath（⋯ 菜单「会话历史」导航行）
   "clock.arrow.circlepath": { name: "clock-counter-clockwise", weight: "regular" },
   info: { name: "info", weight: "regular" },

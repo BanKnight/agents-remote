@@ -839,27 +839,27 @@ async function run() {
     console.log("H. 第四轮（git 溢出/移动到图标/插件页/搜索图标）");
     await page.keyboard.press("Escape");
     await page.waitForTimeout(300);
-    // H1：git 工具面板超长 commit message → crow 被父约束、.m ellipsis、doc 无溢出
-    //（此前 button width:auto=fit-content 被内容撑破，.m 的 min-width:0/ellipsis 全失效）。
+    // H1：git 工具面板超长 commit message → 提交行被父约束、标题 ellipsis、doc 无溢出
+    //（列表单源后行根 = 列表行 div；文本截断由 .tx min-width:0 + .tt ellipsis 承担）。
     await page.locator('button[aria-label="检视面板"]').click();
     await page.waitForSelector('[data-inspection-panel="open"]', { timeout: 5000 });
     await page.locator('[role="tab"][aria-label="Git"]').click();
     await page.waitForTimeout(700);
     const h1 = await page.evaluate(() => {
-      const crow = document.querySelector("button.crow");
-      const m = crow?.querySelector(".m");
+      const commit = document.querySelector("[data-commit-row]");
+      const title = commit?.querySelector(".tt");
       return {
         docOverflow: document.documentElement.scrollWidth - window.innerWidth,
-        crowW: crow ? Math.round(crow.getBoundingClientRect().width) : null,
-        mEllipsis: m ? getComputedStyle(m).textOverflow : "",
-        mClip: m ? m.clientWidth < m.scrollWidth : false,
+        rowW: commit ? Math.round(commit.getBoundingClientRect().width) : null,
+        titleEllipsis: title ? getComputedStyle(title).textOverflow : "",
+        titleClip: title ? title.clientWidth < title.scrollWidth : false,
       };
     });
-    if (record(h1.crowW !== null, "crow 行渲染")) {
+    if (record(h1.rowW !== null, "提交行渲染")) {
       record(h1.docOverflow <= 1, `git 面板无横向溢出（doc 溢出 ${h1.docOverflow}px）`);
-      record(h1.crowW <= 393, `crow 被父约束 <=393（got ${h1.crowW}）`);
-      record(h1.mEllipsis === "ellipsis", `.m ellipsis（got ${h1.mEllipsis}）`);
-      record(h1.mClip === true, ".m 实际截断生效（clientWidth < scrollWidth）");
+      record(h1.rowW <= 393, `提交行被父约束 <=393（got ${h1.rowW}）`);
+      record(h1.titleEllipsis === "ellipsis", `.tt ellipsis（got ${h1.titleEllipsis}）`);
+      record(h1.titleClip === true, ".tt 实际截断生效（clientWidth < scrollWidth）");
     }
     // H2：文件行右键 → 03w 菜单「移动到…」图标 svg 存在（name="folder" 未注册渲染空白）。
     await page.locator('[role="tab"][aria-label="文件"]').click();
