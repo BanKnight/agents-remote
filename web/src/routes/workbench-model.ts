@@ -388,6 +388,15 @@ export const workbenchWikiRefsAtom = atomWithLocalOnlyStorage<
 >("workbenchWikiRefs", {});
 
 /**
+ * Git 面板「查看的分支」——projectKey → branch；缺失 = 跟随实际检出的 HEAD。
+ *
+ * 这是**视图上下文**而不是 checkout：选择别的分支只改变历史 / 提交列表的取数 ref，
+ * 不写工作区、不调任何 git 写命令。刻意不持久化（刷新回到 HEAD，避免记住已删除分支），
+ * 也刻意不进 URL（桌面右栏与移动 L3 共享同一上下文，且桌面栈不写 URL）。
+ */
+export const workbenchGitViewedBranchAtom = atom<Record<string, string>>({});
+
+/**
  * 移动端 `/files` 全局页（全局根目录浏览文件树）cwd 记忆。路径格式 = `${projectName}/${relative}`
  *（与 resolveRootBrowseTarget 解析格式一致），空串 = 根目录。持久化让后台被杀/重开停留在上次
  * 目录；进入项目子目录后切可写 files，记忆随之更新。

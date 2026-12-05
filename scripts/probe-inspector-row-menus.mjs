@@ -124,7 +124,7 @@ async function setupMocks(page) {
       }),
     }),
   );
-  // git log/branches（批次 4+ 右栏同构三段：最近提交 crow + links「全部历史/分支 (N)」；
+  // git log/branches（2026-12 结构化：分支选择行 + 工作区 + 上游差异 + 历史段「全部历史」；
   // 历史栈页 log-paged 分页同端点——mock 单页 total=commits.length 无 loadMore）。
   await page.route(/\/api\/projects\/proj1\/git\/log/, (r) =>
     r.fulfill({
@@ -161,6 +161,21 @@ async function setupMocks(page) {
         projectName,
         meta: { hash: "abc1234", message: "最新提交", author: "tester", relativeTime: "2 小时前" },
         files: [{ path: "src/index.ts", status: "modified", addedLines: 3, removedLines: 1 }],
+      }),
+    }),
+  );
+  // ahead-behind：HEAD 视图的 ↑↓ 与展开数据源（Git 根在查看检出分支时查询）。
+  await page.route(/\/api\/projects\/proj1\/git\/ahead-behind/, (r) =>
+    r.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        branch: "main",
+        upstream: "origin/main",
+        ahead: 0,
+        behind: 0,
+        aheadCommits: [],
+        behindCommits: [],
       }),
     }),
   );
@@ -409,15 +424,11 @@ try {
   await waitMenuOpen(page);
   const diffItem = page.getByRole("menuitem").filter({ hasText: "查看 diff" }).first();
   await diffItem.click();
-  await page
-    .locator("main > div > aside")
-    .nth(1)
-    .getByText("返回变更文件列表")
-    .waitFor({ timeout: 5000 });
+  await page.locator("main > div > aside").nth(1).getByText("返回 Git").waitFor({ timeout: 5000 });
   // DiffContent 渲染 <table>(diff 行表)——右栏 aside 内出现 table = 详情态内容在。
   const diffBody = await page.locator("main > div > aside").nth(1).locator("table").count();
   ok(diffBody > 0, "G4 「查看 diff」进栏内 diff 详情态（diff 内容在）");
-  await page.locator("main > div > aside").nth(1).getByText("返回变更文件列表").click();
+  await page.locator("main > div > aside").nth(1).getByText("返回 Git").click();
   // 返回列表目标态等待（替代死 sleep）。
   await page
     .locator("main > div > aside")
@@ -436,10 +447,10 @@ try {
     .locator("[data-commit-row]")
     .count();
   ok(recent >= 1, "G6 Git 段最近提交行渲染（右栏同构三段）");
-  await page.locator("main > div > aside").nth(1).getByRole("button", { name: "历史列表" }).click();
+  await page.locator("main > div > aside").nth(1).locator("[data-git-all-history]").click();
   const history = page.locator("main > div > aside").nth(1).locator('[data-role="l3-git-history"]');
   await history.waitFor({ timeout: 5000 }).catch(() => {});
-  ok((await history.count()) > 0, "G7 「历史列表」进栏内历史（03t 同组件；grouped 动作组）");
+  ok((await history.count()) > 0, "G7 「全部历史」进栏内历史（03t 同组件）");
   await history.locator("[data-commit-row]").first().click();
   const commitDetail = page
     .locator("main > div > aside")
@@ -450,12 +461,9 @@ try {
   await page.locator("main > div > aside").nth(1).getByText("返回历史").click();
   ok((await history.count()) > 0, "G9 返回历史逐级弹栈");
   // 回列表态再断言 links（links 段在 GitToolPanel 列表态，历史/详情页没有）。
-  await page.locator("main > div > aside").nth(1).getByText("返回变更文件列表").click();
-  const branchLink = page
-    .locator("main > div > aside")
-    .nth(1)
-    .getByRole("button", { name: /分支 \(\d+\)/ });
-  ok((await branchLink.count()) > 0, "G10 links「分支 (N)」渲染");
+  await page.locator("main > div > aside").nth(1).getByText("返回 Git").click();
+  const branchLink = page.locator("main > div > aside").nth(1).locator("[data-git-branch-picker]");
+  ok((await branchLink.count()) > 0, "G10 Git 根部分支行渲染");
 
   // ④ Wiki 标签（＋ 菜单加签）：页面行右键 → 2 项 + 「打开页面」进详情态。
   await aside.getByRole("button", { name: "新建标签" }).click();

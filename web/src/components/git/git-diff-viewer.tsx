@@ -41,6 +41,19 @@ export const gitFileDiffQueryKey = (
 export const gitLogQueryKey = (projectName: string, branch?: string | null) =>
   ["projects", projectName, "git", "log", branch ?? ""] as const;
 
+/** 分支列表 key 单源（工具面板分支行 / 分支页 / 移动标题计数共享缓存）。 */
+export const gitBranchesQueryKey = (projectName: string) =>
+  ["projects", projectName, "git", "branches"] as const;
+
+/** 与上游差异 key 单源（ahead / behind + commit 明细；仅 HEAD 语境）。 */
+export const gitAheadBehindQueryKey = (projectName: string) =>
+  ["projects", projectName, "git", "ahead-behind"] as const;
+
+/** 项目 git 读缓存的公共前缀（log / log-paged / branches / ahead-behind）。写操作成功后按
+ *  前缀整体失效。注意 diff 列表 key 在 `workbench-git-left` 段、不在此前缀下，须单独失效。 */
+export const gitProjectQueryPrefix = (projectName: string) =>
+  ["projects", projectName, "git"] as const;
+
 // ── Helpers ───────────────────────────────────────────────────────
 
 /** badge 短字符（M/A/D/R）——移动 03m/03o frow badge 复用（M4）。 */
@@ -78,9 +91,9 @@ export function GitStatusBadge({ status }: { status: GitDiffFileStatus }) {
   return <span className={`badge lg ${label}`}>{label}</span>;
 }
 
-/** ahead/behind 态势箭头串（`↑N ↓N`；0 显 0 不省略——03m gitchip / 04 githead / 03v bcur
- * 同形制）。与前置文本的分隔空格属调用点拼接意图，不进本函数；「有 upstream 才显」
- * 「非 0,0 才显」等门控语义不同，由调用方自判。 */
+/** ahead/behind 态势箭头串（`↑N ↓N`；0 显 0 不省略——Git 分支选择行 / 分支页行同形制）。
+ * 与前置文本的分隔空格属调用点拼接意图，不进本函数；「有 upstream 才显」「非 0,0 才显」
+ * 等门控语义不同，由调用方自判。 */
 export const formatAheadBehind = (ahead?: number, behind?: number): string =>
   `↑${ahead ?? 0} ↓${behind ?? 0}`;
 

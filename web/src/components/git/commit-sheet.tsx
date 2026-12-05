@@ -8,7 +8,7 @@ import { useIsMobile } from "../../lib/use-is-mobile";
 import { shellSurfaceClasses } from "../shell/shell-primitives";
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
 import { MobileSheet } from "../shell/mobile-sheet";
-import { gitDiffListQueryKey, gitLogQueryKey, GitStatusBadge } from "./git-diff-viewer";
+import { gitDiffListQueryKey, gitProjectQueryPrefix, GitStatusBadge } from "./git-diff-viewer";
 
 /**
  * 03m2 untracked 行判定：worktree scope + status added + 无 numstat（untracked 来自
@@ -84,10 +84,10 @@ export function CommitSheet({
       }
     },
     onSuccess: () => {
+      // diff 列表 key 不在 git 前缀下（workbench-git-left 段），必须单独失效；git 前缀
+      // 覆盖 log / log-paged / branches / ahead-behind（提交后 HEAD 前进，四处都可能过期）。
       void queryClient.invalidateQueries({ queryKey: gitDiffListQueryKey(projectName) });
-      // 故意去掉 branch 尾维度：按前缀失效全分支 log key（当前分支 HEAD 变了，历史页
-      // 无论停在哪个维度都该刷新；ahead-behind 态势随 diff 列表的 branch 字段一并更新）。
-      void queryClient.invalidateQueries({ queryKey: gitLogQueryKey(projectName).slice(0, 4) });
+      void queryClient.invalidateQueries({ queryKey: gitProjectQueryPrefix(projectName) });
       onOpenChange(false);
     },
   });

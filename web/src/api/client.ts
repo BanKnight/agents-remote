@@ -20,6 +20,7 @@ import type {
   DeleteFileResponse,
   DeleteAgentHistoryResponse,
   DeleteProjectResponse,
+  GitAheadBehindResponse,
   GitBranchListResponse,
   GitCommitDetailResponse,
   GitCommitFileDiffResponse,
@@ -874,6 +875,14 @@ export async function listProjectGitBranches(projectName: string): Promise<GitBr
   return fetchJson(projectGitBranchesPath(projectName), "api.projectGitDiffFailed");
 }
 
+/** 与上游的差异（含 ahead / behind 两个方向的 commit 明细）。服务端按 HEAD 的 upstream
+ *  计算，故仅用于「查看分支 == 实际检出分支」的语境。 */
+export async function getProjectGitAheadBehind(
+  projectName: string,
+): Promise<GitAheadBehindResponse> {
+  return fetchJson(projectGitAheadBehindPath(projectName), "api.projectGitDiffFailed");
+}
+
 export async function getProjectGitLog(
   projectName: string,
   branch?: string,
@@ -1637,6 +1646,9 @@ const projectGitFileDiffPath = (
 
 const projectGitBranchesPath = (projectName: string) =>
   `/api/projects/${encodeURIComponent(projectName)}/git/branches`;
+
+const projectGitAheadBehindPath = (projectName: string) =>
+  `/api/projects/${encodeURIComponent(projectName)}/git/ahead-behind`;
 
 const projectGitCommitPath = (projectName: string) =>
   `/api/projects/${encodeURIComponent(projectName)}/git/commit`;

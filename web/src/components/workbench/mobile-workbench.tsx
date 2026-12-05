@@ -9,7 +9,7 @@ import {
 } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useT } from "../../i18n";
 import type { TranslationKey } from "../../i18n/types";
 import {
@@ -123,6 +123,8 @@ import { MobileCreateInstanceSheet, MobileSessionHistorySheet } from "./mobile-s
 import { useAgentDetail, useTerminalDetail } from "./instance-area";
 import { useCreateProjectDialog } from "../shell/project-setup";
 import { useMeasuredBottomNav } from "../shell/shell-layout";
+import { useViewedGitBranch } from "./use-viewed-git-branch";
+import { gitBranchesQueryKey } from "../git/git-diff-viewer";
 
 type MobileWorkbenchProps = {
   scope: WorkbenchScope;
@@ -711,6 +713,14 @@ function MobileProjectWorkbench({
   // 而 panelOpen 残留 true，直接消费会把空面板全屏渲染 + 主体隐藏。所有「面板可见性」
   // 语义的消费点（open/l3/保活层让位/主体切换）统一走本派生；写入路径不变。
   const panelVisible = panelEverOpened && panelOpen;
+  // 旧深链 /git/history?branch=X 单向种入「查看分支」上下文（写 atom 后 URL 参数不再参与；
+  // 用户随后在分支页改选不会被这个残留参数反复覆盖——effect 只在参数值变化时触发）。
+  const search = useSearch({ strict: false }) as { branch?: string };
+  const deepLinkBranch = typeof search.branch === "string" ? search.branch : "";
+  const [, setViewedGitBranch] = useViewedGitBranch(scope.key);
+  useEffect(() => {
+    if (deepLinkBranch) setViewedGitBranch(deepLinkBranch);
+  }, [deepLinkBranch, setViewedGitBranch]);
   const openInspectionPanel = () => {
     setPanelEverOpened(true);
     setPanelOpen(true);
@@ -1194,7 +1204,7 @@ function MobileProjectWorkbench({
   });
   // 分支页标题计数（与 GitToolPanel / 分支页同 key 缓存共享）。
   const branchesForTitle = useQuery({
-    queryKey: ["projects", scope.key, "git", "branches"],
+    queryKey: gitBranchesQueryKey(scope.key),
     queryFn: () => listProjectGitBranches(scope.key),
   });
   // M5-a 浮层（03j/03n/08）：▾ 菜单新建实例、⋯ 菜单会话历史、新建项目 dialog。
@@ -1416,16 +1426,9 @@ function MobileProjectWorkbench({
           projectName={scope.key}
         />
       ) : route.kind === "branches" ? (
-        <L3GitBranches
-          onOpenHistory={(b) => {
-            void navigate({
-              params: { key: scope.key },
-              search: { branch: b, tab: "git" },
-              to: "/projects/$key/git/history",
-            });
-          }}
-          projectName={scope.key}
-        />
+        // 选择分支 = 换查看上下文（atom 在组件内写入）后回 Git 根；不写 checkout、不再带
+        // ?branch= 跳历史（旧深链参数只是单向种子）。
+        <L3GitBranches onSelected={() => l3BackTo("git")} projectName={scope.key} />
       ) : route.kind === "commit" ? (
         <L3GitCommit hash={route.hash} projectName={scope.key} />
       ) : null}

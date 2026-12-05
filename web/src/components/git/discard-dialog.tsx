@@ -4,7 +4,7 @@ import type { GitDiffFileSummary } from "@agents-remote/shared";
 import { discardProjectGit, isApiErrorCode } from "../../api/client";
 import { useT } from "../../i18n";
 import { shellSurfaceClasses } from "../shell/shell-primitives";
-import { gitDiffListQueryKey, gitLogQueryKey } from "./git-diff-viewer";
+import { gitDiffListQueryKey, gitProjectQueryPrefix } from "./git-diff-viewer";
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
 import { isUntrackedGitFile } from "./commit-sheet";
 
@@ -38,14 +38,14 @@ export function DiscardDialog({
     onError: (error) => {
       if (isApiErrorCode(error, "PROJECT_GIT_FILE_NOT_CHANGED")) {
         void queryClient.invalidateQueries({ queryKey: gitDiffListQueryKey(projectName) });
-        // 同 onSuccess：前缀失效全分支 log key。
-        void queryClient.invalidateQueries({ queryKey: gitLogQueryKey(projectName).slice(0, 4) });
+        void queryClient.invalidateQueries({ queryKey: gitProjectQueryPrefix(projectName) });
       }
     },
     onSuccess: () => {
+      // 同 CommitSheet：diff key 不在 git 前缀下，单独失效；git 前缀覆盖 log / branches /
+      // ahead-behind（放弃虽不改 HEAD，但外部状态可能同时变化，统一刷新代价极小）。
       void queryClient.invalidateQueries({ queryKey: gitDiffListQueryKey(projectName) });
-      // 同 CommitSheet：前缀失效全分支 log key。
-      void queryClient.invalidateQueries({ queryKey: gitLogQueryKey(projectName).slice(0, 4) });
+      void queryClient.invalidateQueries({ queryKey: gitProjectQueryPrefix(projectName) });
       onOpenChange(false);
     },
   });

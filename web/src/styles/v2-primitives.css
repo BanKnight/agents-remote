@@ -1461,30 +1461,8 @@
 
   /* ---- M4 工具与深度页原语（v2 M4；03m/03o/03p/03q/03r/03s/03t/03u/03v「仅本页样式」随工具页与 L3 落地入单源）----
      header 工具 chip：.gitchip 03m / .crumb 03o / .wsearch 03p；列表原语 .sgroup/.setrow（.tgrp 仅存折叠组头）；
-     .githead Git 段分支态势行（04:22 原型；第十二轮批次 2 双端 GitToolPanel 恒渲染首行）；
-     L3 元信息行 .meta/.csub/.dlg/.loadmore；03t 历史页 .cmsg/.by/.dstat；03v 分支页 .bcur/.brow/.bsub/.rocard；
+     L3 元信息行 .meta/.csub/.dlg/.loadmore；03t 历史页 .cmsg/.by/.dstat；
      03s wiki reader .readbtn/.wmeta/.wlink/.rel。 */
-  .githead {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    /* 横向内距跟面档（2026-12-05 列表单源：非行内容与行同一变量；曾 14 与行 16/20 不同列）。 */
-    margin: 14px var(--row-inset) 0;
-    font-family: ui-monospace, "SF Mono", Consolas, monospace;
-    font-size: 13px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    font-weight: 600;
-    color: var(--ink-1);
-  }
-  .githead .st {
-    margin-left: auto;
-    font-size: 11px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    font-weight: 400;
-    color: var(--ink-2);
-  }
   .gitchip {
     display: inline-flex;
     align-items: center;
@@ -1914,99 +1892,6 @@
     line-height: var(--line-height-ui);
     font-weight: 600;
     color: var(--c-danger);
-  }
-  .bcur {
-    margin: 0 16px;
-    border-radius: var(--radius-card);
-    background: var(--tint-blue);
-    border: 1px solid color-mix(in srgb, var(--c-primary) 40%, transparent);
-    padding: 10px 14px;
-  }
-  .bcur .r1 {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-family: ui-monospace, "SF Mono", Consolas, monospace;
-    font-size: 17px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    font-weight: 600;
-    color: var(--ink-1);
-  }
-  .bcur .r1 .st {
-    margin-left: auto;
-    font-size: 11px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    color: var(--c-success-text);
-  }
-  .bcur .d2 {
-    margin-top: 3px;
-    font-size: 11px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    color: var(--ink-2);
-  }
-  .brow {
-    display: flex;
-    align-items: center;
-    padding: 9px 16px 0 38px;
-    font-size: 13px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-  }
-  .brow .n {
-    font-family: ui-monospace, "SF Mono", Consolas, monospace;
-    font-size: 13px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    font-weight: 600;
-    color: var(--ink-1);
-  }
-  .brow .st {
-    margin-left: auto;
-    font-size: 11px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    text-align: right;
-    color: var(--ink-2);
-  }
-  .bsub {
-    padding: 2px 16px 9px 38px;
-    font-size: 11px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    color: var(--ink-2);
-    border-bottom: 1px solid var(--sep-row);
-  }
-  /* merged 行置灰（03v pin③：n 降 ink-2/400 + 「已合并」缀注与 bsub 降 ink-3）。 */
-  .brow.merged .n {
-    color: var(--ink-2);
-    font-weight: 400;
-  }
-  .brow .st.mg,
-  .bsub.mg {
-    color: var(--ink-3);
-  }
-  .rocard {
-    margin: 12px 16px 0;
-    border-radius: var(--radius-card);
-    background: var(--tint-orange);
-    border: 1px solid color-mix(in srgb, var(--c-warning) 40%, transparent);
-    padding: 10px 12px;
-  }
-  .rocard .t {
-    font-size: 12px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    font-weight: 600;
-    color: var(--c-warning-text);
-  }
-  .rocard .d {
-    margin-top: 4px;
-    font-size: 11px;
-    color: var(--ink-2);
-    line-height: 1.5;
   }
   .readbtn {
     margin: 10px 16px 0;
@@ -3947,6 +3832,12 @@
     margin-inline: 0;
     padding-inline: var(--row-inset);
   }
+  /* Git 上游差异展开的从属 commit 行：缩进一档表明「属于上面那条摘要」，分隔线起点
+     跟随内容列。特异性需高于上面的 plain 行内距（0,3,0）。 */
+  .sgroup.plain .setrow.gitsub {
+    --row-lead: 12px;
+    padding-left: calc(var(--row-inset) + 12px);
+  }
   /* grouped 的首/尾行圆角在 plain 下归零（长属性分写，同首尾规则）。 */
   .sgroup.plain .setrow:first-child {
     border-top-left-radius: 0;
@@ -4413,6 +4304,19 @@
   .setrow .ar svg {
     width: 14px;
     height: 14px;
+  }
+  /* Git 上游摘要行的展开指示：值列内的 RowChevron（与 .ar 同款 14px 裸 svg，尺寸必须显式给，
+     裸 svg 在 flex 收缩下 WebKit 会塌成 0×0）；展开态旋转 90° = 朝下。 */
+  .setrow .v .vchev {
+    display: flex;
+    align-items: center;
+  }
+  .setrow .v .vchev svg {
+    width: 14px;
+    height: 14px;
+  }
+  .setrow .v .vchev.open {
+    transform: rotate(90deg);
   }
   /* 退出登录（原型 .logout：elevated 底 + 描边 + 居中红字） */
   .logout {

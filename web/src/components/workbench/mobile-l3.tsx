@@ -1,5 +1,4 @@
 import type {
-  GitBranch,
   GitCommitLogItem,
   GitDiffScope,
   ProjectFilePreviewResponse,
@@ -31,7 +30,12 @@ import {
   listProjectGitDiff,
   sendProjectSessionMessage,
 } from "../../api/client";
-import { CodeEditorFallback, FileSaveButton, PreviewBody } from "../files/file-browser";
+import {
+  CodeEditorFallback,
+  FileSaveButton,
+  PreviewBody,
+  ResourceStatePanel,
+} from "../files/file-browser";
 import { ImageViewer } from "../files/image-viewer";
 import { RenderModeToggle } from "../files/render-mode-toggle";
 import { useFileEditor, useFilePreview } from "../files/use-file-editor";
@@ -50,11 +54,13 @@ import {
   WORKBENCH_GIT_TAB_QUERY_SCOPE,
   DiffContent,
   formatAheadBehind,
+  gitBranchesQueryKey,
   gitDiffListQueryKey,
   gitFileDiffQueryKey,
   GitStatusBadge,
 } from "../git/git-diff-viewer";
 import { workbenchWikiRefsAtom } from "../../routes/workbench-model";
+import { useViewedGitBranch } from "./use-viewed-git-branch";
 import { formatBytes } from "@/lib/format";
 
 // CodeEditor 重依赖 CodeMirror（~75KB+），与 FilesPanel 同款 lazy 拆包（编辑态才拉）。
@@ -1128,8 +1134,6 @@ function dateGroupOf(
 
 export type L3GitHistoryProps = {
   projectName: string;
-  /** 提交 ref（省略 = 当前分支；分支页跳转带 branch search param）。 */
-  branch?: string;
   onOpenCommit: (hash: string) => void;
 };
 
@@ -1154,19 +1158,26 @@ function HistoryCommitRow({
 /**
  * 03t 提交历史页：meta 行（historyMeta「branch · 共 N 次提交」）+ 日期分组（dlg）+ csub
  * 分组壳 + GitCommitRow（ListRow）列表 + loadMore（loaded < total 终止判断，offset 分页追加）。
- * branch = "" 表示当前分支。
+ * 历史属于「查看的分支」：ref 来自共享 atom（空 = HEAD）；查看 HEAD 时用 branches 缓存把
+ * meta 里的 HEAD 解析成真实分支名。
  */
-export function L3GitHistory({ projectName, branch, onOpenCommit }: L3GitHistoryProps) {
+export function L3GitHistory({ projectName, onOpenCommit }: L3GitHistoryProps) {
   const { t } = useT();
+  const [viewedRef] = useViewedGitBranch(projectName);
+  const branches = useQuery({
+    enabled: viewedRef === "",
+    queryKey: gitBranchesQueryKey(projectName),
+    queryFn: () => listProjectGitBranches(projectName),
+  });
+  const metaBranch = viewedRef || branches.data?.current || "HEAD";
   // offset 分页用 useInfiniteQuery（逐页累积，getNextPageParam = loaded < total 终止判断）。
   // key 用 "log-paged" 段与桌面单页 `git log`（同 key 全量）隔离——limit 分页语义不同不共享。
-  // 不加 keepPreviousData（§6.12o review 结论）：两个消费方（workbench-tab-plugin 栈 push、
-  // mobile-workbench 恒 HEAD）换 branch 均重挂载，placeholder 按 observer 记忆对重挂载无效，
-  // 只剩切项目时短暂跨项目陈旧列表的负作用。
+  // 不加 keepPreviousData（§6.12o review 结论）：换查看分支会换 key 重新拉取，placeholder
+  // 反而会短暂显示上一个分支的列表。
   const log = useInfiniteQuery({
-    queryKey: ["projects", projectName, "git", "log-paged", branch ?? ""],
+    queryKey: ["projects", projectName, "git", "log-paged", viewedRef],
     queryFn: ({ pageParam }) =>
-      getProjectGitLog(projectName, branch || undefined, pageParam, GIT_HISTORY_PAGE_SIZE),
+      getProjectGitLog(projectName, viewedRef || undefined, pageParam, GIT_HISTORY_PAGE_SIZE),
     initialPageParam: 0,
     getNextPageParam: (lastPage, allPages) => {
       const loaded = allPages.reduce((n, p) => n + p.commits.length, 0);
@@ -1187,10 +1198,19 @@ export function L3GitHistory({ projectName, branch, onOpenCommit }: L3GitHistory
         // 首载骨架（§6.12o）：防 meta 行显「HEAD · 共 0 次提交」伪态；后台刷新不进来。
         // 提交行 = 标题 + 副行 + 行尾 hash → 双条 + meta 尾块。
         <ListRowSkeleton action="meta" count={4} marker={false} />
+      ) : log.isLoadingError ? (
+        // 错误态：查看的分支已被删除等场景，查询失败不能投影成「共 0 次提交」。
+        <div className="p-4">
+          <ResourceStatePanel
+            message={log.error.message}
+            title={t("git.loadFailed")}
+            tone="danger"
+          />
+        </div>
       ) : (
         <>
           <div className="meta">
-            <span>{t("git.historyMeta", { branch: branch || "HEAD", n: total })}</span>
+            <span>{t("git.historyMeta", { branch: metaBranch, n: total })}</span>
           </div>
           {commits.map((commit, i) => {
             const group =
@@ -1354,117 +1374,105 @@ function CommitFileDiff({
 
 export type L3GitBranchesProps = {
   projectName: string;
-  /** 点本地分支 → 历史页（branch search param）。 */
-  onOpenHistory: (branch: string) => void;
+  /** 选定查看分支后的导航（atom 已在此更新；桌面栈 / 移动路由各自回 Git 根）。 */
+  onSelected: () => void;
 };
 
 /**
- * 03v 分支页：bcur 当前分支卡（tint-blue）+ 其他本地分支 brow/bsub（aheadBehindSub）+ rocard
- * 只读边界卡 + 远程分支组。merged 行置灰（M8 已落：listBranches `--merged HEAD` 派生
- * GitBranch.merged，解析失败 undefined 不标不阻塞）。点本地分支 → 历史页。
+ * 03v 分支页 = 「查看哪个分支」的视图选择器（不 checkout）。本地 / 远程分支都是 ListRow：
+ * 查看中的分支 selected 高亮，实际检出的分支副行标「已检出」；点行 = 写共享 atom + 回 Git 根。
+ * merged 只作副行缀注（M8：listBranches `--merged HEAD` 派生，解析失败不标）。
  */
-export function L3GitBranches({ projectName, onOpenHistory }: L3GitBranchesProps) {
+export function L3GitBranches({ projectName, onSelected }: L3GitBranchesProps) {
   const { t } = useT();
+  const [viewedRef, setViewedBranch] = useViewedGitBranch(projectName);
   const branches = useQuery({
-    queryKey: ["projects", projectName, "git", "branches"],
+    queryKey: gitBranchesQueryKey(projectName),
     queryFn: () => listProjectGitBranches(projectName),
   });
 
   if (branches.isPending) {
-    // 分支页是 bcur 卡 + brow 行列表 → 标准表「行列表首载」层用同形骨架（§6.12o review 修正：
-    // 原 LoadingBlock 属详情层，与同栈 L3GitHistory 的骨架不同层异形）。
+    // 标准表「行列表首载」层用同形骨架（§6.12o review 修正：原 LoadingBlock 属详情层，
+    // 与同栈 L3GitHistory 的骨架不同层异形）。
     return <ListRowSkeleton action="none" count={4} marker={false} />;
+  }
+  if (branches.isLoadingError) {
+    // 失败不投影成「0 个本地分支」伪空态（错误不是空数据）。
+    return (
+      <div className="p-4">
+        <ResourceStatePanel
+          message={branches.error.message}
+          title={t("git.loadFailed")}
+          tone="danger"
+        />
+      </div>
+    );
   }
   const list = branches.data?.branches ?? [];
   const current = branches.data?.current ?? "";
-  const locals = list.filter((b) => b.type === "local" && !b.isCurrent);
+  const viewed = viewedRef || current;
+  const locals = list.filter((b) => b.type === "local");
   const remotes = list.filter((b) => b.type === "remote");
-  const cur = list.find((b) => b.isCurrent);
+  const select = (name: string) => {
+    // 选中的就是实际检出的分支 = 回到「跟随 HEAD」的缺省视图（atom 空），而不是把视图
+    // 钉在当前分支上——之后外部 checkout 别的分支时仍能跟着走。
+    setViewedBranch(name === current ? "" : name);
+    onSelected();
+  };
+  const row = (b: (typeof list)[number]) => {
+    const notes = [
+      b.isCurrent ? t("git.branchCheckedOut") : null,
+      b.merged ? t("git.merged") : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return (
+      <ListRow
+        aria-pressed={viewed === b.name}
+        data-branch-row={b.name}
+        key={b.name}
+        onClick={() => select(b.name)}
+        selected={viewed === b.name}
+        subtitle={notes || undefined}
+        title={b.name}
+        value={
+          b.upstream === undefined
+            ? undefined
+            : (b.ahead ?? 0) === 0 && (b.behind ?? 0) === 0
+              ? t("git.upToDate")
+              : formatAheadBehind(b.ahead, b.behind)
+        }
+      />
+    );
+  };
 
   return (
     <div
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]"
+      className="sgroup plain flex min-h-0 flex-1 flex-col overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]"
       data-role="l3-git-branches"
     >
-      <div className="dlg">{t("git.branchesTitle", { n: list.length })}</div>
-      <div className="sect">{t("git.sectCurrentBranch")}</div>
-      {cur ? (
-        <div className="bcur">
-          <div className="r1">
-            <span>{cur.name}</span>
-            <span className="st">
-              {cur.upstream === undefined
-                ? t("git.noUpstream")
-                : (cur.ahead ?? 0) === 0 && (cur.behind ?? 0) === 0
-                  ? t("git.upToDate")
-                  : formatAheadBehind(cur.ahead, cur.behind)}
-            </span>
-          </div>
-          <div className="d2">{t("git.bcurSub", { time: cur.lastCommitShort ?? "" })}</div>
-        </div>
-      ) : (
-        <div className="bcur">
-          <div className="r1">
-            <span>{current === "HEAD" ? t("git.detached") : current}</span>
-          </div>
-        </div>
-      )}
-      <div className="sect">{t("git.sectOtherBranches", { n: locals.length })}</div>
-      {locals.map((b) => (
-        <BranchRow key={b.name} branch={b} onClick={() => onOpenHistory(b.name)} />
-      ))}
-      {locals.length === 0 ? (
+      {current === "HEAD" ? (
         <div className="px-[var(--row-inset)] py-2 text-footnote text-ink-2">
-          {t("git.noBranches")}
+          {t("git.detached")}
         </div>
       ) : null}
-      <div className="rocard">
-        <div className="t">{t("git.rocardTitle")}</div>
-        <div className="d">{t("git.rocardDesc")}</div>
+      <div className="sect">{t("git.sectLocalBranches", { n: locals.length })}</div>
+      <div>
+        {locals.map(row)}
+        {locals.length === 0 ? (
+          <div className="px-[var(--row-inset)] py-2 text-footnote text-ink-2">
+            {t("git.noBranches")}
+          </div>
+        ) : null}
       </div>
       {remotes.length > 0 ? (
         <>
           <div className="sect">{t("git.sectRemoteBranches")}</div>
-          {remotes.map((b) => (
-            <BranchRow key={b.name} branch={b} onClick={() => onOpenHistory(b.name)} />
-          ))}
+          <div>{remotes.map(row)}</div>
         </>
       ) : null}
+      <div className="cap mt-4 px-[var(--row-inset)]">{t("git.branchesReadOnly")}</div>
     </div>
-  );
-}
-
-/** 03v 分支行：brow（name + ahead/behind）+ bsub（branchAheadBehindSub；无 upstream 省略）。
- * merged 行（原型 pin③）置灰：n 降 ink-2/400 + st 换「已合并」缀注（不显示 ↑↓）。 */
-function BranchRow({ branch, onClick }: { branch: GitBranch; onClick: () => void }) {
-  const { t } = useT();
-  const hasUpstream = branch.upstream !== undefined;
-  const merged = branch.merged === true;
-  return (
-    <button className="block w-full cursor-pointer text-left" onClick={onClick} type="button">
-      <span className={merged ? "brow merged" : "brow"}>
-        <span className="n">{branch.name}</span>
-        <span className={merged ? "st mg" : "st"}>
-          {merged
-            ? t("git.merged")
-            : !hasUpstream
-              ? t("git.noUpstream")
-              : (branch.ahead ?? 0) === 0 && (branch.behind ?? 0) === 0
-                ? t("git.upToDate")
-                : formatAheadBehind(branch.ahead, branch.behind)}
-        </span>
-      </span>
-      <span className={merged ? "bsub mg" : "bsub"}>
-        {hasUpstream
-          ? t("git.branchAheadBehindSub", {
-              base: branch.upstream ?? "",
-              ahead: branch.ahead ?? 0,
-              behind: branch.behind ?? 0,
-              time: branch.lastCommitShort ?? "",
-            })
-          : (branch.lastCommitShort ?? "")}
-      </span>
-    </button>
   );
 }
 

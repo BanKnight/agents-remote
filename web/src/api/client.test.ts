@@ -11,6 +11,7 @@ import {
   fetchOverviewSubtitles,
   getAuthStatus,
   getProject,
+  getProjectGitAheadBehind,
   getProjectGitFileDiff,
   listAgentSessions,
   listProjectFiles,
@@ -230,6 +231,24 @@ test("web api client calls Project Git diff routes with encoded paths", async ()
   expect(calls[2][0]).toBe(
     "/api/projects/hello%20world%20%E4%B8%AD%E6%96%87/git/diff/file?scope=staged&path=README.md",
   );
+});
+
+test("git ahead-behind encodes the project name", async () => {
+  const calls: string[] = [];
+  globalThis.fetch = (async (input) => {
+    calls.push(input.toString());
+    return Response.json({
+      branch: "main",
+      ahead: 0,
+      behind: 0,
+      aheadCommits: [],
+      behindCommits: [],
+    });
+  }) as typeof fetch;
+
+  await getProjectGitAheadBehind("hello world 中文");
+
+  expect(calls[0]).toBe("/api/projects/hello%20world%20%E4%B8%AD%E6%96%87/git/ahead-behind");
 });
 
 // bun test 环境无 navigator，resolveTranslation 依赖它——错误路径测试 stub 之（同文件

@@ -6,10 +6,11 @@
 //     right16 bottom50）+ ＋ 菜单开 Git 标签（标签数/激活态/toolChip 切换/FAB 消失）。
 //   Part 2 toolChip 三态：git = .gitchip（分支 + 工作区/暂存计数 + 高 30）；files = .crumb
 //     （项目名首段 + frow 行）；wiki = .wsearch（分组行）。
-//   Part 3 面板内 L3 git history/commit：links「历史列表」→ /git/history 面板内 L3
+//   Part 3 面板内 L3 git history/commit：「全部历史」行 → /git/history 面板内 L3
 //     （nav back=「Git 检视」+ dlg 日期分组 + crow）→ crow → commit 页（cmsg + dstat + 内嵌
 //     diff）→ 面板 back 回标签条。
-//   Part 4 面板内 L3 branches：links「分支 (N)」→ bcur 蓝卡 + brow + rocard + 远程段。
+//   Part 4 面板内 L3 branches（查看分支视图选择器）：分支行 → ListRow 列表（selected 高亮 +
+//     已检出副行 + 远程段 + 只读说明）→ 选行写查看分支并回 Git 根。
 //   Part 5 面板内 file preview：files frow 点文件 → focusId=file_* 面板内 L3（nav back=父
 //     目录、保活层让位单实例）→「查看 diff」→ git diff focus 面板内（back=「Git 检视」）。
 //   Part 6 面板内 L3 wiki reader：wpg 点页 → wmeta + readbtn + wlink + Markdown 正文 + rel。
@@ -158,6 +159,19 @@ async function setupM4Mocks(page) {
   );
   await page.route(new RegExp(`/api/projects/${projectName}/git/branches$`), (r) =>
     r.fulfill(json(GIT_BRANCHES)),
+  );
+  // 上游差异（HEAD 单一来源）：分支行 ↑↓ 与上游段的数据源。
+  await page.route(new RegExp(`/api/projects/${projectName}/git/ahead-behind$`), (r) =>
+    r.fulfill(
+      json({
+        branch: "main",
+        upstream: "origin/main",
+        ahead: 1,
+        behind: 0,
+        aheadCommits: [],
+        behindCommits: [],
+      }),
+    ),
   );
   await page.route(new RegExp(`/api/projects/${projectName}/git/diff/file\\?.*`), (r) =>
     r.fulfill(
@@ -450,7 +464,7 @@ ok(
 console.log("Part 3: 面板内 L3 git history / commit");
 await page.locator(".ptabs .ptab", { hasText: "Git" }).first().click();
 await page.waitForTimeout(300);
-await page.locator('[data-inspection-panel="open"]').getByText("历史列表").click();
+await page.locator('[data-inspection-panel="open"] [data-git-all-history]').click();
 await page.waitForURL(/\/git\/history/, { timeout: 5000 });
 // URL 先变、L3 主体后挂载（nav 标题随之更新）——等 L3 在场再读 nav，防竞态假 fail。
 await page
@@ -521,11 +535,8 @@ const backToTabs = await page.evaluate(() => {
 });
 ok(backToTabs.ptabs && !backToTabs.l3, "面板 back 回标签条（L3 退出）");
 
-console.log("Part 4: 面板内 L3 branches");
-await page
-  .locator('[data-inspection-panel="open"]')
-  .getByText(/分支 \(3\)/)
-  .click();
+console.log("Part 4: 面板内 L3 branches（查看分支视图选择器）");
+await page.locator('[data-inspection-panel="open"] [data-git-branch-picker]').click();
 await page.waitForURL(/\/git\/branches/, { timeout: 5000 });
 await page
   .locator('[data-inspection-panel="open"] [data-role="l3-git-branches"]')
@@ -533,16 +544,19 @@ await page
 const bnav = await navInfo(page);
 ok(bnav?.back === "Git 检视", `branches back = 「Git 检视」（实际 ${bnav?.back}）`);
 ok((bnav?.title ?? "").startsWith("分支 · 3"), `branches 标题（${bnav?.title}）`);
-ok((await page.locator(".bcur").count()) === 1, "bcur 当前分支蓝卡");
 ok(
-  await page
-    .locator('[data-inspection-panel="open"] [data-role="l3-page"]')
-    .getByText("feature")
-    .first()
-    .isVisible(),
-  "本地分支行 feature",
+  (await page.locator('[data-branch-row="main"]').count()) === 1,
+  "本地分支行 main（ListRow + data-branch-row）",
 );
-ok((await page.locator(".rocard").count()) === 1, "rocard 只读橙卡");
+ok((await page.locator('[data-branch-row="feature"]').count()) === 1, "本地分支行 feature");
+ok(
+  (await page.locator('[data-branch-row="main"]').getByText("已检出").count()) === 1,
+  "检出分支副行标「已检出」",
+);
+ok(
+  (await page.locator('[data-branch-row="feature"]').getByText("↑2 ↓1").count()) === 1,
+  "有 upstream 的分支行显示 ↑2 ↓1",
+);
 ok(
   await page
     .locator('[data-inspection-panel="open"] [data-role="l3-page"]')
@@ -550,9 +564,29 @@ ok(
     .isVisible(),
   "远程分支 sect",
 );
-// 深链兜底：branches 回 Git 检视标签。
-await page.locator('[data-inspection-panel="open"] [data-nav-bar] button').first().click();
-await page.waitForTimeout(600);
+ok(
+  (await page
+    .locator('[data-role="l3-git-branches"] .cap')
+    .getByText(/这里只切换查看/)
+    .count()) === 1,
+  "底部只读说明（这里只切换查看）",
+);
+// 选择 feature = 只切换查看（不 checkout）：回 Git 根，分支行副行标明本地仍在 main。
+await page.locator('[data-branch-row="feature"]').click();
+await page.waitForTimeout(800);
+const viewedAfter = await page.evaluate(() => {
+  const row = document.querySelector("[data-git-branch-picker]");
+  return {
+    title: row?.querySelector(".tt")?.textContent?.trim() ?? "",
+    sub: row?.querySelector(".st")?.textContent?.trim() ?? "",
+    hasPicker: row != null,
+  };
+});
+ok(
+  viewedAfter.hasPicker && viewedAfter.title === "feature",
+  `选择分支后回 Git 根、根分支行 = feature（实际 ${viewedAfter.title}）`,
+);
+ok(viewedAfter.sub.includes("main"), `非检出分支副行标明本地在 main（实际「${viewedAfter.sub}」）`);
 
 console.log("Part 5: 面板 file 标签（03ab peek）→ 查看 diff（面板级 panelDiff）");
 await page.locator(".ptabs .ptab", { hasText: "文件" }).first().click();

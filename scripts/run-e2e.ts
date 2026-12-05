@@ -47,6 +47,9 @@ const main = async () => {
   await git(projectPath, ["config", "user.name", "E2E User"]);
   await git(projectPath, ["add", "."]);
   await git(projectPath, ["commit", "-m", "initial"]);
+  // 「查看分支」上下文 e2e：第二个本地分支固定停在 initial（不 checkout），
+  // 供 git-diff.spec 断言「查看非检出分支 → 工作区隐藏、历史跟随」。
+  await git(projectPath, ["branch", "e2e-view"]);
   await writeFile(
     join(projectPath, "README.md"),
     "# Demo\n\nfile-browser-e2e-text-ok\n\ngit-diff-e2e-worktree-ok\n",

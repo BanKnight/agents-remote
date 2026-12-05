@@ -2528,3 +2528,27 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 **风险与回退**：图标换代是全站视觉变更——逐页回归，单个字形观感差只改 `TO_PHOSPHOR` 一行；启动壳若与首屏错位，删 `#boot` 与 main.tsx 的移除调用即可（单点）；`.spop` 18 回退 = 该行改回 14。
 
 **证据**：`probe-surface-density.mjs`（扩展：搜索框 14 + boxShadow none、容器 borderTopWidth 0、行间 1px）、`probe-settings-boot.mjs`（冷启动首帧壳存在 / 首绘后移除）；一次性诊断 `_diag-settings-boot.mjs` / `_diag-settings-open.mjs`（入库前删除）。
+
+### §6.40 Git 面板结构化：以「查看的分支」为根（2026-12-05，用户复看后拍板）
+
+**用户反馈**：「我看了一下 git，优化的并不好。我们首先理解结构，才能做好优化。1 工作区，会有改动列表，以及提交按钮，以及距离上游的差异 2 每个分支都有历史列表 3 分支可切换，那自然而然引出当前分支概念 所以，目前最主要的问题是没有结构化，导致 ui 非常散乱，进而你的优化就做不到位」。
+
+**诊断**：批B 把 Git 面板的行换成了 `ListRow`，但信息架构仍是平铺的——分支只是一行文本，工作区改动、最近提交、历史页、分支页彼此独立，提交动作离改动列表很远，上游差异只有数字没有去处。**视觉原语换了，结构没换**，所以观感依然散。
+
+**关键澄清（2026-12-05 用户答复）**：「切换分支不影响本地，仅仅是为了查看历史」「仅做查看，不影响本地」。⇒ 本轮**不新增任何写接口**（无 checkout / switch / merge / push / fetch），「查看分支」只是前端视图上下文，默认 = 实际检出的 HEAD。
+
+**决策**：
+1. **查看的分支 = Git 面板的根上下文**。根结构 = `分支选择行` → `工作区（仅检出分支）` → `历史（查看分支）`；分支页 = 视图选择器（`selected` = 查看中、副行「已检出」/「已合并」），点行写视图上下文并回根，历史立即跟随。规格 = design_spec §4.4。
+2. **工作区是三件套**：改动列表 + 提交动作行（「提交 N 项更改…」，0 改动不渲染）+ 与上游的差异（两行摘要「↑N 待推送 / ↓N 待拉取」，按数据出现，点行内联展开 commit 列表并缩进一档；上游从属工作区、**不设独立段头**）。数字与段显隐取 `/git/diff` 的 `branch`（本身 10s 轮询）；`/git/ahead-behind` 只负责展开的 commit 明细、**展开时才请求**（不为默认收起的列表付轮询代价）——同一数字只有一条管道。
+3. **非检出分支不伪造空态**：工作区与上游段替换为一行说明「工作区与上游差异仅在已检出的 {{head}} 上显示」；选择分支后若外部恰好 checkout 到同一分支（`viewed === head`），工作区自动重新出现。
+4. **视图上下文不持久化**：jotai plain atom `workbenchGitViewedBranchAtom: Record<projectKey, branch>`（刷新回 HEAD，避免记住已删除分支）；旧深链 `?branch=X` 单向种入（不反写），分支被删除时自动回退 HEAD；branches 不轮询，HEAD 名变化时失效 branches + ahead-behind。
+5. **失效面修复**：提交 / 放弃成功后按 `["projects", p, "git"]` 前缀整体失效（log / log-paged / branches / ahead-behind），**另单独失效** `gitDiffListQueryKey`（该 key 在 `workbench-git-left` 段、不在 `git` 前缀下）——顺带修掉「提交后移动端历史页不刷新」的既有断点。
+6. **底部动作工具条彻底删除**：历史进历史段、提交进工作区、分支进根上下文；分支页底部只留一行只读说明。分支行「merged 置灰」随 `.brow` 原语退役，改为副行文本「已合并」（信息不丢，少一个通道）。
+
+**文件面**：`project-tool-panels.tsx`（GitToolPanel 根结构重写 + GitCommitRow 支持 `.gitsub`）、`mobile-l3.tsx`（L3GitHistory 读视图上下文；L3GitBranches 改 ListRow 选择器）、`workbench-tab-plugin.tsx` / `mobile-workbench.tsx`（详情栈与导航接线、深链种入）、`git-diff-viewer.tsx`（branches / ahead-behind / git 前缀 key 工厂）、`commit-sheet.tsx` / `discard-dialog.tsx`（失效面）、`workbench-model.ts` + `use-viewed-git-branch.ts`（atom + hook）、`api/client.ts`（`getProjectGitAheadBehind`）、i18n、`v2-primitives.css`（删 `.githead/.bcur/.brow/.bsub/.rocard`，加 `.gitsub`）。
+
+**验证**：单元（client URL）、探针 `probe-tool-panels-apple`（结构断言重写）、`probe-v2-m4-tools-l3` / `probe-inspector-row-menus`（入口选择器更新）、新增 `probe-git-branch-context`（mock 两分支 + ahead/behind：选择非检出分支 → 工作区消失、历史跟随、副行「本地在 X」；上游展开 commit 行；回到检出分支恢复工作区；分支删除回退 HEAD）、e2e `git-diff.spec.ts`（文案 / 入口 + 非检出分支断言）。
+
+**review 修复（code + design，交付前落地）**：① 上游差异移除独立 `.sect`，摘要 / 明细并进工作区容器（从属而非并列）；展开态补骨架与失败文案（错误不投影成 0 条）。② 展开指示换 `RowChevron`（与行尾 `.ar` 同款 14px 裸 svg + `.vchev.open` 旋转 90°，值列内显式定尺寸防 WebKit 塌缩）。③ 「全部历史」行去掉 `IconTile`，与无行首图标的提交行同列对齐。④ 分支被外部删除但 HEAD 未变：历史查询失败即失效一次 branches，由既有兜底清 atom 回 HEAD（原先只有 headName 变化才失效，会永久停在幽灵分支）。⑤ 分支页点「就是检出分支」写空 atom（回跟随 HEAD 缺省），不再把视图钉死；分支页补失败态与 `aria-pressed`；L3 历史页补失败态。⑥ 分支行 / 工作区段共用同一个 HEAD 名判据，diff 首载走统一骨架（修掉深链早挂载时空 HEAD 名文案）。⑦ 右栏 / 移动 Git 根的返回文案改「返回 Git」（根已含分支与历史，不再只是变更列表）。⑧ 删除死键 `git.noUpstream` / `git.sectUpstream`。
+
+**范围外 / 风险**：不做 checkout / merge / push；不重绘原型 HTML（tool-git* 已加退役注记）；`/git/ahead-behind` 的 `${ref}@{upstream}` 语义缺陷本轮只对 HEAD 消费；上游 commit 列表接口无 limit，实测过长再加折叠上限。已知遗留（review 记录、本轮不改）：header gitchip 仍显示实际 HEAD 与计数，查看其它分支时与面板根的分支名并存（去重方案待定）；`onOpenBranches` 声明为可选但分支行恒可聚焦（当前所有真实挂载都传，属潜在耦合）。

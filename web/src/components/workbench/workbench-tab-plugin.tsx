@@ -138,7 +138,7 @@ export function FilesToolTab({
   if (diffTarget) {
     return (
       <TabDiffDetail
-        backLabel={t("git.backToFiles")}
+        backLabel={t("git.backToRoot")}
         onBack={() => setDiffTarget(null)}
         projectKey={projectKey}
         target={diffTarget}
@@ -178,18 +178,18 @@ export function FilesToolTab({
   );
 }
 
-/** git 栏内详情栈项：改动 diff / 全部历史（分支页跳转带 branch）/ commit 详情 / 分支列表。 */
+/** git 栏内详情栈项：改动 diff / 全部历史（查看分支由共享 atom 决定）/ commit 详情 / 分支列表。 */
 type GitDetailState =
   | { kind: "diff"; path: string; scope: GitDiffScope }
-  | { kind: "history"; branch?: string }
+  | { kind: "history" }
   | { kind: "commit"; hash: string }
   | { kind: "branches" };
 
 /**
- * git tab 主体（双端装配同 FilesToolTab）：列表态 = GitToolPanel 03m 全段（githead 态势行 +
- * 工作区改动 + 最近提交 + 全部历史/分支 links——2026-09-24 用户复验拍板：右栏与移动端同构
- * 承载三段，装配回调补齐）；点改动行/提交行/links → 栏内详情栈（与移动 L3 同组件：
- * L3GitHistory/L3GitCommit/L3GitBranches，返回逐级弹栈）。
+ * git tab 主体（双端装配同 FilesToolTab）：列表态 = GitToolPanel（查看分支是根上下文 →
+ * 工作区 + 上游差异 → 查看分支的历史）；点改动行/提交行/历史/分支 → 栏内详情栈（与移动 L3
+ * 同组件：L3GitHistory/L3GitCommit/L3GitBranches，返回逐级弹栈）。分支页的选择是视图切换：
+ * 写共享 atom 后整栈弹回根，历史立即跟随新分支。
  */
 export function GitToolTab({ projectKey }: { projectKey: string }) {
   const { t } = useT();
@@ -214,7 +214,7 @@ export function GitToolTab({ projectKey }: { projectKey: string }) {
   const parent = stack.length > 1 ? stack[stack.length - 2] : undefined;
   const backLabel =
     stack.length === 1
-      ? t("git.backToFiles")
+      ? t("git.backToRoot")
       : parent?.kind === "branches"
         ? t("git.backToBranches")
         : t("git.backToHistory");
@@ -225,17 +225,13 @@ export function GitToolTab({ projectKey }: { projectKey: string }) {
         <MobileL3GitDiff path={top.path} projectName={projectKey} scope={top.scope} />
       ) : top.kind === "history" ? (
         <L3GitHistory
-          branch={top.branch}
           onOpenCommit={(hash) => setStack((s) => [...s, { kind: "commit", hash }])}
           projectName={projectKey}
         />
       ) : top.kind === "commit" ? (
         <L3GitCommit hash={top.hash} projectName={projectKey} />
       ) : (
-        <L3GitBranches
-          onOpenHistory={(branch) => setStack((s) => [...s, { kind: "history", branch }])}
-          projectName={projectKey}
-        />
+        <L3GitBranches onSelected={() => setStack([])} projectName={projectKey} />
       )}
     </div>
   );

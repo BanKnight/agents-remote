@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 
 const password = process.env.E2E_PASSWORD ?? "secret";
 const projectName = process.env.E2E_PROJECT_NAME ?? "demo";
@@ -11,11 +11,9 @@ test("authenticated user can inspect Git worktree and staged diffs", async ({ pa
 
   // Desktop workbench: enter the project, then drive the Git inspection tab via
   // the URL-visible ?rightTab=git state. §6.12j 批次 3 检视 IA 收敛：左栏 middle tab
-  // [Git] 已删，Git 检视归右栏 Inspector。第十二轮批次 3：右栏 git tab = GitToolPanel
-  //（03m 形态：githead 态势行 + 工作区改动 .setrow）——点行 → 栏内 diff 详情态
-  //（data-role="l3-git-diff"，移动 L3 同一份，列表 ↔ 详情切换）。批次 4+ 复验拍板：
-  // 右栏与移动端同构承载 git 三段（最近提交/全部历史/分支）——links 进栏内历史/分支，
-  // 历史点 commit 进详情，返回逐级弹栈。
+  // [Git] 已删，Git 检视归右栏 Inspector。2026-12 Git 结构化（design_spec §4.4）：
+  // 右栏 git tab = 以「查看分支」为根——分支行 → 工作区（改动 + 提交动作 + 上游摘要）→
+  // 历史（最近提交 + 全部历史）。点改动行 → 栏内 diff 详情态（data-role="l3-git-diff"）。
   // §6.12k 合并 side 项目行（title 属性 = 项目名，项目行独有）进项目。
   const projectRow = page.locator(`nav.side .srow2[title="${projectName}"]`);
   await expect(projectRow).toBeVisible();
@@ -44,26 +42,48 @@ test("authenticated user can inspect Git worktree and staged diffs", async ({ pa
   await expect(diff).toContainText("+git-diff-e2e-worktree-ok");
 
   // 栏内详情态独占列表位（非旧 GitDiffPanel inline 并存）：返回列表再点下一行。
-  // 同构三段（批次 4+ 复验拍板）：最近提交段 + grouped 动作组「历史列表 / 提交… / 分支 (N)」——
-  // 全部历史 → 栏内历史（03t）→ 点 commit → 栏内 commit 详情（03u），返回逐级弹栈。
+  // 结构化根：分支行 + 工作区 + 上游 + 历史段——「全部历史」行 → 栏内历史（03t）→
+  // 点 commit → 栏内 commit 详情（03u），返回逐级弹栈。
   // 先退出上方 diff 详情态（详情独占列表位）再断言列表态的段。
-  await files.getByRole("button", { name: "Back to changed files" }).click();
-  await expect(files.getByText("Recent commits")).toBeVisible();
-  await files.getByRole("button", { name: "History", exact: true }).click();
+  await files.getByRole("button", { name: "Back to Git" }).click();
+  await expect(gitBody(files).locator("[data-git-branch-picker]")).toBeVisible();
+  await expect(gitBody(files).locator("[data-git-all-history]")).toBeVisible();
+  await gitBody(files).locator("[data-git-all-history]").click();
   const history = files.locator('[data-role="l3-git-history"]');
   await expect(history).toBeVisible();
   await history.locator("[data-commit-row]").first().click();
   await expect(files.locator('[data-role="l3-git-commit"]')).toBeVisible();
   await files.getByRole("button", { name: "Back to history" }).click();
   await expect(history).toBeVisible();
-  await files.getByRole("button", { name: "Back to changed files" }).click();
+  await files.getByRole("button", { name: "Back to Git" }).click();
   await expect(gitRows.filter({ hasText: /README\.md/ })).toBeVisible();
 
-  await files.getByRole("button", { name: /Branches \(\d+\)/ }).click();
+  // 查看分支上下文（不 checkout）：选非检出分支 e2e-view → 工作区隐藏、分支行副行
+  // 提示「Checked out: main」、历史跟随该分支；选回 main 恢复工作区。
+  await gitBody(files).locator("[data-git-branch-picker]").click();
   await expect(files.locator('[data-role="l3-git-branches"]')).toBeVisible();
-  await files.getByRole("button", { name: "Back to changed files" }).click();
+  await files.locator('[data-branch-row="e2e-view"]').click();
+  const branchRow = gitBody(files).locator("[data-git-branch-picker]");
+  await expect(branchRow.locator(".tt")).toHaveText("e2e-view");
+  await expect(branchRow.locator(".st")).toContainText("main");
+  await expect(gitBody(files).locator("[data-git-commit-action]")).toHaveCount(0);
+  await expect(gitRows.filter({ hasText: /README\.md/ })).toHaveCount(0);
+  await expect(gitBody(files).locator("[data-git-upstream-ahead]")).toHaveCount(0);
+  await branchesBackToMain(files);
   await expect(gitRows.filter({ hasText: /README\.md/ })).toBeVisible();
 });
+
+/** Git 工具面板主体（右栏 tab body）。 */
+function gitBody(files: Locator) {
+  return files.locator('[data-panel-tab-body="git"]');
+}
+
+/** 从分支页选回检出分支 main（查看上下文复位，后续用例不受影响）。 */
+async function branchesBackToMain(files: Locator) {
+  await gitBody(files).locator("[data-git-branch-picker]").click();
+  await files.locator('[data-branch-row="main"]').click();
+  await expect(gitBody(files).locator("[data-git-branch-picker] .tt")).toHaveText("main");
+}
 
 test("authenticated user can commit selected changes from the worktree panel", async ({ page }) => {
   await page.goto("/");
@@ -81,9 +101,8 @@ test("authenticated user can commit selected changes from the worktree panel", a
   const gitRows = files.locator('[data-panel-tab-body="git"] .setrow');
   await expect(gitRows.filter({ hasText: /notes\.txt/ })).toBeVisible();
 
-  // 03m2 提交入口：links「Commit…」（有工作区改动才显）。开 sheet（桌面 = 居中 Dialog）。
-  const gitBody = files.locator('[data-panel-tab-body="git"]');
-  await gitBody.getByRole("button", { name: "Commit…" }).click();
+  // 提交入口 = 工作区段末的「Commit N changes…」动作行（有工作区改动才显）。
+  await gitBody(files).locator("[data-git-commit-action]").click();
   const sheet = page.getByRole("dialog");
   await expect(sheet).toBeVisible();
   // 03m2 编号②：M/A/D/R 默认勾、untracked 默认不勾（防密钥误提交）——README.md
@@ -112,8 +131,8 @@ test("authenticated user can commit selected changes from the worktree panel", a
   await expect(gitRows.filter({ hasText: /notes\.txt/ })).toBeVisible();
 
   // 历史 +1：initial + 本次提交 = 2 行（03t 历史列表 = 列表单源提交行）。
-  await gitBody.getByRole("button", { name: "History", exact: true }).click();
-  const history = gitBody.locator('[data-role="l3-git-history"]');
+  await gitBody(files).locator("[data-git-all-history]").click();
+  const history = gitBody(files).locator('[data-role="l3-git-history"]');
   await expect(history).toBeVisible();
   await expect(history.locator("[data-commit-row]")).toHaveCount(2);
 });

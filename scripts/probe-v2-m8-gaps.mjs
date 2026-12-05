@@ -19,8 +19,9 @@
 //     /auto-retry/fire 恰 1 次；点取消 → POST /auto-retry/cancel。
 //   Part 6 03e 子 agent 概览条：注入 Agent tool_use + parent_tool_use_id 子消息 → .subbar
 //     绿 tint（背景 ≠ 透明 + 文字 = c-success-text）→ 点条触发 scrollToMessage（不抛错）。
-//   Part 7 03v merged 置灰：分支页 merged 行 .brow.merged（n 降 ink-2/400）+ st「已合并」+
-//     bsub.mg ink-3；未合并行不受影响。
+//   Part 7 03v merged 标注：分支页 = 「查看分支」视图选择器（2026-12 改版，置灰退役）——
+//     merged 行不再灰化，改以副行「已合并」标注；未合并行副行为空、行尾显示 ↑↓；
+//     远程段与只读说明照常。
 //
 // 全 mock API（proj1 不依赖真实项目数据）；密码自读不进 agent 上下文、不打印值。
 // 用法：bun scripts/probe-v2-m8-gaps.mjs
@@ -122,6 +123,19 @@ async function setupMocks(page) {
   );
   await page.route(new RegExp(`/api/projects/${projectName}/git/branches$`), (r) =>
     r.fulfill(json(GIT_BRANCHES)),
+  );
+  // Git 根在查看检出分支时查询 ahead-behind（↑↓ 单一来源）；本例无 upstream 差异。
+  await page.route(new RegExp(`/api/projects/${projectName}/git/ahead-behind$`), (r) =>
+    r.fulfill(
+      json({
+        branch: "main",
+        upstream: "origin/main",
+        ahead: 0,
+        behind: 0,
+        aheadCommits: [],
+        behindCommits: [],
+      }),
+    ),
   );
   await page.route(new RegExp(`/api/projects/${projectName}/git/log(?:\\?.*)?$`), (r) =>
     r.fulfill(json({ branch: "", total: 0, commits: [] })),
@@ -260,7 +274,7 @@ await setupMocks(page);
 await login(page);
 
 // ── Part 1: 03x 文件搜索 ──────────────────────────────────────────────────────
-console.log("Part 1: 03x 文件搜索（.app-search 两态 + .res 计数 + .xrow 结果）");
+console.log("Part 1: 03x 文件搜索（.app-search 两态 + .res 计数 + 列表单源结果行）");
 await page.goto(`${ORIGIN}/projects/${projectName}?tab=files`);
 await page.waitForSelector('[data-mobile-tool="files"]', { timeout: 10000 });
 ok((await page.locator(".crumb").count()) === 1, "默认态 = .crumb 面包屑");
@@ -293,12 +307,13 @@ ok(
 ok((await page.locator(".res").count()) === 1, "结果计数行 .res");
 const resText = await page.locator(".res").textContent();
 ok(resText?.includes("2 个结果") === true, `.res = 「2 个结果」（实际「${resText?.trim()}」）`);
-ok((await page.locator(".xrow").count()) === 2, ".xrow 结果 = 2（文件 + 目录）");
-const xrowPath = await page.locator(".xrow .p").first().textContent();
-ok(xrowPath === "src/readme-helper.ts", `.xrow 显示项目内相对路径（${xrowPath}）`);
-// 目录命中用 project 图标、文件命中用 file 图标（图标分派）。
-const dirIconText = await page.locator(".xrow").nth(1).locator(".ic svg").count();
-ok(dirIconText === 1, "目录命中含 .ic 图标（project/file 分派）");
+const searchRows = page.locator('[data-mobile-tool="files"] .setrow');
+ok((await searchRows.count()) === 2, "结果 = 2 行（文件 + 目录，列表单源 .setrow）");
+const searchPath = await searchRows.first().locator(".tt").textContent();
+ok(searchPath === "src/readme-helper.ts", `结果行显示项目内相对路径（${searchPath}）`);
+// 目录命中用 project 图标、文件命中用 file 图标（IconTile 图标分派）。
+const dirIconText = await searchRows.nth(1).locator(".sicon svg").count();
+ok(dirIconText === 1, "目录命中含 .sicon 图标（project/file 分派）");
 // 空结果 → 0 个结果（诚实计数，不伪造）。
 await page.locator(".app-search input").fill("zzz-nothing");
 await page.waitForTimeout(600);
@@ -307,7 +322,7 @@ ok(emptyRes?.includes("0 个结果") === true, `无命中 → 「0 个结果」�
 // 点结果进预览（03x pin④）——预览是 L3 焦点层（nav back 回工具页）。
 await page.locator(".app-search input").fill("readme");
 await page.waitForTimeout(600);
-await page.locator(".xrow").first().click();
+await searchRows.first().click();
 await page.waitForTimeout(900);
 // 顶部导航换代（2026-12-01）：MobileNavBar（data-nav-bar）单源；面板 closed 时
 // `invisible` 常驻 DOM，取首个可见导航行。
@@ -345,7 +360,7 @@ console.log("Part 2: 03y 移动到（ActionMenu → MoveSheet 目录浏览 → r
 // sheet（Dialog/MobileSheet 双形态，mvrow 逐层浏览 + 「移动到此处」确认）——旧 prompt 预填
 // 形态已替换，断言随形态更新（2026-11-06）。
 const fileRow = page
-  .locator('[data-mobile-tool="files"] .frow')
+  .locator('[data-mobile-tool="files"] .setrow')
   .filter({ hasText: "README.md" })
   .first();
 const frb = await fileRow.boundingBox();
@@ -391,7 +406,7 @@ console.log("Part 3: 03z 上传队列冲突三选（.upcard 三选 → 重传带
 // 入队 = 文件行 ActionMenu「上传文件…」（openUploadPicker → hidden input click →
 // filechooser）。旧 .links 底部「上传文件」入口已删，入口断言随形态更新（2026-11-06）。
 const frb3 = await page
-  .locator('[data-mobile-tool="files"] .frow')
+  .locator('[data-mobile-tool="files"] .setrow')
   .filter({ hasText: "README.md" })
   .first()
   .boundingBox();
@@ -646,50 +661,48 @@ if ((await subbar.count()) === 1) {
   ok(true, "点按概览条不抛错（scrollToMessage 路径）");
 }
 
-// ── Part 7: 03v merged 置灰 ─────────────────────────────────────────────────
-console.log("Part 7: 03v merged 分支置灰");
+// ── Part 7: 03v merged 标注（置灰退役，改副行文案）──────────────────────────
+console.log("Part 7: 03v merged 分支标注（视图选择器）");
 await page.goto(`${ORIGIN}/projects/${projectName}?tab=git`);
 await page.waitForSelector('[data-mobile-tool="git"]', { timeout: 10000 });
-await page.getByText(/分支 \(\d+\)/).click();
+await page.locator('[data-mobile-tool="git"] [data-git-branch-picker]').click();
 await page.waitForURL(/\/git\/branches/, { timeout: 5000 });
-const mergedRow = page.locator(".brow.merged");
-ok((await mergedRow.count()) === 1, "merged 行挂 .brow.merged（1 行）");
-const mergedName = mergedRow.locator(".n");
-const mergedColor = await mergedName.evaluate((el) => getComputedStyle(el).color);
-const mergedWeight = await mergedName.evaluate((el) => getComputedStyle(el).fontWeight);
-// 主题无关断言：读当前主题下 --ink-2 的实际计算值对比（dark 基准 #98989f，light 为 iOS 灰阶）。
-const ink2Ref = await page.evaluate(() => {
-  const el = document.createElement("span");
-  el.style.color = "var(--ink-2)";
-  el.style.display = "none";
-  document.body.appendChild(el);
-  const c = getComputedStyle(el).color;
-  el.remove();
-  return c;
-});
-ok(mergedColor === ink2Ref, `merged 行 n 降 --ink-2（${mergedColor} = ref ${ink2Ref}）`);
-ok(mergedWeight === "400", `merged 行 n 字重 400（实测 ${mergedWeight}）`);
-const mergedSt = await mergedRow.locator(".st").textContent();
-ok(mergedSt === "已合并", `merged 行 st = 「已合并」（${mergedSt}）`);
+const mergedRow = page.locator('[data-branch-row="fix/merged"]');
+ok((await mergedRow.count()) === 1, "merged 分支行在场（data-branch-row）");
+// 主题无关断言：读当前主题下 --ink-1 的实际计算值对比（置灰退役后标题不再降档）。
+const inkRef = async (name) =>
+  page.evaluate((v) => {
+    const el = document.createElement("span");
+    el.style.color = `var(${v})`;
+    el.style.display = "none";
+    document.body.appendChild(el);
+    const c = getComputedStyle(el).color;
+    el.remove();
+    return c;
+  }, name);
+const ink1Ref = await inkRef("--ink-1");
+const ink2Ref = await inkRef("--ink-2");
+const mergedTitle = mergedRow.locator(".tt");
+const mergedColor = await mergedTitle.evaluate((el) => getComputedStyle(el).color);
+const mergedWeight = await mergedTitle.evaluate((el) => getComputedStyle(el).fontWeight);
+ok(mergedColor === ink1Ref, `merged 行标题不降档（${mergedColor} = ink-1 ${ink1Ref}）`);
+ok(mergedWeight === "400", `merged 行标题字重 400（实测 ${mergedWeight}）`);
+const mergedSt = (await mergedRow.locator(".st").textContent())?.trim();
+ok(mergedSt === "已合并", `merged 行副行 = 「已合并」（${mergedSt}）`);
 const mergedStColor = await mergedRow.locator(".st").evaluate((el) => getComputedStyle(el).color);
-const ink3Ref = await page.evaluate(() => {
-  const el = document.createElement("span");
-  el.style.color = "var(--ink-3)";
-  el.style.display = "none";
-  document.body.appendChild(el);
-  const c = getComputedStyle(el).color;
-  el.remove();
-  return c;
-});
-ok(mergedStColor === ink3Ref, `merged 行 st 降 --ink-3（${mergedStColor} = ref ${ink3Ref}）`);
-// 未合并行不受影响（feature 行仍是 ink-1 + ↑↓）。
-const featureRow = page.locator(".brow").filter({ hasText: "feature" }).first();
+ok(mergedStColor === ink2Ref, `merged 行副行走 --ink-2（${mergedStColor}）`);
+// 未合并行：副行为空、行尾显示 ↑↓。
+const featureRow = page.locator('[data-branch-row="feature"]');
+ok((await featureRow.locator(".st").count()) === 0, "未合并行（feature）无副行");
+const featureValue = (await featureRow.locator(".v").textContent())?.trim();
+ok(featureValue === "↑2 ↓1", `未合并行行尾显示 ↑2 ↓1（${featureValue}）`);
+// 远程段 + 只读说明。
 ok(
-  (await featureRow.getAttribute("class"))?.includes("merged") === false,
-  "未合并行（feature）无 merged 变体",
+  (await page.locator('[data-branch-row="origin/main"]').count()) === 1,
+  "远程分支段含 origin/main",
 );
-const featureSt = await featureRow.locator(".st").textContent();
-ok(featureSt?.includes("↑2") === true, `未合并行 st 仍显示 ↑↓（${featureSt?.trim()}）`);
+const capText = (await page.locator('[data-role="l3-git-branches"] .cap').textContent())?.trim();
+ok(capText?.includes("只切换查看") === true, `底部只读说明在场（${capText}）`);
 
 // ── 收尾 ─────────────────────────────────────────────────────────────────────
 await ctx.close();
