@@ -830,7 +830,7 @@ export function ListRowSkeleton({
   /**
    * 文本条档（§6.12o 同形骨架）：2 = title+subtitle 双条（v1 ListRow 带 subtitle 行——历史/页
    * 面行，默认）；1 = 单行紧凑条（v2 行原语 .frow/.crow/.srow2/ChatRow 一族，行高 ≈40px）。
-   * lines=1 时 marker 同步收窄到 h-5 w-5（v2 行图标 ≈17-20px，28px 幻影方块会撑行高）。
+   * marker 尺寸不再随本档手写，统一 `.sicon`（跟随所在面的 `[data-density]`，与真实行一致）。
    */
   lines?: 1 | 2;
 }) {
@@ -838,14 +838,11 @@ export function ListRowSkeleton({
     <div aria-hidden="true" className={listGroupClasses()}>
       {Array.from({ length: count }, (_, index) => (
         <div className="setrow" key={index}>
-          {marker ? (
-            <span
-              aria-hidden="true"
-              className={`skeleton-shimmer shrink-0 rounded-sm ${
-                lines === 1 ? "h-5 w-5" : "h-7 w-7"
-              }`}
-            />
-          ) : null}
+          {/* marker 用真实行同款 `.sicon`（2026-12-05 用户反馈「加载态没有完全对应上」）：
+              尺寸随面档（page 29 / panel 20 / compact 17）与真实图标列逐像素一致，并命中
+              `.setrow:has(> .sicon)` 的分隔线 lead——此前手写 h-7/h-5 方块比图标小 1px 且
+              不触发 lead，骨架文字与分隔线起点都和真实行错位。 */}
+          {marker ? <span aria-hidden="true" className="sicon skeleton-shimmer" /> : null}
           <span className="tx">
             {lines === 1 ? (
               <span aria-hidden="true" className="skeleton-shimmer block h-5 w-40 rounded" />

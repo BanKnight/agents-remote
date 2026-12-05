@@ -1,15 +1,16 @@
 # 当前状态（current.md — 滚动更新）
 
-> 最后更新：2026-12-05 15:02（**批⑧ 批A 收口**：2 commit `1ea5eb90` + `a16360d9`；
-> 门禁 / 1127 单测 / 探针 / e2e / CSS+tokens 机检全绿。**未 push**。下一步 = 交用户
-> 真机验收批A；通过后才开批B。）
+> 最后更新：2026-12-05 17:00（**批A 补正四点收口**：返回栈 replace / 一级导航玻璃 /
+> 骨架同形 / 技能卡 chip；门禁 / 1127 单测 / 探针 / e2e / CSS+tokens 全绿，1 commit
+> 待提交。**未 push**。下一步 = 交用户真机验收批A（含本批补正）；通过后才开批B。）
 
 ## 一句话状态
 
-批⑧ 批A 完成：**列表全站单源**（`.sgroup/.setrow` + `ListGroup/ListRow` 一套实现，
-`.gfrow/.gfile/.frow/.gfcard` 与旧 Tailwind 实现退役）+ **文件列表统一 plain**（去卡、
-去双层内距、图标独立成列）+ **双行行规格**（插件页两个列表 45 → 61px，修「非常拥挤」）。
-批B（Git / Wiki / Pages Apple 化）待批A 真机通过后开工。
+批⑧ 批A 完成并补正四点：**列表全站单源**（`.sgroup/.setrow` + `ListGroup/ListRow` 一套
+实现）+ **文件列表统一 plain**（去卡、去双层内距、图标独立成列）+ **双行行规格**（插件页
+两列表 45 → 61px）+ 补正：**会话间切换只 replace**（返回一步回项目页）、**底部一级导航
+玻璃改工具栏配方**（blur 16 / saturate 1.5）、**加载骨架与真实行逐层同形**、**技能卡来源
+chip 去「来源:」前缀**。批B（Git / Wiki / Pages Apple 化）待真机通过后开工。
 
 ## 本 session 焦点（批A，已收口）
 
@@ -56,10 +57,23 @@
 - e2e：`file-browser.spec.ts` 2/2、`git-diff.spec.ts` 2/2、`mobile-nav.spec.ts` 6/6（4G cgroup）。
 - 文档：design_spec §7.9 新增「行内容形态是第二维」；redesign-v2 §6.37 批A 决策日志。
 
+### 批A 补正四点（2026-12-05 下午，待提交）
+
+1. **返回栈**：`useWorkbenchNavigate` 按「当前是否在 `/session/`」决定 replace——会话间
+   切换不再堆 history（探针：project → A → B → 一次返回直落项目页）。
+2. **一级导航玻璃**：`index.css` unlayered 覆写 `.lg-tab-bar > .lg-tab-bar-glass.lg-glass`
+   的 `--lg-glass/--lg-blur/--lg-saturate` = 工具栏配方（实测 blur 16 / saturate 1.5）。
+3. **骨架同形**：插件 home / 市场 / 来源骨架补 `.sicon` / `.d2` / `.url` / `.r3`；
+   `ListRowSkeleton` marker 改 `.sicon`；`probe-loading-states` Part 4b 断几何同形。
+4. **技能卡 chip**：去「来源:」前缀（i18n `plugins.skillSourceChip`），详情页保留前缀。
+- 探针新增断言：`probe-mobile-nav-header` 81 pass（含返回栈 + 玻璃）、
+  `probe-v2-m11-mobile-nav` 28 pass（导航玻璃配方）、`probe-v2-m6-plugins` 131 pass
+  （chip 纯值）、`probe-loading-states` 17 pass（骨架几何）。
+
 ## 待办
 
 1. **交用户真机验收批A**（清单见下）——通过后才开工批B。
-2. **push 待确认**（批⑦ 5 个 commit + 批A 2 个 commit，共 7 个；外发动作，需用户点头）。
+2. **push 待确认**（批⑦ 5 个 commit + 批A 2 个 + 补正 1 个，共 8 个；外发动作，需用户点头）。
 3. 批B：B1 Git 面板 / B2 Wiki 面板（搜索框迁 AppSearchField）/ B3 Pages 面板（补移动
    添加入口）/ B4 文档 + `probe-tool-panels-apple.mjs`；MoveSheet `.mvrow` 迁入单源归批B
    （需先定 sheet 面内距契约）。
@@ -76,6 +90,14 @@
    仍是 44 紧凑。
 ④ 桌面侧栏与检视器：行密度不变（36 / 31），分隔线仍在内容区。
 ⑤ 任一列表行按下：背景高亮、不缩放。
+⑥ **底部一级导航**：玻璃明显变「磨砂」——只能模糊看到下方内容色块，不再能看清文字；
+   浅深两态都成立。
+⑦ **工作台会话切换**：项目页 → 会话 A → 会话 B → 会话 C，点一次「‹ 项目」直接回项目页，
+   不再逐个会话回退。
+⑧ **技能卡右上角 chip**：只显示来源值（如 `anthropics/skills` / `本地`），无「来源:」；
+   点进技能详情页，「来源:」标签仍保留。
+⑨ **插件页加载**：刷新 /plugins 时骨架与真实行同高同列（图标方块 + 双行文本条），数据到达
+   时零跳变。
 
 ## 需要留意的回归面
 
@@ -101,5 +123,5 @@
 - 探针 `bun scripts/X.mjs`；密码自读不打印；禁截图/vision（DOM 几何/computed）。
 - commit 标准 `git add && git commit`，尾行 Co-Authored-By: Claude Opus 5.5。
 
-最后更新：2026-12-05 15:02 / 触发原因：批⑧ 批A 收口（列表单源 + 文件列表 plain + 双行
-行规格，2 commit 全绿，待真机验收与 push 确认）。
+最后更新：2026-12-05 17:00 / 触发原因：批A 补正四点收口（返回栈 / 导航玻璃 / 骨架同形 /
+技能卡 chip；门禁 + 探针 + e2e 全绿，待提交与真机验收）。

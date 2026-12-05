@@ -1136,6 +1136,9 @@ export const zh: Record<TranslationKey, string> = {
   "plugins.disabledChip": "已停用",
   "plugins.skillSource": "来源:{{source}}",
   "plugins.skillLocal": "来源:本地",
+  /* 技能卡右上角来源 chip（2026-12-05 用户反馈：chip 里「来源」两字不需要，直接展示值）。 */
+  "plugins.skillSourceChip": "{{source}}",
+  "plugins.skillLocalChip": "本地",
   "plugins.scopeSwitchTitle": "切换作用域",
   "plugins.scopeProjectsGroup": "项目",
   "plugins.enabledToggle": "已启用",

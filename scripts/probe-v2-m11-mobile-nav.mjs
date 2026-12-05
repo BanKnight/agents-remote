@@ -317,6 +317,11 @@ const glass = await page.evaluate(() => {
   sc.scrollTop = sc.scrollHeight;
   const botRows = [...sc.querySelectorAll(".frow")].map((e) => e.getBoundingClientRect());
   const maxBottom = botRows.length ? Math.max(...botRows.map((r) => r.bottom)) : null;
+  // 玻璃材质（2026-12-05 用户反馈「一级导航透明度很高，完全能看清下方内容」）：glisse
+  // TabBar 默认吃 field 材质（--lg-field-glass ≈50% + blur 3px），须覆写成工具栏玻璃配方
+  // （blur 16 + saturate 1.5，index.css unlayered 区）——读 computed 断材质而非 class。
+  const glassEl = bar.querySelector(":scope > .lg-tab-bar-glass");
+  const gcs = glassEl ? getComputedStyle(glassEl) : null;
   return {
     containerBottom: Math.round(sr.bottom),
     vh: window.innerHeight,
@@ -324,6 +329,8 @@ const glass = await page.evaluate(() => {
     scrollable,
     entering,
     maxBottom: maxBottom === null ? null : Math.round(maxBottom),
+    blurVar: gcs?.getPropertyValue("--lg-blur").trim() ?? null,
+    backdrop: gcs ? gcs.backdropFilter || gcs.webkitBackdropFilter : null,
   };
 });
 ok(
@@ -334,6 +341,14 @@ ok(glass !== null && glass.scrollable, "长列表可滚动（spacer 计入 scrol
 ok(
   glass !== null && glass.entering > 0,
   `滚动中内容可进入胶囊背后（玻璃透视，${glass?.entering} 行覆盖胶囊区间）`,
+);
+ok(
+  glass !== null && glass.blurVar === "16px" && (glass.backdrop ?? "").includes("blur(16px)"),
+  `导航玻璃 = 工具栏配方（--lg-blur ${glass?.blurVar}、backdrop ${glass?.backdrop}；不再是 field 材质 blur 3px）`,
+);
+ok(
+  glass !== null && (glass.backdrop ?? "").includes("saturate(1.5)"),
+  `导航玻璃饱和度提升（${glass?.backdrop}）`,
 );
 ok(
   glass !== null && glass.maxBottom !== null && glass.maxBottom <= glass.barTop + 1,

@@ -1159,6 +1159,9 @@ export const en = {
   "plugins.disabledChip": "Disabled",
   "plugins.skillSource": "Source: {{source}}",
   "plugins.skillLocal": "Source: local",
+  /* Skill-card source chip (2026-12-05): the "Source" label is redundant in the chip. */
+  "plugins.skillSourceChip": "{{source}}",
+  "plugins.skillLocalChip": "Local",
   "plugins.scopeSwitchTitle": "Switch scope",
   "plugins.scopeProjectsGroup": "Projects",
   "plugins.enabledToggle": "Enabled",

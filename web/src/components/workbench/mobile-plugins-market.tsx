@@ -140,23 +140,29 @@ export function MobileMarket() {
 }
 
 /**
- * mcard 首载骨架 ×3（§6.12o 容器壳 + review 消化）：mirror mcard 三层结构 r1（名 + src chip
- * 位）→ d2 → r3 右对齐钮。原稿把钮块放顶行右端 = 加载完钮从右上跳右下 + 卡高差 ~28px，
- * 逐层垫壳后加载完零跳变。SkillMarketTab 与 McpMarketTab 同构消费。
+ * mcard 首载骨架 ×3（§6.12o 容器壳 + review 消化）：mirror mcard 四层结构 —— 行首图标方块
+ * + r1（名 + src chip 位）→ d2 → r3 右对齐钮。原稿把钮块放顶行右端 = 加载完钮从右上跳右下
+ * + 卡高差 ~28px；2026-12-05 补行首 `.sicon` 与 `.d2` 包装（用户反馈「加载态没有完全对应
+ * 上，尤其是插件中」）：缺图标列时骨架文字比真实行左移 41px、分隔线起点 16 vs 57；副行不用
+ * `.d2` 则不命中双行规格（min-height 60），骨架 44 → 真实 61 跳变。
+ * SkillMarketTab 与 McpMarketTab 同构消费。
  */
 function MarketCardSkeleton() {
   return (
     <div aria-hidden="true" className="sgroup">
       {Array.from({ length: 3 }, (_, i) => (
         <div className="mcard setrow h-auto" key={i}>
+          <span className="sicon skeleton-shimmer" />
           <div className="pbody">
             <div className="r1">
               <span className="skeleton-shimmer block h-5 w-40 rounded" />
               <span className="skeleton-shimmer block h-3.5 w-12 rounded" />
             </div>
-            <span className="skeleton-shimmer mt-1.5 block h-4 w-24 rounded" />
-            <div className="flex justify-end pt-1.5">
-              <span className="skeleton-shimmer block h-7 w-16 rounded-xl" />
+            <div className="d2">
+              <span className="skeleton-shimmer block h-4 w-24 rounded" />
+            </div>
+            <div className="r3">
+              <span className="skeleton-shimmer ml-auto block h-7 w-16 rounded-xl" />
             </div>
           </div>
         </div>
@@ -617,7 +623,9 @@ export function MobileMarketSources() {
 
         {/* 源列表 = 单一 sgroup 分组行（2026-12-04 用户拍板全站统一）：静态源 + 骨架 +
             自定义源同组，行间分隔线不覆盖行首图标列。加载/错误分支（批 2 收敛）：骨架 =
-            .scard 行 ×2 垫 shimmer 条（r1 名行 + url 行）。 */}
+            .scard 行 ×2，逐层 mirror 真实行（行首图标方块 + r1 名行/tag 位 + url 行 + d 行）——
+            2026-12-05 补齐图标列与 url/d 两行包装（用户反馈「加载态没有完全对应上，尤其是
+            插件中」）：缺图标列时骨架文字比真实行左移 41px，行高也比真实行矮一截。 */}
         <div className="sgroup">
           {/* 官方精选（内置，静态行） */}
           <div className="scard setrow h-auto">
@@ -648,11 +656,18 @@ export function MobileMarketSources() {
           {sources.isLoading
             ? [0, 1].map((i) => (
                 <div aria-hidden="true" className="scard setrow h-auto" key={i}>
+                  <span className="sicon skeleton-shimmer" />
                   <div className="pbody">
                     <div className="r1">
                       <span className="skeleton-shimmer block h-5 w-40 rounded" />
+                      <span className="skeleton-shimmer block h-3.5 w-12 rounded" />
                     </div>
-                    <span className="skeleton-shimmer mt-1 block h-4 w-56 rounded" />
+                    <div className="url">
+                      <span className="skeleton-shimmer block h-4 w-32 rounded" />
+                    </div>
+                    <div className="d">
+                      <span className="skeleton-shimmer block h-4 w-56 rounded" />
+                    </div>
                   </div>
                 </div>
               ))

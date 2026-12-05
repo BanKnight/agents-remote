@@ -263,6 +263,47 @@ async function run() {
         part: "plugins",
         scopeSelector: "main",
       });
+      // 4b：骨架与真实行几何同形（2026-12-05 用户反馈「加载态没有完全对应上，尤其是插件中」）：
+      // 缺图标列 / 缺 .d2 包装会让骨架比真实行矮 ~17px、文字左移 41px、分隔线 lead 起点错位。
+      // 断行高 ±1px + 图标 x / 正文 x 相等（DOM 几何，禁截图）。
+      const measure = () =>
+        page.evaluate(() => {
+          const row = [...document.querySelectorAll("main .pcard.setrow")].find(
+            (el) => el.querySelector(".sicon") !== null,
+          );
+          if (!row) return null;
+          const r = row.getBoundingClientRect();
+          const icon = row.querySelector(".sicon").getBoundingClientRect();
+          const body = row.querySelector(".pbody").getBoundingClientRect();
+          return { h: r.height, iconX: icon.x, bodyX: body.x };
+        });
+      const skel = await measure();
+      await page.getByText("probe-mcp", { exact: true }).first().waitFor({ timeout: 6000 });
+      const real = await page.evaluate(() => {
+        const row = [...document.querySelectorAll("main .pcard.setrow")].find(
+          (el) => el.querySelector(".sicon.skeleton-shimmer") === null,
+        );
+        if (!row) return null;
+        const r = row.getBoundingClientRect();
+        const icon = row.querySelector(".sicon").getBoundingClientRect();
+        const body = row.querySelector(".pbody").getBoundingClientRect();
+        return { h: r.height, iconX: icon.x, bodyX: body.x };
+      });
+      ok(skel !== null && real !== null, "plugins-4b: 骨架/真实行都可量");
+      if (skel && real) {
+        ok(
+          Math.abs(skel.h - real.h) <= 1,
+          `plugins-4b: 行高同形（骨架 ${skel.h} vs 真实 ${real.h}）`,
+        );
+        ok(
+          Math.abs(skel.iconX - real.iconX) <= 0.5,
+          `plugins-4b: 图标 x 同形（${skel.iconX} vs ${real.iconX}）`,
+        );
+        ok(
+          Math.abs(skel.bodyX - real.bodyX) <= 0.5,
+          `plugins-4b: 正文 x 同形（${skel.bodyX} vs ${real.bodyX}）`,
+        );
+      }
       await ctx.close();
     }
 

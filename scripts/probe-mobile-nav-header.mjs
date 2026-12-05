@@ -856,6 +856,33 @@ ok(
 await page.keyboard.press("Escape");
 await page.waitForTimeout(200);
 
+// 4c：返回栈——会话间切换只 replace 当前 history 条目（2026-12-05 用户反馈：多次切换会话后
+// 「返回」要按多次才回项目页）。project → sessionA 是 push（返回可回项目页）；sessionA →
+// sessionB 必须 replace，因此**一次返回**应直接落回项目页，而不是先回上一个会话。
+const openSwitchMenu = async () => {
+  await page.getByRole("button", { name: /切换实例/ }).click();
+  await page.waitForSelector('[data-slot="dropdown-menu-content"]', { timeout: 5000 });
+  await page.waitForTimeout(200);
+};
+await openSwitchMenu();
+await page
+  .getByRole("menuitem", { name: /inst-1/ })
+  .first()
+  .click();
+await page.waitForTimeout(600);
+ok(page.url().includes("/projects/proj1/session/agent_1"), `进入会话 A（→ ${page.url()}）`);
+await openSwitchMenu();
+await page
+  .getByRole("menuitem", { name: /inst-2/ })
+  .first()
+  .click();
+await page.waitForTimeout(600);
+ok(page.url().includes("/projects/proj2/session/agent_2"), `会话间切换落会话 B（→ ${page.url()}）`);
+// 项目 scope 的返回胶囊 aria-label = 「项目」（MobileProjectHeader back.ariaLabel）。
+await page.locator("header.relative.z-30").getByRole("button", { name: "项目" }).click();
+await page.waitForTimeout(600);
+ok(page.url().endsWith("/projects/proj1"), `一次返回直落项目页、不回上一个会话（→ ${page.url()}）`);
+
 // ── Part 5: 手势返回（左缘 pointer 序列 → pop-first 回 /projects）─────────────
 // 手势 hook 按 frontend-notes §7 契约跳过 pointerType==="mouse"（桌面鼠标拖拽不触发返回），
 // 而 page.mouse 只产出 mouse 指针 → 用页内 PointerEvent 序列（pointerType:"touch"）驱动

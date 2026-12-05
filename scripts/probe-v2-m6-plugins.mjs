@@ -305,8 +305,9 @@ ok((await page.locator(".pcard").count()) === 4, "pcard = 4（MCP 2 + 技能 2�
   );
 }
 // 列表卡来源（2026-10-04 用户拍板「右上角标注来源」，当日二次演化：副行「描述 · 来源」
-// → 右上角来源 chip + 副行纯描述）：code-review 有锁 slug → chip「来源:anthropics/skills」
-//（zh 半角冒号无空格）+ d2 纯描述；tdd 同款。防 d2 回归成 path / 回归挂来源。
+// → 右上角来源 chip + 副行纯描述；2026-12-05 用户反馈：chip 里「来源」两字不需要，直接展示
+// 值）：code-review 有锁 slug → chip「anthropics/skills」+ d2 纯描述；tdd 同款。防 d2 回归成
+// path / 回归挂来源，防 chip 前缀回归。
 {
   const crCard = page.locator(".pcard", { hasText: "code-review" });
   const crD2 = await crCard.locator(".d2").textContent();
@@ -314,9 +315,10 @@ ok((await page.locator(".pcard").count()) === 4, "pcard = 4（MCP 2 + 技能 2�
     crD2?.includes("提交前自动审查代码变更") === true && !crD2.includes("来源:"),
     `技能卡 d2 = 纯描述（实测「${crD2?.trim()}」）`,
   );
+  const crChip = await crCard.locator(".r1 .upd").textContent();
   ok(
-    (await crCard.locator(".r1 .upd", { hasText: "来源:anthropics/skills" }).count()) === 1,
-    "技能卡右上角来源 chip = 来源:anthropics/skills",
+    crChip?.trim() === "anthropics/skills" && !crChip.includes("来源"),
+    `技能卡右上角 chip = 纯来源值（实测「${crChip?.trim()}」；不再带「来源」前缀）`,
   );
   const tddCard = page.locator(".pcard", { hasText: "tdd" });
   const tddD2 = await tddCard.locator(".d2").textContent();
@@ -324,9 +326,10 @@ ok((await page.locator(".pcard").count()) === 4, "pcard = 4（MCP 2 + 技能 2�
     tddD2?.includes("测试驱动开发工作流") === true && !tddD2.includes("来源:"),
     `技能卡 d2（tdd）= 纯描述（实测「${tddD2?.trim()}」）`,
   );
+  const tddChip = await tddCard.locator(".r1 .upd").textContent();
   ok(
-    (await tddCard.locator(".r1 .upd", { hasText: "来源:anthropics/skills" }).count()) === 1,
-    "技能卡右上角来源 chip（tdd）",
+    tddChip?.trim() === "anthropics/skills",
+    `技能卡 chip（tdd）= 纯来源值（实测「${tddChip?.trim()}」）`,
   );
   ok(
     (await page.locator(".pcard .d2", { hasText: "/home/deploy" }).count()) === 0,

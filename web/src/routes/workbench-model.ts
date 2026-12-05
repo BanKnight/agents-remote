@@ -1,7 +1,13 @@
 import { atom, useAtom, useSetAtom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { useCallback, useEffect, useState } from "react";
-import { useMatches, useNavigate, useRouter, type AnyRouteMatch } from "@tanstack/react-router";
+import {
+  useMatches,
+  useNavigate,
+  useRouter,
+  useRouterState,
+  type AnyRouteMatch,
+} from "@tanstack/react-router";
 import type {
   AgentProvider,
   AgentSessionMode,
@@ -427,6 +433,13 @@ export function workbenchPath(scope: WorkbenchScope, focusId?: string) {
  */
 export function useWorkbenchNavigate() {
   const navigate = useNavigate();
+  // 会话现场内的导航 = 同一视图换内容，**替换**当前历史条目而不是 push（2026-12-05 用户
+  // 反馈：多次切换会话后，左上角返回要逐条回退经过每个切过的会话才回到项目页——每次切换
+  // 都 push 让历史栈按切换次数增长）。首入会话（来源不是会话现场，例如项目页 / 全局列表）
+  // 仍 push，back 一次回来源页；会话内的工具/模式切换同属同视图，同样不堆栈。
+  const onSessionRoute = useRouterState({
+    select: (state) => state.location.pathname.includes("/session/"),
+  });
   return (
     scope: WorkbenchScope,
     focusId?: string,
@@ -437,20 +450,22 @@ export function useWorkbenchNavigate() {
       mode?: WorkbenchMode;
     },
   ) => {
+    const replace = onSessionRoute;
     if (scope.kind === "global") {
       return navigate(
         focusId === undefined
-          ? { to: "/projects", search }
-          : { to: "/projects/session/$id", params: { id: focusId }, search },
+          ? { to: "/projects", search, replace }
+          : { to: "/projects/session/$id", params: { id: focusId }, search, replace },
       );
     }
     return navigate(
       focusId === undefined
-        ? { to: "/projects/$key", params: { key: scope.key }, search }
+        ? { to: "/projects/$key", params: { key: scope.key }, search, replace }
         : {
             to: "/projects/$key/session/$id",
             params: { key: scope.key, id: focusId },
             search,
+            replace,
           },
     );
   };

@@ -77,6 +77,34 @@ import { pluginsMobileScopeAtom, ScopeSwitchPopover } from "./mobile-plugins-sco
  */
 const pluginsMobileQueryAtom = atom("");
 
+/**
+ * 插件列表首载骨架（MCP / 技能两段共用，2026-12-05）：与真实 `.pcard.setrow` **同形**——
+ * 行首 29px 图标方块（`.sicon`）+ `.r1` 标题 + `.d2` 副行。此前骨架只有 `.pbody` 两条灰条
+ * （无 `.sicon`、无 `.d2`）：grouped 双行规格（tokens size.subtitle：min-height 60 /
+ * padding-block 8）不命中 → 骨架 44px、真实 61px；图标列缺失 → 骨架文字比真实行左移 41px、
+ * 分隔线起点也从 16 变 57。用户 2026-12-05 反馈「加载态没有完全对应上，尤其是插件中」
+ * 即此。同形后骨架→真实行高 / 图标列 / 分隔线零跳变。
+ */
+function PluginRowsSkeleton({ count }: { count: number }) {
+  return (
+    <div aria-hidden="true" className="sgroup">
+      {Array.from({ length: count }, (_, i) => (
+        <div className="pcard setrow h-auto" key={i}>
+          <span className="sicon skeleton-shimmer" />
+          <div className="pbody">
+            <div className="r1">
+              <span className="skeleton-shimmer block h-5 w-40 rounded" />
+            </div>
+            <div className="d2">
+              <span className="skeleton-shimmer block h-4 w-24 rounded" />
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boolean }) {
   const { t } = useT();
   const navigate = useNavigate();
@@ -353,18 +381,8 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
               </div>
               {servers.isPending ? (
                 // 首载骨架（§6.12o 容器壳）：仅 isPending 显，防 pending 闪「无 MCP」伪空态。
-                // 2026-12-04 插件列表统一为 sgroup 分组行（卡壳退化 + 分隔线）：骨架逐行垫壳，
-                // 行形 mirror .r1 名 + .d2 副行。
-                <div aria-hidden="true" className="sgroup">
-                  {Array.from({ length: 2 }, (_, i) => (
-                    <div className="pcard setrow h-auto" key={i}>
-                      <div className="pbody">
-                        <span className="skeleton-shimmer block h-5 w-40 rounded" />
-                        <span className="skeleton-shimmer mt-1.5 block h-4 w-24 rounded" />
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                // 2026-12-05 起走 PluginRowsSkeleton 与真实行完全同形（图标列 + 双行规格）。
+                <PluginRowsSkeleton count={2} />
               ) : (
                 <>
                   {mcpList.length === 0 ? (
@@ -531,16 +549,7 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
               ) : null}
               {installed.isPending ? (
                 // 同上（§6.12o 容器壳）：仅 isPending 显骨架，防 pending 闪「暂无技能」伪空态。
-                <div aria-hidden="true" className="sgroup">
-                  {Array.from({ length: 3 }, (_, i) => (
-                    <div className="pcard setrow h-auto" key={i}>
-                      <div className="pbody">
-                        <span className="skeleton-shimmer block h-5 w-40 rounded" />
-                        <span className="skeleton-shimmer mt-1.5 block h-4 w-24 rounded" />
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                <PluginRowsSkeleton count={3} />
               ) : (
                 <>
                   {skillList.length === 0 ? (
@@ -584,11 +593,12 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
                               {/* 来源 chip（2026-10-04 用户拍板「右上角标注来源」）：skills 锁记录
                               slug，手写（无锁记录）= 本地；中性灰变体——元信息不与「有更新」
                               蓝 tint 抢注意力。副行 d2 回归纯描述：line-clamp 2 下长描述占满
-                              副行会截掉「描述 · 来源」里的来源段，chip 位始终可见。 */}
+                              副行会截掉「描述 · 来源」里的来源段，chip 位始终可见。
+                              2026-12-05 用户反馈：chip 里「来源」两字不需要，直接展示值。 */}
                               <span className="upd off">
                                 {s.source
-                                  ? t("plugins.skillSource", { source: s.source })
-                                  : t("plugins.skillLocal")}
+                                  ? t("plugins.skillSourceChip", { source: s.source })
+                                  : t("plugins.skillLocalChip")}
                               </span>
                             </div>
                             {/* 副行 = 纯描述（frontmatter；来源已挪右上角 chip）。path 不上列表

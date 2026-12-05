@@ -2315,6 +2315,15 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 
 **证据**：`probe-icon-tile`（58：三层同列 / 分隔线 57·61 / 图标三档）、`probe-grouped-list-seps`（14：设置 44/0 零变化 + 插件双行 61/8/3 + 单行 44）、`probe-surface-density`（35）、`probe-optical-alignment`（13）、`probe-loading-states`（13，Part 5 首载骨架断言随 ChatSkeleton 换代更新）、`probe-v2-m9-d-desktop-pages`（68）、e2e `file-browser` / `git-diff`。
 
+### §6.38 批A 补正四点：返回栈 / 一级导航玻璃 / 骨架同形 / 技能卡来源 chip（2026-12-05，真机反馈批⑧ 后续）
+
+**用户反馈**（四点）：①「在工作台中，如果我多次切换会话，那么本来左上角的返回只用点一次就可以回到项目页的，就会变成需要多次，每次返回是找到回到上次的会话」；②「一级导航组件透明度很高，不像玻璃材质了，而苹果的玻璃材质只能模糊看到下方得内容的，现在都能够完全看清了」；③「我们优化了多次的列表，我观察到加载太没有完全对应上，尤其是插件中」；④「插件中的技能卡片右上角展示来源，我认为『来源』两字不需要，可以直接展示就行」。
+
+1. **会话间切换 = replace 当前 history 条目**（`web/src/routes/workbench-model.ts` `useWorkbenchNavigate`）：所有工作台导航的唯一入口，按「当前是否已在 `/session/` 路由」决定 push / replace——从项目页首次进会话仍 push（返回可回项目页），会话 A → 会话 B 一律 replace（返回一步直落项目页，不再逐会话回退）。根因：每次切换都 push，`useWorkbenchBack` 的 pop-first 逐个弹出。桌面 / 移动共用同一入口，两端同修。
+2. **底部一级导航玻璃改工具栏配方**：glisse TabBar 默认吃 **field 材质**（`--lg-field-glass` ≈ 50% fill + blur 3px）——底下内容几乎完全可读。`index.css` unlayered 区把 `.lg-tab-bar > .lg-tab-bar-glass.lg-glass` 的 `--lg-glass / --lg-blur / --lg-saturate` 覆写为 §7.6 薄档 toolbar（0.72 mix / blur 16 / saturate 1.5），与顶部导航材质同源。探针断 computed `--lg-blur = 16px` + `backdrop-filter` 含 `blur(16px) saturate(1.5)`（`probe-v2-m11-mobile-nav` Part 6）。
+3. **加载骨架 = 真实行的逐层投影**：插件 home / 市场 / 来源三处骨架原先缺 `.sicon` 图标列、副行未用 `.d2` 包装 → 骨架 44px vs 真实 61px、文字左移 41px、分隔线 lead 起点 16 vs 57（用户「没有完全对应上」）。改为真实行同构（`.sicon` + `.r1/.d2/.url/.r3`），通用 `ListRowSkeleton` 的 marker 同步换 `.sicon`。规则写入 design_spec §7.9；`probe-loading-states` Part 4b 断行高 ±1px、图标 x / 正文 x 相等（实测 60 vs 60.98 / 32=32 / 73=73）。
+4. **技能卡来源 chip 去标签前缀**：卡片右上角 chip 直接显示来源值（`anthropics/skills` / 「本地」），不再带「来源:」；详情页 `dmeta` 仍保留「来源:x」（有上下文才需要标签）。i18n 新增 `plugins.skillSourceChip` / `plugins.skillLocalChip`，原 detail 键不动。
+
 ### §6.18 更新清单页反馈对齐 App Store 范式：就地进度环 / 批量排队 / 完成出列过渡（2026-11-13）
 
 **用户反馈**：「你为什么不参考苹果商店的设计呢？他们的 ui ux 在这方面就很棒」——详情页固定头（§6.15 批）已参考 App Store，但清单页更新过程反馈没对齐：点「更新」文字替换「更新中…」布局跳动、无进行中动效信号（apple-design §1：反馈必须贯穿交互全程，只有终态反馈 = 「系统死了？」）、成功项瞬时消失无结果感、批量更新无队列感、检测无 spinner。四项全做（用户 AskUserQuestion 全选）。
