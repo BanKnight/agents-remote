@@ -344,11 +344,11 @@ ok(
 );
 ok(
   glass !== null && glass.blurVar === "16px" && (glass.backdrop ?? "").includes("blur(16px)"),
-  `导航玻璃 = 工具栏配方（--lg-blur ${glass?.blurVar}、backdrop ${glass?.backdrop}；不再是 field 材质 blur 3px）`,
+  `导航玻璃 blur 16px（--lg-blur ${glass?.blurVar}、backdrop ${glass?.backdrop}；不再是默认 3px）`,
 );
 ok(
-  glass !== null && (glass.backdrop ?? "").includes("saturate(1.5)"),
-  `导航玻璃饱和度提升（${glass?.backdrop}）`,
+  glass !== null && (glass.backdrop ?? "").includes("saturate(1.95)"),
+  `填充/饱和仍走 glisse 默认值（${glass?.backdrop}；不自行覆写材质）`,
 );
 ok(
   glass !== null && glass.maxBottom !== null && glass.maxBottom <= glass.barTop + 1,

@@ -1,6 +1,6 @@
 import { Link, useLocation } from "@tanstack/react-router";
 import { TabBar } from "glisse";
-import { forwardRef, type ComponentPropsWithoutRef, type Ref } from "react";
+import { forwardRef, type ComponentPropsWithoutRef, type CSSProperties, type Ref } from "react";
 
 import { useT } from "../../i18n";
 import { ShellIcon } from "./icons";
@@ -75,6 +75,12 @@ export function MobilePrimaryNav({ ref }: { ref?: Ref<HTMLElement> }) {
         // 报读，故覆盖为 none（链接自身语义 + aria-current 不受影响）。
         role="none"
         className="pointer-events-auto"
+        // 材质直接用 glisse 的 TabBar 默认实现（fill / saturate / rim 全走它的 --lg-field-*），
+        // 唯一偏离默认的是模糊半径：注入 glisse 自己的 `regular` 档同名值 --lg-blur: 16px
+        // （= .lg-glass[data-variant=regular]）。TabBar 默认 3px 只够轻微柔化、内容仍可读
+        // （2026-12-05 用户反馈「一级导航透明度很高，不像玻璃」）；**不要再自行混色 / 改
+        // saturate**——用户同日拍板「材质不要自己发挥，直接用 glisse 的实现」。
+        style={{ "--lg-blur": "16px" } as CSSProperties}
         link={RouterTabLink}
         value={value}
         items={[

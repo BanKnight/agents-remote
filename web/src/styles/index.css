@@ -545,21 +545,11 @@ body {
   }
 }
 
-/* ===== glisse TabBar 材质 = 顶部导航条同一「toolbar 玻璃」配方 =====
-   2026-12-05 用户反馈「一级导航组件透明度很高，不像玻璃材质了……苹果的玻璃只能模糊看到
-   下方内容，现在都能完全看清」。glisse TabBar 的玻璃默认走**字段**材质（--lg-field-glass
-   ≈50% 白 + blur 3px）——3px 只够轻微柔化，文字仍可辨，观感就是「透明片」。这里换成
-   :root 的 toolbar 玻璃 recipe（--shell-nav-material-*：fill 0.72 混 + blur 16 +
-   saturate 1.5，与顶部导航条同一配方）——内容被模糊成色块、不可阅读，才是 iOS 26 浮动
-   TabBar 的观感。
-   ⚠️ 必须 unlayered（frontend-notes §38）：glisse 样式表无 layer；且 `:is(.lg-tab-bar,
-   .lg-segmented)>.lg-tab-bar-glass` 把 --lg-glass 声明在 glass 元素**自身**，父级继承的
-   变量压不过元素自身声明，必须直接命中 glass 子元素（0,3,0 高于 glisse 的 0,2,0）。 */
-.lg-tab-bar > .lg-tab-bar-glass.lg-glass {
-  --lg-glass: var(--shell-nav-material-bg);
-  --lg-blur: var(--shell-nav-material-blur);
-  --lg-saturate: var(--shell-nav-material-saturate);
-}
+/* 底部 TabBar 材质不在这里覆写：直接用 glisse 的 TabBar 默认玻璃（fill / saturate / rim
+   全走 glisse 自己的 --lg-field-* 值），只在组件上注入 glisse 的 `regular` 档模糊半径
+   （--lg-blur: 16px，= glisse `.lg-glass[data-variant=regular]` 的同名值，见
+   mobile-primary-nav.tsx）。2026-12-05 用户拍板「材质的问题不要自己发挥，直接用 glisse
+   的实现」——不要再写 fill 混色 / saturate 覆写。 */
 
 @theme inline {
   --breakpoint-sm: 1024px;
