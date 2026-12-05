@@ -1486,6 +1486,11 @@
     line-height: var(--line-height-ui);
     color: var(--ink-2);
   }
+  /* Git 工具页大标题（2026-12-06 版式批）：移动全屏面板走 iOS 26 large title（与项目页
+     同构）；桌面检视器已有 Inspector 标题 + 标签条，隐藏以免双层页标题。 */
+  [data-desktop-inspector] .git-page-title {
+    display: none;
+  }
   .crumb {
     /* 单源 components.css :152 flex:1（撑满行、搜索 chip 落右侧兄弟位）——此前
        inline-flex 无 flex:1，短路径下胶囊缩在左侧（真机反馈「地址栏样式不对」实锤）。
@@ -3838,6 +3843,11 @@
     --row-lead: 12px;
     padding-left: calc(var(--row-inset) + 12px);
   }
+  /* 同一缩进语义在 grouped 卡内（2026-12-06 Git 版式批：上游明细行并入分组卡）。 */
+  .sgroup:not(.plain) .setrow.gitsub {
+    --row-lead: 12px;
+    padding-left: calc(var(--row-inset) + 12px);
+  }
   /* grouped 的首/尾行圆角在 plain 下归零（长属性分写，同首尾规则）。 */
   .sgroup.plain .setrow:first-child {
     border-top-left-radius: 0;
@@ -4070,6 +4080,41 @@
     height: auto;
     min-height: var(--size-row-subtitle, 60px);
     padding-block: var(--size-row-pad-subtitle, 8px);
+  }
+  /* ListRow 副行（.st）同属双行行：Git 分支 / 提交行改分组卡后（2026-12-06 版式批），
+     不能沿用「grouped 单行固定 44」——两行文字会被压成零内距。与 .d2 同款 60 / 8。 */
+  .sgroup:not(.plain) .setrow:has(.st) {
+    height: auto;
+    min-height: var(--size-row-subtitle, 60px);
+    padding-block: var(--size-row-pad-subtitle, 8px);
+  }
+  /* 骨架双条行（.sk-title + .sk-sub）与带副行的真实行同高（历史 / 分支卡首载）。 */
+  .sgroup:not(.plain) .setrow:has(.sk-title) {
+    height: auto;
+    min-height: var(--size-row-subtitle, 60px);
+    padding-block: var(--size-row-pad-subtitle, 8px);
+  }
+  /* 检视器（compact 面）里的分组卡：grouped 的 page 档（0,3,0）会压过
+     `[data-desktop-inspector] .setrow`（0,2,0），桌面行会从 31 跳到 44。按面档回到
+     31 / 13 / 7；双行行仍由内容自适应（不固定 60），副行 11/13 由下方 .st 档承担。 */
+  [data-desktop-inspector] .sgroup:not(.plain) .setrow {
+    --row-min-h: var(--size-row-compact, 31px);
+    --row-pad-y: var(--size-row-pad-compact, 7px);
+    --row-line-h: var(--size-row-line-compact, 18px);
+    height: auto;
+    min-height: var(--row-min-h);
+    padding-block: var(--row-pad-y);
+    font-size: 13px;
+  }
+  [data-desktop-inspector] .sgroup:not(.plain) .setrow:has(.st) {
+    height: auto;
+    min-height: 0;
+    padding-block: var(--size-row-pad-compact, 7px);
+  }
+  [data-desktop-inspector] .sgroup:not(.plain) .setrow:has(.sk-title) {
+    height: auto;
+    min-height: 0;
+    padding-block: var(--size-row-pad-compact, 7px);
   }
   /* 行主文本块（唯一结构：标题 + 可选副行）。 */
   .setrow .tx {

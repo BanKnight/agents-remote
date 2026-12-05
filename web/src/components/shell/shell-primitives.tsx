@@ -816,13 +816,16 @@ export function ListRow({
  * 文件树行带文件图标 marker + 右 status 小元素 → 默认（marker=true, action="square"）；
  * 无 marker 行（技能 Manage / 历史 chat 行）传 marker={false}，右尾按真实行选
  * meta（相对时间条）/ none（无尾元素）。
- * 外层 listGroupClasses()（plain divide-y）与真实 ListGroup 一致，padding 由调用方提供。
+ * 外层 listGroupClasses()（plain divide-y）与真实 ListGroup 一致，padding 由调用方提供；
+ * 放进既有分组卡时传 `embedded`，由调用方 `<ListGroup variant="grouped">` 承担卡壳
+ * （否则骨架自带 plain 组，行内距与真实 grouped 行差 16px）。
  */
 export function ListRowSkeleton({
   count = 4,
   marker = true,
   action = "square",
   lines = 2,
+  embedded = false,
 }: {
   count?: number;
   /** 左 marker 占位：ListRow 带 icon（文件树）默认 true；无 marker 行（技能 Manage）传 false。 */
@@ -835,39 +838,48 @@ export function ListRowSkeleton({
    * marker 尺寸不再随本档手写，统一 `.sicon`（跟随所在面的 `[data-density]`，与真实行一致）。
    */
   lines?: 1 | 2;
+  /** true = 不渲染外层 plain 分组容器，直接作为既有 `<ListGroup>` 的行子节点。 */
+  embedded?: boolean;
 }) {
+  const rows = Array.from({ length: count }, (_, index) => (
+    // 行自身也带 aria-hidden：embedded 模式下没有外层容器承担。
+    <div aria-hidden="true" className="setrow" key={index}>
+      {/* marker 用真实行同款 `.sicon`（2026-12-05 用户反馈「加载态没有完全对应上」）：
+          尺寸随面档（page 29 / panel 20 / compact 17）与真实图标列逐像素一致，并命中
+          `.setrow:has(> .sicon)` 的分隔线 lead——此前手写 h-7/h-5 方块比图标小 1px 且
+          不触发 lead，骨架文字与分隔线起点都和真实行错位。 */}
+      {marker ? <span aria-hidden="true" className="sicon skeleton-shimmer" /> : null}
+      <span className="tx">
+        {/* 占位条高度走 CSS 面档（`.setrow .sk-*`）：compact 18/13、panel 20/16、
+            page 24/16 与真实行 line-height 对齐——同一骨架在检视器 / 侧栏 / 全屏页
+            三档不再共用一套 page 高度。 */}
+        {lines === 1 ? (
+          <span aria-hidden="true" className="skeleton-shimmer sk-line block w-40 rounded" />
+        ) : (
+          <>
+            <span aria-hidden="true" className="skeleton-shimmer sk-title block w-32 rounded" />
+            <span
+              aria-hidden="true"
+              className="skeleton-shimmer sk-sub mt-0.5 block w-24 rounded"
+            />
+          </>
+        )}
+      </span>
+      {action === "square" ? (
+        <span aria-hidden="true" className="skeleton-shimmer h-6 w-6 shrink-0 rounded-md" />
+      ) : action === "meta" ? (
+        <span aria-hidden="true" className="skeleton-shimmer h-3 w-10 shrink-0 rounded" />
+      ) : null}
+    </div>
+  ));
+  if (embedded) {
+    // 直接用 Fragment：必须成为 `<ListGroup>` 的直接子行，首/末行圆角与分隔线选择器
+    //（`.sgroup > .setrow:first-child`）才命中；不能再包一层 div。
+    return <>{rows}</>;
+  }
   return (
     <div aria-hidden="true" className={listGroupClasses()}>
-      {Array.from({ length: count }, (_, index) => (
-        <div className="setrow" key={index}>
-          {/* marker 用真实行同款 `.sicon`（2026-12-05 用户反馈「加载态没有完全对应上」）：
-              尺寸随面档（page 29 / panel 20 / compact 17）与真实图标列逐像素一致，并命中
-              `.setrow:has(> .sicon)` 的分隔线 lead——此前手写 h-7/h-5 方块比图标小 1px 且
-              不触发 lead，骨架文字与分隔线起点都和真实行错位。 */}
-          {marker ? <span aria-hidden="true" className="sicon skeleton-shimmer" /> : null}
-          <span className="tx">
-            {/* 占位条高度走 CSS 面档（`.setrow .sk-*`）：compact 18/13、panel 20/16、
-                page 24/16 与真实行 line-height 对齐——同一骨架在检视器 / 侧栏 / 全屏页
-                三档不再共用一套 page 高度。 */}
-            {lines === 1 ? (
-              <span aria-hidden="true" className="skeleton-shimmer sk-line block w-40 rounded" />
-            ) : (
-              <>
-                <span aria-hidden="true" className="skeleton-shimmer sk-title block w-32 rounded" />
-                <span
-                  aria-hidden="true"
-                  className="skeleton-shimmer sk-sub mt-0.5 block w-24 rounded"
-                />
-              </>
-            )}
-          </span>
-          {action === "square" ? (
-            <span aria-hidden="true" className="skeleton-shimmer h-6 w-6 shrink-0 rounded-md" />
-          ) : action === "meta" ? (
-            <span aria-hidden="true" className="skeleton-shimmer h-3 w-10 shrink-0 rounded" />
-          ) : null}
-        </div>
-      ))}
+      {rows}
     </div>
   );
 }

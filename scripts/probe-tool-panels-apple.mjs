@@ -212,6 +212,16 @@ try {
   console.log("\nPart 1: Git 面板");
   await page.goto(`${ORIGIN}/projects/${projectName}?rightTab=git`);
   await page.waitForSelector('[data-panel-tab-body="git"] .setrow', { timeout: 15000 });
+  // branches 查询依赖 diff 成功、至少晚一个往返；首条分支行可能是 diff.branch 合成的
+  // HEAD 行。等完整列表（mock = main + feature）到齐再读预览 / 计数 / 行序。
+  await page.waitForFunction(
+    () => {
+      const body = document.querySelector('[data-panel-tab-body="git"]');
+      return body && body.querySelectorAll("[data-git-branch-row]").length >= 2;
+    },
+    undefined,
+    { timeout: 15000 },
+  );
   const git = await page.evaluate(() => {
     const cs = (el, pseudo) => getComputedStyle(el, pseudo);
     const body = document.querySelector('[data-panel-tab-body="git"]');
@@ -248,14 +258,16 @@ try {
     };
     const fileRows = rows.filter((r) => r.querySelector(":scope > .mk"));
     const commitRows = rows.filter((r) => r.hasAttribute("data-commit-row"));
-    const branchRow = body.querySelector("[data-git-branch-picker]");
-    const actionRow = body.querySelector("[data-git-commit-action]");
+    const branchRows = [...body.querySelectorAll("[data-git-branch-row]")];
+    const allBranchesRow = body.querySelector("[data-git-branch-all]");
+    const actionBtn = body.querySelector('[data-git-commit-action]:not([aria-hidden="true"])');
     const aheadRow = body.querySelector("[data-git-upstream-ahead]");
     const behindRow = body.querySelector("[data-git-upstream-behind]");
     const historyRow = body.querySelector("[data-git-all-history]");
+    const pageTitle = body.querySelector(".git-page-title");
     const kindOf = (row) => {
-      if (row === branchRow) return "branch";
-      if (row === actionRow) return "commit-action";
+      if (branchRows.includes(row)) return "branch";
+      if (row === allBranchesRow) return "all-branches";
       if (row === aheadRow) return "upstream-ahead";
       if (row === behindRow) return "upstream-behind";
       if (row === historyRow) return "all-history";
@@ -263,16 +275,39 @@ try {
       if (row.querySelector(":scope > .mk")) return "file";
       return "other";
     };
+    const cards = [...body.querySelectorAll(".sgroup:not(.plain)")];
+    const bodyRect = body.getBoundingClientRect();
+    // 主色 token 的实际 rgb（glisse filled 按钮背景 = var(--primary)）。
+    const probe = document.createElement("div");
+    probe.style.background = "var(--primary)";
+    body.appendChild(probe);
+    const primary = cs(probe).backgroundColor;
+    probe.remove();
     return {
-      sects: [...body.querySelectorAll(".sect")].map((el) => ({
+      title: pageTitle
+        ? { display: cs(pageTitle).display, text: pageTitle.textContent.trim() }
+        : null,
+      sectionTitles: [...body.querySelectorAll('[role="heading"][aria-level="2"]')].map((el) => ({
         text: el.textContent.trim(),
         size: cs(el).fontSize,
         weight: cs(el).fontWeight,
         color: cs(el).color,
-        marginLeft: cs(el).marginLeft,
+        padLeft: cs(el.parentElement).paddingLeft,
       })),
+      bodyRect: { left: bodyRect.left, right: bodyRect.right, width: bodyRect.width },
+      cards: cards.map((card) => {
+        const r = card.getBoundingClientRect();
+        return {
+          left: +r.left.toFixed(1),
+          right: +r.right.toFixed(1),
+          width: +r.width.toFixed(1),
+          radius: cs(card).borderTopLeftRadius,
+        };
+      }),
+      primary,
       rowOrder: rows.map(kindOf),
-      branch: branchRow ? readRow(branchRow) : null,
+      branches: branchRows.map((r) => ({ ...readRow(r), pressed: r.getAttribute("aria-pressed") })),
+      allBranches: allBranchesRow ? readRow(allBranchesRow) : null,
       files: fileRows.map((r) => ({
         ...readRow(r),
         badge: r.querySelector(".mk .badge")
@@ -300,7 +335,22 @@ try {
             ? cs(r.querySelector(".v")).fontFamily
             : null,
       })),
-      action: actionRow ? readRow(actionRow) : null,
+      action: actionBtn
+        ? {
+            text: actionBtn.textContent.trim(),
+            tag: actionBtn.tagName,
+            height: +actionBtn.getBoundingClientRect().height.toFixed(1),
+            width: +actionBtn.getBoundingClientRect().width.toFixed(1),
+            bg: cs(actionBtn).backgroundColor,
+            color: cs(actionBtn).color,
+            radius: cs(actionBtn).borderTopLeftRadius,
+            fontSize: cs(actionBtn).fontSize,
+            fontWeight: cs(actionBtn).fontWeight,
+            icon: actionBtn.querySelector("svg")
+              ? +actionBtn.querySelector("svg").getBoundingClientRect().width.toFixed(1)
+              : null,
+          }
+        : null,
       upstreamAhead: aheadRow
         ? { ...readRow(aheadRow), expanded: aheadRow.getAttribute("aria-expanded") }
         : null,
@@ -308,7 +358,7 @@ try {
         ? { ...readRow(behindRow), expanded: behindRow.getAttribute("aria-expanded") }
         : null,
       allHistory: historyRow ? readRow(historyRow) : null,
-      groupedCard: body.querySelector(".sgroup:not(.plain)") !== null,
+      groupedCards: cards.length,
       legacy: {
         gacts: body.querySelectorAll(".gacts").length,
         crow: body.querySelectorAll(".crow").length,
@@ -321,84 +371,110 @@ try {
   });
 
   ok(
-    git.sects.length === 3,
-    `G1 段标签三段（分支 / 工作区改动 / 历史；上游从属工作区、无独立段头；实际 ${git.sects.length}）`,
+    git.title?.display === "none",
+    `G1 检视器隐藏页级 large title（display=${git.title?.display}）`,
   );
   ok(
-    git.sects.map((s) => s.text).join("|") === "分支|工作区改动|历史",
-    `G2 段顺序 = 查看分支为根（实际 ${JSON.stringify(git.sects.map((s) => s.text))}）`,
+    git.sectionTitles.length === 3 &&
+      git.sectionTitles.map((s) => s.text).join("|") === "分支|工作区改动|历史",
+    `G2 三个段标题 = 分支 / 工作区改动 / 历史（上游从属工作区、无独立标题；实际 ${JSON.stringify(
+      git.sectionTitles.map((s) => s.text),
+    )}）`,
   );
   ok(
-    git.sects.every((s) => s.size === "13px" && s.weight === "400"),
-    `G3 段标签 13/400 sentence case（实际 ${git.sects.map((s) => `${s.size}/${s.weight}`).join(" ")}）`,
+    git.sectionTitles.every((s) => s.size === "15px" && s.weight === "600"),
+    `G3 段标题 15/600（桌面 title-3-compact；实际 ${git.sectionTitles
+      .map((s) => `${s.size}/${s.weight}`)
+      .join(" ")}）`,
   );
   ok(
-    git.sects.length === 3 &&
+    git.sectionTitles.length === 3 &&
       git.files.length > 0 &&
-      git.sects[0].color !== git.files[0].titleColor &&
-      git.sects.every((s) => s.color === git.sects[0].color),
-    "G4 段标签用次级 ink（与行标题色不同、三段同色）",
+      git.sectionTitles.every((s) => s.padLeft === "16px") &&
+      git.sectionTitles.every((s) => s.color === git.sectionTitles[0].color),
+    `G4 段标题左缘 16、三段同色（实际 ${git.sectionTitles.map((s) => s.padLeft).join(" / ")}）`,
   );
   ok(
-    git.sects.every((s) => s.marginLeft === "14px"),
-    `G5 段标签左缘跟面档内距 14（实际 ${git.sects.map((s) => s.marginLeft).join(" / ")}）`,
+    git.sectionTitles.length > 0 &&
+      git.files.length > 0 &&
+      git.sectionTitles[0].color === git.files[0].titleColor,
+    "G5 段标题与行标题同为主 ink（层级靠字号/字重，不靠降色）",
+  );
+  ok(
+    git.groupedCards === 4,
+    `G6 四个分组卡（分支 / 改动 / 上游 / 历史；实际 ${git.groupedCards}）`,
+  );
+  ok(
+    git.cards.every((c) => Math.abs(c.left - (git.bodyRect.left + 16)) < 1) &&
+      git.cards.every((c) => Math.abs(git.bodyRect.right - c.right - 16) < 1) &&
+      git.cards.every((c) => c.radius !== "0px"),
+    `G7 分组卡左右外边距 16 + 圆角（实际 left=${git.cards
+      .map((c) => c.left)
+      .join("/")} right=${git.cards.map((c) => c.right).join("/")}）`,
   );
 
-  // 根上下文 = 查看的分支（默认 HEAD）：分支行 + ↑↓ 态势 + ›。
+  // 根上下文 = 查看的分支（默认 HEAD）：预览 ≤3 行（查看中的分支在首位）+「全部分支」。
   ok(
-    git.branch?.title === "main" &&
-      git.branch?.value === "↑1 ↓0" &&
-      git.branch?.subtitle === null &&
-      git.branch?.chevron,
-    `G6 分支行 = 查看中的 main + ↑1 ↓0 + ›（实际 ${git.branch?.title} / ${git.branch?.value} / sub ${git.branch?.subtitle}）`,
+    git.branches.length > 0 && git.branches.length <= 3,
+    `G8 分支预览 ≤3 行（实际 ${git.branches.length}）`,
   );
   ok(
-    git.branch?.iconW === 17 && git.branch?.iconH === 17,
-    `G7 分支行图标 = compact 17（实际 ${git.branch?.iconW}×${git.branch?.iconH}）`,
+    git.branches[0]?.title === "main" &&
+      git.branches[0]?.pressed === "true" &&
+      git.branches[0]?.value === "↑1 ↓0",
+    `G9 预览首行 = 查看中的 main + selected + ↑1 ↓0（实际 ${git.branches[0]?.title} / pressed ${git.branches[0]?.pressed} / ${git.branches[0]?.value}）`,
+  );
+  ok(
+    git.allBranches?.title === "全部分支" &&
+      git.allBranches?.value === "2" &&
+      git.allBranches?.chevron,
+    `G10 「全部分支 ›」行 = 总数 2（实际 ${git.allBranches?.title} / ${git.allBranches?.value}）`,
   );
 
-  ok(git.files.length === 3, `G8 工作区改动 3 行（实际 ${git.files.length}）`);
+  ok(git.files.length === 3, `G11 工作区改动 3 行（实际 ${git.files.length}）`);
   ok(
     git.files.every((r) => r.badge !== null),
-    `G9 每行状态徽章在场（M/A/D；实际 ${JSON.stringify(git.files.map((r) => r.badge))}）`,
+    `G12 每行状态徽章在场（M/A/D；实际 ${JSON.stringify(git.files.map((r) => r.badge))}）`,
   );
   ok(
     git.files.every((r) => r.titleMono && r.titleFont.toLowerCase().includes("mono")),
-    "G10 路径列 mono（.tt.mono + 等宽字体）",
+    "G13 路径列 mono（.tt.mono + 等宽字体）",
   );
   ok(
     git.files[0]?.add === "+12" && git.files[0]?.del === "−3",
-    `G11 增删计数 +12/−3（实际 ${git.files[0]?.add} / ${git.files[0]?.del}）`,
+    `G14 增删计数 +12/−3（实际 ${git.files[0]?.add} / ${git.files[0]?.del}）`,
   );
-  ok(git.files[1]?.add === "+8" && git.files[1]?.del === null, "G12 新增文件仅 +N（无 − 计数）");
-  ok(git.files[2]?.add === null && git.files[2]?.del === "−5", "G13 删除文件仅 −M（无 + 计数）");
+  ok(git.files[1]?.add === "+8" && git.files[1]?.del === null, "G15 新增文件仅 +N（无 − 计数）");
+  ok(git.files[2]?.add === null && git.files[2]?.del === "−5", "G16 删除文件仅 −M（无 + 计数）");
   ok(
     git.files.every((r) => r.countFont !== null && r.countFont.toLowerCase().includes("mono")),
-    "G14 增删计数 mono（.gcount）",
+    "G17 增删计数 mono（.gcount）",
   );
   ok(
     git.files.every((r) => r.chevron),
-    "G15 改动行披露箭头 .ar svg 在场",
+    "G18 改动行披露箭头 .ar svg 在场",
   );
   ok(
-    git.files.every((r) => r.padLeft === "14px" && r.padRight === "14px"),
-    `G16 行内距 = compact 面档 14（实际 ${git.files.map((r) => r.padLeft).join(" / ")}）`,
+    git.files.every((r) => r.padLeft === "16px" && r.padRight === "16px"),
+    `G19 grouped 卡内行内距 16（卡自身承担，不再叠面档 14；实际 ${git.files
+      .map((r) => r.padLeft)
+      .join(" / ")}）`,
   );
   ok(
     git.files.every((r) => r.height >= 31 && r.height <= 34),
-    `G17 单行行高 = compact 31 档（实际 ${git.files.map((r) => r.height).join(" / ")}）`,
+    `G20 检视器 grouped 单行行高 = compact 31 档（实际 ${git.files.map((r) => r.height).join(" / ")}）`,
   );
   ok(
     git.files.slice(1).every((r) => r.sep !== null) && git.files[0]?.sep === null,
-    "G18 仅第 2 行起有分隔线（首行无线）",
+    "G21 仅第 2 行起有分隔线（首行无线）",
   );
   ok(
     git.files.slice(1).every((r) => r.sep.height === "1px"),
-    "G19 分隔线 1px 发丝线",
+    "G22 分隔线 1px 发丝线",
   );
   ok(
-    git.files.slice(1).every((r) => r.sep.left === "14px" && r.sep.right === "14px"),
-    `G20 分隔线两端内缩 14（左 ${git.files
+    git.files.slice(1).every((r) => r.sep.left === "16px" && r.sep.right === "16px"),
+    `G23 分隔线两端内缩 16（左 ${git.files
       .slice(1)
       .map((r) => r.sep.left)
       .join("/")} 右 ${git.files
@@ -408,17 +484,27 @@ try {
   );
   ok(
     git.files.every((r) => r.borderTopWidth === "0px"),
-    "G21 分隔线不再走 border-top（伪元素单源）",
+    "G24 分隔线不再走 border-top（伪元素单源）",
   );
 
-  // 提交是工作区的收尾动作：有改动才出现、无 ›、blue git-commit 图标。
+  // 提交是工作区关键操作：glisse filled 主按钮（不是列表行）。glisse 空闲时会把按钮
+  // clone 成 aria-hidden understudy 追加进按钮内部，textContent 因此翻倍 → 用 startsWith。
   ok(
-    git.action?.title === "提交 3 项更改…" && !git.action?.chevron,
-    `G22 提交动作行 = 「提交 3 项更改…」且无 ›（实际 ${git.action?.title} / chevron ${git.action?.chevron}）`,
+    git.action?.tag === "BUTTON" && git.action?.text.startsWith("提交 3 项更改…"),
+    `G25 提交 = 真按钮「提交 3 项更改…」（实际 ${git.action?.tag} / ${git.action?.text}）`,
   );
   ok(
-    git.action?.iconW === 17 && git.action?.height >= 31 && git.action?.height <= 34,
-    `G23 提交动作行图标 = compact 17、单行高（实际 ${git.action?.iconW} / ${git.action?.height}）`,
+    git.action?.height === 40 && Math.abs(git.action.width - (git.bodyRect.width - 32)) < 1,
+    `G26 提交按钮 glisse lg = 40 高、宽度 = 面板 − 32（实际 ${git.action?.height} / ${git.action?.width}）`,
+  );
+  ok(
+    git.action?.bg === git.primary &&
+      git.action?.color !== git.action?.bg &&
+      git.action?.icon === 20 &&
+      git.action?.radius !== "0px" &&
+      git.action?.fontSize === "13px" &&
+      git.action?.fontWeight === "600",
+    `G27 filled = primary 背景 + 对比文字 + 20 图标 + 检视器 13/600（实际 bg ${git.action?.bg} / ${git.primary} / icon ${git.action?.icon} / ${git.action?.fontSize} ${git.action?.fontWeight}）`,
   );
 
   // 上游差异：两行摘要按数据出现（mock ahead 1 / behind 0），点击前收起。
@@ -426,46 +512,45 @@ try {
     git.upstreamAhead?.title === "1 个提交待推送" &&
       git.upstreamAhead?.expanded === "false" &&
       git.upstreamAhead?.valueIcon,
-    `G24 上游「待推送」摘要行（实际 ${git.upstreamAhead?.title} / expanded ${git.upstreamAhead?.expanded}）`,
+    `G28 上游「待推送」摘要行（实际 ${git.upstreamAhead?.title} / expanded ${git.upstreamAhead?.expanded}）`,
   );
   ok(
     git.upstreamBehind === null,
-    `G25 behind=0 时「待拉取」行不出现（实际 ${git.upstreamBehind?.title ?? "null"}）`,
+    `G29 behind=0 时「待拉取」行不出现（实际 ${git.upstreamBehind?.title ?? "null"}）`,
   );
-  ok(git.legacy.gitsub === 0, "G26 上游 commit 明细默认收起（.gitsub = 0）");
+  ok(git.legacy.gitsub === 0, "G30 上游 commit 明细默认收起（.gitsub = 0）");
 
-  ok(git.commits.length === 2, `G27 历史段 2 行（实际 ${git.commits.length}）`);
+  ok(git.commits.length === 2, `G31 历史段 2 行（实际 ${git.commits.length}）`);
   ok(
     git.commits[0]?.title === "最新提交" &&
       git.commits[0]?.subtitle === "tester · 2 小时前" &&
       git.commits[0]?.value === "abc1234",
-    `G28 提交行三列信息保全（实际 ${git.commits[0]?.title} / ${git.commits[0]?.subtitle} / ${git.commits[0]?.value}）`,
+    `G32 提交行三列信息保全（实际 ${git.commits[0]?.title} / ${git.commits[0]?.subtitle} / ${git.commits[0]?.value}）`,
   );
   ok(
     git.commits.every((r) => r.valueFont.toLowerCase().includes("mono") && r.chevron),
-    "G29 提交 hash mono + 披露箭头",
+    "G33 提交 hash mono + 披露箭头",
   );
   ok(
-    git.commits.every((r) => r.height > 40 && r.height < 52),
-    `G30 双行提交行按内容增高（compact 17/13 双行；实际 ${git.commits.map((r) => r.height).join(" / ")}）`,
+    git.commits.every((r) => r.height > 36 && r.height < 52),
+    `G34 双行提交行按内容增高（compact 13 双行；实际 ${git.commits.map((r) => r.height).join(" / ")}）`,
   );
   ok(
     git.allHistory?.title === "全部历史" &&
       git.allHistory?.chevron &&
       git.allHistory?.iconW === null,
-    `G31 历史段收尾「全部历史 ›」无行首图标（与提交行同列；实际 ${git.allHistory?.title} / icon ${git.allHistory?.iconW}）`,
+    `G35 历史段收尾「全部历史 ›」无行首图标（与提交行同列；实际 ${git.allHistory?.title} / icon ${git.allHistory?.iconW}）`,
   );
 
-  // 结构顺序：分支 → 工作区（改动 → 提交动作 → 上游摘要）→ 历史。
+  // 结构顺序：分支预览 → 全部分支 → 工作区（改动 → 提交按钮 → 上游摘要）→ 历史。
   ok(
     git.rowOrder.join(",") ===
-      "branch,file,file,file,commit-action,upstream-ahead,commit,commit,all-history",
-    `G32 行顺序 = 查看分支为根（实际 ${JSON.stringify(git.rowOrder)}）`,
+      "branch,branch,all-branches,file,file,file,upstream-ahead,commit,commit,all-history",
+    `G36 行顺序 = 查看分支为根 + grouped 结构（实际 ${JSON.stringify(git.rowOrder)}）`,
   );
-  ok(!git.groupedCard, "G33 底部动作工具条已退役（无 grouped 动作卡）");
   ok(
     Object.values(git.legacy).every((n) => n === 0),
-    `G34 旧原语零残留（gacts/crow/wpg/frow/githead = ${JSON.stringify(git.legacy)}）`,
+    `G37 旧原语零残留（gacts/crow/wpg/frow/githead = ${JSON.stringify(git.legacy)}）`,
   );
 
   // ── Part 2: Wiki 面板（组头 + 页行 + 折叠）─────────────────────────────

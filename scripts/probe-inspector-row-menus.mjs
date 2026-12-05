@@ -462,8 +462,12 @@ try {
   ok((await history.count()) > 0, "G9 返回历史逐级弹栈");
   // 回列表态再断言 links（links 段在 GitToolPanel 列表态，历史/详情页没有）。
   await page.locator("main > div > aside").nth(1).getByText("返回 Git").click();
-  const branchLink = page.locator("main > div > aside").nth(1).locator("[data-git-branch-picker]");
-  ok((await branchLink.count()) > 0, "G10 Git 根部分支行渲染");
+  const branchLink = page
+    .locator("main > div > aside")
+    .nth(1)
+    .locator("[data-git-branch-row]")
+    .first();
+  ok((await branchLink.count()) > 0, "G10 Git 根部分支预览行渲染");
 
   // ④ Wiki 标签（＋ 菜单加签）：页面行右键 → 2 项 + 「打开页面」进详情态。
   await aside.getByRole("button", { name: "新建标签" }).click();

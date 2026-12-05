@@ -161,22 +161,31 @@ async function setupMocks(page) {
   );
 }
 
-const panel = (page) => page.locator('[data-panel-tab-body="git"]');
-const branchRow = (page) => panel(page).locator("[data-git-branch-picker]");
-const readBranchRow = (page) =>
-  branchRow(page).evaluate((el) => ({
+// 桌面检视器面（`[data-desktop-inspector]` 限定）：路由切换瞬间移动工作台也可能短暂
+// 挂载同名 tab body，不限定会命中两份。
+const panel = (page) => page.locator('[data-desktop-inspector] [data-panel-tab-body="git"]');
+// 根页分支预览里「查看中的分支」= aria-pressed 的行（2026-12-06 版式批：单行选择器
+// 退役，改为 ≤3 行预览 + 「全部分支」入口）。
+const branchRow = (page) => panel(page).locator('[data-git-branch-row][aria-pressed="true"]');
+const readBranchRow = async (page) => {
+  // 0 匹配时 locator.evaluate 抛异常会吞掉 FAIL 诊断，先判空。
+  if ((await branchRow(page).count()) === 0) return null;
+  return branchRow(page).evaluate((el) => ({
     title: el.querySelector(".tt")?.textContent?.trim() ?? null,
     subtitle: el.querySelector(".st")?.textContent?.trim() ?? null,
   }));
+};
 
 async function openBranches(page) {
-  await branchRow(page).click();
+  await panel(page).locator("[data-git-branch-all]").click();
   await panel(page).locator('[data-role="l3-git-branches"]').waitFor({ timeout: 5000 });
 }
 
 async function selectBranch(page, name) {
   await panel(page).locator(`[data-branch-row="${name}"]`).click();
-  await panel(page).locator("[data-git-branch-picker]").waitFor({ timeout: 5000 });
+  await panel(page)
+    .locator(`[data-git-branch-row="${name}"][aria-pressed="true"]`)
+    .waitFor({ timeout: 5000 });
 }
 
 const browser = await chromium.launch();
@@ -188,21 +197,39 @@ try {
   await login(page);
 
   await page.goto(`${ORIGIN}/projects/${projectName}?rightTab=git`);
-  await panel(page).locator("[data-git-branch-picker]").waitFor({ timeout: 15000 });
+  await panel(page).locator("[data-git-branch-row]").first().waitFor({ timeout: 15000 });
+  // 首条可能是 diff.branch 合成的 HEAD 行；等 branches 完整列表到齐（≥2）再断言预览。
+  await page.waitForFunction(
+    () => {
+      const body = document.querySelector('[data-desktop-inspector] [data-panel-tab-body="git"]');
+      return body && body.querySelectorAll("[data-git-branch-row]").length >= 2;
+    },
+    undefined,
+    { timeout: 15000 },
+  );
 
   // ── Part 1: HEAD 视图 ────────────────────────────────────────────────────
-  console.log("Part 1: HEAD 视图（分支行 / 工作区 / 上游两行）");
+  console.log("Part 1: HEAD 视图（分支预览 / 工作区 / 上游两行）");
   let row = await readBranchRow(page);
-  ok(row.title === "main", `分支行标题 = 检出分支（${row.title}）`);
-  ok(row.subtitle === null, `查看 HEAD 时无「本地在」副行（${row.subtitle}）`);
+  ok(row?.title === "main", `查看中的分支 = 检出分支（${row?.title}）`);
+  ok(row?.subtitle === null, `查看 HEAD 时无「本地在」副行（${row?.subtitle}）`);
+  const previewNames = await panel(page)
+    .locator("[data-git-branch-row]")
+    .evaluateAll((els) => els.map((el) => el.getAttribute("data-git-branch-row")));
   ok(
-    (await panel(page).locator("[data-git-commit-action]").count()) === 1,
-    "工作区有改动 → 提交动作行在场",
+    previewNames.length <= 3 && previewNames[0] === "main" && previewNames.includes("feature"),
+    `分支预览 ≤3 行、查看中的分支在首位（实际 ${JSON.stringify(previewNames)}）`,
   );
-  const sects = await panel(page).locator(".sect").allTextContents();
+  ok((await panel(page).locator("[data-git-branch-all]").count()) === 1, "「全部分支 ›」入口在场");
+  // glisse 会在按钮内附一份 aria-hidden 的 understudy 副本（玻璃抬升预绘），锚点须排除它。
+  const commitBtns = await panel(page)
+    .locator('[data-git-commit-action]:not([aria-hidden="true"])')
+    .count();
+  ok(commitBtns === 1, `工作区有改动 → 提交按钮在场（实际 ${commitBtns}）`);
+  const sects = await panel(page).locator('[role="heading"][aria-level="2"]').allTextContents();
   ok(
-    sects.join("|") === "分支|工作区改动|历史",
-    `HEAD 视图段顺序（上游从属工作区、无独立段头；实际 ${JSON.stringify(sects.map((s) => s.trim()))}）`,
+    sects.map((s) => s.trim()).join("|") === "分支|工作区改动|历史",
+    `HEAD 视图段标题顺序（上游从属工作区、无独立标题；实际 ${JSON.stringify(sects.map((s) => s.trim()))}）`,
   );
   const aheadText = (
     await panel(page).locator("[data-git-upstream-ahead] .tt").textContent()
@@ -260,13 +287,13 @@ try {
   );
   await selectBranch(page, "feature");
   row = await readBranchRow(page);
-  ok(row.title === "feature", `分支行切换到 feature（${row.title}）`);
+  ok(row?.title === "feature", `分支行切换到 feature（${row?.title}）`);
   ok(
-    row.subtitle?.includes("本地在 main") === true,
-    `非检出分支副行「本地在 main」（${row.subtitle}）`,
+    row?.subtitle?.includes("本地在 main") === true,
+    `非检出分支副行「本地在 main」（${row?.subtitle}）`,
   );
   ok(
-    (await panel(page).locator("[data-git-commit-action]").count()) === 0,
+    (await panel(page).locator('[data-git-commit-action]:not([aria-hidden="true"])').count()) === 0,
     "查看非检出分支 → 提交动作隐藏",
   );
   const fileRows = await panel(page).locator(".setrow > .mk").count();
@@ -285,20 +312,27 @@ try {
   );
   ok(logCalls.includes("feature"), `log 请求带 branch=feature（实际 ${JSON.stringify(logCalls)}）`);
 
-  // ── Part 4: 选回检出分支 ─────────────────────────────────────────────────
-  console.log("Part 4: 选回检出分支 → 工作区恢复");
-  await openBranches(page);
-  await selectBranch(page, "main");
+  // ── Part 4: 预览行直接选回检出分支（不导航）──────────────────────────────
+  console.log("Part 4: 预览行直接选回检出分支 → 工作区恢复");
+  // 查看 feature 时预览首位 = feature，实际 HEAD main 次之；点预览行 = 就地切视图。
+  await panel(page).locator('[data-git-branch-row="main"]').click();
+  ok(
+    (await panel(page).locator('[data-role="l3-git-branches"]').count()) === 0,
+    "点预览行不导航（仍在 Git 根页）",
+  );
   row = await readBranchRow(page);
-  ok(row.title === "main" && row.subtitle === null, "回到 HEAD 视图（无「本地在」副行）");
-  ok((await panel(page).locator("[data-git-commit-action]").count()) === 1, "工作区提交动作恢复");
+  ok(row?.title === "main" && row?.subtitle === null, "回到 HEAD 视图（无「本地在」副行）");
+  ok(
+    (await panel(page).locator('[data-git-commit-action]:not([aria-hidden="true"])').count()) === 1,
+    "工作区提交动作恢复",
+  );
   ok((await panel(page).locator("[data-git-upstream-ahead]").count()) === 1, "上游摘要行恢复");
 
   // ── Part 5: 查看分支被删除 → 回退 HEAD ──────────────────────────────────
   console.log("Part 5: 分支删除兜底（外部 checkout + 轮询失效）");
   await openBranches(page);
   await selectBranch(page, "feature");
-  ok((await readBranchRow(page)).title === "feature", "先查看 feature");
+  ok((await readBranchRow(page))?.title === "feature", "先查看 feature");
   // 模拟外部 checkout 到 release，且 feature 已被删除：diff 轮询（10s）发现 HEAD 变化后
   // 失效 branches；branches 新列表无 feature → 查看上下文回退 HEAD。
   headBranch = "release";
@@ -317,16 +351,21 @@ try {
     .waitForFunction(
       () =>
         document
-          .querySelector('[data-panel-tab-body="git"] [data-git-branch-picker] .tt')
+          .querySelector(
+            '[data-desktop-inspector] [data-panel-tab-body="git"] [data-git-branch-row][aria-pressed="true"] .tt',
+          )
           ?.textContent?.trim() === "release",
       undefined,
       { timeout: 25000 },
     )
     .catch(() => {});
   row = await readBranchRow(page);
-  ok(row.title === "release", `删除兜底：查看上下文回退新 HEAD release（${row.title}）`);
-  ok(row.subtitle === null, "回退后不再显示「本地在」副行");
-  ok((await panel(page).locator("[data-git-commit-action]").count()) === 1, "回退后工作区恢复可见");
+  ok(row?.title === "release", `删除兜底：查看上下文回退新 HEAD release（${row?.title}）`);
+  ok(row?.subtitle === null, "回退后不再显示「本地在」副行");
+  ok(
+    (await panel(page).locator('[data-git-commit-action]:not([aria-hidden="true"])').count()) === 1,
+    "回退后工作区恢复可见",
+  );
 } finally {
   await browser.close();
 }

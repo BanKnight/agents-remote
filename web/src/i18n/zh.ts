@@ -303,6 +303,7 @@ export const zh: Record<TranslationKey, string> = {
   "git.chipCounts": "· 工作区 {{worktree}} · 暂存 {{staged}}",
   // Git 面板信息架构：查看的分支是根上下文（切换 = 只换查看 ref，不 checkout）。
   "git.sectBranch": "分支",
+  "git.allBranches": "全部分支",
   "git.branchPickerSub": "本地在 {{head}}",
   "git.sectWorktree": "工作区改动",
   "git.commitAction": "提交 {{n}} 项更改…",
@@ -311,6 +312,7 @@ export const zh: Record<TranslationKey, string> = {
   "git.worktreeHeadOnly": "工作区与上游差异仅在已检出的 {{head}} 上显示",
   "git.sectHistory": "历史",
   "git.allHistory": "全部历史",
+  "git.pageTitle": "Git",
   "git.toolTitle": "Git 检视",
   "git.historyTitle": "提交历史",
   "git.historyMeta": "{{branch}} · 共 {{n}} 次提交",

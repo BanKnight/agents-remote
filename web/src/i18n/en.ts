@@ -308,6 +308,7 @@ export const en = {
   // Git panel IA: the viewed branch is the root context (switching only changes the ref
   // being viewed; it never checks out).
   "git.sectBranch": "Branch",
+  "git.allBranches": "All branches",
   "git.branchPickerSub": "Checked out: {{head}}",
   "git.sectWorktree": "Working tree changes",
   "git.commitAction": "Commit {{n}} changes…",
@@ -317,6 +318,7 @@ export const en = {
     "Working tree and upstream differences are shown only for the checked-out {{head}}",
   "git.sectHistory": "History",
   "git.allHistory": "All history",
+  "git.pageTitle": "Git",
   "git.toolTitle": "Git",
   "git.historyTitle": "Commit history",
   "git.historyMeta": "{{branch}} · {{n}} commits",

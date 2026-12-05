@@ -19,7 +19,10 @@
 //     /auto-retry/fire 恰 1 次；点取消 → POST /auto-retry/cancel。
 //   Part 6 03e 子 agent 概览条：注入 Agent tool_use + parent_tool_use_id 子消息 → .subbar
 //     绿 tint（背景 ≠ 透明 + 文字 = c-success-text）→ 点条触发 scrollToMessage（不抛错）。
-//   Part 7 03v merged 标注：分支页 = 「查看分支」视图选择器（2026-12 改版，置灰退役）——
+//   Part 7 Git 根版式（390 视口，2026-12-06）：large title 34/41 700、三个 SectionTitle
+//     20/25 600 左缘 16、grouped 卡内距 16 / radius-card、分支预览 ≤3 且查看分支首位、
+//     「全部分支」行尾 = 分支总数、提交 = glisse filled 按钮（40 高 / 全宽 / primary）。
+//   Part 8 03v merged 标注：分支页 = 「查看分支」视图选择器（2026-12 改版，置灰退役）——
 //     merged 行不再灰化，改以副行「已合并」标注；未合并行副行为空、行尾显示 ↑↓；
 //     远程段与只读说明照常。
 //
@@ -119,7 +122,22 @@ async function setupMocks(page) {
     r.fulfill(json({ sessions: [] })),
   );
   await page.route(new RegExp(`/api/projects/${projectName}/git/diff$`), (r) =>
-    r.fulfill(json({ repository: true, projectName, branch: { name: "main" }, files: [] })),
+    r.fulfill(
+      json({
+        repository: true,
+        projectName,
+        branch: { name: "main" },
+        files: [
+          {
+            path: "src/index.ts",
+            status: "modified",
+            scope: "worktree",
+            addedLines: 1,
+            removedLines: 0,
+          },
+        ],
+      }),
+    ),
   );
   await page.route(new RegExp(`/api/projects/${projectName}/git/branches$`), (r) =>
     r.fulfill(json(GIT_BRANCHES)),
@@ -661,14 +679,176 @@ if ((await subbar.count()) === 1) {
   ok(true, "点按概览条不抛错（scrollToMessage 路径）");
 }
 
-// ── Part 7: 03v merged 标注（置灰退役，改副行文案）──────────────────────────
-console.log("Part 7: 03v merged 分支标注（视图选择器）");
+// ── Part 7: Git 根版式（inset grouped + 标题层次 + 主操作按钮，390 视口）────
+console.log("Part 7: Git 根版式（mobile 390：large title / SectionTitle / grouped / filled 按钮）");
 await page.goto(`${ORIGIN}/projects/${projectName}?tab=git`);
 await page.waitForSelector('[data-mobile-tool="git"]', { timeout: 10000 });
-await page.locator('[data-mobile-tool="git"] [data-git-branch-picker]').click();
+const gitRoot = page.locator('[data-mobile-tool="git"]');
+await gitRoot.locator("[data-git-branch-row]").first().waitFor({ timeout: 10000 });
+// 首条可能来自 diff.branch 合成行；等 branches 完整列表把预览填满（mock 4 分支 → 3 行）。
+await page.waitForFunction(
+  () => {
+    const root = document.querySelector('[data-mobile-tool="git"]');
+    return root && root.querySelectorAll("[data-git-branch-row]").length >= 3;
+  },
+  undefined,
+  { timeout: 15000 },
+);
+
+// 页面标题：移动 large title「Git」34/41 700（与项目页同档）。
+const h1 = gitRoot.locator(".git-page-title");
+ok((await h1.count()) === 1, "移动 Git 根有页面标题（.git-page-title）");
+const h1Style = await h1.evaluate((el) => {
+  const cs = getComputedStyle(el);
+  return {
+    text: el.textContent?.trim(),
+    size: cs.fontSize,
+    line: cs.lineHeight,
+    weight: cs.fontWeight,
+    display: cs.display,
+  };
+});
+ok(
+  h1Style.text === "Git" &&
+    h1Style.size === "34px" &&
+    h1Style.line === "41px" &&
+    h1Style.weight === "700" &&
+    h1Style.display !== "none",
+  `large title 34/41 700（${JSON.stringify(h1Style)}）`,
+);
+
+// 段标题：三个 20/25 600，左缘 = 容器 + 16，顺序 分支|工作区改动|历史。
+const rootBox = await gitRoot.boundingBox();
+const sects = await gitRoot.locator('[role="heading"][aria-level="2"]').evaluateAll((els) =>
+  els.map((el) => {
+    const cs = getComputedStyle(el);
+    return {
+      text: el.textContent?.trim(),
+      size: cs.fontSize,
+      line: cs.lineHeight,
+      weight: cs.fontWeight,
+      left: el.getBoundingClientRect().left,
+    };
+  }),
+);
+ok(
+  sects.map((s) => s.text).join("|") === "分支|工作区改动|历史",
+  `段标题顺序（${JSON.stringify(sects.map((s) => s.text))}）`,
+);
+ok(
+  sects.every(
+    (s) =>
+      s.size === "20px" && s.line === "25px" && s.weight === "600" && s.left === rootBox.x + 16,
+  ),
+  `段标题 20/25 600 且左缘 = 容器+16（${JSON.stringify(sects)}）`,
+);
+
+// 分组卡：左右外边距 16、圆角 = --radius-card、数量 = 3（分支 / 工作区 / 历史）。
+const cards = await gitRoot.locator(".sgroup:not(.plain)").evaluateAll((els) =>
+  els.map((el) => {
+    const r = el.getBoundingClientRect();
+    return { left: r.left, right: r.right, radius: getComputedStyle(el).borderRadius };
+  }),
+);
+ok(cards.length === 3, `grouped 卡数量 = 3（实际 ${cards.length}）`);
+ok(
+  cards.every(
+    (c) =>
+      Math.abs(c.left - (rootBox.x + 16)) < 0.6 &&
+      Math.abs(c.right - (rootBox.x + rootBox.width - 16)) < 0.6,
+  ),
+  `分组卡左右外边距 16（${JSON.stringify(cards)}）`,
+);
+ok(
+  cards.every((c) => c.radius === "20px"),
+  `分组卡圆角 = radius-card 20（${JSON.stringify(cards.map((c) => c.radius))}）`,
+);
+
+// 分支预览 ≤3 + 「全部分支」入口（行尾 = 分支总数 4）。
+const previewNames = await gitRoot
+  .locator("[data-git-branch-row]")
+  .evaluateAll((els) => els.map((el) => el.getAttribute("data-git-branch-row")));
+ok(
+  previewNames.length === 3 &&
+    previewNames[0] === "main" &&
+    previewNames.join("|") === "main|feature|fix/merged",
+  `分支预览 = 3 行、查看中的分支在首位（${JSON.stringify(previewNames)}）`,
+);
+ok(
+  (await gitRoot.locator('[data-git-branch-row="main"]').getAttribute("aria-pressed")) === "true",
+  "查看中的分支行 aria-pressed=true",
+);
+const allValue = (await gitRoot.locator("[data-git-branch-all] .v").textContent())?.trim();
+ok(allValue === "4", `「全部分支」行尾 = 分支总数 4（${allValue}）`);
+
+// 提交 = glisse filled 主操作按钮：40 高、全宽（容器−32）、背景 = primary、图标 20。
+const primaryRef = await page.evaluate(() => {
+  const el = document.createElement("span");
+  el.style.color = "var(--primary)";
+  el.style.display = "none";
+  document.body.appendChild(el);
+  const c = getComputedStyle(el).color;
+  el.remove();
+  return c;
+});
+const commitBtn = gitRoot.locator('[data-git-commit-action]:not([aria-hidden="true"])');
+const commitStyle = await commitBtn.evaluate((el) => {
+  const cs = getComputedStyle(el);
+  const icon = el.querySelector("svg");
+  return {
+    tag: el.tagName,
+    text: el.textContent?.trim(),
+    height: el.getBoundingClientRect().height,
+    width: el.getBoundingClientRect().width,
+    bg: cs.backgroundColor,
+    color: cs.color,
+    fontSize: cs.fontSize,
+    fontWeight: cs.fontWeight,
+    icon: icon ? icon.getBoundingClientRect().width : null,
+  };
+});
+ok(commitStyle.tag === "BUTTON", `提交 = 按钮形态（${commitStyle.tag}）`);
+// glisse Button 内部附一份 aria-hidden 的 understudy 副本（cloneNode，textContent 翻倍），
+// 真实文案在前半 —— 用 startsWith 断言可见文案。
+ok(
+  commitStyle.text.startsWith("提交 1 项更改…"),
+  `提交按钮文案（${JSON.stringify(commitStyle.text)}）`,
+);
+ok(Math.abs(commitStyle.height - 40) < 0.6, `提交按钮高 40（${commitStyle.height}）`);
+ok(
+  Math.abs(commitStyle.width - (rootBox.width - 32)) < 0.6,
+  `提交按钮全宽 = 容器−32（${commitStyle.width} vs ${rootBox.width - 32}）`,
+);
+ok(commitStyle.bg === primaryRef, `提交按钮背景 = primary（${commitStyle.bg} = ${primaryRef}）`);
+ok(commitStyle.icon === 20, `提交按钮图标 20（${commitStyle.icon}）`);
+ok(
+  commitStyle.fontSize === "17px" && commitStyle.fontWeight === "600",
+  `提交按钮 page 档 17/600（${commitStyle.fontSize} / ${commitStyle.fontWeight}）`,
+);
+// 命中下限：视觉 40 高，::before 上下各外扩 2px = 44（HIG）。按实际命中验收，不只看 rect。
+const hitTarget = await commitBtn.evaluate((el) => {
+  const r = el.getBoundingClientRect();
+  const x = r.left + r.width / 2;
+  const at = (y) => {
+    const hit = document.elementFromPoint(x, y);
+    return hit != null && (hit === el || el.contains(hit));
+  };
+  return { top: at(r.top - 1), bottom: at(r.bottom + 1), outside: at(r.top - 3) };
+});
+ok(
+  hitTarget.top && hitTarget.bottom && !hitTarget.outside,
+  `提交按钮命中区上下各扩 2px（${JSON.stringify(hitTarget)}）`,
+);
+
+// ── Part 8: 03v merged 标注（置灰退役，改副行文案）──────────────────────────
+console.log("Part 8: 03v merged 分支标注（视图选择器）");
+await gitRoot.locator("[data-git-branch-all]").click();
 await page.waitForURL(/\/git\/branches/, { timeout: 5000 });
-const mergedRow = page.locator('[data-branch-row="fix/merged"]');
-ok((await mergedRow.count()) === 1, "merged 分支行在场（data-branch-row）");
+const mergedRow = page.locator('[data-role="l3-git-branches"] [data-branch-row="fix/merged"]');
+// 路由转场期间旧根页可能仍在 DOM（View Transition），等目标行唯一再断言。
+await mergedRow.first().waitFor({ timeout: 5000 });
+const mergedCount = await mergedRow.count();
+ok(mergedCount === 1, `merged 分支行在场（data-branch-row；实际 ${mergedCount}）`);
 // 主题无关断言：读当前主题下 --ink-1 的实际计算值对比（置灰退役后标题不再降档）。
 const inkRef = async (name) =>
   page.evaluate((v) => {

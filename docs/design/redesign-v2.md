@@ -2552,3 +2552,27 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 **review 修复（code + design，交付前落地）**：① 上游差异移除独立 `.sect`，摘要 / 明细并进工作区容器（从属而非并列）；展开态补骨架与失败文案（错误不投影成 0 条）。② 展开指示换 `RowChevron`（与行尾 `.ar` 同款 14px 裸 svg + `.vchev.open` 旋转 90°，值列内显式定尺寸防 WebKit 塌缩）。③ 「全部历史」行去掉 `IconTile`，与无行首图标的提交行同列对齐。④ 分支被外部删除但 HEAD 未变：历史查询失败即失效一次 branches，由既有兜底清 atom 回 HEAD（原先只有 headName 变化才失效，会永久停在幽灵分支）。⑤ 分支页点「就是检出分支」写空 atom（回跟随 HEAD 缺省），不再把视图钉死；分支页补失败态与 `aria-pressed`；L3 历史页补失败态。⑥ 分支行 / 工作区段共用同一个 HEAD 名判据，diff 首载走统一骨架（修掉深链早挂载时空 HEAD 名文案）。⑦ 右栏 / 移动 Git 根的返回文案改「返回 Git」（根已含分支与历史，不再只是变更列表）。⑧ 删除死键 `git.noUpstream` / `git.sectUpstream`。
 
 **范围外 / 风险**：不做 checkout / merge / push；不重绘原型 HTML（tool-git* 已加退役注记）；`/git/ahead-behind` 的 `${ref}@{upstream}` 语义缺陷本轮只对 HEAD 消费；上游 commit 列表接口无 limit，实测过长再加折叠上限。已知遗留（review 记录、本轮不改）：header gitchip 仍显示实际 HEAD 与计数，查看其它分支时与面板根的分支名并存（去重方案待定）；`onOpenBranches` 声明为可选但分支行恒可聚焦（当前所有真实挂载都传，属潜在耦合）。
+
+#### §6.40.b 版式重做：inset grouped + 标题层次 + 主操作按钮（2026-12-06，用户复看反馈）
+
+**用户反馈**：「还是不太好 1 很明显，我们可以采用分组列表，毕竟这里有非常多组列表 2 提交操作作为关键操作，理应使用按钮形态 3 分支也可以采用最多显示3个，然后可以通过点击全部查看更多 4 正如项目页，这里 git 页面，也缺乏标题层次，不符合苹果特征 5 你理应加载苹果设计规范技能，以及 glisse 技能辅助你理解如何更换 6 请尽可能使用 glisse 中的组件以及我们验证过的符合苹果规范的组件。」
+
+**诊断**：§6.40 的结构（分支为根）是对的，但**呈现层仍是「平铺 plain 列表 + 13/400 段标签」**——没有 iOS inset grouped 的分组卡、没有页面标题与 SectionTitle 层级、关键操作混在行里。结构对了而版式没跟上，读起来仍散。
+
+**决策**：
+1. **分组列表 = iOS inset grouped**：每组 = `SectionTitle`（移动 20/600、检视器 15/600 sentence case）+ `ListGroup variant="grouped"` 圆角卡（与设置页同一实现）；组间节奏交给 SectionTitle 的 token 外边距，不再用 13px 小标签。分支页同步升级（本地 / 远程两张卡）。
+2. **标题层次**：移动 Git 面板顶部加 `LargeTitleHeading`「Git」（34/41 700，与项目页一致）；桌面检视器已有自己的标题与标签条，`[data-desktop-inspector]` 下隐藏该 h1。
+3. **提交 = glisse filled Button**：`variant="filled" size="lg" tint=--primary` + git-commit 图标，全宽放在改动卡下方（关键操作紧邻它所作用的列表），不再当普通行。glisse 规范：primary action = filled；HIG：关键操作给 prominent style。字体经 unlayered `--lg-control-font` 覆写（page 17 / 检视器 13）。
+4. **分支预览 ≤3 行 + 「全部分支」行**：顺序 = 查看中的分支 → 实际 HEAD → 其余本地 → 远程，按名去重后截 3；查看中的分支在前保证切到远程分支后上下文不消失。卡末「全部分支」行（行尾 = 分支总数 + ›）承载完整列表。点预览行 = 就地切换查看，不跳页。
+5. **上游差异仍是工作区的从属**：独立分组卡（`mt-3`）但**无独立 SectionTitle**——用户上一轮定义的「工作区 = 改动列表 + 提交按钮 + 距上游差异」保持不变；顺序 = 改动卡 → 提交按钮 → 上游卡。
+6. **检视器面内 grouped 行必须压回 compact 档**：`.sgroup:not(.plain) .setrow` 默认 page 档（44/17），会压过 `[data-desktop-inspector] .setrow`（0,2,0）；补 `[data-desktop-inspector] .sgroup:not(.plain) .setrow`（13px / min-height 31 / padding-y 7）与带副行 `.st` 的自适应规则。属 §7.9 面密度档的应用，不是新档。
+
+**文件面**：`project-tool-panels.tsx`（GitToolPanel 渲染重写 + 分支预览计算 + 选择回调）、`mobile-l3.tsx`（L3GitBranches 改 SectionTitle + grouped）、`v2-primitives.css`（grouped 双行 / 检视器 compact / `.gitsub` 分组内缩进 / 检视器隐藏 page title）、`index.css`（glisse 按钮字号 unlayered 覆写）、i18n（`git.allBranches`）、§4.4 / §7.9 规格同步。
+
+**锚点**：新增 `data-git-branch-row="<name>"` / `data-git-branch-all`；`data-git-commit-action` 改落 glisse Button；`data-git-branch-picker` 退役（单行选择器）。**注意**：glisse Button 会在内部附一份 `aria-hidden` 的 understudy 副本（玻璃抬升预绘），探针 / e2e 选择器必须用 `[data-git-commit-action]:not([aria-hidden="true"])`，否则 strict mode / count 断言会命中两份。
+
+**验证**：`probe-tool-panels-apple`（检视器 h1 display:none、3 个 SectionTitle 15/600 左缘 16、4 张 grouped 卡、预览 ≤3 且查看分支首位、提交按钮 = BUTTON 40 高/宽度 body−32/背景 = primary/图标 20、行序、旧锚点归零）、`probe-git-branch-context`（新锚点 + Part 4 点预览行不导航）、`probe-v2-m4-tools-l3` / `probe-v2-m8-gaps` / `probe-inspector-row-menus`（入口选择器）、e2e `git-diff.spec.ts`（入口 / 查看分支 / 提交按钮）；移动 390 与桌面 1440 两组 DOM 几何断言。
+
+**design review 修复（交付前落地）**：① 提交按钮命中区：视觉 40 高（glisse `size=lg`）不动，unlayered `.git-commit-btn::before` 上下各外扩 2px = 44（HIG；`::after` 已被 glisse 按压高光占用），探针用 `elementFromPoint` 按实际命中验收而非只读 rect。② 主操作字重 600（glisse `font: inherit` 不设字重，否则与普通行同重、prominent 不成立）。③ 分支预览行 ↑↓ 只在「查看检出分支」时显示，数字取 `/git/diff` 的 branch——消掉与工作区摘要的双管道、也对齐 spec「仅查看检出分支」。④ 分支列表失败不再静默降级成「只有一行分支」：保留 seeded HEAD 行与「全部分支」入口，同时渲染 `ResourceStatePanel` 报错（错误不是空数据）。⑤ 骨架同形（§7.9）：`ListRowSkeleton` 增 `embedded`（不渲染自带 plain 组，直接作为既有 grouped 卡的行子节点），工作区 / 历史 / 分支页首载骨架都进 grouped 卡；补 `.setrow:has(.sk-title)` 的 60 高（检视器 compact 走 7 内距自适应）。⑥ `.gitsub` 分组内缩进回 `var(--row-inset)` token。**已知遗留（review 记录、本轮不改）**：移动面板 nav h1（项目名）与内容 h1「Git」并存（双页标题，待面板标题机制统一）；选中态只有底色、无 checkmark（`aria-pressed` 语义待随单选组规范化）；检视器 compact 面的卡外边距 / SectionTitle 高度仍按 page 档（2px/44px 级差异，待面档统一治理）。
+
+**code review 修复（交付前落地）**：① **HEAD 单源**——分支页与根面板的「已检出 / 选回 HEAD」都改读 `gitDiffListQueryKey` 的 `diff.branch`（同 key 共享缓存 + 10s 轮询），不再用 `branches.current` 快照；否则停在本页期间外部 checkout 会出现两行同时「已检出」，点 A 回根高亮 B。`branches.isCurrent` 退出身份判断（只作后端字段保留），seeded 行不再伪造 `isCurrent`。② **预览保底**——branches 未到 / 失败时除 HEAD 行外也 seed `viewedRef`，「查看分支是根」的上下文不因列表缺席而消失（工作区已按非 HEAD 隐藏，预览不能只剩一行未选中 HEAD）。③ **上游展开骨架**补 `embedded`（不再在 grouped 卡内嵌一层 plain 组）。④ 探针时序：首条 `[data-git-branch-row]` 可能来自 diff 合成行，三个面板探针改为等 branches 派生量（≥2 / ≥3 行）再断言；m4 分支页等待改真实 `[data-branch-row="main"]`（加载骨架也挂 `data-role`），回根去掉固定 sleep 改等目标 `aria-pressed` 行。⑤ 断言补字重/字号（page 17/600、检视器 13/600）与 glisse understudy 的 `startsWith` 文案；`readBranchRow` 0 匹配时返回 null 而非抛异常。⑥ 删除死包裹 `data-git-branch-list`，修正「分支列表恒启用」注释（实际 enabled 依赖 diff 成功）。

@@ -42,7 +42,13 @@ import { useFileEditor, useFilePreview } from "../files/use-file-editor";
 import { useConfirm } from "../shell/confirm-dialog";
 import { MarkdownString } from "../markdown/MarkdownString";
 import { useT } from "../../i18n";
-import { ListRow, ListRowSkeleton, LoadingBlock } from "../shell/shell-primitives";
+import {
+  ListGroup,
+  ListRow,
+  ListRowSkeleton,
+  LoadingBlock,
+  SectionTitle,
+} from "../shell/shell-primitives";
 import { ActionMenu, type ActionMenuItem } from "../ui/action-menu";
 import { GitCommitRow } from "./project-tool-panels";
 import { WIKI_QUERY_SCOPE, useWikiIndex, useWikiPage } from "../../hooks/wiki";
@@ -62,6 +68,7 @@ import {
 import { workbenchWikiRefsAtom } from "../../routes/workbench-model";
 import { useViewedGitBranch } from "./use-viewed-git-branch";
 import { formatBytes } from "@/lib/format";
+import { PANEL_POLL_MS } from "../../lib/query-client";
 
 // CodeEditor 重依赖 CodeMirror（~75KB+），与 FilesPanel 同款 lazy 拆包（编辑态才拉）。
 const CodeEditor = lazy(() =>
@@ -1390,11 +1397,28 @@ export function L3GitBranches({ projectName, onSelected }: L3GitBranchesProps) {
     queryKey: gitBranchesQueryKey(projectName),
     queryFn: () => listProjectGitBranches(projectName),
   });
+  // 「已检出」与「选回 HEAD」都以 diff.branch 为权威（10s 轮询，外部 checkout 才变化）；
+  // branches.current 是快照，停在本页期间会冻结。同 key 共享根面板缓存，不是第二条管道。
+  const diff = useQuery({
+    queryKey: gitDiffListQueryKey(projectName),
+    queryFn: () => listProjectGitDiff(projectName),
+    refetchInterval: PANEL_POLL_MS,
+  });
 
   if (branches.isPending) {
     // 标准表「行列表首载」层用同形骨架（§6.12o review 修正：原 LoadingBlock 属详情层，
-    // 与同栈 L3GitHistory 的骨架不同层异形）。
-    return <ListRowSkeleton action="none" count={4} marker={false} />;
+    // 与同栈 L3GitHistory 的骨架不同层异形）。骨架直接进 grouped 卡（embedded），
+    // 与解析后的分组行同内距 / 同图标列。
+    return (
+      <div
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]"
+        data-role="l3-git-branches"
+      >
+        <ListGroup variant="grouped">
+          <ListRowSkeleton action="none" count={4} embedded marker={false} />
+        </ListGroup>
+      </div>
+    );
   }
   if (branches.isLoadingError) {
     // 失败不投影成「0 个本地分支」伪空态（错误不是空数据）。
@@ -1409,19 +1433,22 @@ export function L3GitBranches({ projectName, onSelected }: L3GitBranchesProps) {
     );
   }
   const list = branches.data?.branches ?? [];
-  const current = branches.data?.current ?? "";
-  const viewed = viewedRef || current;
+  const headName =
+    (diff.data?.repository === true ? diff.data.branch?.name : undefined) ??
+    branches.data?.current ??
+    "";
+  const viewed = viewedRef || headName;
   const locals = list.filter((b) => b.type === "local");
   const remotes = list.filter((b) => b.type === "remote");
   const select = (name: string) => {
     // 选中的就是实际检出的分支 = 回到「跟随 HEAD」的缺省视图（atom 空），而不是把视图
     // 钉在当前分支上——之后外部 checkout 别的分支时仍能跟着走。
-    setViewedBranch(name === current ? "" : name);
+    setViewedBranch(name === headName ? "" : name);
     onSelected();
   };
   const row = (b: (typeof list)[number]) => {
     const notes = [
-      b.isCurrent ? t("git.branchCheckedOut") : null,
+      b.name === headName ? t("git.branchCheckedOut") : null,
       b.merged ? t("git.merged") : null,
     ]
       .filter(Boolean)
@@ -1448,30 +1475,26 @@ export function L3GitBranches({ projectName, onSelected }: L3GitBranchesProps) {
 
   return (
     <div
-      className="sgroup plain flex min-h-0 flex-1 flex-col overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]"
+      className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]"
       data-role="l3-git-branches"
     >
-      {current === "HEAD" ? (
-        <div className="px-[var(--row-inset)] py-2 text-footnote text-ink-2">
-          {t("git.detached")}
-        </div>
+      {headName === "HEAD" ? (
+        <div className="px-4 py-2 text-footnote text-ink-2">{t("git.detached")}</div>
       ) : null}
-      <div className="sect">{t("git.sectLocalBranches", { n: locals.length })}</div>
-      <div>
+      <SectionTitle>{t("git.sectLocalBranches", { n: locals.length })}</SectionTitle>
+      <ListGroup variant="grouped">
         {locals.map(row)}
         {locals.length === 0 ? (
-          <div className="px-[var(--row-inset)] py-2 text-footnote text-ink-2">
-            {t("git.noBranches")}
-          </div>
+          <div className="py-3 text-footnote text-ink-2">{t("git.noBranches")}</div>
         ) : null}
-      </div>
+      </ListGroup>
       {remotes.length > 0 ? (
         <>
-          <div className="sect">{t("git.sectRemoteBranches")}</div>
-          <div>{remotes.map(row)}</div>
+          <SectionTitle>{t("git.sectRemoteBranches")}</SectionTitle>
+          <ListGroup variant="grouped">{remotes.map(row)}</ListGroup>
         </>
       ) : null}
-      <div className="cap mt-4 px-[var(--row-inset)]">{t("git.branchesReadOnly")}</div>
+      <div className="cap mt-4 px-4">{t("git.branchesReadOnly")}</div>
     </div>
   );
 }

@@ -46,7 +46,7 @@ test("authenticated user can inspect Git worktree and staged diffs", async ({ pa
   // 点 commit → 栏内 commit 详情（03u），返回逐级弹栈。
   // 先退出上方 diff 详情态（详情独占列表位）再断言列表态的段。
   await files.getByRole("button", { name: "Back to Git" }).click();
-  await expect(gitBody(files).locator("[data-git-branch-picker]")).toBeVisible();
+  await expect(gitBody(files).locator("[data-git-branch-row]").first()).toBeVisible();
   await expect(gitBody(files).locator("[data-git-all-history]")).toBeVisible();
   await gitBody(files).locator("[data-git-all-history]").click();
   const history = files.locator('[data-role="l3-git-history"]');
@@ -58,12 +58,12 @@ test("authenticated user can inspect Git worktree and staged diffs", async ({ pa
   await files.getByRole("button", { name: "Back to Git" }).click();
   await expect(gitRows.filter({ hasText: /README\.md/ })).toBeVisible();
 
-  // 查看分支上下文（不 checkout）：选非检出分支 e2e-view → 工作区隐藏、分支行副行
+  // 查看分支上下文（不 checkout）：选非检出分支 e2e-view → 工作区隐藏、分支预览行副行
   // 提示「Checked out: main」、历史跟随该分支；选回 main 恢复工作区。
-  await gitBody(files).locator("[data-git-branch-picker]").click();
+  await gitBody(files).locator("[data-git-branch-all]").click();
   await expect(files.locator('[data-role="l3-git-branches"]')).toBeVisible();
   await files.locator('[data-branch-row="e2e-view"]').click();
-  const branchRow = gitBody(files).locator("[data-git-branch-picker]");
+  const branchRow = gitBody(files).locator('[data-git-branch-row][aria-pressed="true"]');
   await expect(branchRow.locator(".tt")).toHaveText("e2e-view");
   await expect(branchRow.locator(".st")).toContainText("main");
   await expect(gitBody(files).locator("[data-git-commit-action]")).toHaveCount(0);
@@ -80,9 +80,11 @@ function gitBody(files: Locator) {
 
 /** 从分支页选回检出分支 main（查看上下文复位，后续用例不受影响）。 */
 async function branchesBackToMain(files: Locator) {
-  await gitBody(files).locator("[data-git-branch-picker]").click();
+  await gitBody(files).locator("[data-git-branch-all]").click();
   await files.locator('[data-branch-row="main"]').click();
-  await expect(gitBody(files).locator("[data-git-branch-picker] .tt")).toHaveText("main");
+  await expect(gitBody(files).locator('[data-git-branch-row][aria-pressed="true"] .tt')).toHaveText(
+    "main",
+  );
 }
 
 test("authenticated user can commit selected changes from the worktree panel", async ({ page }) => {
@@ -101,8 +103,9 @@ test("authenticated user can commit selected changes from the worktree panel", a
   const gitRows = files.locator('[data-panel-tab-body="git"] .setrow');
   await expect(gitRows.filter({ hasText: /notes\.txt/ })).toBeVisible();
 
-  // 提交入口 = 工作区段末的「Commit N changes…」动作行（有工作区改动才显）。
-  await gitBody(files).locator("[data-git-commit-action]").click();
+  // 提交入口 = 工作区卡下方的 filled 主操作按钮（有工作区改动才显）。glisse Button
+  // 会在内部附一份 aria-hidden 的 understudy 副本，锚点须排除它（strict mode）。
+  await gitBody(files).locator('[data-git-commit-action]:not([aria-hidden="true"])').click();
   const sheet = page.getByRole("dialog");
   await expect(sheet).toBeVisible();
   // 03m2 编号②：M/A/D/R 默认勾、untracked 默认不勾（防密钥误提交）——README.md

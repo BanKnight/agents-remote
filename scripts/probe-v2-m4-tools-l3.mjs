@@ -536,10 +536,11 @@ const backToTabs = await page.evaluate(() => {
 ok(backToTabs.ptabs && !backToTabs.l3, "面板 back 回标签条（L3 退出）");
 
 console.log("Part 4: 面板内 L3 branches（查看分支视图选择器）");
-await page.locator('[data-inspection-panel="open"] [data-git-branch-picker]').click();
+await page.locator('[data-inspection-panel="open"] [data-git-branch-all]').click();
 await page.waitForURL(/\/git\/branches/, { timeout: 5000 });
+// l3-git-branches 也挂在首载骨架上，不能证明数据就绪；等真实分支行。
 await page
-  .locator('[data-inspection-panel="open"] [data-role="l3-git-branches"]')
+  .locator('[data-inspection-panel="open"] [data-branch-row="main"]')
   .waitFor({ timeout: 5000 });
 const bnav = await navInfo(page);
 ok(bnav?.back === "Git 检视", `branches back = 「Git 检视」（实际 ${bnav?.back}）`);
@@ -573,17 +574,20 @@ ok(
 );
 // 选择 feature = 只切换查看（不 checkout）：回 Git 根，分支行副行标明本地仍在 main。
 await page.locator('[data-branch-row="feature"]').click();
-await page.waitForTimeout(800);
+// 回根后预览行是异步渲染的（路由转场 + 分支查询），等目标行就绪，不固定 sleep。
+await page
+  .locator('[data-git-branch-row="feature"][aria-pressed="true"]')
+  .waitFor({ timeout: 5000 });
 const viewedAfter = await page.evaluate(() => {
-  const row = document.querySelector("[data-git-branch-picker]");
+  const row = document.querySelector('[data-git-branch-row][aria-pressed="true"]');
   return {
     title: row?.querySelector(".tt")?.textContent?.trim() ?? "",
     sub: row?.querySelector(".st")?.textContent?.trim() ?? "",
-    hasPicker: row != null,
+    hasPreview: row != null,
   };
 });
 ok(
-  viewedAfter.hasPicker && viewedAfter.title === "feature",
+  viewedAfter.hasPreview && viewedAfter.title === "feature",
   `选择分支后回 Git 根、根分支行 = feature（实际 ${viewedAfter.title}）`,
 );
 ok(viewedAfter.sub.includes("main"), `非检出分支副行标明本地在 main（实际「${viewedAfter.sub}」）`);
