@@ -4,6 +4,7 @@ import { type ReactNode, useState } from "react";
 import { FilesPanel } from "../files/file-browser";
 import { PagesPanel } from "../pages/pages-panel";
 import { useT } from "../../i18n";
+import { settleStackAnimation, useStackExit } from "../../lib/use-stack-exit";
 import type { TranslationKey } from "../../i18n/types";
 import type { WorkbenchInspectionTab } from "../../routes/workbench-model";
 import { ActionButton } from "../shell/shell-primitives";
@@ -134,47 +135,98 @@ export function FilesToolTab({
   const [tabPath, setTabPath] = useState("");
   const path = currentPath ?? tabPath;
   const changePath = onPathChange ?? setTabPath;
+  // 栏内栈（列表 → 预览 → diff）：前进走 push（播入栈动画），返回延迟 pop（播退出动画，
+  // 期间下层照常渲染在旧层之下）。
+  const stack = useStackExit(() => {
+    if (diffTarget) setDiffTarget(null);
+    else setPreviewPath(null);
+  });
 
-  if (diffTarget) {
-    return (
-      <TabDiffDetail
-        backLabel={t("git.backToRoot")}
-        onBack={() => setDiffTarget(null)}
-        projectKey={projectKey}
-        target={diffTarget}
-      />
-    );
-  }
-  if (previewPath !== null) {
-    return (
-      <div className="flex h-full min-h-0 w-full flex-col">
-        <DetailBackBar
-          actions={
-            // v6.5 pencil 退役后「查看 diff」入口唯一载体（code review v6.5：此容器预览态
-            // 曾只返回条无菜单——能力凭空消失，对齐其余四容器「diff 收 ⋯」语义）。
-            <FilePreviewNavMenu
-              onViewDiff={() => setDiffTarget({ path: previewPath, scope: "worktree" })}
-              path={previewPath}
-              projectName={projectKey}
-              queryScope="files"
-            />
-          }
-          label={t("files.backToFiles")}
-          onBack={() => setPreviewPath(null)}
-        />
-        <MobileL3FilePreview path={previewPath} projectName={projectKey} />
-      </div>
-    );
-  }
-  return (
+  const renderList = () => (
     <FilesToolPanel
       currentPath={path}
-      onOpenFile={onOpenFile ?? ((_projectName, p) => setPreviewPath(p))}
-      onOpenGitFile={(f) => setDiffTarget({ path: f.path, scope: f.scope })}
+      onOpenFile={
+        onOpenFile ??
+        ((_projectName, p) => {
+          stack.push(() => setPreviewPath(p));
+        })
+      }
+      onOpenGitFile={(f) => {
+        stack.push(() => setDiffTarget({ path: f.path, scope: f.scope }));
+      }}
       onPathChange={changePath}
       projectName={projectKey}
       searchQuery={searchQuery ?? ""}
     />
+  );
+  const renderPreview = (onBack: () => void) => (
+    <div className="flex h-full min-h-0 w-full flex-col">
+      <DetailBackBar
+        actions={
+          // v6.5 pencil 退役后「查看 diff」入口唯一载体（code review v6.5：此容器预览态
+          // 曾只返回条无菜单——能力凭空消失，对齐其余四容器「diff 收 ⋯」语义）。
+          <FilePreviewNavMenu
+            onViewDiff={() => {
+              stack.push(() => setDiffTarget({ path: previewPath!, scope: "worktree" }));
+            }}
+            path={previewPath!}
+            projectName={projectKey}
+            queryScope="files"
+          />
+        }
+        label={t("files.backToFiles")}
+        onBack={onBack}
+      />
+      <MobileL3FilePreview path={previewPath!} projectName={projectKey} />
+    </div>
+  );
+
+  if (diffTarget === null && previewPath === null) return renderList();
+
+  // 退出期间露出的下层 = 弹栈后的位置（diff → 预览；预览 → 列表）；直接点改动行进 diff
+  // 时没有预览层，下层就是列表。
+  const underlying =
+    diffTarget !== null && previewPath !== null
+      ? renderPreview(() => setPreviewPath(null))
+      : renderList();
+  return (
+    <div className="relative flex h-full min-h-0 w-full flex-col">
+      {/* 退出期间露出的下层只是视觉快照：退出动画还在播，下层不能接受输入或进读屏树
+          （否则 160ms 内连点会操作一个「即将出现/消失」的页面）。 */}
+      {stack.phase === "exit" ? (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 flex min-h-0 flex-col"
+          data-stack-underlay=""
+          inert
+        >
+          {underlying}
+        </div>
+      ) : null}
+      <div
+        // 退出动画期间旧层仍在最上层：不再接受输入、也从读屏树/焦点树里摘掉（否则
+        // 160ms 内可以点到「正在离开」的页面，读屏也能浏览将被移除的内容）。用 inert
+        // 而非裸 aria-hidden——点返回钮后焦点还在这一层内，aria-hidden 会把「仍持有
+        // 焦点的祖先」藏起来（Chrome 直接拦截该属性）。
+        className={`stack-page relative z-10 flex h-full min-h-0 w-full flex-col ${
+          stack.phase === "exit" ? "pointer-events-none" : ""
+        }`}
+        data-stack-state={stack.phase === "idle" ? undefined : stack.phase}
+        inert={stack.phase === "exit"}
+        onAnimationEnd={(e) => settleStackAnimation(e, stack.settle)}
+      >
+        {diffTarget !== null ? (
+          <TabDiffDetail
+            backLabel={t("git.backToRoot")}
+            onBack={stack.begin}
+            projectKey={projectKey}
+            target={diffTarget}
+          />
+        ) : (
+          renderPreview(stack.begin)
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -194,45 +246,81 @@ type GitDetailState =
 export function GitToolTab({ projectKey }: { projectKey: string }) {
   const { t } = useT();
   const [stack, setStack] = useState<GitDetailState[]>([]);
+  const nav = useStackExit(() => setStack((s) => s.slice(0, -1)));
+  const open = (item: GitDetailState) => nav.push(() => setStack((s) => [...s, item]));
 
-  if (stack.length === 0) {
+  const renderList = () => (
+    <GitToolPanel
+      onOpenBranches={() => open({ kind: "branches" })}
+      onOpenCommit={(hash) => open({ kind: "commit", hash })}
+      onOpenGitFile={(f) => open({ kind: "diff", path: f.path, scope: f.scope })}
+      onOpenHistory={() => open({ kind: "history" })}
+      projectName={projectKey}
+    />
+  );
+  // 栈内某一层的主体（返回条标签按它的下层决定：栈底回变更列表，其上回历史 / 分支）。
+  const renderDetail = (item: GitDetailState, index: number) => {
+    const parent = index > 0 ? stack[index - 1] : undefined;
+    const backLabel =
+      index === 0
+        ? t("git.backToRoot")
+        : parent?.kind === "branches"
+          ? t("git.backToBranches")
+          : t("git.backToHistory");
     return (
-      <GitToolPanel
-        onOpenBranches={() => setStack((s) => [...s, { kind: "branches" }])}
-        onOpenCommit={(hash) => setStack((s) => [...s, { kind: "commit", hash }])}
-        onOpenGitFile={(f) =>
-          setStack((s) => [...s, { kind: "diff", path: f.path, scope: f.scope }])
-        }
-        onOpenHistory={() => setStack((s) => [...s, { kind: "history" }])}
-        projectName={projectKey}
-      />
+      <div className="flex h-full min-h-0 w-full flex-col">
+        <DetailBackBar label={backLabel} onBack={nav.begin} />
+        {item.kind === "diff" ? (
+          <MobileL3GitDiff path={item.path} projectName={projectKey} scope={item.scope} />
+        ) : item.kind === "history" ? (
+          <L3GitHistory
+            onOpenCommit={(hash) => open({ kind: "commit", hash })}
+            projectName={projectKey}
+          />
+        ) : item.kind === "commit" ? (
+          <L3GitCommit hash={item.hash} projectName={projectKey} />
+        ) : (
+          // 分支选择 = 视图切换、整栈弹回根：先撤掉可能待执行的返回 timer（否则 160ms
+          // 后它会把刚切换出来的根列表再 pop 一次）。
+          <L3GitBranches
+            onSelected={() => {
+              nav.cancel();
+              setStack([]);
+            }}
+            projectName={projectKey}
+          />
+        )}
+      </div>
     );
-  }
+  };
+
+  if (stack.length === 0) return renderList();
   const top = stack[stack.length - 1]!;
-  const pop = () => setStack((s) => s.slice(0, -1));
-  // 返回标签按去向：栈底回变更列表；栈上层 history →「返回历史」、branches →「返回分支」。
-  const parent = stack.length > 1 ? stack[stack.length - 2] : undefined;
-  const backLabel =
-    stack.length === 1
-      ? t("git.backToRoot")
-      : parent?.kind === "branches"
-        ? t("git.backToBranches")
-        : t("git.backToHistory");
+  // 退出期间露出的下层 = 弹栈后的栈顶；栈底则回变更列表。
+  const underlying =
+    stack.length > 1 ? renderDetail(stack[stack.length - 2]!, stack.length - 2) : renderList();
   return (
-    <div className="flex h-full min-h-0 w-full flex-col">
-      <DetailBackBar label={backLabel} onBack={pop} />
-      {top.kind === "diff" ? (
-        <MobileL3GitDiff path={top.path} projectName={projectKey} scope={top.scope} />
-      ) : top.kind === "history" ? (
-        <L3GitHistory
-          onOpenCommit={(hash) => setStack((s) => [...s, { kind: "commit", hash }])}
-          projectName={projectKey}
-        />
-      ) : top.kind === "commit" ? (
-        <L3GitCommit hash={top.hash} projectName={projectKey} />
-      ) : (
-        <L3GitBranches onSelected={() => setStack([])} projectName={projectKey} />
-      )}
+    <div className="relative flex h-full min-h-0 w-full flex-col">
+      {nav.phase === "exit" ? (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 flex min-h-0 flex-col"
+          data-stack-underlay=""
+          inert
+        >
+          {underlying}
+        </div>
+      ) : null}
+      <div
+        className={`stack-page relative z-10 flex h-full min-h-0 w-full flex-col ${
+          nav.phase === "exit" ? "pointer-events-none" : ""
+        }`}
+        data-stack-state={nav.phase === "idle" ? undefined : nav.phase}
+        inert={nav.phase === "exit"}
+        onAnimationEnd={(e) => settleStackAnimation(e, nav.settle)}
+      >
+        {renderDetail(top, stack.length - 1)}
+      </div>
     </div>
   );
 }
@@ -261,31 +349,60 @@ export function WikiToolTab({
 }) {
   const { t } = useT();
   const [slug, setSlug] = useState<string | null>(null);
-  // 传入 onOpenPage 时 slug 恒 null（栏内阅读分支不达，返回条不渲染）。
-  const openPage = onOpenPage ?? setSlug;
-
-  if (slug !== null) {
-    return (
-      <div className="flex h-full min-h-0 w-full flex-col">
-        <DetailBackBar label={t("wiki.backToList")} onBack={() => setSlug(null)} />
-        {/* 原型 wiki-reader 正文无复制链接元素（copyLinkInBody 默认 true 是实现自有能力）——
-            中栏与 tabstrip 通路对齐关闭（design review P2-2）。 */}
-        <L3WikiReader
-          copyLinkInBody={false}
-          onOpenPage={setSlug}
-          projectName={projectKey}
-          slug={slug}
-        />
-      </div>
-    );
-  }
-  return (
+  const nav = useStackExit(() => setSlug(null));
+  const renderList = () => (
     <WikiToolPanel
-      onOpenPage={openPage}
+      onOpenPage={
+        onOpenPage ??
+        ((next) => {
+          nav.push(() => setSlug(next));
+        })
+      }
       onQueryChange={onQueryChange}
       projectName={projectKey}
       query={query}
     />
+  );
+
+  // 传入 onOpenPage 时 slug 恒 null（栏内阅读分支不达，返回条不渲染）。
+  if (slug === null) return renderList();
+  return (
+    <div className="relative flex h-full min-h-0 w-full flex-col">
+      {/* 阅读态下层 = 列表（退出动画期间露出）；正文内 rel 同组页跳转 = 同层换页，不重播
+          入栈动画。 */}
+      {nav.phase === "exit" ? (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 flex min-h-0 flex-col"
+          data-stack-underlay=""
+          inert
+        >
+          {renderList()}
+        </div>
+      ) : null}
+      <div
+        className={`stack-page relative z-10 flex h-full min-h-0 w-full flex-col ${
+          nav.phase === "exit" ? "pointer-events-none" : ""
+        }`}
+        data-stack-state={nav.phase === "idle" ? undefined : nav.phase}
+        inert={nav.phase === "exit"}
+        onAnimationEnd={(e) => settleStackAnimation(e, nav.settle)}
+      >
+        <DetailBackBar label={t("wiki.backToList")} onBack={nav.begin} />
+        {/* 原型 wiki-reader 正文无复制链接元素（copyLinkInBody 默认 true 是实现自有能力）——
+            中栏与 tabstrip 通路对齐关闭（design review P2-2）。 */}
+        <L3WikiReader
+          copyLinkInBody={false}
+          onOpenPage={(next) => {
+            // 同层换页：撤掉可能待执行的返回 timer，否则 160ms 后它会把刚打开的页面关掉。
+            nav.cancel();
+            setSlug(next);
+          }}
+          projectName={projectKey}
+          slug={slug}
+        />
+      </div>
+    </div>
   );
 }
 

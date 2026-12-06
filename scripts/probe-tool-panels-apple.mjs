@@ -8,8 +8,9 @@
 //   ④ 分隔线只走内容区：::before left = row-inset(14) + row-lead(图标 17+12)、right = 14；
 //   ⑤ Wiki 组头可折叠（aria-expanded 翻转、行数联动）；Pages 行 = 真链接 + 行内操作按钮
 //      不触发行导航；
-//   ⑥ Git 根结构 = 查看分支为根：分支行 → 工作区（改动 → 提交动作 → 上游两行摘要）→
-//      历史（最近提交 + 全部历史）；底部动作工具条退役、上游明细默认收起。
+//   ⑥ Git 根结构 = 查看分支为根：分支行 → 工作区（改动 → 提交动作 → 上游段标题行）→
+//      历史（最近提交 + 全部历史）；上游统计在段标题右侧、折叠明细在卡内默认收起，
+//      推送 = 独立全宽 filled 主按钮 + 确认弹层（2026-12-06 反馈①②）。
 //
 // 只读探针（全 mock，无数据创建/删除）。密码自读不打印。
 // 用法：bun scripts/probe-tool-panels-apple.mjs
@@ -110,6 +111,10 @@ const PAGES_CONFIG = {
   },
 };
 
+// 推送成功后的世界：ahead 归零 → 上游段整段消失、推送按钮消失（断言不靠 mock 吐假数据，
+// 而是模拟真实后端状态变化，让「成功后按钮自然消失」这条契约被真正走到）。
+const pushState = { pushed: false };
+
 async function setupMocks(page) {
   await page.route(/\/api\/overview$/, (r) =>
     r.fulfill(json({ projectNames: [projectName], candidates: [] })),
@@ -137,7 +142,20 @@ async function setupMocks(page) {
   await page.route(/\/api\/projects\/proj1\/files\/search(?:\?.*)?$/, (r) =>
     r.fulfill(json({ matches: [], truncated: false })),
   );
-  await page.route(/\/api\/projects\/proj1\/git\/diff$/, (r) => r.fulfill(json(GIT_DIFF)));
+  await page.route(/\/api\/projects\/proj1\/git\/diff$/, (r) =>
+    r.fulfill(
+      json({
+        ...GIT_DIFF,
+        branch: { ...GIT_DIFF.branch, ahead: pushState.pushed ? 0 : 1 },
+      }),
+    ),
+  );
+  // 推送写接口：只允许 POST（与 commit/discard 同级 gate）。
+  await page.route(/\/api\/projects\/proj1\/git\/push$/, (r) => {
+    if (r.request().method() !== "POST") return r.fulfill({ status: 404, body: "" });
+    pushState.pushed = true;
+    return r.fulfill(json({ branch: "main", upstream: "origin/main", ahead: 0 }));
+  });
   await page.route(/\/api\/projects\/proj1\/git\/log(?:\?.*)?$/, (r) => r.fulfill(json(GIT_LOG)));
   // 上游差异单一来源（HEAD）：ahead 1 / behind 0，commit 明细供展开态断言。
   await page.route(/\/api\/projects\/proj1\/git\/ahead-behind$/, (r) =>
@@ -145,17 +163,19 @@ async function setupMocks(page) {
       json({
         branch: "main",
         upstream: "origin/main",
-        ahead: 1,
+        ahead: pushState.pushed ? 0 : 1,
         behind: 0,
-        aheadCommits: [
-          {
-            hash: "aaa1111",
-            message: "待推送提交",
-            author: "tester",
-            relativeTime: "3 小时前",
-            isoDate: "2026-12-04",
-          },
-        ],
+        aheadCommits: pushState.pushed
+          ? []
+          : [
+              {
+                hash: "aaa1111",
+                message: "待推送提交",
+                author: "tester",
+                relativeTime: "3 小时前",
+                isoDate: "2026-12-04",
+              },
+            ],
         behindCommits: [],
       }),
     ),
@@ -170,7 +190,7 @@ async function setupMocks(page) {
             type: "local",
             isCurrent: true,
             upstream: "origin/main",
-            ahead: 1,
+            ahead: pushState.pushed ? 0 : 1,
             behind: 0,
           },
           { name: "feature", type: "local", isCurrent: false, upstream: null, ahead: 0, behind: 0 },
@@ -263,15 +283,13 @@ try {
     const branchGroup = branchRows[0]?.closest('[role="radiogroup"]');
     const allBranchesRow = body.querySelector("[data-git-branch-all]");
     const actionBtn = body.querySelector('[data-git-commit-action]:not([aria-hidden="true"])');
-    const aheadRow = body.querySelector("[data-git-upstream-ahead]");
-    const behindRow = body.querySelector("[data-git-upstream-behind]");
+    const upstreamToggle = body.querySelector("[data-list-collapse]");
+    const pushBtn = body.querySelector('[data-git-push-action]:not([aria-hidden="true"])');
     const historyRow = body.querySelector("[data-git-all-history]");
     const pageTitle = body.querySelector(".git-page-title");
     const kindOf = (row) => {
       if (branchRows.includes(row)) return "branch";
       if (row === allBranchesRow) return "all-branches";
-      if (row === aheadRow) return "upstream-ahead";
-      if (row === behindRow) return "upstream-behind";
       if (row === historyRow) return "all-history";
       if (row.hasAttribute("data-commit-row")) return "commit";
       if (row.querySelector(":scope > .sicon")) return "file";
@@ -362,11 +380,49 @@ try {
               : null,
           }
         : null,
-      upstreamAhead: aheadRow
-        ? { ...readRow(aheadRow), expanded: aheadRow.getAttribute("aria-expanded") }
+      upstream: upstreamToggle
+        ? (() => {
+            const rect = upstreamToggle.getBoundingClientRect();
+            const stats = upstreamToggle.querySelector(".text-subhead");
+            // rotate-90 落在 ShellIcon 外层 span（内层 svg 只有 size-full），量 span。
+            const svg = upstreamToggle.querySelector("[data-shell-icon]");
+            return {
+              text: upstreamToggle.textContent.trim(),
+              tag: upstreamToggle.tagName,
+              height: +rect.height.toFixed(1),
+              padLeft: cs(upstreamToggle).paddingLeft,
+              expanded: upstreamToggle.getAttribute("aria-expanded"),
+              // 统计在标题行右侧（action 槽），不是列表第一行。
+              stats: stats ? stats.textContent.trim() : null,
+              statsSize: stats ? cs(stats).fontSize : null,
+              statsColor: stats ? cs(stats).color : null,
+              chevron: svg
+                ? {
+                    w: +svg.getBoundingClientRect().width.toFixed(1),
+                    transform: cs(svg).transform,
+                    // 与标题行右缘的距离：应只差标题行自身右内距（控件贴右）。
+                    rightGap: +(rect.right - svg.getBoundingClientRect().right).toFixed(1),
+                  }
+                : null,
+              subCount: body.querySelectorAll(".gitsub").length,
+            };
+          })()
         : null,
-      upstreamBehind: behindRow
-        ? { ...readRow(behindRow), expanded: behindRow.getAttribute("aria-expanded") }
+      push: pushBtn
+        ? {
+            text: pushBtn.textContent.trim(),
+            tag: pushBtn.tagName,
+            height: +pushBtn.getBoundingClientRect().height.toFixed(1),
+            width: +pushBtn.getBoundingClientRect().width.toFixed(1),
+            bg: cs(pushBtn).backgroundColor,
+            color: cs(pushBtn).color,
+            radius: cs(pushBtn).borderTopLeftRadius,
+            fontSize: cs(pushBtn).fontSize,
+            fontWeight: cs(pushBtn).fontWeight,
+            icon: pushBtn.querySelector("svg")
+              ? +pushBtn.querySelector("svg").getBoundingClientRect().width.toFixed(1)
+              : null,
+          }
         : null,
       allHistory: historyRow ? readRow(historyRow) : null,
       groupedCards: cards.length,
@@ -540,18 +596,31 @@ try {
     `G27 filled = primary 背景 + 对比文字 + 20 图标 + 检视器 13/600（实际 bg ${git.action?.bg} / ${git.primary} / icon ${git.action?.icon} / ${git.action?.fontSize} ${git.action?.fontWeight}）`,
   );
 
-  // 上游差异：两行摘要按数据出现（mock ahead 1 / behind 0），点击前收起。
+  // 上游差异（反馈①）：统计进段标题、折叠控件在标题行右侧、卡内明细默认收起。
   ok(
-    git.upstreamAhead?.title === "1 个提交待推送" &&
-      git.upstreamAhead?.expanded === "false" &&
-      git.upstreamAhead?.valueIcon,
-    `G28 上游「待推送」摘要行（实际 ${git.upstreamAhead?.title} / expanded ${git.upstreamAhead?.expanded}）`,
+    git.upstream?.tag === "BUTTON" &&
+      git.upstream?.text.includes("上游") &&
+      git.upstream?.stats === "↑1 ↓0",
+    `G28 上游段标题 = 可点标题行 + 右侧统计 ↑1 ↓0（实际 ${git.upstream?.tag} / ${git.upstream?.text} / ${git.upstream?.stats}）`,
   );
   ok(
-    git.upstreamBehind === null,
-    `G29 behind=0 时「待拉取」行不出现（实际 ${git.upstreamBehind?.title ?? "null"}）`,
+    git.upstream?.statsSize === "15px" &&
+      git.upstream?.statsColor !== null &&
+      git.upstream?.statsColor !== git.sectionTitles[0].color,
+    `G28b 统计 = subhead 15 且弱于标题 ink（实际 ${git.upstream?.statsSize} / ${git.upstream?.statsColor} vs ${git.sectionTitles[0].color}）`,
   );
-  ok(git.legacy.gitsub === 0, "G30 上游 commit 明细默认收起（.gitsub = 0）");
+  ok(
+    git.upstream?.chevron?.w === 16 && git.upstream?.chevron?.rightGap <= 16.5,
+    `G28c 折叠 chevron 16 且贴标题行右缘（实际 ${git.upstream?.chevron?.w} / gap ${git.upstream?.chevron?.rightGap}）`,
+  );
+  ok(
+    git.upstream?.expanded === "false" && git.upstream?.subCount === 0,
+    `G29 默认收起（aria-expanded=${git.upstream?.expanded}，.gitsub=${git.upstream?.subCount}）`,
+  );
+  ok(
+    git.legacy.gitsub === 0 && git.groupedCards === 4,
+    `G30 收起态无明细行、仍是四张分组卡（sub=${git.legacy.gitsub} / cards=${git.groupedCards}）`,
+  );
 
   ok(git.commits.length === 2, `G31 历史段 2 行（实际 ${git.commits.length}）`);
   ok(
@@ -576,15 +645,235 @@ try {
   );
 
   // 结构顺序：分支（全内联）→ 工作区（改动 → 提交按钮 → 上游段）→ 历史。
+  // 上游展开明细是卡内子行，默认收起故不在行序里（反馈①：统计/折叠不再占列表行）。
   ok(
-    git.rowOrder.join(",") ===
-      "branch,branch,file,file,file,upstream-ahead,commit,commit,all-history",
+    git.rowOrder.join(",") === "branch,branch,file,file,file,commit,commit,all-history",
     `G36 行顺序 = 查看分支为根 + grouped 结构（实际 ${JSON.stringify(git.rowOrder)}）`,
   );
   ok(
     Object.values(git.legacy).every((n) => n === 0),
     `G37 旧原语零残留（gacts/crow/wpg/frow/githead = ${JSON.stringify(git.legacy)}）`,
   );
+
+  // 推送 = 独立全宽 filled 主按钮（反馈②：与提交按钮同构，不进卡片、不塞列表行）。
+  ok(
+    git.push?.tag === "BUTTON" && git.push?.text.startsWith("推送 1 个提交…"),
+    `G38 推送 = 真按钮「推送 1 个提交…」（实际 ${git.push?.tag} / ${git.push?.text}）`,
+  );
+  ok(
+    git.push?.height === 40 && Math.abs(git.push.width - (git.bodyRect.width - 32)) < 1,
+    `G39 推送按钮 glisse lg = 40 高、宽度 = 面板 − 32（实际 ${git.push?.height} / ${git.push?.width}）`,
+  );
+  ok(
+    git.push?.bg === git.primary &&
+      git.push?.icon === 20 &&
+      git.push?.radius !== "0px" &&
+      git.push?.fontSize === "13px" &&
+      git.push?.fontWeight === "600",
+    `G40 推送 filled = primary 背景 + 20 图标 + 检视器 13/600（实际 ${git.push?.bg} / icon ${git.push?.icon} / ${git.push?.fontSize} ${git.push?.fontWeight}）`,
+  );
+
+  // 展开上游：标题行 aria-expanded 翻转、chevron rotate-90、卡内出两个方向子标签 + 提交行。
+  await page.locator('[data-panel-tab-body="git"] [data-list-collapse]').click();
+  await page.waitForFunction(
+    () => document.querySelectorAll('[data-panel-tab-body="git"] .gitsub').length > 0,
+    undefined,
+    { timeout: 15000 },
+  );
+  // chevron 的 rotate-90 走 200ms transition：点完立刻读 computed 还是 none（t=0 起始值）。
+  await page.waitForTimeout(300);
+  const upstreamOpen = await page.evaluate(() => {
+    const cs = (el) => getComputedStyle(el);
+    const body = document.querySelector('[data-panel-tab-body="git"]');
+    const toggle = body.querySelector("[data-list-collapse]");
+    const svg = toggle.querySelector("[data-shell-icon]");
+    const labels = [...body.querySelectorAll(".gitsub")]
+      .map((row) => row.previousElementSibling)
+      .filter((el) => el && el.tagName === "DIV");
+    return {
+      expanded: toggle.getAttribute("aria-expanded"),
+      // Tailwind v4 的 rotate-* 生成独立 `rotate` 属性（frontend-notes §19），读 transform 恒 none。
+      rotate: cs(svg).rotate,
+      label: labels[0]?.textContent.trim() ?? null,
+      labelSize: labels[0] ? cs(labels[0]).fontSize : null,
+      labelColor: labels[0] ? cs(labels[0]).color : null,
+      subCommits: [...body.querySelectorAll(".gitsub .tt")].map((el) => el.textContent.trim()),
+      subCount: body.querySelectorAll(".gitsub").length,
+    };
+  });
+  ok(
+    upstreamOpen.expanded === "true" && upstreamOpen.rotate !== "none",
+    `G41 点标题行展开：aria-expanded=true + chevron 旋转（实际 ${upstreamOpen.expanded} / ${upstreamOpen.rotate}）`,
+  );
+  ok(
+    upstreamOpen.label === "1 个提交待推送" &&
+      upstreamOpen.labelSize === "13px" &&
+      upstreamOpen.labelColor !== null,
+    `G42 卡内方向子标签「1 个提交待推送」13 号弱色（实际 ${upstreamOpen.label} / ${upstreamOpen.labelSize} / ${upstreamOpen.labelColor}）`,
+  );
+  ok(
+    upstreamOpen.subCount === 1 && upstreamOpen.subCommits[0] === "待推送提交",
+    `G43 展开出 ahead 提交行（实际 ${JSON.stringify(upstreamOpen.subCommits)}）`,
+  );
+  await page.locator('[data-panel-tab-body="git"] [data-list-collapse]').click();
+  // 收起后内容常驻（grid 0fr 折叠要有可过渡对象，design review H2）——断可见性而非
+  // DOM 计数：折叠容器高度归零 + 内层 inert（摘掉 Tab / 读屏）。300ms 过渡后取。
+  await page.waitForFunction(
+    () => {
+      const wrap = document.querySelector('[data-panel-tab-body="git"] [data-collapsible-rows]');
+      return wrap !== null && wrap.getBoundingClientRect().height < 1;
+    },
+    undefined,
+    { timeout: 15000 },
+  );
+  const collapsedState = await page.evaluate(() => {
+    const wrap = document.querySelector('[data-panel-tab-body="git"] [data-collapsible-rows]');
+    const inner = wrap?.firstElementChild;
+    return {
+      h: +(wrap?.getBoundingClientRect().height ?? -1).toFixed(1),
+      inert: inner?.hasAttribute("inert") ?? false,
+      rows: document.querySelectorAll('[data-panel-tab-body="git"] .gitsub').length,
+    };
+  });
+  ok(
+    collapsedState.h < 1 && collapsedState.inert,
+    `G44 再点标题行收起（高度归零 + inert；实际 h=${collapsedState.h} inert=${collapsedState.inert} rows=${collapsedState.rows}）`,
+  );
+
+  // 推送确认弹层：列表 = 待推送提交；确认 → POST → 关层 → ahead 归零后按钮消失。
+  await page.locator("[data-git-push-action]").first().click();
+  await page.waitForSelector("[data-git-push-dialog]", { timeout: 15000 });
+  // 弹层 enter 是 zoom spring（起始 scale 0.96）：不等动画播完，按钮几何会读到 38.4。
+  await page.waitForTimeout(400);
+  const dialog = await page.evaluate(() => {
+    const root = document.querySelector("[data-git-push-dialog]");
+    const confirm = root.querySelector('[data-git-push-confirm]:not([aria-hidden="true"])');
+    const title = document.querySelector('[role="dialog"] [role="heading"], [role="dialog"] h2');
+    return {
+      text: root.textContent.trim(),
+      confirmText: confirm ? confirm.textContent.trim() : null,
+      confirmHeight: confirm ? +confirm.getBoundingClientRect().height.toFixed(1) : null,
+      title: title ? title.textContent.trim() : null,
+    };
+  });
+  ok(
+    dialog.text.includes("待推送提交") && dialog.title?.includes("origin/main"),
+    `G45 确认弹层列出待推送提交 + 目标 upstream（实际 title=${dialog.title} / 含提交=${dialog.text.includes("待推送提交")}）`,
+  );
+  ok(
+    dialog.confirmText?.startsWith("推送 1 个提交") && dialog.confirmHeight === 40,
+    `G46 弹层确认按钮为 filled 主操作（实际 ${dialog.confirmText} / ${dialog.confirmHeight}）`,
+  );
+  await page.locator("[data-git-push-confirm]").first().click();
+  await page.waitForFunction(
+    () =>
+      !document.querySelector("[data-git-push-dialog]") &&
+      !document.querySelector("[data-git-push-action]"),
+    undefined,
+    { timeout: 15000 },
+  );
+  ok(true, "G47 推送成功：弹层关闭、按钮随 ahead=0 消失");
+
+  // ── Part 1b: 面板内栈的元素级转场（2026-12-06 反馈③）────────────────────
+  console.log("\nPart 1b: 面板内栈转场（进入 / 返回）");
+  await page.locator('[data-panel-tab-body="git"] [data-git-all-history]').click();
+  await page.waitForSelector('[data-role="l3-git-history"]', { timeout: 15000 });
+  const enterAnim = await page.evaluate(() => {
+    const el = document.querySelector('[data-panel-tab-body="git"] .stack-page');
+    if (!el) return null;
+    const cs = getComputedStyle(el);
+    return {
+      state: el.getAttribute("data-stack-state"),
+      name: cs.animationName,
+      fill: cs.animationFillMode,
+      duration: cs.animationDuration,
+      // 转场进行中必然有活动动画（340ms 窗口内）。
+      running: el.getAnimations().length > 0,
+    };
+  });
+  ok(
+    enterAnim?.state === "enter" &&
+      enterAnim?.name === "stack-page-in" &&
+      enterAnim?.fill === "both" &&
+      enterAnim?.duration === "0.34s" &&
+      enterAnim?.running,
+    `T1 进栈播放 stack-page-in（实际 ${enterAnim?.state} / ${enterAnim?.name} / ${enterAnim?.duration} / running ${enterAnim?.running}）`,
+  );
+  // 动画播完 settle：属性摘除（否则返回时从 exit 切回 enter 会反向重播）。
+  await page.waitForFunction(
+    () => {
+      const el = document.querySelector('[data-panel-tab-body="git"] .stack-page');
+      return el != null && el.getAttribute("data-stack-state") === null;
+    },
+    undefined,
+    { timeout: 5000 },
+  );
+  ok(true, "T2 animationend 后收成 idle（data-stack-state 摘除）");
+
+  await page
+    .locator('[data-panel-tab-body="git"]')
+    .getByRole("button", { name: "返回 Git" })
+    .click();
+  const sawExit = await page
+    .waitForFunction(
+      () => {
+        const el = document.querySelector('[data-panel-tab-body="git"] .stack-page');
+        return el != null && el.getAttribute("data-stack-state") === "exit";
+      },
+      undefined,
+      { timeout: 1000 },
+    )
+    .then(() => true)
+    .catch(() => false);
+  const exitAnim = await page.evaluate(() => {
+    const el = document.querySelector('[data-panel-tab-body="git"] .stack-page');
+    const cs = getComputedStyle(el);
+    return {
+      name: cs.animationName,
+      fill: cs.animationFillMode,
+      // 退出期间下层（变更列表）已渲染在旧层之下。
+      underlying: document.querySelectorAll('[data-panel-tab-body="git"] [data-git-all-history]')
+        .length,
+      history: document.querySelectorAll('[data-role="l3-git-history"]').length,
+    };
+  });
+  ok(
+    sawExit &&
+      exitAnim.name === "stack-page-out" &&
+      exitAnim.fill === "forwards" &&
+      exitAnim.underlying === 1 &&
+      exitAnim.history === 1,
+    `T3 返回先播 stack-page-out（forwards）+ 下层列表已在旧层之下（实际 ${exitAnim.name} / ${exitAnim.fill} / 下层 ${exitAnim.underlying} / 旧层 ${exitAnim.history}）`,
+  );
+  await page.waitForFunction(
+    () => document.querySelectorAll('[data-role="l3-git-history"]').length === 0,
+    undefined,
+    { timeout: 5000 },
+  );
+  ok(
+    (await page.locator('[data-panel-tab-body="git"] [data-git-all-history]').count()) === 1,
+    "T4 160ms 后弹栈回变更列表",
+  );
+
+  // reduced-motion：站点级兜底把动画压到 0.01ms（同一元素同一规则）。
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const reduced = await page.evaluate(() => {
+    const el = document.createElement("div");
+    el.className = "stack-page";
+    el.setAttribute("data-stack-state", "enter");
+    document.body.appendChild(el);
+    const cs = getComputedStyle(el);
+    const value = { name: cs.animationName, duration: cs.animationDuration };
+    el.remove();
+    return value;
+  });
+  ok(
+    reduced.name === "stack-page-in" && Number.parseFloat(reduced.duration) < 0.001,
+    `T5 reduced-motion 下动画时长压到 0.01ms（实际 ${reduced.duration}）`,
+  );
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+
+  await page.goto(`${ORIGIN}/projects/${projectName}?rightTab=wiki`);
 
   // ── Part 2: Wiki 面板（组头 + 页行 + 折叠）─────────────────────────────
   console.log("\nPart 2: Wiki 面板");

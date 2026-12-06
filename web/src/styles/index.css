@@ -533,25 +533,31 @@ body {
   }
 }
 
-/* ===== glisse Button 文案字号跟面档（.git-commit-btn；2026-12-06 Git 版式批）=====
-   glisse `[data-size="lg"]` 把 --lg-control-font 定为 14px（0,2,0，无 layer）。提交是
-   列表页关键操作，字号必须跟所在面档（page 17 / 检视器 compact 13），否则与相邻行
-   文字脱节。unlayered 同特异性 + 源序在后即胜（frontend-notes §38）；几何（40 高 /
+/* ===== glisse Button 文案字号跟面档（.git-commit-btn / .git-push-btn；2026-12-06 Git 版式批）=====
+   glisse `[data-size="lg"]` 把 --lg-control-font 定为 14px（0,2,0，无 layer）。提交 /
+   推送是列表页关键操作，字号必须跟所在面档（page 17 / 检视器 compact 13），否则与相邻
+   行文字脱节。unlayered 同特异性 + 源序在后即胜（frontend-notes §38）；几何（40 高 /
    pill 圆角）仍由 glisse size="lg" 承担，不改高度。 */
-.lg-button.git-commit-btn {
+.lg-button.git-commit-btn,
+.lg-button.git-push-btn,
+.lg-button.git-push-confirm-btn {
   --lg-control-font: 17px;
   /* 关键操作给 prominent 字重（HIG buttons）；glisse `.lg-button { font: inherit }`
      不设字重，不覆写会继承 body 400，与普通行同重。 */
   font-weight: 600;
 }
-[data-desktop-inspector] .lg-button.git-commit-btn {
+[data-desktop-inspector] .lg-button.git-commit-btn,
+[data-desktop-inspector] .lg-button.git-push-btn,
+[data-desktop-inspector] .lg-button.git-push-confirm-btn {
   --lg-control-font: 13px;
 }
 /* 命中下限：视觉高 40（glisse size=lg），上下各外扩 2px = 44（HIG 44×44）。用
    ::before（::after 被 glisse 玻璃按压高光占用）；按钮上方 mt-3 = 12px 余量，不会
    误触上一行。不按 pointer 媒体特性分流——Chromium 探针模拟不了 hover/pointer
    （frontend-notes §7），无条件透明扩区桌面也无副作用。 */
-.lg-button.git-commit-btn::before {
+.lg-button.git-commit-btn::before,
+.lg-button.git-push-btn::before,
+.lg-button.git-push-confirm-btn::before {
   content: "";
   position: absolute;
   inset: -2px 0;
@@ -1098,6 +1104,32 @@ body {
 @keyframes vt-page-out-back {
   to {
     transform: translateX(100%);
+  }
+}
+
+/* 元素级 push/pop（路由 VT 覆盖不到的本地 state 栈：桌面右栏 Files/Git/Wiki 栈、移动面板内
+   diff）。与整页 VT 同向同曲线；位移量 = --stack-page-shift（桌面面板 24px 轻推，移动全屏
+   覆盖层 data-stack-variant="full" = 100%）。enter 在详情挂载时自然播放；exit 必须
+   fill-mode: forwards——否则动画结束回原位闪一帧（frontend-notes §9）。reduced-motion
+   由站点级兜底统一压到 0.01ms。 */
+.stack-page[data-stack-state="enter"] {
+  animation: stack-page-in var(--duration-page) var(--ease-page) both;
+}
+.stack-page[data-stack-state="exit"] {
+  animation: stack-page-out var(--duration-exit) var(--ease-exit) forwards;
+}
+.stack-page[data-stack-variant="full"] {
+  --stack-page-shift: 100%;
+}
+
+@keyframes stack-page-in {
+  from {
+    transform: translateX(var(--stack-page-shift, 24px));
+  }
+}
+@keyframes stack-page-out {
+  to {
+    transform: translateX(var(--stack-page-shift, 24px));
   }
 }
 

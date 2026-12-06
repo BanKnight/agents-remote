@@ -15,6 +15,7 @@ export type PhosphorWeight = "regular" | "fill";
  */
 export const TO_PHOSPHOR = {
   archive: { name: "archive", weight: "regular" }, // 菜单项「归档」
+  "arrow-up": { name: "arrow-up", weight: "regular" }, // 推送主按钮
   bag: { name: "shopping-bag", weight: "regular" }, // 市场安装 chip
   book: { name: "book-open", weight: "fill" }, // wiki tab 标识
   bug: { name: "bug", weight: "regular" }, // 诊断（设置行 weight 覆写 fill）

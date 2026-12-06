@@ -45,7 +45,10 @@ export function isDesktopViewport(): boolean {
  * - 0 = 一级 tab（`/`、`/projects`、`/files`、`/plugins`）；
  * - 1 = 二级页面（`/projects/$key` 项目首页、`/settings`、`/chat/*`、`/files/file/*`、
  *   `/plugins/{market,sources,updates,skill/*,mcp/*}`、`/projects/session/*`）；
- * - 2 = 项目作用域 push 页（`/projects/$key/{session,file,skill,wiki,git}/…`）。
+ * - 2 = 项目作用域 push 页（`/projects/$key/{session,file,skill,wiki,git}/…`）、
+ *       插件详情（`/plugins/{skill,mcp}/…`，从 market/sources 进入）；
+ * - 3 = git 的二级详情（`/git/commit/…` 与 diff 预览 `/git/<path>`）——从 history/
+ *       文件预览进入同属 push，需要与 2 档拉开深度。
  * 未知路由一律 0（与旧布尔模型「非深度页」等价，保持既有行为）。
  */
 export function pageDepth(pathname: string): number {
@@ -54,11 +57,22 @@ export function pageDepth(pathname: string): number {
   if (p === "/settings" || p.startsWith("/settings/")) return 1;
   if (p.startsWith("/chat/")) return 1;
   if (p === "/plugins/market" || p === "/plugins/sources" || p === "/plugins/updates") return 1;
-  if (p.startsWith("/plugins/skill/") || p.startsWith("/plugins/mcp/")) return 1;
+  // 插件详情（market/sources → 详情是 push，返回要播 back）。
+  if (p.startsWith("/plugins/skill/") || p.startsWith("/plugins/mcp/")) return 2;
   if (p.startsWith("/projects/session/")) return 1;
   if (p.startsWith("/files/file/")) return 1;
   // 项目首页 /projects/$key（工作台）——二级；进入/返回相对一级 tab 播转场。
   if (/^\/projects\/[^/]+$/.test(p)) return 1;
+  // git 二级详情：commit 详情 与 diff 预览（/git/<path>，排除静态 history/branches）。
+  // 必须先于通用 2 档判定（history/branches 仍 2）。排除只锚定「整段等于」——同名目录
+  // 下的 diff 路径（如 /git/history/x.ts）仍是有效预览，必须落 3 档。
+  if (
+    /^\/projects\/[^/]+\/git\/(?:commit\/[^/]+(?:\/.*)?|(?!history\/?$|branches\/?$)[^/]+(?:\/.*)?)$/.test(
+      p,
+    )
+  ) {
+    return 3;
+  }
   // 项目作用域 push 页：/projects/$key/{session|file|skill|wiki|git}/…
   if (/^\/projects\/(?!session\/)[^/]+\/(session|file|skill|wiki|git)(\/|$)/.test(p)) return 2;
   return 0;

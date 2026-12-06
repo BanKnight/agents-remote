@@ -317,6 +317,14 @@ export type GitDiscardResponse = {
   results: GitDiscardResult[];
 };
 
+/** 推送响应（2026-12 上游分组批）：branch = 当前分支，upstream = 追踪远端名，
+ * ahead = 推送前领先上游的提交数（0 = 无待推送内容）。 */
+export type GitPushResponse = {
+  branch: string;
+  upstream: string;
+  ahead: number;
+};
+
 /** R4/R6 共享 commit 项（git log %h/%an/%ar/%s；isoDate = %ci 日期段，客户端日期分组用，M4 R6 增强可选字段）。 */
 export type GitCommitLogItem = {
   hash: string;
@@ -3686,6 +3694,8 @@ export type ApiErrorCode =
   | "PROJECT_GIT_IDENTITY_MISSING"
   | "PROJECT_GIT_COMMIT_FAILED"
   | "PROJECT_GIT_DISCARD_FAILED"
+  | "PROJECT_GIT_NO_UPSTREAM"
+  | "PROJECT_GIT_PUSH_FAILED"
   | "PROJECT_FS_ERROR"
   | "PROJECT_PAGES_CONFIG_INVALID"
   | "PROJECT_PAGES_ROOT_CONFLICT"

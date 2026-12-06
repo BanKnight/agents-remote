@@ -955,6 +955,11 @@ const handleProjects = async (
 
     if (projectGitDiffMatch && request.method === "GET" && projectGitDiffService) {
       const { projectName, kind } = projectGitDiffMatch;
+      // 写操作 suffix（discard / push）只接受 POST：GET 走到这里会落进只读
+      // listDiff 兜底分支，返回错误语义（会把 /git/push 当成 diff 列表）。
+      if (kind === "discard" || kind === "push") {
+        return jsonError("PROJECT_TARGET_INVALID", "This Git endpoint requires POST", 405);
+      }
       const branch = url.searchParams.get("branch") ?? undefined;
       const base = url.searchParams.get("base");
       const compare = url.searchParams.get("compare");
@@ -1034,6 +1039,11 @@ const handleProjects = async (
           body.paths as string[],
         );
         return Response.json(discardResponse);
+      }
+
+      if (kind === "push") {
+        const pushResponse = await projectGitWriteService.push(projectName);
+        return Response.json(pushResponse);
       }
     }
 
@@ -2119,7 +2129,8 @@ type ProjectGitDiffPathMatch = {
     | "compare"
     | "compareFile"
     | "commit"
-    | "discard";
+    | "discard"
+    | "push";
 };
 
 const matchProjectGitDiffPath = (pathname: string): ProjectGitDiffPathMatch | undefined => {
@@ -2140,6 +2151,8 @@ const matchProjectGitDiffPath = (pathname: string): ProjectGitDiffPathMatch | un
     // v1.4 批5 Git 写操作：discard = 03m3 放弃更改（POST）；commit 写操作复用
     // /git/commit suffix 靠 method 分流（GET = 提交详情只读）。
     { suffix: "/git/discard", kind: "discard" },
+    // 2026-12 上游分组批：推送（POST-only，确认弹层后执行）。
+    { suffix: "/git/push", kind: "push" },
     { suffix: "/git/branches", kind: "branches" },
     { suffix: "/git/log", kind: "log" },
     { suffix: "/git/ahead-behind", kind: "aheadBehind" },
@@ -2318,6 +2331,12 @@ const projectGitWriteErrorResponse = (error: ProjectGitWriteError) => {
 
   if (error.code === "PROJECT_GIT_UNAVAILABLE" || error.code === "PROJECT_FS_ERROR") {
     return jsonError(error.code, error.message, 500);
+  }
+
+  // 推送失败（远端不可达 / 认证失败 / 非快进拒绝）不是客户端请求非法，502 更准确；
+  // 客户端按 error.code 分流，不依赖状态码。
+  if (error.code === "PROJECT_GIT_PUSH_FAILED") {
+    return jsonError(error.code, error.message, 502);
   }
 
   return jsonError(error.code, error.message, 400);

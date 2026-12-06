@@ -7,6 +7,10 @@
 //   Part 1 设置：/projects ⚙ → /settings = forward（路由 push）；设置内 通用行 → detail =
 //     forward（内存栈 push）；返回 → back；再返回 → back（回 /projects）。
 //   Part 2 插件市场：/plugins → /plugins/market = forward（路由 push）；浏览器返回 = back。
+//   Part 2.5 Git history → commit（深度 3，路由两侧同深也播）。
+//   Part 2.6 桌面右栏栈（不进路由的本地 state）：Git 详情 / Files 预览 / Wiki 阅读 进入时
+//     `.stack-page` 播 `stack-page-in`，返回时 `data-stack-state="exit"` 播退出动画、
+//     160ms 内旧层留在 DOM 且下层不可交互；reduced-motion 下无动画。
 //   Part 3 一级 tab 切换（projects → files）不启动转场（两侧非深度页）。
 //   Part 4 prefers-reduced-motion: reduce → 不启动转场。
 //
@@ -132,6 +136,79 @@ async function setupMocks(page) {
   await page.route(/\/api\/skills\/updates(?:\?.*)?$/, (r) => r.fulfill(json({ updates: [] })));
   await page.route(/\/api\/mcp\/search(?:\?.*)?$/, (r) => r.fulfill(json({ servers: [] })));
   await page.route(/\/api\/skills\/search(?:\?.*)?$/, (r) => r.fulfill(json({ skills: [] })));
+
+  // Git 深层页（Part 2.5）：history → commit 的深度 3 转场需要两侧都真渲染。
+  await page.route(/\/api\/projects\/proj1\/git\/diff$/, (r) =>
+    r.fulfill(
+      json({
+        repository: true,
+        projectName: "proj1",
+        branch: { name: "main" },
+        files: [
+          {
+            path: "README.md",
+            status: "modified",
+            scope: "worktree",
+            addedLines: 1,
+            removedLines: 1,
+          },
+        ],
+      }),
+    ),
+  );
+  const commit = {
+    hash: "abc1234",
+    message: "feat: vt commit",
+    author: "Probe",
+    relativeTime: "2 小时前",
+    isoDate: "2026-12-01",
+  };
+  await page.route(/\/api\/projects\/proj1\/git\/log(?:\?.*)?$/, (r) =>
+    r.fulfill(json({ branch: "main", total: 1, commits: [commit] })),
+  );
+  await page.route(/\/api\/projects\/proj1\/git\/branches(?:\?.*)?$/, (r) =>
+    r.fulfill(
+      json({
+        current: "main",
+        branches: [{ name: "main", type: "local", isCurrent: true, lastCommitShort: "2 小时前" }],
+      }),
+    ),
+  );
+  await page.route(/\/api\/projects\/proj1\/git\/ahead-behind$/, (r) =>
+    r.fulfill(
+      json({
+        branch: "main",
+        upstream: "origin/main",
+        ahead: 0,
+        behind: 0,
+        aheadCommits: [],
+        behindCommits: [],
+      }),
+    ),
+  );
+  // 单文件 diff（面板内 / 右栏栈的 diff 详情体）。
+  await page.route(/\/api\/projects\/proj1\/git\/diff\/file\?.*$/, (r) =>
+    r.fulfill(
+      json({
+        repository: true,
+        projectName: "proj1",
+        path: "README.md",
+        scope: "worktree",
+        status: "modified",
+        diff: "@@ -1,2 +1,2 @@\n-old\n+new",
+      }),
+    ),
+  );
+  await page.route(/\/api\/projects\/proj1\/git\/commit\?.*hash=abc1234$/, (r) =>
+    r.fulfill(
+      json({
+        repository: true,
+        projectName: "proj1",
+        meta: commit,
+        files: [{ path: "README.md", status: "modified", addedLines: 1, removedLines: 1 }],
+      }),
+    ),
+  );
 }
 
 /** 记录每次 startViewTransition 的 types（数组；函数形式记 "fn"）。 */
@@ -154,6 +231,22 @@ async function resetVt(page) {
 
 async function vtCalls(page) {
   return page.evaluate(() => window.__vt ?? []);
+}
+
+/** 读某个 `.stack-page` 的转场相位与正在跑的动画（phase / variant / animationName[]）。
+ *  durations = 各动画实际时长（reduced-motion 兜底把时长压到 0.01ms，实例仍在）。 */
+async function readStackState(page, selector) {
+  return page.evaluate((sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return null;
+    const anims = el.getAnimations();
+    return {
+      anims: anims.map((a) => a.animationName),
+      durations: anims.map((a) => a.effect?.getTiming?.().duration ?? null),
+      state: el.getAttribute("data-stack-state"),
+      variant: el.getAttribute("data-stack-variant"),
+    };
+  }, selector);
 }
 
 async function loginAndOpen(page, path) {
@@ -394,6 +487,181 @@ try {
     calls.length === 1 && calls[0].types.join() === "back",
     `浏览器返回 = back（实际 ${JSON.stringify(calls.map((c) => c.types))}）`,
   );
+
+  // ── Part 2.5: Git 深层页（history → commit = 深度 3）──────────────────────
+  // 2026-12-06 反馈③：此前 git 所有子路径都压成 2，history(2) → commit 不再播转场。
+  console.log("Part 2.5: Git history → commit 深度 3 转场");
+  await page.goto(`${ORIGIN}/projects/proj1/git/history`);
+  // 面板开合是内存态、可能从上一步带过来；L3 是内容区页面，先关掉覆盖层再点。
+  if ((await page.locator('[data-inspection-panel="open"]').count()) > 0) {
+    await page.locator('[data-inspection-panel="open"] [data-nav-bar] button').first().click();
+    await page.waitForSelector('[data-inspection-panel="closed"]', {
+      state: "attached",
+      timeout: 5000,
+    });
+    await page.waitForTimeout(400);
+  }
+  await page.waitForSelector('[data-role="l3-git-history"] [data-commit-row]', { timeout: 15000 });
+  await page.waitForTimeout(800);
+  await resetVt(page);
+  await page.locator('[data-role="l3-git-history"] [data-commit-row]').first().click();
+  await page.waitForURL(/\/git\/commit\/abc1234/, { timeout: 5000 });
+  await page.waitForTimeout(VT_SETTLE);
+  calls = await vtCalls(page);
+  ok(
+    calls.length === 1 && calls[0].types.join() === "forward",
+    `history → commit = forward（实际 ${JSON.stringify(calls.map((c) => c.types))}）`,
+  );
+  await page.waitForSelector('[data-role="l3-git-commit"]', { timeout: 5000 });
+  await resetVt(page);
+  // 面板 open 时工作台 header 也有一份 L3 nav（在面板之下），点它会被面板拦截 →
+  // 有面板取面板里的返回钮，无面板才取主体区。
+  const backBtn =
+    (await page.locator('[data-inspection-panel="open"]').count()) > 0
+      ? page.locator('[data-inspection-panel="open"] [data-nav-bar] button[aria-label]').first()
+      : page.locator("[data-nav-bar] button[aria-label]").first();
+  await backBtn.click();
+  await page.waitForURL(/\/git\/history/, { timeout: 5000 });
+  await page.waitForTimeout(VT_SETTLE);
+  calls = await vtCalls(page);
+  ok(
+    calls.length === 1 && calls[0].types.join() === "back",
+    `commit → history = back（实际 ${JSON.stringify(calls.map((c) => c.types))}）`,
+  );
+
+  // ── Part 2.6: 桌面右栏栈（本地 state，不经路由）的元素级转场 ─────────────
+  // 2026-12-06 反馈③的另一半：桌面 Files / Git / Wiki 三个栈不在 URL 里，整页 VT 覆盖
+  // 不到，改用 `.stack-page` 元素动画（同向同曲线、位移 24px）。
+  console.log("Part 2.6: 桌面右栏栈元素级转场（open → exit）");
+  const desktop = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: "zh-CN",
+    storageState: await ctx.storageState(),
+  });
+  await desktop.addInitScript(() => localStorage.setItem("workbenchRightCollapsed", "false"));
+  const dp = await desktop.newPage();
+  await setupMocks(dp);
+  await dp.goto(`${ORIGIN}/projects/proj1`);
+  await dp.waitForSelector('[data-desktop-inspector] [data-panel-tab-body="git"]', {
+    timeout: 15000,
+  });
+  const gitBody = dp.locator('[data-desktop-inspector] [data-panel-tab-body="git"]');
+  await gitBody.locator("[data-git-branch-row]").first().waitFor({ timeout: 15000 });
+
+  // Git 栈：点改动行进 diff 详情 → `.stack-page` 播 stack-page-in（首行 .setrow 是分支行，
+  // 按路径文本点真正的改动行）。
+  await gitBody.locator(".setrow", { hasText: "README.md" }).first().click();
+  await gitBody.locator(".stack-page").waitFor({ timeout: 5000 });
+  const enter = await readStackState(dp, "[data-desktop-inspector] .stack-page");
+  ok(enter?.state === "enter", `Git 入栈 data-stack-state=enter（${enter?.state}）`);
+  ok(
+    enter?.anims.includes("stack-page-in") === true,
+    `Git 入栈动画 stack-page-in 在场（${JSON.stringify(enter?.anims)}）`,
+  );
+  // 桌面面板位移 = 24px（移动全屏覆盖层才 100%）：读动画关键帧的实际 transform 值。
+  const shift = await dp.evaluate(() => {
+    const el = document.querySelector("[data-desktop-inspector] .stack-page");
+    const anim = el?.getAnimations()[0];
+    const frames = anim?.effect?.getKeyframes?.() ?? [];
+    const found = frames.find((f) => typeof f.transform === "string" && f.transform !== "none");
+    return found?.transform ?? null;
+  });
+  ok(shift === "translateX(24px)", `桌面栈位移 = 24px（动画关键帧实际 ${shift}）`);
+
+  // 入栈动画播完 → settle 收成 idle（不留 enter 属性，避免返回后反向重播）。
+  await dp.waitForTimeout(VT_SETTLE);
+  const settled = await readStackState(dp, "[data-desktop-inspector] .stack-page");
+  ok(settled?.state === null, `入栈动画结束收成 idle（data-stack-state=${settled?.state}）`);
+
+  // 返回 → exit 相位：退出动画在播、下层以视觉快照露出且不可交互。
+  await gitBody.getByText("返回 Git").click();
+  const exiting = await readStackState(dp, "[data-desktop-inspector] .stack-page");
+  ok(exiting?.state === "exit", `返回时 data-stack-state=exit（${exiting?.state}）`);
+  ok(
+    exiting?.anims.includes("stack-page-out") === true,
+    `退出动画 stack-page-out 在场（${JSON.stringify(exiting?.anims)}）`,
+  );
+  const underlay = await dp.evaluate(() => {
+    const el = document.querySelector("[data-desktop-inspector] [data-stack-underlay]");
+    const layer = document.querySelector("[data-desktop-inspector] .stack-page");
+    return el
+      ? {
+          hidden: el.getAttribute("aria-hidden") === "true",
+          inert: el.hasAttribute("inert") && el.inert === true,
+          pe: getComputedStyle(el).pointerEvents,
+          layerInert: layer ? layer.inert === true : null,
+        }
+      : null;
+  });
+  ok(
+    underlay?.hidden === true && underlay?.inert === true && underlay?.pe === "none",
+    `退出期间下层 = 视觉快照（aria-hidden / inert / pointer-events=${underlay?.pe}）`,
+  );
+  ok(underlay?.layerInert === true, "退出期间旧层 inert（焦点随之释放）");
+  // 160ms 后弹栈完成：diff 层卸载（退出动画 fill forwards 播完 → pop）。
+  await gitBody
+    .locator(".stack-page")
+    .waitFor({ state: "detached", timeout: 5000 })
+    .catch(() => {});
+  ok((await gitBody.locator(".stack-page").count()) === 0, "退出动画播完弹栈 → 回列表（无栈层）");
+  await gitBody.locator("[data-git-branch-row]").first().waitFor({ timeout: 5000 });
+  ok(true, "回到 Git 列表（分支行在场）");
+
+  // Files 栈：桌面右栏点文件行走中栏 file tab（不进栈），栈来自行菜单「在 Git 中查看
+  // diff」（dirty 行）→ 栏内 diff 详情。
+  await dp.locator('[data-desktop-inspector] [role="tab"]', { hasText: "文件" }).first().click();
+  const filesBody = dp.locator('[data-desktop-inspector] [data-panel-tab-body="files"]');
+  await filesBody.locator(".setrow").first().waitFor({ timeout: 10000 });
+  // 本探针的 dirty 文件 = git diff mock 里的 README.md（行菜单才会出现「在 Git 中查看 diff」）。
+  const dirtyRow = filesBody.locator(".setrow").filter({ hasText: "README.md" }).first();
+  await dirtyRow.click({ button: "right" });
+  await dp.getByRole("menuitem", { name: "在 Git 中查看 diff" }).first().click();
+  await filesBody.locator(".stack-page").waitFor({ timeout: 5000 });
+  const filesEnter = await readStackState(
+    dp,
+    '[data-desktop-inspector] [data-panel-tab-body="files"] .stack-page',
+  );
+  ok(
+    filesEnter?.state === "enter" && filesEnter?.anims.includes("stack-page-in"),
+    `Files 栏内 diff 入栈播 stack-page-in（${JSON.stringify(filesEnter?.anims)}）`,
+  );
+  await dp.waitForTimeout(VT_SETTLE);
+  await filesBody.getByText("返回 Git").click();
+  const filesExit = await readStackState(
+    dp,
+    '[data-desktop-inspector] [data-panel-tab-body="files"] .stack-page',
+  );
+  ok(filesExit?.state === "exit", `Files 栏内 diff 返回播退出相位（${filesExit?.state}）`);
+  await filesBody
+    .locator(".stack-page")
+    .waitFor({ state: "detached", timeout: 5000 })
+    .catch(() => {});
+  ok((await filesBody.locator(".stack-page").count()) === 0, "Files 退出动画播完弹栈 → 回列表");
+
+  // reduced-motion：同一操作不产生 stack-page 动画。
+  const rmDesk = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: "zh-CN",
+    reducedMotion: "reduce",
+    storageState: await ctx.storageState(),
+  });
+  await rmDesk.addInitScript(() => localStorage.setItem("workbenchRightCollapsed", "false"));
+  const rmDp = await rmDesk.newPage();
+  await setupMocks(rmDp);
+  await rmDp.goto(`${ORIGIN}/projects/proj1`);
+  const rmGit = rmDp.locator('[data-desktop-inspector] [data-panel-tab-body="git"]');
+  await rmGit.locator("[data-git-branch-row]").first().waitFor({ timeout: 15000 });
+  await rmGit.locator(".setrow", { hasText: "README.md" }).first().click();
+  await rmGit.locator(".stack-page").waitFor({ timeout: 5000 });
+  const rmState = await readStackState(rmDp, "[data-desktop-inspector] .stack-page");
+  // 站点级 reduced-motion 兜底把 animation-duration 压到 0.01ms（实例仍在，只是瞬时完成）——
+  // 断有效时长而非「动画不存在」。
+  ok(
+    (rmState?.durations ?? []).every((d) => typeof d === "number" && d <= 0.01),
+    `reduced-motion 下 stack-page 动画时长压到 0（${JSON.stringify(rmState?.durations)}）`,
+  );
+  await desktop.close();
+  await rmDesk.close();
 
   // ── Part 3: 一级 tab 切换不转场 ─────────────────────────────────────────
   console.log("Part 3: 一级 tab 切换（两侧非深度页）不启动转场");

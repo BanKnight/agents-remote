@@ -16,6 +16,7 @@ import { AppSearchField } from "../shell/app-search-field";
 import { ShellIcon } from "../shell/icons";
 import { IconTile, InstanceTile } from "../shell/icons/icon-tile";
 import {
+  CollapsibleRows,
   InstanceRowTrail,
   isSettledView,
   SectionTitle,
@@ -99,32 +100,6 @@ function SectionHeader({
     >
       {label}
     </SectionTitle>
-  );
-}
-
-/**
- * 列表展开动画容器（2026-12-02 四轮优化点②）：grid-template-rows 0fr↔1fr 纯 CSS 过渡
- * （可插值轨道，同族 frontend-notes §18），整卡行高由 0 平滑展开/收起；内层承担 overflow
- * 裁剪（grid 子项默认 min-height:auto，须 min-h-0）。reduced-motion 下瞬切。
- */
-function CollapsibleRows({
-  expanded,
-  children,
-  className = "",
-}: {
-  expanded: boolean;
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <div
-      className={`grid transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none ${
-        expanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
-      } ${className}`}
-      data-collapsible-rows=""
-    >
-      <div className="min-h-0 overflow-hidden">{children}</div>
-    </div>
   );
 }
 

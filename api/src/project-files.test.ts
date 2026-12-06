@@ -356,6 +356,28 @@ test("uploadFile auto-create rejects hidden path segments", async () => {
   expect(existsSync(join(root, "demo", ".git"))).toBe(false);
 });
 
+test("file writes refuse the .git metadata directory", async () => {
+  // 写 .git/config / .git/hooks/* 可劫持后续 git 命令（security review M2）：文件写面
+  // 一律拒绝 —— 保存、新建、上传三条入口同一拦截。
+  const service = new ProjectFilesService(root);
+  await mkdir(join(root, "demo/.git/hooks"), { recursive: true });
+  await writeFile(join(root, "demo/.git/config"), "[core]\n");
+  await writeFile(join(root, "demo/.git/hooks/pre-push"), "#!/bin/sh\ntrue\n");
+
+  await expect(
+    service.saveFile("demo", ".git/config", "[core]\n\tsshCommand = touch /tmp/pwn\n"),
+  ).rejects.toMatchObject({ code: "PROJECT_TARGET_INVALID" });
+  await expect(service.createFile("demo", ".git/hooks", "pre-push")).rejects.toMatchObject({
+    code: "PROJECT_TARGET_INVALID",
+  });
+  await expect(
+    service.uploadFile("demo", ".git/hooks", "pre-commit", Buffer.from("#!/bin/sh\n"), "overwrite"),
+  ).rejects.toMatchObject({ code: "PROJECT_TARGET_INVALID" });
+
+  expect(await Bun.file(join(root, "demo/.git/config")).text()).toBe("[core]\n");
+  expect(existsSync(join(root, "demo/.git/hooks/pre-commit"))).toBe(false);
+});
+
 test("uploadFile rejects oversized content", async () => {
   const service = new ProjectFilesService(root);
   const large = Buffer.alloc(UPLOAD_FILE_LIMIT_BYTES + 1, 0);

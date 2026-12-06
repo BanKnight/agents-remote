@@ -245,14 +245,15 @@ try {
     sects.map((s) => s.trim()).join("|") === "分支|工作区改动|上游|历史",
     `HEAD 视图段标题顺序（上游独立成组；实际 ${JSON.stringify(sects.map((s) => s.trim()))}）`,
   );
-  const aheadText = (
-    await panel(page).locator("[data-git-upstream-ahead] .tt").textContent()
+  // 上游统计进段标题右侧的 action 槽（2026-12-06 反馈①）：↑2 ↓1 同一个串。
+  const upstreamStats = (
+    await panel(page).locator("[data-list-collapse] .text-subhead").textContent()
   )?.trim();
-  const behindText = (
-    await panel(page).locator("[data-git-upstream-behind] .tt").textContent()
-  )?.trim();
-  ok(aheadText === "2 个提交待推送", `↑ 摘要行（${aheadText}）`);
-  ok(behindText === "1 个提交待拉取", `↓ 摘要行（${behindText}）`);
+  ok(upstreamStats === "↑2 ↓1", `上游段标题统计 ↑2 ↓1（${upstreamStats}）`);
+  ok(
+    (await panel(page).locator("[data-list-collapse]").getAttribute("aria-expanded")) === "false",
+    "上游明细默认收起",
+  );
   const headCommits = await panel(page).locator("[data-commit-row]").allTextContents();
   ok(
     headCommits.some((t) => t.includes("HEAD 最新提交")),
@@ -260,35 +261,49 @@ try {
   );
 
   // ── Part 2: 上游明细展开 ──────────────────────────────────────────────────
-  console.log("Part 2: 上游明细展开（同刻一段）");
-  await panel(page).locator("[data-git-upstream-ahead]").click();
+  console.log("Part 2: 上游明细展开（一张卡两个方向）");
+  await panel(page).locator("[data-list-collapse]").click();
   // 明细走 /git/ahead-behind（展开才请求）——等 mock 响应回来再读，不靠固定 sleep。
   await panel(page)
     .locator(".gitsub")
-    .nth(1)
+    .nth(2)
     .waitFor({ timeout: 5000 })
     .catch(() => {});
   let subs = await panel(page).locator(".gitsub").allTextContents();
-  ok(subs.length === 2, `↑ 展开 2 条明细（实际 ${subs.length}）`);
+  ok(subs.length === 3, `两方向共 3 条明细（↑2 + ↓1；实际 ${subs.length}）`);
   ok(
-    subs.some((t) => t.includes("待推送一")),
-    "↑ 明细含待推送一",
+    subs.filter((t) => t.includes("待推送")).length === 2 &&
+      subs.some((t) => t.includes("待拉取一")),
+    "明细含 ↑ 待推送 ×2 + ↓ 待拉取一",
+  );
+  const subLabels = await panel(page)
+    .locator(".gitsub")
+    .evaluateAll((els) =>
+      els
+        .map((el) => el.previousElementSibling)
+        // 方向子标签 = 非交互 div（commit 行本身是 div.setrow，必须排除）。
+        .filter((el) => el && el.tagName === "DIV" && !el.classList.contains("setrow"))
+        .map((el) => el.textContent.trim()),
+    );
+  ok(
+    subLabels.join("|") === "2 个提交待推送|1 个提交待拉取",
+    `方向子标签（实际 ${JSON.stringify(subLabels)}）`,
   );
   ok(
-    (await panel(page).locator("[data-git-upstream-ahead]").getAttribute("aria-expanded")) ===
-      "true",
-    "↑ 行 aria-expanded=true",
+    (await panel(page).locator("[data-list-collapse]").getAttribute("aria-expanded")) === "true",
+    "标题行 aria-expanded=true",
   );
-  await panel(page).locator("[data-git-upstream-behind]").click();
-  await page.waitForTimeout(150);
-  subs = await panel(page).locator(".gitsub").allTextContents();
-  ok(
-    subs.length === 1 && subs[0].includes("待拉取一"),
-    `↓ 展开 1 条且 ↑ 收起（实际 ${subs.length}）`,
+  await panel(page).locator("[data-list-collapse]").click();
+  // 收起后内容常驻（grid 0fr 过渡需要可动画对象，design review H2）：断高度归零 + inert。
+  await page.waitForFunction(
+    () => {
+      const wrap = document.querySelector('[data-panel-tab-body="git"] [data-collapsible-rows]');
+      return wrap !== null && wrap.getBoundingClientRect().height < 1;
+    },
+    undefined,
+    { timeout: 5000 },
   );
-  await panel(page).locator("[data-git-upstream-behind]").click();
-  await page.waitForTimeout(150);
-  ok((await panel(page).locator(".gitsub").count()) === 0, "再点收起 → 无明细行");
+  ok(true, "再点收起 → 折叠高度归零（内容常驻、inert 摘焦点）");
 
   // ── Part 3: 查看其它分支 ─────────────────────────────────────────────────
   console.log("Part 3: 查看其它分支（视图上下文，不 checkout）");
@@ -313,8 +328,7 @@ try {
   const fileRows = await panel(page).locator(".setrow > .sicon").count();
   ok(fileRows === 0, `查看非检出分支 → 工作区改动隐藏（实际 ${fileRows}）`);
   ok(
-    (await panel(page).locator("[data-git-upstream-ahead]").count()) === 0 &&
-      (await panel(page).locator("[data-git-upstream-behind]").count()) === 0,
+    (await panel(page).locator("[data-list-collapse]").count()) === 0,
     "查看非检出分支 → 上游差异隐藏",
   );
   const caption = (await panel(page).locator(".text-footnote").first().textContent())?.trim();
@@ -340,7 +354,7 @@ try {
     (await panel(page).locator('[data-git-commit-action]:not([aria-hidden="true"])').count()) === 1,
     "工作区提交动作恢复",
   );
-  ok((await panel(page).locator("[data-git-upstream-ahead]").count()) === 1, "上游摘要行恢复");
+  ok((await panel(page).locator("[data-list-collapse]").count()) === 1, "上游段标题行恢复");
 
   // ── Part 5: 查看分支被删除 → 回退 HEAD ──────────────────────────────────
   console.log("Part 5: 分支删除兜底（外部 checkout + 轮询失效）");

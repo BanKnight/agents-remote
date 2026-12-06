@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
+import { chmod, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ProjectGitWriteService } from "./project-git-write";
@@ -213,4 +213,111 @@ test("discard restores a staged-only modification (staged scope)", async () => {
   expect(await Bun.file(join(root, "demo/README.md")).text()).toBe("base\n");
   const status = await git(join(root, "demo"), ["status", "--porcelain"]);
   expect(status.stdout.trim()).toBe("");
+});
+
+// ── push ─────────────────────────────────────────────────────────────────────
+
+/** 给 demo 仓挂一个本地 bare remote 并把当前分支推上去（建立 upstream）。 */
+const attachRemote = async () => {
+  const remote = join(root, "remote.git");
+  await git(root, ["init", "--bare", "-q", remote]);
+  await git(join(root, "demo"), ["remote", "add", "origin", remote]);
+  const branch = (await git(join(root, "demo"), ["branch", "--show-current"])).stdout.trim();
+  await git(join(root, "demo"), ["push", "-q", "-u", "origin", branch]);
+  return { remote, branch };
+};
+
+test("push sends local commits to the upstream and reports ahead count", async () => {
+  const { remote, branch } = await attachRemote();
+  await Bun.write(join(root, "demo/pushed.txt"), "pushed\n");
+  await git(join(root, "demo"), ["add", "--", "pushed.txt"]);
+  await git(join(root, "demo"), ["commit", "-q", "-m", "second"]);
+
+  const res = await service().push("demo");
+  expect(res.branch).toBe(branch);
+  expect(res.upstream).toBe(`origin/${branch}`);
+  expect(res.ahead).toBe(1);
+
+  const remoteHead = await git(remote, ["rev-parse", branch]);
+  const localHead = await git(join(root, "demo"), ["rev-parse", "HEAD"]);
+  expect(remoteHead.stdout.trim()).toBe(localHead.stdout.trim());
+});
+
+test("push rejects a branch without upstream", async () => {
+  await expect(service().push("demo")).rejects.toMatchObject({
+    code: "PROJECT_GIT_NO_UPSTREAM",
+  });
+});
+
+test("push rejects a detached HEAD", async () => {
+  await attachRemote();
+  await git(join(root, "demo"), ["checkout", "-q", "--detach"]);
+  await expect(service().push("demo")).rejects.toMatchObject({
+    code: "PROJECT_GIT_PUSH_FAILED",
+  });
+});
+
+test("push failure does not echo the remote location", async () => {
+  // 远端不可达：先建立 upstream（远端 ref 已存在），再把 URL 换成不存在的路径。
+  // 错误信息只报退出码，不能回显 remote URL（URL 可能内嵌凭据）。
+  await attachRemote();
+  const missing = join(root, "missing-remote.git");
+  await git(join(root, "demo"), ["remote", "set-url", "origin", missing]);
+  await Bun.write(join(root, "demo/extra.txt"), "x\n");
+  await git(join(root, "demo"), ["add", "--", "extra.txt"]);
+  await git(join(root, "demo"), ["commit", "-q", "-m", "extra"]);
+
+  let error: unknown;
+  try {
+    await service().push("demo");
+  } catch (caught) {
+    error = caught;
+  }
+  expect(error).toMatchObject({ code: "PROJECT_GIT_PUSH_FAILED" });
+  expect((error as Error).message).not.toContain(missing);
+});
+
+test("push ignores repository mirror config (explicit refspec safe-fails)", async () => {
+  // 裸 `git push` 在 remote.<name>.mirror=true 时会删掉远端独有的分支。显式 refspec 在
+  // mirror 配置下 fatal，绝不误删（security review M1）。
+  const { remote, branch } = await attachRemote();
+  await git(remote, ["branch", "keep-only-remote"]);
+  await git(join(root, "demo"), ["config", "remote.origin.mirror", "true"]);
+  await Bun.write(join(root, "demo/pushed.txt"), "pushed\n");
+  await git(join(root, "demo"), ["add", "--", "pushed.txt"]);
+  await git(join(root, "demo"), ["commit", "-q", "-m", "second"]);
+
+  await expect(service().push("demo")).rejects.toMatchObject({
+    code: "PROJECT_GIT_PUSH_FAILED",
+  });
+  const survivors = await git(remote, ["branch", "--format=%(refname:short)"]);
+  expect(survivors.stdout).toContain("keep-only-remote");
+  await git(join(root, "demo"), ["config", "--unset", "remote.origin.mirror"]);
+  expect(branch.length).toBeGreaterThan(0);
+});
+
+test("push does not run repository pre-push hooks", async () => {
+  // pre-push 是仓库内容（可被文件写权限注入），推送不得借用户确认执行它（security review M2）。
+  const { remote, branch } = await attachRemote();
+  const marker = join(root, "hook-ran");
+  const hookPath = join(root, "demo/.git/hooks/pre-push");
+  await Bun.write(hookPath, `#!/bin/sh\ntouch '${marker}'\n`);
+  await chmod(hookPath, 0o755);
+  await Bun.write(join(root, "demo/pushed.txt"), "pushed\n");
+  await git(join(root, "demo"), ["add", "--", "pushed.txt"]);
+  await git(join(root, "demo"), ["commit", "-q", "-m", "second"]);
+
+  await service().push("demo");
+  expect(await Bun.file(marker).exists()).toBe(false);
+  const remoteHead = await git(remote, ["rev-parse", branch]);
+  const localHead = await git(join(root, "demo"), ["rev-parse", "HEAD"]);
+  expect(remoteHead.stdout.trim()).toBe(localHead.stdout.trim());
+});
+
+test("push refuses when the worktree root is not the project directory", async () => {
+  await rm(join(root, "demo/.git"), { recursive: true, force: true });
+  await git(root, ["init", "-q"]);
+  await expect(service().push("demo")).rejects.toMatchObject({
+    code: "PROJECT_GIT_NOT_REPOSITORY",
+  });
 });

@@ -3,6 +3,7 @@ import { useEffect, type ReactNode } from "react";
 import { useT } from "../../i18n";
 import { useHScroll } from "@/hooks/use-h-scroll";
 import type { PanelTab } from "@/routes/workbench-model";
+import { settleStackAnimation } from "@/lib/use-stack-exit";
 import { cn } from "@/lib/utils";
 
 import { ShellIcon } from "../shell/icons";
@@ -156,6 +157,8 @@ export function InspectionPanel({
   fab,
   l3,
   l3Body,
+  l3State,
+  onL3Settle,
   navActions,
   onActivateTab,
   onClose,
@@ -175,6 +178,11 @@ export function InspectionPanel({
   l3?: { backLabel: string; title: string; onClick: () => void; actions?: ReactNode };
   /** 面板内 L3 主体。 */
   l3Body?: ReactNode;
+  /** L3 覆盖层的元素级转场相位（仅面板内瞬态 diff；路由 L3 不传——整页 VT 已覆盖）。 */
+  l3State?: "enter" | "exit" | "idle";
+  /** L3 覆盖层入栈动画播完的回调（把 phase 从 enter 收成 idle；不传则动画类常驻，
+   *  下次返回时 enter→exit 切换会反向重播）。 */
+  onL3Settle?: () => void;
   /**
    * 面板 nav 右端动作（v1.5 批3：面板态 = 激活 file 标签的 ⋯ / wikiread 标签的
    * ⋯ 复制链接；v1.6 pencil 退役——「编辑」= 点正文进入。open 态才渲染——panelVisible
@@ -245,7 +253,17 @@ export function InspectionPanel({
       <div className="relative flex min-h-0 flex-1 flex-col">
         {children}
         {l3 ? (
-          <div className="absolute inset-0 z-10 flex min-h-0 flex-col overflow-hidden bg-surface-base">
+          <div
+            // 退出动画期间旧层在右移离开：不再接受输入、也从读屏树/焦点树摘掉（与桌面栈
+            // 同款；用 inert 而非裸 aria-hidden——点返回钮后焦点仍在这一层内）。
+            className={`stack-page absolute inset-0 z-10 flex min-h-0 flex-col overflow-hidden bg-surface-base ${
+              l3State === "exit" ? "pointer-events-none" : ""
+            }`}
+            data-stack-state={l3State === undefined || l3State === "idle" ? undefined : l3State}
+            data-stack-variant={l3State ? "full" : undefined}
+            inert={l3State === "exit"}
+            onAnimationEnd={onL3Settle ? (e) => settleStackAnimation(e, onL3Settle) : undefined}
+          >
             {l3Body}
           </div>
         ) : null}

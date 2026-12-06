@@ -3899,6 +3899,17 @@
     display: block;
     width: 100%;
   }
+  /* 宿主包住的行拿不到 `.setrow:first/last-child`（中间隔了一层 host）——提交详情里
+     展开 diff 的宿主行会丢贴卡圆角。只补上/下贴卡那一侧；展开态的 diff 内容自行铺开，
+     行自身不再兼作卡缘。 */
+  .sgroup > .setrow-host:first-child > .setrow:first-child {
+    border-top-left-radius: var(--radius-card);
+    border-top-right-radius: var(--radius-card);
+  }
+  .sgroup > .setrow-host:last-child > .setrow:first-child {
+    border-bottom-left-radius: var(--radius-card);
+    border-bottom-right-radius: var(--radius-card);
+  }
   .sgroup .setrow + .setrow::before {
     content: "";
     position: absolute;
@@ -4313,21 +4324,8 @@
     width: 14px;
     height: 14px;
   }
-  /* Git 上游摘要行的展开指示：值列内的 RowChevron（与 .ar 同款 14px 裸 svg，尺寸必须显式给，
-     裸 svg 在 flex 收缩下 WebKit 会塌成 0×0）；展开态旋转 90° = 朝下。 */
-  .setrow .v .vchev {
-    display: flex;
-    align-items: center;
-  }
-  .setrow .v .vchev svg {
-    width: 14px;
-    height: 14px;
-  }
-  .setrow .v .vchev.open {
-    transform: rotate(90deg);
-  }
-  /* 提交详情的变更文件行：展开态披露箭头（.ar 槽 chevron）旋转 90° = 朝下，与上游摘要行
-     .vchev.open 同语义（2026-12-06 反馈⑧：与工作区行同构后箭头在 .ar）。 */
+  /* 提交详情的变更文件行：展开态披露箭头（.ar 槽 chevron）旋转 90° = 朝下（2026-12-06
+     反馈⑧：与工作区行同构后箭头在 .ar）。 */
   .sgroup .setrow[data-commit-file-row][aria-expanded="true"] > .ar {
     transform: rotate(90deg);
   }

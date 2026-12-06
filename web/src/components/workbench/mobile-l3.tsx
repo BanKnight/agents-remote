@@ -52,7 +52,13 @@ import {
 } from "../shell/shell-primitives";
 import { ActionMenu, type ActionMenuItem } from "../ui/action-menu";
 import { IconTile } from "../shell/icons/icon-tile";
-import { GitBranchRow, GitCommitRow } from "./project-tool-panels";
+import {
+  GitBranchRadioGroup,
+  GitBranchRow,
+  GitCommitRow,
+  GitDiffCounts,
+  hasGitDiffCounts,
+} from "./project-tool-panels";
 import { WIKI_QUERY_SCOPE, useWikiIndex, useWikiPage } from "../../hooks/wiki";
 import { relativeTime } from "./history-list";
 import { ShellIcon } from "../shell/icons";
@@ -1189,8 +1195,10 @@ export function L3GitHistory({ projectName, onOpenCommit }: L3GitHistoryProps) {
       earlier: t("git.dlgEarlier"),
     };
     const out: { commits: GitCommitLogItem[]; key: string; label: string }[] = [];
+    // 一次取 now：逐条取会让跨午夜的长列表出现同一提交组内不同「今天」判定。
+    const now = new Date();
     for (const commit of commits) {
-      const label = dateGroupOf(commit.isoDate ?? "", new Date(), labels);
+      const label = dateGroupOf(commit.isoDate ?? "", now, labels);
       const last = out[out.length - 1];
       if (last?.label === label) last.commits.push(commit);
       else out.push({ commits: [commit], key: commit.hash, label });
@@ -1209,7 +1217,7 @@ export function L3GitHistory({ projectName, onOpenCommit }: L3GitHistoryProps) {
         // 首载骨架（§6.12o）：防 meta 行显「HEAD · 共 0 次提交」伪态；后台刷新不进来。
         // 提交行 = 标题 + 副行（hash 已不在行尾）→ 双条 + 无尾块，直接进 grouped 卡。
         <ListGroup variant="grouped">
-          <ListRowSkeleton action="none" count={4} embedded marker={false} />
+          <ListRowSkeleton action="chevron" count={4} embedded marker={false} />
         </ListGroup>
       ) : log.isLoadingError ? (
         // 错误态：查看的分支已被删除等场景，查询失败不能投影成「共 0 次提交」。
@@ -1326,12 +1334,9 @@ export function L3GitCommit({ projectName, hash }: L3GitCommitProps) {
                 onClick={() => toggle(file.path)}
                 title={file.path}
                 value={
-                  file.addedLines === null || file.removedLines === null ? undefined : (
-                    <span className="gcount">
-                      <span className="add">+{file.addedLines}</span>
-                      <span className="del">−{file.removedLines}</span>
-                    </span>
-                  )
+                  hasGitDiffCounts(file.addedLines, file.removedLines) ? (
+                    <GitDiffCounts added={file.addedLines} removed={file.removedLines} />
+                  ) : undefined
                 }
               />
               {open ? (
@@ -1384,8 +1389,9 @@ export type L3GitBranchesProps = {
 };
 
 /**
- * 03v 分支页 = 「查看哪个分支」的视图选择器（不 checkout）。本地 / 远程分支都是 ListRow：
- * 查看中的分支 selected 高亮，实际检出的分支副行标「已检出」；点行 = 写共享 atom + 回 Git 根。
+ * 03v 分支页 = 「查看哪个分支」的视图选择器（不 checkout）。本地 / 远程分支都是
+ * `GitBranchRow`（原生 button.setrow + role=radio，与设置页单选列表同构）：查看中的分支
+ * 右侧 ✓，实际检出的分支副行标「已检出」；点行 = 写共享 atom + 回 Git 根。
  * merged 只作副行缀注（M8：listBranches `--merged HEAD` 派生，解析失败不标）。
  */
 export function L3GitBranches({ projectName, onSelected }: L3GitBranchesProps) {
@@ -1479,23 +1485,24 @@ export function L3GitBranches({ projectName, onSelected }: L3GitBranchesProps) {
         <div className="px-4 py-2 text-footnote text-ink-2">{t("git.detached")}</div>
       ) : null}
       <SectionTitle>{t("git.sectLocalBranches", { n: locals.length })}</SectionTitle>
-      {/* 与 Git 根面板同一套勾选行（设置页单选列表语言）：radiogroup 只放 radio。 */}
-      <div
-        aria-label={t("git.sectLocalBranches", { n: locals.length })}
-        className="sgroup"
-        role="radiogroup"
-      >
-        {locals.map(row)}
-        {locals.length === 0 ? (
-          <div className="py-3 text-footnote text-ink-2">{t("git.noBranches")}</div>
-        ) : null}
-      </div>
+      {/* 与 Git 根面板同一套勾选行（设置页单选列表语言）：radiogroup 只放 radio，
+          空态在组外（非 radio 内容不参与方向键 / 单选语义）。 */}
+      {locals.length > 0 ? (
+        <GitBranchRadioGroup
+          arrowSelect={false}
+          label={t("git.sectLocalBranches", { n: locals.length })}
+        >
+          {locals.map(row)}
+        </GitBranchRadioGroup>
+      ) : (
+        <div className="px-4 py-3 text-footnote text-ink-2">{t("git.noBranches")}</div>
+      )}
       {remotes.length > 0 ? (
         <>
           <SectionTitle>{t("git.sectRemoteBranches")}</SectionTitle>
-          <div aria-label={t("git.sectRemoteBranches")} className="sgroup" role="radiogroup">
+          <GitBranchRadioGroup arrowSelect={false} label={t("git.sectRemoteBranches")}>
             {remotes.map(row)}
-          </div>
+          </GitBranchRadioGroup>
         </>
       ) : null}
       <div className="cap mt-4 px-4">{t("git.branchesReadOnly")}</div>

@@ -467,6 +467,8 @@ try {
     .nth(1)
     .locator("[data-git-branch-row]")
     .first();
+  // 返回走 160ms 退出动画后弹栈（useStackExit），列表回归是异步的——等它出现再断言。
+  await branchLink.waitFor({ timeout: 5000 }).catch(() => {});
   ok((await branchLink.count()) > 0, "G10 Git 根部分支预览行渲染");
 
   // ④ Wiki 标签（＋ 菜单加签）：页面行右键 → 2 项 + 「打开页面」进详情态。

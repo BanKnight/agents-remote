@@ -904,6 +904,8 @@ export class ProjectFilesService {
     opts?: { ensureDirectory?: boolean },
   ) {
     try {
+      // 本服务是写入面：`.git/` 段一律拒绝（resolver 默认拦截，security review M2）；
+      // 读路径不走这里，不受影响。
       return await resolveProjectRelativePath(this.projectsRoot, projectName, relativePath, opts);
     } catch (error) {
       if (error instanceof ProjectPathError) {

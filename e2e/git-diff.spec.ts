@@ -67,7 +67,9 @@ test("authenticated user can inspect Git worktree and staged diffs", async ({ pa
   await expect(branchRow.locator(".st")).toContainText("main");
   await expect(gitBody(files).locator("[data-git-commit-action]")).toHaveCount(0);
   await expect(gitRows.filter({ hasText: /README\.md/ })).toHaveCount(0);
-  await expect(gitBody(files).locator("[data-git-upstream-ahead]")).toHaveCount(0);
+  // 上游段（含其折叠标题）整段消失——锚点收紧到「有 aria-expanded 的可折叠标题」
+  //（data-list-collapse 也用于项目页的展开全部行，泛选择器会误判）。
+  await expect(gitBody(files).locator("[data-list-collapse][aria-expanded]")).toHaveCount(0);
   await branchesBackToMain(files);
   await expect(gitRows.filter({ hasText: /README\.md/ })).toBeVisible();
 });

@@ -31,8 +31,6 @@ describe("pageDepth", () => {
       "/chat/s1",
       "/projects/session/s1",
       "/files/file/a.ts",
-      "/plugins/skill/demo",
-      "/plugins/mcp/server",
       "/plugins/market",
       "/plugins/sources",
       "/plugins/updates",
@@ -49,11 +47,27 @@ describe("pageDepth", () => {
       "/projects/alpha/wiki/home",
       "/projects/alpha/git/history",
       "/projects/alpha/git/branches",
-      "/projects/alpha/git/commit/abc",
-      "/projects/alpha/git/src/a.ts",
+      "/plugins/skill/demo",
+      "/plugins/mcp/server",
     ]) {
       expect(pageDepth(p)).toBe(2);
     }
+  });
+
+  test("git 二级详情（commit / diff 预览）= 3", () => {
+    for (const p of [
+      "/projects/alpha/git/commit/abc",
+      "/projects/alpha/git/src/a.ts",
+      // 同名目录下的 diff 路径仍是预览（排除只锚定「整段相等」）。
+      "/projects/alpha/git/history/x.ts",
+      "/projects/alpha/git/branches/x.ts",
+    ]) {
+      expect(pageDepth(p)).toBe(3);
+    }
+    // 静态页仍是 2（不被 diff 通配吞掉）。
+    expect(pageDepth("/projects/alpha/git/history")).toBe(2);
+    expect(pageDepth("/projects/alpha/git/branches")).toBe(2);
+    expect(pageDepth("/projects/alpha/git/history/")).toBe(2);
   });
 
   test("未知路由按 0（与旧布尔模型「非深度页」等价）", () => {
@@ -103,6 +117,44 @@ describe("resolvePageTransitionTypes", () => {
     ).toEqual(["back"]);
   });
 
+  test("git 提交详情 / diff 预览 / 插件详情补齐 forward/back", () => {
+    // 历史 → 提交详情（2 → 3）
+    expect(
+      resolve({
+        fromLocation: loc("/projects/alpha/git/history", 4),
+        toLocation: loc("/projects/alpha/git/commit/abc", 5),
+      }),
+    ).toEqual(["forward"]);
+    // 提交详情 → 历史（3 → 2）
+    expect(
+      resolve({
+        fromLocation: loc("/projects/alpha/git/commit/abc", 5),
+        toLocation: loc("/projects/alpha/git/history", 4),
+      }),
+    ).toEqual(["back"]);
+    // 文件预览 → diff（2 → 3）
+    expect(
+      resolve({
+        fromLocation: loc("/projects/alpha/file/src/a.ts", 3),
+        toLocation: loc("/projects/alpha/git/src/a.ts", 4),
+      }),
+    ).toEqual(["forward"]);
+    // 插件市场 → 插件详情（1 → 2）
+    expect(
+      resolve({
+        fromLocation: loc("/plugins/market", 2),
+        toLocation: loc("/plugins/skill/demo", 3),
+      }),
+    ).toEqual(["forward"]);
+    // 历史 ↔ 分支仍是同档横切：不播。
+    expect(
+      resolve({
+        fromLocation: loc("/projects/alpha/git/history", 3),
+        toLocation: loc("/projects/alpha/git/branches", 4),
+      }),
+    ).toBe(false);
+  });
+
   test("冷启动 / 深链（无 fromLocation）不转场", () => {
     expect(resolve({ toLocation: loc("/settings", 5) })).toBe(false);
   });
@@ -120,7 +172,7 @@ describe("resolvePageTransitionTypes", () => {
     ).toBe(false);
   });
 
-  test("同档横切不转场（一级 tab / 项目间 / 会话间 / git 页间）", () => {
+  test("同档横切不转场（一级 tab / 项目间 / 会话间 / git 静态页间）", () => {
     expect(resolve({ fromLocation: loc("/projects", 1), toLocation: loc("/files", 2) })).toBe(
       false,
     );
@@ -136,7 +188,7 @@ describe("resolvePageTransitionTypes", () => {
     expect(
       resolve({
         fromLocation: loc("/projects/alpha/git/history", 1),
-        toLocation: loc("/projects/alpha/git/commit/abc", 2),
+        toLocation: loc("/projects/alpha/git/branches", 2),
       }),
     ).toBe(false);
   });

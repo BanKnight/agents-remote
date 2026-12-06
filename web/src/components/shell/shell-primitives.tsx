@@ -230,6 +230,42 @@ export function SectionTitle({
   return <div className={sectionTitleClasses(className)}>{body}</div>;
 }
 
+/** 段内容折叠容器（项目页活动/项目段与 Git 上游段共用）：grid-rows 0fr ↔ 1fr 过渡，
+ *  `motion-reduce` 关闭动画。内层必须 min-h-0 + overflow-hidden 才能被 0fr 压扁。
+ *
+ *  children 必须**常驻**（调用方不要按 expanded 提前 return null）——收起动画要有可
+ *  过渡的对象。收起态用 `visibility: hidden` 摘掉焦点/读屏/命中：只靠 overflow 压扁时
+ *  Tab 仍能进入被压扁的内容，visibility 与 grid 过渡同时结束才不可见，动画期间无遮挡。 */
+export function CollapsibleRows({
+  expanded,
+  children,
+  className = "",
+}: {
+  expanded: boolean;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div
+      className={`grid transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none ${
+        expanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
+      } ${className}`}
+      data-collapsible-rows=""
+    >
+      <div
+        className={`min-h-0 overflow-hidden transition-[visibility] duration-300 motion-reduce:transition-none ${
+          expanded ? "visible" : "invisible"
+        }`}
+        // inert：收起态移出 Tab 序列与无障碍树（visibility 只影响视觉与命中，不影响
+        // 键盘焦点顺序之外的读屏遍历路径；两者叠加才是完整的「不可达」）。
+        inert={!expanded}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
 /** 分组小标题（DESIGN Label-caps：700/0.6rem/uppercase/tracking-0.12em）。typography 固定，
  *  padding 由调用方按所在容器对齐（左栏 px-2 / 中栏 px-3 / 父容器控）。 */
 export function ShellSectionLabel({ children, className }: ShellSectionLabelProps) {
@@ -623,7 +659,8 @@ export function RowChevron() {
  *  压过 components 层定尺寸）；✓ 用 accent 色 = Apple 取值行惯例。 */
 export function RowCheck() {
   return (
-    <svg aria-hidden="true" fill="none" viewBox="0 0 16 16">
+    // 显式 width/height：WebKit 在 flex 收缩下会把无尺寸 svg 压到 0×0（frontend-notes §15⑤）。
+    <svg aria-hidden="true" fill="none" height="14" viewBox="0 0 16 16" width="14">
       <path
         d="M3.5 8.5 6.5 11.5 12.5 4.5"
         stroke="currentColor"
@@ -847,8 +884,9 @@ export function ListRowSkeleton({
   count?: number;
   /** 左 marker 占位：ListRow 带 icon（文件树）默认 true；无 marker 行（技能 Manage）传 false。 */
   marker?: boolean;
-  /** 右尾占位形状：square=小方块（status/icon，默认），meta=短文本条（相对时间/状态文字），none=无。 */
-  action?: "meta" | "none" | "square";
+  /** 右尾占位形状：square=小方块（status/icon，默认），meta=短文本条（相对时间/状态文字），
+   *  chevron=导航箭头（提交行等可进入详情，与真实行同形），none=无。 */
+  action?: "chevron" | "meta" | "none" | "square";
   /**
    * 文本条档（§6.12o 同形骨架）：2 = title+subtitle 双条（ListRow 带 subtitle 行——历史/页
    * 面行，默认）；1 = 单行紧凑条（.setrow 单行档，行高随面）。
@@ -886,6 +924,10 @@ export function ListRowSkeleton({
         <span aria-hidden="true" className="skeleton-shimmer h-6 w-6 shrink-0 rounded-md" />
       ) : action === "meta" ? (
         <span aria-hidden="true" className="skeleton-shimmer h-3 w-10 shrink-0 rounded" />
+      ) : action === "chevron" ? (
+        <span aria-hidden="true" className="ar">
+          <RowChevron />
+        </span>
       ) : null}
     </div>
   ));

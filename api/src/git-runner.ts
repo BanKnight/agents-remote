@@ -15,6 +15,13 @@ export type RunGitOptions = {
   env?: Record<string, string | undefined>;
   /** 超时后 SIGKILL 并 reject（checkpoint 捕获的 5s 预算用）。 */
   timeoutMs?: number;
+  /**
+   * 超时杀整个进程组，并在独立会话里 spawn（无 controlling tty）。
+   * `git push` 会派生 `git-remote-http(s)` 孙进程且继承管道——只 kill 直属 git 时读取侧
+   * 仍被孙进程持有的 fd 阻塞，超时形同虚设、孙进程还变孤儿（security review H1）。
+   * detached setsid 同时切断 `/dev/tty`，ssh 口令提示不会挂住（M4）。
+   */
+  killProcessGroup?: boolean;
 };
 
 export class GitRunnerError extends Error {
@@ -30,6 +37,26 @@ export const gitArgv = (projectPath: string, args: string[]): string[] => {
   if (!projectPath) throw new GitRunnerError("git runner requires a project path");
   return ["git", "-C", projectPath, ...args];
 };
+
+/** 进程组 kill 的 SIGTERM→SIGKILL 升级宽限（与 cli-process 同值）。 */
+const PROCESS_GROUP_KILL_GRACE_MS = 5_000;
+
+/** 杀整个进程组：SIGTERM → 宽限后 SIGKILL；组已退出（ESRCH）静默。 */
+function killProcessGroup(pgid: number): void {
+  try {
+    process.kill(-pgid, "SIGTERM");
+  } catch {
+    return;
+  }
+  const t = setTimeout(() => {
+    try {
+      process.kill(-pgid, "SIGKILL");
+    } catch {
+      // 组已退出
+    }
+  }, PROCESS_GROUP_KILL_GRACE_MS);
+  t.unref();
+}
 
 export async function runGit(
   projectPath: string,
@@ -49,26 +76,38 @@ export async function runGit(
       cmd: gitArgv(projectPath, args),
       stderr: "pipe",
       stdout: "pipe",
+      // setsid：子进程成为新会话/进程组 leader（pid=pgid），且无 controlling tty。
+      ...(options.killProcessGroup === true ? { detached: true } : {}),
       ...(env ? { env } : {}),
     });
 
     let timer: ReturnType<typeof setTimeout> | undefined;
-    if (options.timeoutMs !== undefined) {
-      // SIGKILL 而非默认 SIGTERM：git 的 SIGTERM handler 会走「尽量体面退出」路径，
-      // 捕获链路要的是「超时即断」，否则预算形同虚设。
-      timer = setTimeout(() => proc.kill("SIGKILL"), options.timeoutMs);
-    }
+    const readAll = Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]).then(([stdout, stderr, exitCode]) => ({ stdout, stderr, exitCode }));
+
     try {
-      const [stdout, stderr, exitCode] = await Promise.all([
-        new Response(proc.stdout).text(),
-        new Response(proc.stderr).text(),
-        proc.exited,
-      ]);
-      return { stdout, stderr, exitCode };
+      if (options.timeoutMs === undefined) return await readAll;
+
+      // 超时以 race 结算，而不是等读取侧自然返回：进程组路径下孙进程可能仍持有管道 fd，
+      // 只靠 SIGKILL 直属 git 时 `Response(proc.stdout).text()` 永不结算。
+      const timedOut = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          if (options.killProcessGroup === true) killProcessGroup(proc.pid);
+          // SIGKILL 而非默认 SIGTERM：git 的 SIGTERM handler 会走「尽量体面退出」路径，
+          // 捕获链路要的是「超时即断」，否则预算形同虚设。
+          else proc.kill("SIGKILL");
+          reject(new GitRunnerError(`git timed out after ${options.timeoutMs}ms`));
+        }, options.timeoutMs);
+      });
+      return await Promise.race([readAll, timedOut]);
     } finally {
       if (timer !== undefined) clearTimeout(timer);
     }
   } catch (error) {
+    if (error instanceof GitRunnerError) throw error;
     throw new GitRunnerError(error instanceof Error ? error.message : String(error));
   }
 }

@@ -10,7 +10,17 @@ import { Button } from "glisse";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PANEL_POLL_MS } from "../../lib/query-client";
 import { useAtomValue } from "jotai";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  Children,
+  cloneElement,
+  Fragment,
+  isValidElement,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
 import {
   deleteFile,
@@ -34,11 +44,11 @@ import { useConfirm } from "../shell/confirm-dialog";
 import { CollapsibleSearchRow } from "../shell/collapsible-search";
 import {
   ActionButton,
+  CollapsibleRows,
   ListGroup,
   ListRow,
   ListRowSkeleton,
   RowCheck,
-  RowChevron,
   SectionTitle,
 } from "../shell/shell-primitives";
 import { useT } from "../../i18n";
@@ -56,6 +66,7 @@ import {
 import { ActionMenu, useLongPressActions, useRowContextMenu } from "../ui/action-menu";
 import { CommitSheet } from "../git/commit-sheet";
 import { DiscardDialog } from "../git/discard-dialog";
+import { PushDialog } from "../git/push-dialog";
 import { workbenchWikiRefsAtom } from "../../routes/workbench-model";
 import { useViewedGitBranch } from "./use-viewed-git-branch";
 
@@ -145,6 +156,7 @@ export function GitBranchRow({
   name,
   onSelect,
   subtitle,
+  tabIndex,
   title,
   value,
 }: {
@@ -154,17 +166,22 @@ export function GitBranchRow({
   name: string;
   onSelect: () => void;
   subtitle?: ReactNode;
+  /** roving tabindex：选中行 0、其余 −1（键盘焦点在组内移动，方向键切换）。 */
+  tabIndex?: number;
   title: ReactNode;
   value?: ReactNode;
 }) {
   return (
     <button
       aria-checked={checked}
-      className="setrow h-auto cursor-pointer py-2.5"
+      // 行高 / 内距交给 `.setrow` 面档（grouped compact 31）；`h-auto py-2.5` 属
+      // utilities 层，会压掉 components 层的面档行高（frontend-notes §11/§20 同族）。
+      className="setrow cursor-pointer"
       data-branch-row={name}
       data-git-branch-row={name}
       onClick={onSelect}
       role="radio"
+      tabIndex={tabIndex ?? (checked ? 0 : -1)}
       type="button"
     >
       <span className="tx">
@@ -179,6 +196,91 @@ export function GitBranchRow({
       ) : null}
     </button>
   );
+}
+
+/**
+ * 分支单选组（设置式语言列表同款）：`role=radiogroup` + roving tabindex + 方向键
+ * 循环移动（ARIA radio 标准交互：方向键即选中，Home/End 跳首尾）。
+ * 根面板与 L3 分支页共用，避免两处各写一套键盘逻辑。
+ *
+ * `arrowSelect={false}`：方向键只移焦点，Enter/Space 才选中（L3 分支页用）——那里
+ * 「选中 = 写查看分支 + 离开本页」，方向键直接提交会让键盘用户无法在列表里浏览
+ * （code review M2）。
+ */
+export function GitBranchRadioGroup({
+  arrowSelect = true,
+  children,
+  label,
+}: {
+  arrowSelect?: boolean;
+  children: ReactNode;
+  label: string;
+}) {
+  // roving tabindex 的组内兜底：查看中的分支在另一组（本地 / 远程）时本组没有 rows[i]
+  // .checked，全部 −1 = Tab 键整组不可达。无选中行时把首行设为可聚焦（code review M3）。
+  const items = Children.toArray(children);
+  const hasChecked = items.some(
+    (child) => isValidElement<{ checked?: boolean }>(child) && child.props.checked === true,
+  );
+  const rendered = hasChecked
+    ? items
+    : items.map((child, index) =>
+        index === 0 && isValidElement<{ tabIndex?: number }>(child)
+          ? cloneElement(child, { tabIndex: 0 })
+          : child,
+      );
+  return (
+    <div
+      aria-label={label}
+      className="sgroup"
+      onKeyDown={(event) => {
+        const keys = ["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"];
+        if (!keys.includes(event.key)) return;
+        const rows = Array.from(
+          event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
+        );
+        const index = rows.findIndex((row) => row === document.activeElement);
+        if (index < 0 || rows.length === 0) return;
+        event.preventDefault();
+        const next =
+          event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? rows.length - 1
+              : event.key === "ArrowDown" || event.key === "ArrowRight"
+                ? (index + 1) % rows.length
+                : (index - 1 + rows.length) % rows.length;
+        rows[next]?.focus();
+        if (arrowSelect) rows[next]?.click();
+      }}
+      role="radiogroup"
+    >
+      {rendered}
+    </div>
+  );
+}
+
+/** 变更计数（工作区改动行 / L3 提交详情文件行单源）：逐侧判空，只有真正拿到 numstat
+ *  的一侧展示（新增 / 删除文件另一侧为 null）。 */
+export function GitDiffCounts({
+  added,
+  removed,
+}: {
+  added: number | null;
+  removed: number | null;
+}) {
+  if (added === null && removed === null) return null;
+  return (
+    <span className="gcount">
+      {added !== null ? <span className="add">+{added}</span> : null}
+      {removed !== null ? <span className="del">−{removed}</span> : null}
+    </span>
+  );
+}
+
+/** 变更计数是否可用（ListRow 的 value 槽只在有内容时传入，避免空 `.v` 占位）。 */
+export function hasGitDiffCounts(added: number | null, removed: number | null): boolean {
+  return added !== null || removed !== null;
 }
 
 /** 根页分支内联阈值（2026-12-06 真机反馈②）：≤6 个分支全部内联，不出现「全部分支」
@@ -229,8 +331,8 @@ export function GitToolPanel({
   const { t } = useT();
   const queryClient = useQueryClient();
   const [viewedRef, setViewedBranch] = useViewedGitBranch(projectName);
-  // gitDiffListQueryKey 单源 key（workbench-git-left scope）——header gitchip / 移动工具面板 /
-  // 桌面左栏 / 右栏（批次 3 装配）多方共享缓存。
+  // gitDiffListQueryKey 单源 key（workbench-git-left scope）——移动工具面板 / 桌面左栏 /
+  // 右栏（批次 3 装配）多方共享缓存。
   const diff = useQuery({
     queryKey: gitDiffListQueryKey(projectName),
     queryFn: () => listProjectGitDiff(projectName),
@@ -253,7 +355,11 @@ export function GitToolPanel({
   const headName = branch?.name ?? branches.data?.current ?? "";
   const viewed = viewedRef || headName;
   const viewingHead = viewedRef === "" || viewedRef === headName;
-  const [expandedUpstream, setExpandedUpstream] = useState<"ahead" | "behind" | null>(null);
+  // 上游段：统计（↑N ↓N）在段标题行，折叠控件也在标题行右侧（项目页 SectionHeader
+  // 同款）；展开后一张卡内按方向分组列提交（2026-12-06 真机反馈）。
+  const [upstreamExpanded, setUpstreamExpanded] = useState(false);
+  // 推送确认弹层：与展开共用 /git/ahead-behind（弹层要列将推送的提交）。
+  const [pushOpen, setPushOpen] = useState(false);
   // 查看分支的最近提交（前端 slice 3 条）。查看 HEAD 时 key 维度恒 ""；查看其它分支时
   // key = 分支名，与历史页的 `log-paged` key 隔离（分页语义不同，不共享缓存）。
   const log = useQuery({
@@ -310,12 +416,17 @@ export function GitToolPanel({
     setViewedBranch(name === headName ? "" : name);
   };
   const aheadBehind = useQuery({
-    enabled: viewingHead && expandedUpstream !== null && diff.data?.repository === true,
+    enabled: viewingHead && (upstreamExpanded || pushOpen) && diff.data?.repository === true,
     queryKey: gitAheadBehindQueryKey(projectName),
     queryFn: () => getProjectGitAheadBehind(projectName),
-    // 仅展开期间轮询（收起态 enabled=false 不请求）。
+    // 仅展开 / 推送弹层打开期间轮询（收起态 enabled=false 不请求）。
     refetchInterval: pollingEnabled ? PANEL_POLL_MS : false,
   });
+  // 上游区块整段卸载（切到非 HEAD 视图 / ahead 归零）时必须收起确认弹层：否则弹层 state
+  // 留在内存里，用户切回 HEAD 时一个「确认推送」外发对话框会自己弹出来（code review M5）。
+  useEffect(() => {
+    if (pushOpen && (!viewingHead || ahead === 0)) setPushOpen(false);
+  }, [pushOpen, viewingHead, ahead]);
   // 外部 checkout（headName 变化）后，分支页的「已检出」与上游数字都可能过期；失效一次。
   const prevHeadRef = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -367,26 +478,54 @@ export function GitToolPanel({
     },
   ];
 
-  // 上游展开明细：加载骨架 / 失败提示（错误不是空数据，不投影成 0 条）/ commit 行。
-  const renderUpstreamExpansion = (direction: "ahead" | "behind") => {
-    if (expandedUpstream !== direction) return null;
+  // 上游展开明细：加载骨架 / 失败提示（错误不是空数据，不投影成 0 条）/ 两个方向各自的
+  // 非交互子标签 + commit 行。统计数字已在标题行，子标签只描述该方向的内容。
+  // **不按 expanded 提前 return**：收起动画要有可过渡的内容（否则收起是瞬跳，与展开
+  // 不对称）；可见性与焦点由 CollapsibleRows 的 grid 轨道 + inert 承担。
+  const renderUpstreamExpansion = () => {
+    // 从未展开过 → 没有可动画的内容（查询也从未发出），整段不渲染；展开过就保留内容，
+    // 让 CollapsibleRows 的 0fr 过渡有对象可压（design review H2）。
+    if (!upstreamExpanded && aheadBehind.data === undefined && !aheadBehind.isLoadingError) {
+      return null;
+    }
     if (aheadBehind.isPending) {
-      return <ListRowSkeleton action="none" count={2} embedded marker={false} />;
+      return <ListRowSkeleton action="chevron" count={2} embedded marker={false} />;
     }
     if (aheadBehind.isLoadingError) {
       // 卡内失败提示：水平内距由卡片承担，不再叠加 --row-inset（会变成 32）。
       return <div className="py-2 text-footnote text-ink-2">{t("git.loadFailed")}</div>;
     }
-    const list =
-      direction === "ahead" ? aheadBehind.data?.aheadCommits : aheadBehind.data?.behindCommits;
-    return list?.map((commit) => (
-      <GitCommitRow
-        className="gitsub"
-        commit={commit}
-        key={commit.hash}
-        onClick={() => onOpenCommit?.(commit.hash)}
-      />
-    ));
+    const directions = [
+      {
+        key: "ahead",
+        commits: aheadBehind.data?.aheadCommits ?? [],
+        label: t("git.upstreamAhead", { n: ahead }),
+        show: ahead > 0,
+      },
+      {
+        key: "behind",
+        commits: aheadBehind.data?.behindCommits ?? [],
+        label: t("git.upstreamBehind", { n: behind }),
+        show: behind > 0,
+      },
+    ];
+    return directions
+      .filter((direction) => direction.show)
+      .map((direction) => (
+        <Fragment key={direction.key}>
+          {/* 卡内非行文本的水平内距由卡片（`.sgroup`）承担，这里不能再叠加 px-4——「内容列
+              对齐」要求它与同卡行的文字列同起（design review H1）。 */}
+          <div className="pb-1 pt-2 text-footnote text-ink-2">{direction.label}</div>
+          {direction.commits.map((commit) => (
+            <GitCommitRow
+              className="gitsub"
+              commit={commit}
+              key={commit.hash}
+              onClick={() => onOpenCommit?.(commit.hash)}
+            />
+          ))}
+        </Fragment>
+      ));
   };
 
   return (
@@ -407,7 +546,7 @@ export function GitToolPanel({
               tone="danger"
             />
           ) : null}
-          <div aria-label={t("git.sectBranch")} className="sgroup" role="radiogroup">
+          <GitBranchRadioGroup label={t("git.sectBranch")}>
             {branchList.rows.map((b) => {
               const rowViewed = viewed === b.name;
               return (
@@ -440,15 +579,17 @@ export function GitToolPanel({
                 />
               );
             })}
-          </div>
-          {branchList.truncated && onOpenBranches ? (
+          </GitBranchRadioGroup>
+          {/* 分支列表失败 / 未截断都要保留入口：失败态下不能因为「拿不到总数」就让用户
+              失去进入完整分支页的通道（错误态不显示假计数）。 */}
+          {onOpenBranches && (branchList.truncated || branches.isLoadingError) ? (
             <ListGroup className="mt-2" variant="grouped">
               <ListRow
                 chevron
                 data-git-branch-all=""
                 onClick={onOpenBranches}
                 title={t("git.allBranches")}
-                value={String(branchList.total)}
+                value={branchList.truncated ? String(branchList.total) : undefined}
               />
             </ListGroup>
           ) : null}
@@ -492,16 +633,9 @@ export function GitToolPanel({
                 onContextMenu={(e) => ctx.openAt(`${file.scope}/${file.path}`, e)}
                 title={file.path}
                 value={
-                  file.addedLines === null && file.removedLines === null ? undefined : (
-                    <span className="gcount">
-                      {file.addedLines !== null ? (
-                        <span className="add">+{file.addedLines}</span>
-                      ) : null}
-                      {file.removedLines !== null ? (
-                        <span className="del">−{file.removedLines}</span>
-                      ) : null}
-                    </span>
-                  )
+                  hasGitDiffCounts(file.addedLines, file.removedLines) ? (
+                    <GitDiffCounts added={file.addedLines} removed={file.removedLines} />
+                  ) : undefined
                 }
                 {...lp.bind(`${file.scope}/${file.path}`)}
               />
@@ -541,46 +675,57 @@ export function GitToolPanel({
               </Button>
             </div>
           ) : null}
-          {/* 与上游的差异是工作区之下的独立分组（2026-12-06 反馈⑤：待推送/待拉取也是
-              一组）——SectionTitle + 自己的卡；无 upstream 或 ↑↓ 全 0 时整段不渲染。
-              展开 = 该方向的 commit 明细（点开提交详情）。 */}
+          {/* 与上游的差异是工作区之下的独立分组：统计进段标题、折叠控件在标题行右侧
+              （项目页 SectionHeader 同款，2026-12-06 反馈①）；展开 = 一张卡内两个
+              方向子标签 + 提交行（点开提交详情）。无 upstream 或 ↑↓ 全 0 时整段不渲染。 */}
           {upstream !== undefined && (ahead > 0 || behind > 0) ? (
             <>
-              <SectionTitle>{t("git.sectUpstream")}</SectionTitle>
-              <ListGroup variant="grouped">
-                {ahead > 0 ? (
-                  <>
-                    <ListRow
-                      aria-expanded={expandedUpstream === "ahead"}
-                      data-git-upstream-ahead=""
-                      onClick={() => setExpandedUpstream((v) => (v === "ahead" ? null : "ahead"))}
-                      title={t("git.upstreamAhead", { n: ahead })}
-                      value={
-                        <span className={`vchev${expandedUpstream === "ahead" ? " open" : ""}`}>
-                          <RowChevron />
-                        </span>
-                      }
+              <SectionTitle
+                action={
+                  <span className="inline-flex items-center gap-2 tabular-nums">
+                    <span className="text-subhead text-on-surface-muted">
+                      {formatAheadBehind(ahead, behind)}
+                    </span>
+                    <ShellIcon
+                      className={`size-4 shrink-0 text-on-surface-muted transition-[rotate] duration-200 motion-reduce:transition-none ${
+                        upstreamExpanded ? "rotate-90" : ""
+                      }`}
+                      name="chevron-right"
                     />
-                    {renderUpstreamExpansion("ahead")}
-                  </>
-                ) : null}
-                {behind > 0 ? (
-                  <>
-                    <ListRow
-                      aria-expanded={expandedUpstream === "behind"}
-                      data-git-upstream-behind=""
-                      onClick={() => setExpandedUpstream((v) => (v === "behind" ? null : "behind"))}
-                      title={t("git.upstreamBehind", { n: behind })}
-                      value={
-                        <span className={`vchev${expandedUpstream === "behind" ? " open" : ""}`}>
-                          <RowChevron />
-                        </span>
-                      }
-                    />
-                    {renderUpstreamExpansion("behind")}
-                  </>
-                ) : null}
-              </ListGroup>
+                  </span>
+                }
+                aria-expanded={upstreamExpanded}
+                data-list-collapse
+                onClick={() => setUpstreamExpanded((value) => !value)}
+              >
+                {t("git.sectUpstream")}
+              </SectionTitle>
+              <CollapsibleRows expanded={upstreamExpanded}>
+                <ListGroup variant="grouped">{renderUpstreamExpansion()}</ListGroup>
+              </CollapsibleRows>
+              {/* 推送是关键操作，与提交按钮同构：独立全宽 filled 主按钮，不塞进卡片。 */}
+              {ahead > 0 ? (
+                <div className="mx-4 mt-3 shrink-0">
+                  <Button
+                    className="git-push-btn w-full"
+                    data-git-push-action=""
+                    icon={<ShellIcon className="size-5" name="arrow-up" />}
+                    onClick={() => setPushOpen(true)}
+                    size="lg"
+                    tint="var(--primary)"
+                    variant="filled"
+                  >
+                    {t("git.pushAction", { n: ahead })}
+                  </Button>
+                </div>
+              ) : null}
+              <PushDialog
+                ahead={ahead}
+                onOpenChange={setPushOpen}
+                open={pushOpen}
+                projectName={projectName}
+                upstream={upstream}
+              />
             </>
           ) : null}
         </>

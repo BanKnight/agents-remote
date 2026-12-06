@@ -1,4 +1,9 @@
-import type { ApiErrorCode, GitCommitResponse, GitDiscardResponse } from "@agents-remote/shared";
+import type {
+  ApiErrorCode,
+  GitCommitResponse,
+  GitDiscardResponse,
+  GitPushResponse,
+} from "@agents-remote/shared";
 import { rm, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { ProjectGitDiffService } from "./project-git-diff";
@@ -20,6 +25,8 @@ type ProjectGitWriteErrorCode = Extract<
   | "PROJECT_GIT_IDENTITY_MISSING"
   | "PROJECT_GIT_COMMIT_FAILED"
   | "PROJECT_GIT_DISCARD_FAILED"
+  | "PROJECT_GIT_NO_UPSTREAM"
+  | "PROJECT_GIT_PUSH_FAILED"
 >;
 
 export class ProjectGitWriteError extends Error {
@@ -35,6 +42,13 @@ export class ProjectGitWriteError extends Error {
 /** 提交信息长度上限（03m2 必填；防误触超长负载，非协议硬约束）。 */
 const COMMIT_MESSAGE_MAX_LENGTH = 2000;
 
+/** 推送超时预算（远端网络慢；远超 fetchJson 默认 8s，客户端同步放宽）。 */
+const PUSH_TIMEOUT_MS = 60_000;
+
+/** 推送前置只读命令的超时（symbolic-ref / rev-parse / rev-list 都读本地仓库，损坏仓库
+ *  或卡住的文件系统不该让 handler 无限挂起；security review L2）。 */
+const PREFLIGHT_TIMEOUT_MS = 10_000;
+
 /**
  * Git 写操作服务（v1.4 批5）：03m2 提交（勾选行 git add -- 收编 → git commit -m --
  * pathspec 限定只提交勾选路径）与 03m3 放弃更改（tracked = restore 回 HEAD；untracked =
@@ -43,6 +57,9 @@ const COMMIT_MESSAGE_MAX_LENGTH = 2000;
  * 校验——拒绝提交/放弃任意工作区文件；变更集来自 git 报告，天然在项目内）。
  */
 export class ProjectGitWriteService {
+  /** per-project push 串行队列（同 drawIo 面板 writeQueues 先例）。 */
+  private readonly pushQueues = new Map<string, Promise<unknown>>();
+
   constructor(private readonly projectsRoot: string) {}
 
   async commit(
@@ -148,6 +165,140 @@ export class ProjectGitWriteService {
     }
 
     return { results };
+  }
+
+  /**
+   * 推送当前分支到其 upstream（2026-12 上游分组批：用户确认后 push）。
+   * - 无 upstream / detached HEAD → 明确错误码，不猜远端；
+   * - **显式 refspec**（`<remote> refs/heads/<branch>:<merge ref>`）：裸 `git push` 会按仓库
+   *   `push.default` / `remote.<name>.mirror` / `remote.<name>.push` 决定推送面，用户配过
+   *   matching/mirror 时会顺带推别的分支甚至删远端分支（security review M1）。显式
+   *   refspec 在 mirror 配置下会 fatal 安全失败，绝不误删；
+   * - `core.hooksPath=/dev/null` + `--no-verify`：仓库内的 pre-push 钩子是仓库内容，挡住
+   *   「写文件 → 借用户点推送执行宿主命令」的升级链（M2）；
+   * - `GIT_SSH_COMMAND="ssh -o BatchMode=yes"`：压住仓库 `core.sshCommand` 注入，且 ssh
+   *   无口令时立即失败而非挂 `/dev/tty`（M2/M4）；
+   * - `killProcessGroup`：https 远端派生 `git-remote-http(s)` 孙进程持有管道，只杀直属 git
+   *   时超时不生效、孙进程变孤儿（H1）；
+   * - `GIT_TERMINAL_PROMPT=0`：无凭据时立即失败，不能挂起等待交互输入；
+   * - 错误信息不回显 stderr（remote URL 可能内嵌 token），只报退出码。
+   */
+  async push(projectName: string): Promise<GitPushResponse> {
+    // 同一项目串行：连点 / 多端并发会同时起多个 push，且 ahead 预检与执行之间是 TOCTOU
+    // 窗口（security review L3）。
+    const previous = this.pushQueues.get(projectName) ?? Promise.resolve();
+    const current = previous.catch(() => {}).then(() => this.pushNow(projectName));
+    this.pushQueues.set(projectName, current);
+    try {
+      return await current;
+    } finally {
+      if (this.pushQueues.get(projectName) === current) this.pushQueues.delete(projectName);
+    }
+  }
+
+  private async pushNow(projectName: string): Promise<GitPushResponse> {
+    const project = await this.resolveProject(projectName);
+    if (!(await this.isProjectRootWorktree(project.path))) {
+      throw new ProjectGitWriteError(
+        "PROJECT_GIT_NOT_REPOSITORY",
+        "Project is not a Git repository",
+      );
+    }
+
+    const branchResult = await this.gitRaw(
+      project.path,
+      ["symbolic-ref", "--short", "HEAD"],
+      PREFLIGHT_TIMEOUT_MS,
+    );
+    const branch = branchResult.stdout.trim();
+    if (branchResult.exitCode !== 0 || branch.length === 0) {
+      throw new ProjectGitWriteError("PROJECT_GIT_PUSH_FAILED", "Cannot push a detached HEAD");
+    }
+
+    const upstreamResult = await this.gitRaw(
+      project.path,
+      ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"],
+      PREFLIGHT_TIMEOUT_MS,
+    );
+    const upstream = upstreamResult.stdout.trim();
+    if (upstreamResult.exitCode !== 0 || upstream.length === 0) {
+      throw new ProjectGitWriteError(
+        "PROJECT_GIT_NO_UPSTREAM",
+        "Current branch has no upstream branch",
+      );
+    }
+
+    // 显式 refspec 两端：remote 名与远端分支 ref 都取自 branch.<name> 配置（@{upstream} 的
+    // 定义即来自它们）；remote="." 是本地分支间跟踪，没有可推的远端。
+    const [remoteResult, mergeResult] = await Promise.all([
+      this.gitRaw(
+        project.path,
+        ["config", "--get", `branch.${branch}.remote`],
+        PREFLIGHT_TIMEOUT_MS,
+      ),
+      this.gitRaw(
+        project.path,
+        ["config", "--get", `branch.${branch}.merge`],
+        PREFLIGHT_TIMEOUT_MS,
+      ),
+    ]);
+    const remoteName = remoteResult.stdout.trim();
+    const mergeRef = mergeResult.stdout.trim();
+    if (
+      remoteResult.exitCode !== 0 ||
+      remoteName.length === 0 ||
+      remoteName === "." ||
+      mergeResult.exitCode !== 0 ||
+      !mergeRef.startsWith("refs/heads/")
+    ) {
+      throw new ProjectGitWriteError(
+        "PROJECT_GIT_NO_UPSTREAM",
+        "Current branch has no remote upstream branch",
+      );
+    }
+
+    const aheadResult = await this.gitRaw(
+      project.path,
+      ["rev-list", "--count", "@{upstream}..HEAD"],
+      PREFLIGHT_TIMEOUT_MS,
+    );
+    const ahead =
+      aheadResult.exitCode === 0 ? Number.parseInt(aheadResult.stdout.trim(), 10) || 0 : 0;
+
+    let pushResult: GitCommandResult;
+    try {
+      pushResult = await runGit(
+        project.path,
+        [
+          "-c",
+          "core.hooksPath=/dev/null",
+          "push",
+          "--no-verify",
+          "--no-follow-tags",
+          "--",
+          remoteName,
+          `refs/heads/${branch}:${mergeRef}`,
+        ],
+        {
+          timeoutMs: PUSH_TIMEOUT_MS,
+          killProcessGroup: true,
+          env: {
+            GIT_TERMINAL_PROMPT: "0",
+            GIT_SSH_COMMAND: "ssh -o BatchMode=yes",
+          },
+        },
+      );
+    } catch {
+      throw new ProjectGitWriteError("PROJECT_GIT_PUSH_FAILED", "git push failed to start");
+    }
+    if (pushResult.exitCode !== 0) {
+      throw new ProjectGitWriteError(
+        "PROJECT_GIT_PUSH_FAILED",
+        `git push failed (exit ${pushResult.exitCode})`,
+      );
+    }
+
+    return { branch, upstream, ahead };
   }
 
   /**
@@ -275,11 +426,15 @@ export class ProjectGitWriteService {
     return result.stdout;
   }
 
-  private async gitRaw(projectPath: string, args: string[]): Promise<GitCommandResult> {
+  private async gitRaw(
+    projectPath: string,
+    args: string[],
+    timeoutMs?: number,
+  ): Promise<GitCommandResult> {
     // L3（security review）：git 缺失 / argv 超长（E2BIG）等裸异常统一转错误码契约
     //（对齐 project-git-diff.ts gitRaw 先例），不落 Bun 默认 opaque 500。
     try {
-      return await runGit(projectPath, args);
+      return await runGit(projectPath, args, timeoutMs === undefined ? {} : { timeoutMs });
     } catch {
       throw new ProjectGitWriteError("PROJECT_GIT_UNAVAILABLE", "Git is unavailable");
     }

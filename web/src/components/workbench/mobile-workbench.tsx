@@ -20,6 +20,7 @@ import {
 import { listProjectGitBranches } from "../../api/client";
 import { WIKI_QUERY_SCOPE, useWikiIndex } from "../../hooks/wiki";
 import { useSwipeBack } from "../../hooks/use-swipe-back";
+import { useStackExit } from "../../lib/use-stack-exit";
 import { providerCapabilities, useAgentProviderInfos } from "../../hooks/agent-providers";
 import { AddMenu } from "../files/add-menu";
 import { useDirectoryAddActions } from "../files/use-directory-add-actions";
@@ -752,6 +753,14 @@ function MobileProjectWorkbench({
     scope: GitDiffScope;
     from: "git" | "file" | "files";
   } | null>(null);
+  // 面板内 diff 也是「入栈 → 返回」：打开播入栈位移，back 播退出后再清态（L3 覆盖层下方
+  // 标签面板保活，退出是旧层右移露出标签条）。路由驱动的 L3 不接本相位（见 l3State 传值）。
+  const panelDiffNav = useStackExit(() => setPanelDiff(null));
+  const openPanelDiff = (target: {
+    path: string;
+    scope: GitDiffScope;
+    from: "git" | "file" | "files";
+  }) => panelDiffNav.push(() => setPanelDiff(target));
   // v1.5 批3 编辑态单例（03o 原型「同屏单编辑」）：面板层 file 标签编辑态互斥——v1.6 点正
   // 文进入 / 完成·放弃退出（FilePreviewPane finish/discard 回调）；关标签随关清。
   const [editingFileTabId, setEditingFileTabId] = useState<string | null>(null);
@@ -933,7 +942,9 @@ function MobileProjectWorkbench({
               <FilesToolPanel
                 currentPath={filesPath}
                 onOpenFile={(_projectName, p) => openPanelFileTab(p)}
-                onOpenGitFile={(f) => setPanelDiff({ path: f.path, scope: f.scope, from: "files" })}
+                onOpenGitFile={(f) =>
+                  openPanelDiff({ path: f.path, scope: f.scope, from: "files" })
+                }
                 onPathChange={setFilesPath}
                 pollingEnabled={panelVisible && active}
                 projectName={scope.key}
@@ -950,7 +961,7 @@ function MobileProjectWorkbench({
                     to: "/projects/$key/git/commit/$",
                   });
                 }}
-                onOpenGitFile={(f) => setPanelDiff({ path: f.path, scope: f.scope, from: "git" })}
+                onOpenGitFile={(f) => openPanelDiff({ path: f.path, scope: f.scope, from: "git" })}
                 onOpenHistory={() => {
                   void navigate({
                     params: { key: scope.key },
@@ -1118,7 +1129,7 @@ function MobileProjectWorkbench({
           {/* v1.6：pencil 退役，「编辑」= 点正文任意处进入（FilePreviewPane 内）——同屏单 ⋯
           （原型 workspace-preview ②）。 */}
           <FilePreviewNavMenu
-            onViewDiff={() => setPanelDiff({ path: relPath, scope: "worktree", from: "file" })}
+            onViewDiff={() => openPanelDiff({ path: relPath, scope: "worktree", from: "file" })}
             path={relPath}
             projectName={scope.key}
             queryScope="files"
@@ -1135,7 +1146,7 @@ function MobileProjectWorkbench({
         <NavActionGroup>
           <WikiReadNavMenu
             onViewDiff={() =>
-              setPanelDiff({
+              openPanelDiff({
                 path: `wiki/${activeWikiReadTab.slug}.md`,
                 scope: "worktree",
                 from: "file",
@@ -1394,8 +1405,8 @@ function MobileProjectWorkbench({
     }
     return undefined;
   })();
-  // 面板内 diff 的 L3 nav 形态（backLabel = 来源标签/文件名）：panelOpen 时最优先（diff 覆盖
-  // 层在最上层）；面板 closed 不呈现（panelDiff 是面板内瞬态）。title = diff 文件名。
+  // 面板内 diff 的 L3 nav 形态（backLabel = 来源标签/文件名）：面板 closed 不呈现
+  //（panelDiff 是面板内瞬态）。title = diff 文件名。
   const panelDiffL3 = panelDiff
     ? {
         backLabel:
@@ -1405,10 +1416,13 @@ function MobileProjectWorkbench({
               ? t("workbench.tabFiles")
               : panelDiff.path.split("/").pop() || panelDiff.path,
         title: panelDiff.path.split("/").pop() || panelDiff.path,
-        onClick: () => setPanelDiff(null),
+        onClick: panelDiffNav.begin,
       }
     : null;
-  const headerL3 = (panelOpen && panelDiffL3) || l3 || l3Transient;
+  // nav 与主体的优先级必须一致：`renderPanelL3Body` 的顺序是 l3Route > panelDiff >
+  // l3Transient，若两者不同源（此前 nav 里 panelDiff 压过 l3Route），深链 L3 + 面板内
+  // 残留 diff 同时在场时标题/返回会指向已不可见的那一层（code review M6）。
+  const headerL3 = l3 ?? (panelOpen ? panelDiffL3 : null) ?? l3Transient;
 
   // L3 深度页主体单源（l3Route 4 分支）：主体区（面板 closed，深链直达现状路径）与面板
   // l3Body（面板 open，03u「Git 检视」原型语义）共引本函数，避免双写漂移。
@@ -1648,6 +1662,10 @@ function MobileProjectWorkbench({
           onClose={handlePanelClose}
           l3={panelVisible ? headerL3 : undefined}
           l3Body={renderPanelL3Body()}
+          // 只有面板内 diff（本地瞬态）接元素级转场；路由驱动的 L3 走整页 View Transitions，
+          // 再叠元素动画会双重位移。
+          l3State={panelDiff !== null && !l3Route ? panelDiffNav.phase : undefined}
+          onL3Settle={panelDiff !== null && !l3Route ? panelDiffNav.settle : undefined}
           navActions={panelNavActions}
           fab={renderPanelFab()}
           toolChip={toolChip}

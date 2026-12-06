@@ -496,6 +496,14 @@ await page
   .first()
   .click();
 await page.waitForURL(/\/git\/commit\/abc1234/, { timeout: 5000 });
+// 深度 3 的路由转场（2026-12-06）让 URL 先于内容更新；等提交详情真挂载再断言，
+// 不靠固定 sleep（commit 详情的 detail 查询也要一个往返）。
+await page
+  .locator('[data-inspection-panel="open"] [data-role="l3-git-commit"]')
+  .waitFor({ timeout: 5000 });
+await page
+  .locator('[data-inspection-panel="open"] [data-role="l3-git-commit"] .dstat')
+  .waitFor({ timeout: 5000 });
 ok(
   await page
     .locator('[data-inspection-panel="open"] [data-role="l3-page"]')
@@ -522,6 +530,10 @@ ok(
 // commit back（‹ 提交历史）→ pop 回 history；history back（‹ Git 检视）→ 回标签条。
 await page.locator('[data-inspection-panel="open"] [data-nav-bar] button').first().click();
 await page.waitForURL(/\/git\/history/, { timeout: 5000 });
+// 返回同样走转场：URL 先变，等 history L3 真挂载再读 nav 标题。
+await page
+  .locator('[data-inspection-panel="open"] [data-role="l3-git-history"]')
+  .waitFor({ timeout: 5000 });
 const nav2 = await navInfo(page);
 ok(nav2?.title === "提交历史", `commit back 回 history（实际 ${nav2?.title}）`);
 await page.locator('[data-inspection-panel="open"] [data-nav-bar] button').first().click();
@@ -712,8 +724,52 @@ ok(
     .count()) > 0,
   "panelDiff diff 内容渲染",
 );
+// 元素级转场（2026-12-06 反馈③）：面板内 diff 覆盖层 = stack-page 全屏变体（100% 位移）。
+const panelDiffStack = await page.evaluate(() => {
+  const el = document.querySelector(
+    '[data-inspection-panel="open"] .stack-page[data-stack-variant="full"]',
+  );
+  if (!el) return null;
+  return {
+    shift: getComputedStyle(el).getPropertyValue("--stack-page-shift").trim(),
+    state: el.getAttribute("data-stack-state"),
+  };
+});
+ok(
+  panelDiffStack?.shift === "100%",
+  `panelDiff 覆盖层 = full 变体（100% 位移；实际 ${panelDiffStack?.shift ?? "null"}）`,
+);
 // back → panelDiff 退出，回 file 标签预览（panelDiff state 清空，预览叠层回正）。
 await page.locator('[data-inspection-panel="open"] [data-nav-bar] button').first().click();
+const sawPanelExit = await page
+  .waitForFunction(
+    () => {
+      const el = document.querySelector(
+        '[data-inspection-panel="open"] .stack-page[data-stack-variant="full"]',
+      );
+      return el != null && el.getAttribute("data-stack-state") === "exit";
+    },
+    undefined,
+    { timeout: 1000 },
+  )
+  .then(() => true)
+  .catch(() => false);
+const panelExit = await page.evaluate(() => {
+  const el = document.querySelector(
+    '[data-inspection-panel="open"] .stack-page[data-stack-variant="full"]',
+  );
+  const cs = el ? getComputedStyle(el) : null;
+  return {
+    name: cs?.animationName ?? null,
+    fill: cs?.animationFillMode ?? null,
+    l3: document.querySelectorAll('[data-inspection-panel="open"] [data-role="l3-page"]').length,
+  };
+});
+ok(
+  sawPanelExit && panelExit.name === "stack-page-out" && panelExit.fill === "forwards",
+  `panelDiff 返回先播退出动画（实际 ${panelExit.name} / ${panelExit.fill}）`,
+);
+ok(panelExit.l3 === 1, "退出窗口内旧层仍在 DOM（160ms 内不瞬间消失）");
 await page.waitForTimeout(600);
 ok(
   (await page.locator('[data-inspection-panel="open"] [data-role="l3-page"]').count()) === 0,

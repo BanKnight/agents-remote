@@ -30,6 +30,7 @@ import type {
   GitDiffListResponse,
   GitDiscardRequest,
   GitDiscardResponse,
+  GitPushResponse,
   GitDiffScope,
   GitCompareFileDiffResponse,
   GenUiSessionState,
@@ -737,6 +738,19 @@ export async function discardProjectGit(
     headers: { "content-type": "application/json" },
     method: "POST",
   });
+}
+
+/** 推送当前分支到 upstream（2026-12 上游分组批）：确认弹层后执行；远端慢，
+ * 客户端超时必须**大于**后端 PUSH_TIMEOUT_MS（60s）+ 预检预算——两边贴死时弱网下
+ * 客户端先 abort，用户看到的是泛化失败而不是后端的脱敏错误（code review M4）。
+ * 让后端先超时：它回 PUSH_FAILED，前端按错误码映射文案。 */
+export async function pushProjectGit(projectName: string): Promise<GitPushResponse> {
+  return fetchJson(
+    projectGitPushPath(projectName),
+    "api.projectGitPushFailed",
+    { method: "POST" },
+    90_000,
+  );
 }
 
 export async function getPagesConfig(projectName: string): Promise<PagesConfigResponse> {
@@ -1655,6 +1669,9 @@ const projectGitCommitPath = (projectName: string) =>
 
 const projectGitDiscardPath = (projectName: string) =>
   `/api/projects/${encodeURIComponent(projectName)}/git/discard`;
+
+const projectGitPushPath = (projectName: string) =>
+  `/api/projects/${encodeURIComponent(projectName)}/git/push`;
 
 const projectGitLogPath = (projectName: string, branch?: string) => {
   const base = `/api/projects/${encodeURIComponent(projectName)}/git/log`;

@@ -122,12 +122,22 @@ export const resolveProjectRelativePath = async (
   projectsRoot: string,
   projectName: string,
   relativePath = "",
-  opts?: { ensureDirectory?: boolean },
+  opts?: { ensureDirectory?: boolean; allowGitDir?: boolean },
 ): Promise<ResolvedProjectRelativePath> => {
   if (relativePath.includes("\0") || isAbsolute(relativePath)) {
     throw new ProjectPathError(
       "PROJECT_PATH_OUTSIDE_ROOT",
       "Project-relative path must stay inside the project",
+    );
+  }
+
+  // `.git/` 段默认拒绝（security review M2）：写 `.git/config` 可改 remote.url /
+  // core.sshCommand、写 `.git/hooks/pre-push` 可在用户点推送时执行宿主命令——把「文件写
+  // 权限」升级成「借人的确认动作做命令执行」。git 自身读路径经 opts.allowGitDir 放行。
+  if (opts?.allowGitDir !== true && relativePath.split(/[\\/]+/).includes(".git")) {
+    throw new ProjectPathError(
+      "PROJECT_TARGET_INVALID",
+      "Project-relative path must not enter the Git metadata directory",
     );
   }
 

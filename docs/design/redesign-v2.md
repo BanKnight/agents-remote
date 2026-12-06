@@ -2592,3 +2592,46 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 **文件面**：`project-tool-panels.tsx`（删 gitchip/计数 query、`GitCommitRow` 去 hash、新增导出 `GitBranchRow`、分支 radiogroup + 阈值、工作区行图标列、上游 SectionTitle）、`mobile-l3.tsx`（L3GitHistory 日期分组 / L3GitCommit 图标列 / L3GitBranches 勾选行）、`shell-primitives.tsx`（导出 `RowCheck`）、`settings-dialog.tsx`（改 import）、`v2-primitives.css`（删 `.gitchip*` / `.git-page-title` / `.dlg`，加展开箭头旋转）、i18n（删 `git.chipCounts` / `git.pageTitle`，加 `git.sectUpstream`）、§4.4 规格同步。
 
 **锚点**：`GitBranchRow` 同时挂 `data-git-branch-row`（根）与 `data-branch-row`（L3 历史探针沿用）；`data-commit-file-row` 为提交详情文件行新增锚点。
+
+### §6.41 Git 面板第三轮反馈：上游折叠 / 推送 / 深层页转场（2026-12-06）
+
+用户复看后提出 3 点（原文：「上游分组中，统计信息和折叠操作都是放在列表第一个，这并不合理，统计理应放在分组标题，折叠理应放在标题同行的右侧，参考项目页做法」「上游分组中，推送按钮理应单独存在，参考提交按钮的做法」「相当多的进入更深层次页面，并且存在返回的，理应使用对应动画的，目前都缺了，理应补上」）。
+
+**决策**：
+1. **上游统计进标题、折叠进标题行右侧**：`SectionTitle 上游` 的 `action` = `↑N ↓N` + chevron（展开 rotate-90），整行可点 + `aria-expanded`，与项目页 `SectionHeader` 同款；`upstreamExpanded` 单布尔（不再两个方向各一行）。展开内容 = 同一张 grouped 卡：非交互子标签「{{n}} 个提交待推送 / 待拉取」+ 对应方向 commit 行（`.gitsub` 缩进）。
+2. **推送 = 独立全宽主按钮 + 确认弹层**：上游卡下方 `glisse Button variant="filled" size="lg"`（与提交按钮同构；仅查看检出分支且 ahead > 0 显示）。点按钮先确认（列出将推送的提交，可取消 / loading / 失败留在层内可重试），确认后执行 `git push`。链路五层：shared 类型与错误码（`GitPushResponse` / `PROJECT_GIT_NO_UPSTREAM` / `PROJECT_GIT_PUSH_FAILED`）→ `ProjectGitWriteService.push()`（分支 / upstream / ahead 预检 + `runGit(["push"], timeout 60s, GIT_TERMINAL_PROMPT=0)`，错误信息不回显 stderr / remote URL）→ `/api/projects/:name/git/push` POST gate（GET 显式 405）→ client `pushProjectGit`（60s）→ `PushDialog`。成功后失效 diff 列表 + git 前缀（ahead 归零、按钮自然消失）。
+3. **深层页转场查漏补缺**：路由深度档补 git 二级详情 = 3（`/git/commit/<hash>`、`/git/<diff 路径>`）、插件详情 = 2（market/sources → 详情播 forward，返回播 back）。本地 state 栈（路由 VT 覆盖不到）新增元素级动画：`useStackExit` + `.stack-page`（桌面 Files / Git / Wiki 三栈、移动面板内 diff）——push 播 340ms 入栈位移，back 先置 exit、160ms 后 pop，期间旧层与下层同挂（iOS pop 语义）；`data-stack-variant="full"` 时位移 100%（移动全屏覆盖层）。路由驱动的 L3 不接元素相位（避免与整页 VT 双重位移）。
+
+**同轮 review 收口**：分支行去掉 `h-auto py-2.5`（utilities 压掉 compact 面档）；`GitBranchRadioGroup` 统一根面板与 L3 分支页（roving tabIndex + 方向键/Home/End，空态移出 radiogroup）；`GitDiffCounts` / `hasGitDiffCounts` 统一工作区与提交详情文件的 +N −M 逐侧判空；`ListRowSkeleton action="chevron"` 用于上游与历史骨架；`.setrow-host` 首/末行圆角补回；`RowCheck` 显式 14×14；L3 日期分组循环外取一次 `new Date()`；分支查询失败保留「全部分支」入口（不显示假计数）。
+
+**push 链路安全收口（同轮 security review，已实证复现）**：
+1. **超时被孙进程挂住（H1）**：https push 派生 `git-remote-http(s)` 孙进程继承管道，只 SIGKILL 直属 git 时 `Response(stdout).text()` 永不结算 —— 实测旧实现 30s 才返回、孙进程孤儿化。`runGit` 新增 `killProcessGroup`（detached setsid + 组杀），超时以 `Promise.race` 结算而非等读取侧自然返回；push 走该路径。回归测试用 `ext::sleep 30` 远端复现「孙进程持管道」形状。
+2. **裸 `git push` 受仓库配置放大（M1）**：`push.default=matching` / `remote.<name>.mirror` 会顺带推别的分支、甚至删远端分支。改显式 refspec（`<remote> refs/heads/<branch>:<merge ref>`，两端取自 `branch.<name>.remote/merge`），mirror 配置下 fatal 安全失败；附 `--no-follow-tags`。
+3. **pre-push 钩子 = 借用户确认执行宿主命令（M2）**：仓库内容（可经文件写面注入）写 `.git/hooks/pre-push` / 改 `core.sshCommand`，用户点推送即执行。push 加 `-c core.hooksPath=/dev/null --no-verify` + `GIT_SSH_COMMAND="ssh -o BatchMode=yes"`；**根因侧** `resolveProjectRelativePath` 默认拒绝 `.git` 段（文件写面统一拦截，读面走 git 自身不受影响）。
+4. **ssh 口令挂 `/dev/tty`（M4）**：`GIT_TERMINAL_PROMPT=0` 管不到 ssh；setsid 无 controlling tty + BatchMode 立即失败。
+5. **并发与预检超时（L2/L3）**：per-project push 串行队列；前置只读命令带 10s 超时。
+6. **HTTP 语义（L1）**：`PROJECT_GIT_PUSH_FAILED` 映射 502（远端/网络失败不是客户端请求非法），客户端仍按 `error.code` 分流。
+7. **同源 CSRF（M3）**：pages 的 public 页面可同源驱动写接口 —— 属既有写接口共有姿势、非本轮引入，留作后续统一治理（Origin/Sec-Fetch-Site 校验），本轮记录不改。
+
+**文件面**：`packages/shared/src/index.ts`、`api/src/project-git-write.ts` / `.test.ts`、`api/src/index.ts`、`web/src/api/client.ts`、`web/src/components/git/push-dialog.tsx`（新）、`project-tool-panels.tsx`、`mobile-l3.tsx`、`mobile-workbench.tsx`、`inspection-panel.tsx`、`workbench-tab-plugin.tsx`、`shell-primitives.tsx`、`mobile-projects-home.tsx`、`web/src/lib/use-stack-exit.ts`（新）、`view-transition.ts` / `.test.ts`、`index.css` / `v2-primitives.css`、i18n、icons。
+
+**锚点**：上游标题行沿用 `data-list-collapse`（`SectionTitle` 既有契约，`aria-expanded` 表状态）、`data-git-push-action`、`data-git-push-dialog`、`data-git-push-confirm`；glisse Button 的 understudy 副本仍要求选择器带 `:not([aria-hidden="true"])`。
+
+**§6.41.b 同轮 code / design review 收口（2026-12-06）**
+
+*code review*：
+1. **H1 退出 timer 与前进抢跑**：`useStackExit.begin()` 排下的 160ms pop 会在「返回后立刻点开另一项」「返回中途分支页选了新分支」「阅读态点 rel 同组页」这些**直接改 state 的导航**上把刚建立/刚切换的那一层弹掉。修法 = 新增 `cancel()` 给直改 state 的调用点（Git 分支选中清栈、Wiki 同层换页），`push()` 自身也先撤 timer 再置 enter。
+2. **M1 移动面板 L3 入场相位不回落**：`l3State` 传了 `enter` 却没有 `onAnimationEnd` 收口，导致后续返回时属性从 enter 切 exit 反向重播。修法 = `settleStackAnimation` 提升为 `use-stack-exit` 模块导出，`InspectionPanel` 增 `onL3Settle`，移动端只在 `panelDiff`（本地瞬态）语境接线。
+3. **M2/M3 + design M6 roving tabindex**：`GitBranchRadioGroup` 组内无可聚焦行（全部 tabIndex=-1）会让键盘进不去、且方向键即提交。修法 = children 兜底把首行置 `tabIndex=0`；新增 `arrowSelect` 参数（根页预览行 = true 就地切换，分支页 = false 只移焦点）。
+4. **M6 nav/body 优先级不一致**：`headerL3` 与 `renderPanelL3Body` 的 `l3Route > panelDiff > l3Transient` 同序（此前 `panelDiff` 压过 `l3Route`）。
+
+*design review*：
+1. **H1 卡内子标签重复缩进**：方向子标签自带 `px-4`，卡内又有一层 → 多叠 16px；改由卡内边距承担。
+2. **H2 折叠收起没有动画**：`CollapsibleRows` 收起态原本**不渲染子内容**，grid `0fr` 无从过渡。修法 = children 常驻 + `inert` + `visibility` 过渡（收起后不可聚焦、不进读屏树，展开仍按 grid 动画）。
+3. **M1 推送确认按钮命中区**：对齐提交按钮加 `.git-push-confirm-btn::before { inset: -2px 0 }`（40 → 44）。
+4. **M3 空态缩进**：分支页「暂无分支」移出 radiogroup 并补 `px-4`。
+5. **M4 加载骨架同形**：推送弹层的提交列表改用双行 `CommitListSkeleton`（无箭头、非 `.setrow`），避免与真实行错位。
+6. **M5 进行中不置灰**：确认按钮的 `disabled` 去掉 `!isPending` 项——glisse `:disabled` 会把主按钮压成灰块，进行中应保持 filled + `loading`。
+7. **`behind > 0` 分叉阻断**：远端有本地没有的提交时 push 必被拒，弹层显式提示「远端还有 N 个提交」并禁用确认，不把失败留给服务端往返。
+
+*退出期间的可交互性（本轮探针实抓）*：`.stack-page` 的退出相位下，**下层此前只是视觉露出却仍可点击**——探针在 160ms 内连点两次「返回」，第二次落进旧层的 `begin()`（幂等直接返回），栈停在中间层。修法 = 桌面三栈与移动 `InspectionPanel` 的 L3 在 exit 相位统一 `inert` + `pointer-events-none`（下层另加 `aria-hidden` + `data-stack-underlay` 锚点）；语义 = 退出动画期间只认「正在离开的那一页」，两页都不接受输入。**用 `inert` 而非裸 `aria-hidden`**：点返回钮后焦点仍在旧层内，给「仍持有焦点的祖先」挂 `aria-hidden` 会被 Chrome 直接拦截（焦点须随之释放）。

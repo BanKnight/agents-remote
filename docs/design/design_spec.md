@@ -32,7 +32,7 @@
 4. **Tab = 平级目的地**：项目 / 文件 / 插件 三 Tab（v1.5 终案——工作台 Tab 退役，项目 Tab = 会话的家）内不放内容展开；会话内切换走行 2，不走 push。**移动端一级导航视觉形态（2026-12-01 更新）= 浮动玻璃胶囊**：iOS 26 Liquid Glass 质感由 glisse TabBar 主导（frost blur + rim 高光 + 选中 spring 滑动 + 按压 lift），原 `.tabbar` 通栏形态移动端退役；桌面 footnav / Sidebar 不受影响（`lg:hidden`）；决策与已知折扣（WebKit 无折射）见 `redesign-v2.md` §6.21。
 5. **三端同名同图标，只换容器**（映射表见 §6.1）；图标用 SF Symbols rounded 风格，禁止 emoji。
 6. **工作台常驻 1 行**（导航；v1.5 单会话化——实例切换/新建/恢复收标题 ▾，面板入口迁行1，行2 退役）；子 agent 条与审批托盘按需出现；低频操作进 ⋯。
-7. **只读/运行边界**：文件与 Git 的"内容编辑、分支切换（checkout）、合并、推送"是写操作，工具不提供——交给 Agent 或终端；文件工具允许**结构操作**（新建/重命名/移动/删除/上传，见 §5.4）。**「查看分支」不是写操作**（2026-12-05）：Git 面板可切换查看任意分支的历史，但只改前端视图上下文，不改动本地分支 / 工作区。
+7. **只读/运行边界**：文件与 Git 的"内容编辑、分支切换（checkout）、合并"是写操作，工具不提供——交给 Agent 或终端；**提交与推送是例外**（2026-12-06 用户拍板）：工作区提交、推送到已配置的 upstream 由面板内确认操作完成（推送必须经确认弹层，不可撤销，见 §4.4）；文件工具允许**结构操作**（新建/重命名/移动/删除/上传，见 §5.4）。**「查看分支」不是写操作**（2026-12-05）：Git 面板可切换查看任意分支的历史，但只改前端视图上下文，不改动本地分支 / 工作区。
 8. **双主题**：所有屏幕深浅两态可渲染；颜色只经 tokens.json 语义名引用，禁止散落 HEX（验收机检项）。HTML 轨组件单源 `assets/components.css`——改一处全部页面生效，页面私有样式只放"仅本页出现"的选择器。
 9. **设计语言遵循 Apple HIG**（§7.0）：系统控件优先、SF Symbols、Dynamic Type、系统手势。
 
@@ -143,15 +143,15 @@ L3 深层详情（移动端顶部返回式；桌面 = 右栏对应分段）
 - **信息架构：以「查看的分支」为根（2026-12-05 重构）**。Git 面板不再把分支、工作区、历史、动作平铺成互不相干的段——**查看的分支是根上下文**，工作区与历史都是它的下级：
   - **版式 = iOS inset grouped（2026-12-06 复看反馈）**：每组 = `SectionTitle`（20/600 sentence case；检视器 15/600）+ 圆角分组卡（`ListGroup variant="grouped"`，与设置页同一实现），组间节奏由 SectionTitle 的 token 外边距承担，不再用 13/400 小标签平铺。**面板无 large title、无 header 工具 chip**（2026-12-06 第二轮反馈：分支名 / ↑↓ / 工作区·暂存计数与面板内容重复，整段退役）。
   - `SectionTitle 分支` + **设置式单选列表**（`role="radiogroup"` + 原生 `button.setrow` + `role="radio"` + `aria-checked`，选中行右侧 accent ✓；与设置页语言切换同语言）：顺序 = 查看中的分支 → 实际 HEAD → 其余本地 → 远程，按名去重；查看中的分支名 · 行尾 ↑N ↓N（仅查看检出分支且有 upstream）· 查看非检出分支时副行 = `本地在 {{head}}`，HEAD 行副行 = `已检出`；点行 = **就地切换查看**（不跳页）。**≤6 个分支全部内联、不出现「全部分支」**；>6 才截前 5 行 + 独立单行 grouped 卡「全部分支 · N ›」→ 03v（导航行不混进 radiogroup）。
-  - **仅当查看分支 == 实际检出分支**（含外部 checkout 到所选分支）才显示工作区：`SectionTitle 工作区改动` → 分组卡：改动行（独立图标列 + M/A/D/?? 徽章）→ **03r 单文件 diff**；卡下方**全宽 glisse filled 主操作按钮**「提交 {{n}} 项更改…」（`variant="filled"` `size="lg"` `tint=--primary` + git-commit 图标；关键操作给 prominent style，紧邻它所作用的列表、不塞进卡片当普通行；0 改动不渲染）→ 03m2；再下为**与上游的差异**（`SectionTitle 上游` + 独立分组卡；无 upstream 或 ↑↓ 全 0 时整段不渲染）= 两行摘要「↑N 个提交待推送」/「↓N 个提交待拉取」，点行**内联展开** commit 列表（`.gitsub` 缩进一档），点 commit → 03u。
+  - **仅当查看分支 == 实际检出分支**（含外部 checkout 到所选分支）才显示工作区：`SectionTitle 工作区改动` → 分组卡：改动行（独立图标列 + M/A/D/?? 徽章）→ **03r 单文件 diff**；卡下方**全宽 glisse filled 主操作按钮**「提交 {{n}} 项更改…」（`variant="filled"` `size="lg"` `tint=--primary` + git-commit 图标；关键操作给 prominent style，紧邻它所作用的列表、不塞进卡片当普通行；0 改动不渲染）→ 03m2；再下为**与上游的差异**（`SectionTitle 上游`；无 upstream 或 ↑↓ 全 0 时整段不渲染）：**统计进段标题右侧**（`↑N ↓N` 15/ink-2 + chevron，整行可点 = 展开/收起，与项目页 SectionHeader 同款；2026-12-06 反馈①），展开内容 = **一张分组卡内两个方向子标签 + 提交行**——非交互子标签「{{n}} 个提交待推送」→ ahead commit 行，再「{{n}} 个提交待拉取」→ behind commit 行（`.gitsub` 缩进一档，点 commit → 03u）。上游卡下方 = **独立全宽 glisse filled 推送按钮**「推送 {{n}} 个提交…」（与提交按钮同构；仅查看检出分支且 ahead > 0 时显示）→ 推送确认弹层（列出将推送的提交、可取消；成功后 ahead 归零、按钮消失）。
   - `SectionTitle 历史` → 分组卡：查看分支最近 3 条提交（双行：信息 / 作者·相对时间 + ›，**不显示短 hash**）+ 行「全部历史 ›」→ 03t（历史页永远展示查看分支）。
   - 查看非检出分支时，工作区与上游卡替换为一行说明「工作区与上游差异仅在已检出的 {{head}} 上显示」——不伪造空态。
-- **「切换分支」= 只切换查看，不 checkout（2026-12-05 用户澄清）**：本轮不新增任何写接口；视图上下文默认 = 实际检出的 HEAD，刷新回 HEAD（不持久化）。03v 分支页 = 视图选择器：查看中的分支 `selected` 高亮，实际检出分支副行标「已检出」，merged 只作副行缀注「已合并」；点行 = 写视图上下文 + 回 Git 根，历史立即跟随。底部一行说明「这里只切换查看，不改动本地分支或工作区；合并 / 推送仍交给 Agent 或终端」。
+- **「切换分支」= 只切换查看，不 checkout（2026-12-05 用户澄清）**：本轮不新增任何写接口；视图上下文默认 = 实际检出的 HEAD，刷新回 HEAD（不持久化）。03v 分支页 = 视图选择器：查看中的分支 `selected` 高亮，实际检出分支副行标「已检出」，merged 只作副行缀注「已合并」；点行 = 写视图上下文 + 回 Git 根，历史立即跟随。底部一行说明「这里只切换查看，不改动本地分支或工作区；合并仍交给 Agent 或终端」（推送已由根面板按钮承担）。
 - **列表形态（列表单源）**：分支 / 工作区 / 上游 / 历史全部 grouped 卡 + 行原语（iOS inset grouped：卡左右外边距 16、组内分隔线从文字列起、组间由 SectionTitle 分隔），几何 / 分隔线 / 按压由原语承担（§7.8 / §7.9）；**检视器面内 grouped 行回到 compact 档（13px / min-height 31），不随 grouped 升到 page 档 44**（§7.9）。**改动行 / 提交详情的变更文件行 = 独立图标列**（`IconTile color="gray" icon="file"`，与文件树同构）+ mono 路径 + 行尾 `.gcount`（`+N` success / `−M` danger，单侧未知只显示已知一侧，不补 0）+ 状态字母徽章（M/A/D/R，**字母 + 颜色双编码**——颜色不是唯一信息载体）在 `.mt` 尾槽 + ›；提交行 = 标题 = 提交信息、副行 = 作者 · 相对时间、无行尾值 + ›。右键 / 长按菜单（查看 diff / 复制路径 / 放弃更改）不变。旧 `.gacts` 底部三钮工具条退役（2026-12-05 批B；三个动作各归其位：历史进历史段、提交进工作区、分支进根上下文）。
 - **03m2 提交操作 sheet**：变更勾选清单（M/A 默认勾选，?? 默认不勾——防密钥误提交）+ 提交信息必填 → 提交到当前（实际检出）分支；点文件名 → 03r 复核。完成后工作区清零、上游「待推送」+1、历史段顶部出现新提交（✦ = Agent 提交），分支 / 历史缓存一并失效刷新。
 - **03m3 放弃改动确认**：变更行长按/右键 →「放弃更改」→ 居中 Alert（恢复 HEAD、不可撤销）；Agent 编辑冲突红色提示（条件出现）；?? 文件放弃 = 删除（03w4 警示）。
 - **03t 提交历史**：日期分组列表（SectionTitle 今天/昨天/本周/更早 + 每组一张 grouped 卡）；行 = 信息 + 作者·相对时间（✦ = Agent 会话提交，标注来源会话；无短 hash）；上滑加载更早。点提交 → **03u 提交详情**：信息 + 来源标注 + 变更文件 grouped 列表（图标列与工作区改动行同构）→ 点文件 → diff（基准 = 本次提交）。
-- **03v 分支（视图选择器，不 checkout）**：`SectionTitle 本地分支 · N`（含实际检出分支）+ `SectionTitle 远程分支`，各随一张 `role="radiogroup"` 分组卡，行 = `GitBranchRow` 勾选行（与 Git 根同一套语言，选中行 accent ✓）；实际检出分支副行「已检出」、已合并分支副行「已合并」（文本标注，不再整行置灰）；有 upstream 时行尾 ↑↓ 或「已同步」。点行 = 把查看分支设为它并回 Git 根（历史跟随），**不改动本地分支 / 工作区**；合并 / 推送交给 Agent 或终端（底部一行说明，原只读橙框退役）。
+- **03v 分支（视图选择器，不 checkout）**：`SectionTitle 本地分支 · N`（含实际检出分支）+ `SectionTitle 远程分支`，各随一张 `role="radiogroup"` 分组卡，行 = `GitBranchRow` 勾选行（与 Git 根同一套语言，选中行 accent ✓）；实际检出分支副行「已检出」、已合并分支副行「已合并」（文本标注，不再整行置灰）；有 upstream 时行尾 ↑↓ 或「已同步」。点行 = 把查看分支设为它并回 Git 根（历史跟随），**不改动本地分支 / 工作区**；合并仍交给 Agent 或终端（底部一行说明，原只读橙框退役）。
 - 桌面对齐：右栏「历史」分段点提交 → 详情在右栏展开；Git 无改动 → 空态「工作区干净」；操作 sheet/Alert = 居中（04c 形制）。
 
 ### 4.5 工具：文件（03o → 03x/03w/03y/03z → 03q 系）
@@ -463,14 +463,30 @@ Apple 设置页每行以「彩色圆角方块 + 白色实心字形」起头，�
 | forward | new `translateX(100%) → 0`；old `0 → translateX(-30%)` |
 | back | new `translateX(-30%) → 0`；old `0 → translateX(100%)` |
 | 触发范围 | **深度档与栈方向同时一致**才转场：`to` 更深且历史栈前进（`__TSR_index` 递增）= forward；`to` 更浅且历史栈后退 = back；其余（两侧同档横切、方向冲突、replace、仅 search 变化）= 瞬切 |
-| 深度档 | `pageDepth(pathname)`：**0** = 一级 tab（`/`、`/projects`、`/files`、`/plugins`）；**1** = `/projects/$key`（工作台）、`/settings`、`/chat/*`、`/files/file/*`、`/plugins/{market,sources,updates,skill/*,mcp/*}`、`/projects/session/*`；**2** = `/projects/$key/{session,file,skill,wiki,git}/…` |
+| 深度档 | `pageDepth(pathname)`：**0** = 一级 tab（`/`、`/projects`、`/files`、`/plugins`）；**1** = `/projects/$key`（工作台）、`/settings`、`/chat/*`、`/files/file/*`、`/plugins/{market,sources,updates}`、`/projects/session/*`；**2** = `/projects/$key/{session,file,skill,wiki,git}/…`、插件详情 `/plugins/{skill,mcp}/…`；**3** = git 二级详情（`/git/commit/<hash>`、`/git/<diff 路径>`——从 history / 文件预览进入同属 push，与历史 / 分支的 2 档拉开深度） |
 | 工作台 | `/projects → /projects/$key` = forward（批⑦ 起由瞬切升级；此前用户观察到的「进入动画」即此），`/projects/$key → /projects` 必须走 **pop** 才是 back。header 返回钮与左缘手势返回都消费 `useWorkbenchBack()`（`workbench-model.ts`，pop-first：`__TSR_index > 0` 时 `router.history.back()`，深链 index=0 才 fallback `navigate({ to: "/projects" })`——方向冲突守卫保证不误播 forward）。原先两处用 `navigate({ to: "/projects" })`（push，栈索引递增）是「进入与返回都播同一个左滑」的真根因 |
 | 底部浮动 TabBar | 独立 group（`view-transition-name: mobile-tab-bar`），转场期间**静止**不随整页快照滑走（iOS 惯例） |
 | 禁用条件 | 桌面 `≥1024px`（三栏壳不整窗滑）、`prefers-reduced-motion: reduce`、冷启动 / 深链（无 fromLocation）、replace / 仅 search 变化 |
 | 兼容降级 | `document.startViewTransition` + `:active-view-transition-type()` 双判；不满足（旧 Safari / Firefox）→ **完全不挂载转场配置**（直接切换，零动画；不能只让 types 返回 false——那会退化成 UA 默认 250ms 无类型 crossfade） |
 | 指针事件 | `::view-transition { pointer-events: none }`（UA 默认 auto 且覆盖全屏，漏掉则转场期间整页不可点） |
 
-设置页推入（含 root → 分区 detail）走同一套转场（`useSettingsNav` 内 `runViewTransition`），两端消费点自动生效。证据：`probe-push-transition.mjs`（21 断言：typed 支持、TabBar group、pointer-events、四组规则、设置/插件 forward+back、**工作台进入 forward / header 与边缘手势返回 back 且 `__TSR_index` 递减**、tab 切换与 reduce 不转场）；方向纯函数单测见 `web/src/lib/view-transition.test.ts`（三档前进/返回、同档横切、方向冲突）。
+设置页推入（含 root → 分区 detail）走同一套转场（`useSettingsNav` 内 `runViewTransition`），两端消费点自动生效。证据：`probe-push-transition.mjs`（typed 支持、TabBar group、pointer-events、四组规则、设置/插件 forward+back、**工作台进入 forward / header 与边缘手势返回 back 且 `__TSR_index` 递减**、tab 切换与 reduce 不转场）；方向纯函数单测见 `web/src/lib/view-transition.test.ts`（各档前进/返回、同档横切、方向冲突）。
+
+### 7.11.b 元素级 push / pop（面板内本地栈，2026-12-06）
+
+路由 VT 只覆盖 URL 导航；**桌面右栏 Files / Git / Wiki 三栈与移动面板内 diff** 是组件本地 state，没有路由通道，用元素级动画补同语义：
+
+| 项 | 规格 |
+| --- | --- |
+| 实现 | `useStackExit`（`web/src/lib/use-stack-exit.ts`）+ `.stack-page`（`index.css`）。`push()` 置 `enter`（并先撤掉待执行的 pop）；`begin()` 置 `exit`，160ms 后执行 pop；`onAnimationEnd` 守卫只认 `stack-page-*`（子内容动画会冒泡）→ 收回 `idle`；`cancel()` 供**直接改 state 的同层导航**（分支页选中清栈、Wiki 阅读态 rel 跳转）撤掉待执行的 pop |
+| 位移量 | 默认 `--stack-page-shift: 24px`（桌面面板内轻推）；`data-stack-variant="full"` = 100%（移动全屏 L3 覆盖层） |
+| 曲线 | enter = `--duration-page` + `--ease-page`（与整页 forward 同源）；exit = `--duration-exit` + `--ease-exit`，**`fill-mode: forwards`**（否则播完回原位闪一帧，frontend-notes §9） |
+| 退出语义 | 延迟 pop 期间旧层仍在树上，同时渲染**下层**（桌面 = 弹栈后的栈顶 / 列表；移动 = 覆盖层下方保活的标签面板），旧层右移露出下层 = iOS pop |
+| 退出期可交互性 | **只认正在离开的那一页**：旧层 `inert` + `pointer-events-none`（摘读屏树与焦点树，且 `inert` 不会像裸 `aria-hidden` 那样因「祖先仍持有焦点」被 Chrome 拦截——点返回钮后焦点就在该层内）；下层是纯视觉快照，`aria-hidden` + `inert` + `pointer-events-none`（桌面锚点 `data-stack-underlay`）。否则 160ms 内连点会落进旧层的幂等 `begin()`，栈停在中间层 |
+| 覆盖范围 | 桌面 Files（列表 → 预览 → diff）、Git（列表 → 历史 / 提交 / 分支 / diff）、Wiki（列表 → 阅读）；移动面板内 diff。**路由驱动的 L3 与工作台整页导航仍只走 §7.11**（避免双重位移） |
+| 禁用条件 | `prefers-reduced-motion: reduce` 由站点级兜底压到 0.01ms（动画实例仍在、瞬时完成）；桌面整页 VT 仍禁用（既有决策） |
+
+证据：`probe-push-transition.mjs` Part 2.6——桌面 Git 栈入栈 `stack-page-in` 在场、关键帧位移 = `translateX(24px)`、播完收 `idle`；返回置 `exit` + `stack-page-out`，退出期下层 `aria-hidden` / `pointer-events: none`，160ms 后栈层卸载回列表；Files 栏内 diff 同断言；`reduced-motion` 下动画时长 ≤ 0.01（瞬时完成）。
 
 ## 8. 数据模型与实现要点
 
