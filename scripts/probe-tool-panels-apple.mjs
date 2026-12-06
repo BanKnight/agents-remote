@@ -256,9 +256,11 @@ try {
             : { left: sep.left, right: sep.right, height: sep.height, bg: sep.backgroundColor },
       };
     };
-    const fileRows = rows.filter((r) => r.querySelector(":scope > .mk"));
+    // 改动行 / 提交详情行 = 独立图标列（IconTile → :scope > .sicon），徽章在 .mt 尾槽。
+    const fileRows = rows.filter((r) => r.querySelector(":scope > .sicon"));
     const commitRows = rows.filter((r) => r.hasAttribute("data-commit-row"));
     const branchRows = [...body.querySelectorAll("[data-git-branch-row]")];
+    const branchGroup = branchRows[0]?.closest('[role="radiogroup"]');
     const allBranchesRow = body.querySelector("[data-git-branch-all]");
     const actionBtn = body.querySelector('[data-git-commit-action]:not([aria-hidden="true"])');
     const aheadRow = body.querySelector("[data-git-upstream-ahead]");
@@ -272,7 +274,7 @@ try {
       if (row === behindRow) return "upstream-behind";
       if (row === historyRow) return "all-history";
       if (row.hasAttribute("data-commit-row")) return "commit";
-      if (row.querySelector(":scope > .mk")) return "file";
+      if (row.querySelector(":scope > .sicon")) return "file";
       return "other";
     };
     const cards = [...body.querySelectorAll(".sgroup:not(.plain)")];
@@ -306,15 +308,24 @@ try {
       }),
       primary,
       rowOrder: rows.map(kindOf),
-      branches: branchRows.map((r) => ({ ...readRow(r), pressed: r.getAttribute("aria-pressed") })),
+      branches: branchRows.map((r) => ({
+        ...readRow(r),
+        checked: r.getAttribute("aria-checked"),
+        role: r.getAttribute("role"),
+        checkMark: Boolean(r.querySelector(":scope > .ar svg")),
+        checkColor: r.querySelector(":scope > .ar svg")
+          ? cs(r.querySelector(":scope > .ar svg")).color
+          : null,
+      })),
+      branchGroupRole: branchGroup ? branchGroup.getAttribute("role") : null,
       allBranches: allBranchesRow ? readRow(allBranchesRow) : null,
       files: fileRows.map((r) => ({
         ...readRow(r),
-        badge: r.querySelector(".mk .badge")
-          ? r.querySelector(".mk .badge").textContent.trim()
+        badge: r.querySelector(".mt .badge")
+          ? r.querySelector(".mt .badge").textContent.trim()
           : null,
-        badgeBg: r.querySelector(".mk .badge")
-          ? cs(r.querySelector(".mk .badge")).backgroundColor
+        badgeBg: r.querySelector(".mt .badge")
+          ? cs(r.querySelector(".mt .badge")).backgroundColor
           : null,
         add: r.querySelector(".v .gcount .add")
           ? r.querySelector(".v .gcount .add").textContent.trim()
@@ -371,13 +382,13 @@ try {
   });
 
   ok(
-    git.title?.display === "none",
-    `G1 检视器隐藏页级 large title（display=${git.title?.display}）`,
+    git.title === null,
+    `G1 面板无页级 large title（2026-12-06 反馈④；实际 ${JSON.stringify(git.title)}）`,
   );
   ok(
-    git.sectionTitles.length === 3 &&
-      git.sectionTitles.map((s) => s.text).join("|") === "分支|工作区改动|历史",
-    `G2 三个段标题 = 分支 / 工作区改动 / 历史（上游从属工作区、无独立标题；实际 ${JSON.stringify(
+    git.sectionTitles.length === 4 &&
+      git.sectionTitles.map((s) => s.text).join("|") === "分支|工作区改动|上游|历史",
+    `G2 四个段标题 = 分支 / 工作区改动 / 上游 / 历史（反馈⑤：上游独立成组；实际 ${JSON.stringify(
       git.sectionTitles.map((s) => s.text),
     )}）`,
   );
@@ -388,11 +399,11 @@ try {
       .join(" ")}）`,
   );
   ok(
-    git.sectionTitles.length === 3 &&
+    git.sectionTitles.length === 4 &&
       git.files.length > 0 &&
       git.sectionTitles.every((s) => s.padLeft === "16px") &&
       git.sectionTitles.every((s) => s.color === git.sectionTitles[0].color),
-    `G4 段标题左缘 16、三段同色（实际 ${git.sectionTitles.map((s) => s.padLeft).join(" / ")}）`,
+    `G4 段标题左缘 16、四段同色（实际 ${git.sectionTitles.map((s) => s.padLeft).join(" / ")}）`,
   );
   ok(
     git.sectionTitles.length > 0 &&
@@ -413,25 +424,40 @@ try {
       .join("/")} right=${git.cards.map((c) => c.right).join("/")}）`,
   );
 
-  // 根上下文 = 查看的分支（默认 HEAD）：预览 ≤3 行（查看中的分支在首位）+「全部分支」。
-  ok(
-    git.branches.length > 0 && git.branches.length <= 3,
-    `G8 分支预览 ≤3 行（实际 ${git.branches.length}）`,
-  );
+  // 根上下文 = 查看的分支（默认 HEAD）：≤6 个分支全部内联（反馈②，mock = 2 个）。
+  ok(git.branches.length === 2, `G8 分支全内联（≤6 不截断；实际 ${git.branches.length}）`);
   ok(
     git.branches[0]?.title === "main" &&
-      git.branches[0]?.pressed === "true" &&
+      git.branches[0]?.checked === "true" &&
       git.branches[0]?.value === "↑1 ↓0",
-    `G9 预览首行 = 查看中的 main + selected + ↑1 ↓0（实际 ${git.branches[0]?.title} / pressed ${git.branches[0]?.pressed} / ${git.branches[0]?.value}）`,
+    `G9 首行 = 查看中的 main + aria-checked + ↑1 ↓0（实际 ${git.branches[0]?.title} / checked ${git.branches[0]?.checked} / ${git.branches[0]?.value}）`,
   );
   ok(
-    git.allBranches?.title === "全部分支" &&
-      git.allBranches?.value === "2" &&
-      git.allBranches?.chevron,
-    `G10 「全部分支 ›」行 = 总数 2（实际 ${git.allBranches?.title} / ${git.allBranches?.value}）`,
+    git.branchGroupRole === "radiogroup" &&
+      git.branches.every((b) => b.role === "radio") &&
+      git.branches.filter((b) => b.checked === "true").length === 1,
+    `G10a 分支 = 设置式单选列表（radiogroup + role=radio + 单一 checked；实际 group ${git.branchGroupRole} / rows ${git.branches
+      .map((b) => `${b.role}:${b.checked}`)
+      .join(" ")}）`,
+  );
+  ok(
+    git.branches[0]?.checkMark === true &&
+      git.branches[0]?.checkColor === git.primary &&
+      git.branches[1]?.checkMark === false,
+    `G10b 选中行 accent ✓、未选中无 ✓（实际 ${git.branches[0]?.checkMark}/${git.branches[0]?.checkColor} / ${git.branches[1]?.checkMark}）`,
+  );
+  ok(
+    git.allBranches === null,
+    `G10c 小仓库（2 个分支）不出现「全部分支」行（实际 ${git.allBranches?.title ?? "null"}）`,
   );
 
   ok(git.files.length === 3, `G11 工作区改动 3 行（实际 ${git.files.length}）`);
+  ok(
+    git.files.every((r) => r.iconW === 17 && r.iconH === 17),
+    `G11b 改动行独立图标列（检视器 compact 17；实际 ${git.files
+      .map((r) => `${r.iconW}×${r.iconH}`)
+      .join(" ")}）`,
+  );
   ok(
     git.files.every((r) => r.badge !== null),
     `G12 每行状态徽章在场（M/A/D；实际 ${JSON.stringify(git.files.map((r) => r.badge))}）`,
@@ -472,9 +498,16 @@ try {
     git.files.slice(1).every((r) => r.sep.height === "1px"),
     "G22 分隔线 1px 发丝线",
   );
+  // 有图标列的行，分隔线起点 = 行内距 + 图标列 + 12 间隔（v2-primitives
+  // `.setrow:has(> .sicon)` 的 --row-lead；与文件树 / 设置式列表同款）。数值按运行时
+  // 量度推导，不写死档位（frontend-notes §29：预置几何会随面档漂移）。
   ok(
-    git.files.slice(1).every((r) => r.sep.left === "16px" && r.sep.right === "16px"),
-    `G23 分隔线两端内缩 16（左 ${git.files
+    git.files.every((r) => {
+      if (!r.sep) return true;
+      const lead = parseFloat(r.padLeft) + (r.iconW ?? 0) + 12;
+      return Math.abs(parseFloat(r.sep.left) - lead) < 0.5 && r.sep.right === r.padRight;
+    }),
+    `G23 分隔线起点 = 行内距 + 图标列 + 12、右端 = 行内距（左 ${git.files
       .slice(1)
       .map((r) => r.sep.left)
       .join("/")} 右 ${git.files
@@ -524,12 +557,12 @@ try {
   ok(
     git.commits[0]?.title === "最新提交" &&
       git.commits[0]?.subtitle === "tester · 2 小时前" &&
-      git.commits[0]?.value === "abc1234",
-    `G32 提交行三列信息保全（实际 ${git.commits[0]?.title} / ${git.commits[0]?.subtitle} / ${git.commits[0]?.value}）`,
+      git.commits[0]?.value === null,
+    `G32 提交行 = 信息 + 作者·时间，无短 hash（反馈⑥；实际 ${git.commits[0]?.title} / ${git.commits[0]?.subtitle} / ${git.commits[0]?.value}）`,
   );
   ok(
-    git.commits.every((r) => r.valueFont.toLowerCase().includes("mono") && r.chevron),
-    "G33 提交 hash mono + 披露箭头",
+    git.commits.every((r) => r.chevron),
+    "G33 提交行仍带披露箭头（hash 已移除）",
   );
   ok(
     git.commits.every((r) => r.height > 36 && r.height < 52),
@@ -542,10 +575,10 @@ try {
     `G35 历史段收尾「全部历史 ›」无行首图标（与提交行同列；实际 ${git.allHistory?.title} / icon ${git.allHistory?.iconW}）`,
   );
 
-  // 结构顺序：分支预览 → 全部分支 → 工作区（改动 → 提交按钮 → 上游摘要）→ 历史。
+  // 结构顺序：分支（全内联）→ 工作区（改动 → 提交按钮 → 上游段）→ 历史。
   ok(
     git.rowOrder.join(",") ===
-      "branch,branch,all-branches,file,file,file,upstream-ahead,commit,commit,all-history",
+      "branch,branch,file,file,file,upstream-ahead,commit,commit,all-history",
     `G36 行顺序 = 查看分支为根 + grouped 结构（实际 ${JSON.stringify(git.rowOrder)}）`,
   );
   ok(

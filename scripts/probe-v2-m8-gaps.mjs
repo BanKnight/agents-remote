@@ -19,9 +19,9 @@
 //     /auto-retry/fire 恰 1 次；点取消 → POST /auto-retry/cancel。
 //   Part 6 03e 子 agent 概览条：注入 Agent tool_use + parent_tool_use_id 子消息 → .subbar
 //     绿 tint（背景 ≠ 透明 + 文字 = c-success-text）→ 点条触发 scrollToMessage（不抛错）。
-//   Part 7 Git 根版式（390 视口，2026-12-06）：large title 34/41 700、三个 SectionTitle
-//     20/25 600 左缘 16、grouped 卡内距 16 / radius-card、分支预览 ≤3 且查看分支首位、
-//     「全部分支」行尾 = 分支总数、提交 = glisse filled 按钮（40 高 / 全宽 / primary）。
+//   Part 7 Git 根版式（390 视口，2026-12-06）：无 large title、三个 SectionTitle
+//     20/25 600 左缘 16、grouped 卡内距 16 / radius-card、>6 分支截前 5 +「全部分支」行尾
+//     = 分支总数、查看分支 aria-checked、提交 = glisse filled 按钮（40 高 / 全宽 / primary）。
 //   Part 8 03v merged 标注：分支页 = 「查看分支」视图选择器（2026-12 改版，置灰退役）——
 //     merged 行不再灰化，改以副行「已合并」标注；未合并行副行为空、行尾显示 ↑↓；
 //     远程段与只读说明照常。
@@ -74,6 +74,12 @@ const GIT_BRANCHES = {
     },
     { name: "fix/merged", type: "local", merged: true, lastCommitShort: "3 天前" },
     { name: "origin/main", type: "remote", lastCommitShort: "2 小时前" },
+    // >6 个分支 → 根页截前 5 +「全部分支」入口（Part 8 经该入口进 03v）。
+    ...["alpha", "beta", "gamma"].map((name) => ({
+      name,
+      type: "local",
+      lastCommitShort: "4 天前",
+    })),
   ],
 };
 
@@ -695,27 +701,9 @@ await page.waitForFunction(
   { timeout: 15000 },
 );
 
-// 页面标题：移动 large title「Git」34/41 700（与项目页同档）。
+// 2026-12-06 反馈④：移动 Git 根的 large title「Git」退役（面板以「分支」SectionTitle 开头）。
 const h1 = gitRoot.locator(".git-page-title");
-ok((await h1.count()) === 1, "移动 Git 根有页面标题（.git-page-title）");
-const h1Style = await h1.evaluate((el) => {
-  const cs = getComputedStyle(el);
-  return {
-    text: el.textContent?.trim(),
-    size: cs.fontSize,
-    line: cs.lineHeight,
-    weight: cs.fontWeight,
-    display: cs.display,
-  };
-});
-ok(
-  h1Style.text === "Git" &&
-    h1Style.size === "34px" &&
-    h1Style.line === "41px" &&
-    h1Style.weight === "700" &&
-    h1Style.display !== "none",
-  `large title 34/41 700（${JSON.stringify(h1Style)}）`,
-);
+ok((await h1.count()) === 0, "移动 Git 根无页级 large title（.git-page-title 退役）");
 
 // 段标题：三个 20/25 600，左缘 = 容器 + 16，顺序 分支|工作区改动|历史。
 const rootBox = await gitRoot.boundingBox();
@@ -743,14 +731,15 @@ ok(
   `段标题 20/25 600 且左缘 = 容器+16（${JSON.stringify(sects)}）`,
 );
 
-// 分组卡：左右外边距 16、圆角 = --radius-card、数量 = 3（分支 / 工作区 / 历史）。
+// 分组卡：左右外边距 16、圆角 = --radius-card、数量 = 4（分支 / 全部分支入口 / 工作区 /
+// 历史；mock 7 分支 >6 → 入口另起单行 grouped 卡，上游 0/0 不渲染）。
 const cards = await gitRoot.locator(".sgroup:not(.plain)").evaluateAll((els) =>
   els.map((el) => {
     const r = el.getBoundingClientRect();
     return { left: r.left, right: r.right, radius: getComputedStyle(el).borderRadius };
   }),
 );
-ok(cards.length === 3, `grouped 卡数量 = 3（实际 ${cards.length}）`);
+ok(cards.length === 4, `grouped 卡数量 = 4（实际 ${cards.length}）`);
 ok(
   cards.every(
     (c) =>
@@ -764,22 +753,22 @@ ok(
   `分组卡圆角 = radius-card 20（${JSON.stringify(cards.map((c) => c.radius))}）`,
 );
 
-// 分支预览 ≤3 + 「全部分支」入口（行尾 = 分支总数 4）。
+// 分支勾选列表：>6 个分支 → 截前 5 +「全部分支」入口（行尾 = 分支总数 7）。
 const previewNames = await gitRoot
   .locator("[data-git-branch-row]")
   .evaluateAll((els) => els.map((el) => el.getAttribute("data-git-branch-row")));
 ok(
-  previewNames.length === 3 &&
+  previewNames.length === 5 &&
     previewNames[0] === "main" &&
-    previewNames.join("|") === "main|feature|fix/merged",
-  `分支预览 = 3 行、查看中的分支在首位（${JSON.stringify(previewNames)}）`,
+    previewNames.join("|") === "main|feature|fix/merged|alpha|beta",
+  `分支截前 5 行、查看中的分支在首位（${JSON.stringify(previewNames)}）`,
 );
 ok(
-  (await gitRoot.locator('[data-git-branch-row="main"]').getAttribute("aria-pressed")) === "true",
-  "查看中的分支行 aria-pressed=true",
+  (await gitRoot.locator('[data-git-branch-row="main"]').getAttribute("aria-checked")) === "true",
+  "查看中的分支行 aria-checked=true",
 );
 const allValue = (await gitRoot.locator("[data-git-branch-all] .v").textContent())?.trim();
-ok(allValue === "4", `「全部分支」行尾 = 分支总数 4（${allValue}）`);
+ok(allValue === "7", `「全部分支」行尾 = 分支总数 7（${allValue}）`);
 
 // 提交 = glisse filled 主操作按钮：40 高、全宽（容器−32）、背景 = primary、图标 20。
 const primaryRef = await page.evaluate(() => {

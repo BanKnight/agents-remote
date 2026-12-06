@@ -4,13 +4,14 @@
 //   Part 1 面板入口 + ptabs：row2 单检视 ticon 开面板（translate 滑入）→ 面板 rect 覆盖视口 +
 //     tab bar 让位（elementFromPoint 落面板内）+ 默认 files 标签 + FAB 几何（48×48 r24
 //     right16 bottom50）+ ＋ 菜单开 Git 标签（标签数/激活态/toolChip 切换/FAB 消失）。
-//   Part 2 toolChip 三态：git = .gitchip（分支 + 工作区/暂存计数 + 高 30）；files = .crumb
-//     （项目名首段 + frow 行）；wiki = .wsearch（分组行）。
+//   Part 2 toolChip 两态：git = 无 chip（gitchip 退役）；files = .crumb（项目名首段 + frow
+//     行）；wiki = .wsearch（分组行）。
 //   Part 3 面板内 L3 git history/commit：「全部历史」行 → /git/history 面板内 L3
-//     （nav back=「Git 检视」+ dlg 日期分组 + crow）→ crow → commit 页（cmsg + dstat + 内嵌
-//     diff）→ 面板 back 回标签条。
-//   Part 4 面板内 L3 branches（查看分支视图选择器）：分支行 → ListRow 列表（selected 高亮 +
-//     已检出副行 + 远程段 + 只读说明）→ 选行写查看分支并回 Git 根。
+//     （nav back=「Git 检视」+ 日期 SectionTitle + grouped 卡）→ 提交行 → commit 页
+//     （cmsg + dstat + 内嵌 diff）→ 面板 back 回标签条。
+//   Part 4 面板内 L3 branches（查看分支视图选择器）：>6 分支时经「全部分支」入口 →
+//     GitBranchRow 勾选行（aria-checked + 已检出副行 + 远程段 + 只读说明）→ 选行写查看
+//     分支并回 Git 根。
 //   Part 5 面板内 file preview：files frow 点文件 → focusId=file_* 面板内 L3（nav back=父
 //     目录、保活层让位单实例）→「查看 diff」→ git diff focus 面板内（back=「Git 检视」）。
 //   Part 6 面板内 L3 wiki reader：wpg 点页 → wmeta + readbtn + wlink + Markdown 正文 + rel。
@@ -103,6 +104,12 @@ const GIT_BRANCHES = {
       lastCommitShort: "1 天前",
     },
     { name: "origin/main", type: "remote", lastCommitShort: "2 小时前" },
+    // >6 个分支 → 根页截前 5 +「全部分支」入口（本探针 Part 4 经该入口进 03v）。
+    ...["alpha", "beta", "gamma", "delta"].map((name) => ({
+      name,
+      type: "local",
+      lastCommitShort: "3 天前",
+    })),
   ],
 };
 const WIKI_INDEX = {
@@ -402,21 +409,11 @@ ok(tabState2.count === 4, `＋ 开 Git = 激活常驻 Git 标签（仍 4 个；�
 ok(tabState2.onText?.startsWith("Git"), `Git 标签激活（实际 ${tabState2.onText}）`);
 ok(tabState2.xCount === 0, "四基础标签无 ✕（plan 拍板：不可关）");
 ok((await page.locator(".fab").count()) === 0, "Git 标签无 FAB（仅文件树标签）");
-ok(await page.locator(".gitchip").isVisible(), "git toolChip（gitchip）可见");
+// 2026-12-06 反馈①：git 标签不占工具 chip 行（分支 / ↑↓ / 工作区·暂存计数与面板内容
+// 重复）——chip 槽整行不渲染，`.gitchip` 退役。
+ok((await page.locator(".gitchip").count()) === 0, "git 标签无 gitchip（反馈① 退役）");
 
-console.log("Part 2: toolChip 三态（gitchip / crumb / wsearch）");
-const gitchip = await page.evaluate(() => {
-  const el = document.querySelector(".gitchip");
-  if (!el) return null;
-  const rect = el.getBoundingClientRect();
-  return { text: el.textContent, height: rect.height };
-});
-ok(
-  gitchip?.text.includes("工作区 2") && gitchip?.text.includes("暂存 1"),
-  `gitchip 计数（${gitchip?.text}）`,
-);
-ok(gitchip?.height === 30, `gitchip 高 30px（实际 ${gitchip?.height}）`);
-ok((gitchip?.text ?? "").includes("main"), `gitchip b = 分支名 main（${gitchip?.text}）`);
+console.log("Part 2: toolChip 两态（crumb / wsearch）");
 // 切回 files 标签：crumb + frow（面板内）。
 await page.locator(".ptabs .ptab", { hasText: "文件" }).first().click();
 await page.waitForTimeout(400);
@@ -478,21 +475,24 @@ const l3InPanel = await page.evaluate(() => {
   return panel?.querySelector('[data-role="l3-page"]') != null;
 });
 ok(l3InPanel, "L3 主体渲染在面板内（03o「L3 是面板内深度页」）");
-ok((await page.locator(".dlg").count()) >= 1, "dlg 日期分组行存在");
 ok(
-  await page
+  (await page.locator('[data-role="l3-git-history"] [role="heading"][aria-level="2"]').count()) >=
+    1,
+  "L3 历史 = 日期分组 SectionTitle（反馈⑦）",
+);
+ok((await page.locator(".dlg").count()) === 0, "旧 .dlg 日期组头退役");
+ok(
+  (await page
     .locator('[data-inspection-panel="open"] [data-role="l3-page"]')
     .getByText("abc1234")
-    .first()
-    .isVisible(),
-  "提交行短 hash 显示",
+    .count()) === 0,
+  "提交行不再显示短 hash（反馈⑥）",
 );
 ok((await page.locator(".loadmore").count()) === 0, "total 已尽无 loadmore");
 // 叠层保活（perf-review m1）后 children 里 git 面板与覆盖层 L3 并存——L3 页内容查询
 // 一律限定 [data-role="l3-page"]（文档序 children 在前，getByText 全局 first 会命中被盖面板）。
 await page
-  .locator('[data-inspection-panel="open"] [data-role="l3-page"]')
-  .getByText("abc1234")
+  .locator('[data-inspection-panel="open"] [data-role="l3-page"] [data-commit-row]')
   .first()
   .click();
 await page.waitForURL(/\/git\/commit\/abc1234/, { timeout: 5000 });
@@ -538,24 +538,25 @@ ok(backToTabs.ptabs && !backToTabs.l3, "面板 back 回标签条（L3 退出）"
 console.log("Part 4: 面板内 L3 branches（查看分支视图选择器）");
 await page.locator('[data-inspection-panel="open"] [data-git-branch-all]').click();
 await page.waitForURL(/\/git\/branches/, { timeout: 5000 });
-// l3-git-branches 也挂在首载骨架上，不能证明数据就绪；等真实分支行。
-await page
-  .locator('[data-inspection-panel="open"] [data-branch-row="main"]')
-  .waitFor({ timeout: 5000 });
+// l3-git-branches 也挂在首载骨架上，不能证明数据就绪；等真实分支行。选择器必须限定在
+// L3 容器内——根预览行与本页行同用 GitBranchRow（同时带 data-git-branch-row 与
+// data-branch-row），不限定时根面板保活层的预览行会先命中（nav 还在根页 → 假 FAIL）。
+const l3Branches = page.locator('[data-inspection-panel="open"] [data-role="l3-git-branches"]');
+await l3Branches.locator('[data-branch-row="main"]').waitFor({ timeout: 5000 });
 const bnav = await navInfo(page);
 ok(bnav?.back === "Git 检视", `branches back = 「Git 检视」（实际 ${bnav?.back}）`);
-ok((bnav?.title ?? "").startsWith("分支 · 3"), `branches 标题（${bnav?.title}）`);
+ok((bnav?.title ?? "").startsWith("分支 · 7"), `branches 标题（${bnav?.title}）`);
 ok(
-  (await page.locator('[data-branch-row="main"]').count()) === 1,
-  "本地分支行 main（ListRow + data-branch-row）",
+  (await l3Branches.locator('[data-branch-row="main"]').count()) === 1,
+  "本地分支行 main（GitBranchRow + data-branch-row）",
 );
-ok((await page.locator('[data-branch-row="feature"]').count()) === 1, "本地分支行 feature");
+ok((await l3Branches.locator('[data-branch-row="feature"]').count()) === 1, "本地分支行 feature");
 ok(
-  (await page.locator('[data-branch-row="main"]').getByText("已检出").count()) === 1,
+  (await l3Branches.locator('[data-branch-row="main"]').getByText("已检出").count()) === 1,
   "检出分支副行标「已检出」",
 );
 ok(
-  (await page.locator('[data-branch-row="feature"]').getByText("↑2 ↓1").count()) === 1,
+  (await l3Branches.locator('[data-branch-row="feature"]').getByText("↑2 ↓1").count()) === 1,
   "有 upstream 的分支行显示 ↑2 ↓1",
 );
 ok(
@@ -573,13 +574,15 @@ ok(
   "底部只读说明（这里只切换查看）",
 );
 // 选择 feature = 只切换查看（不 checkout）：回 Git 根，分支行副行标明本地仍在 main。
-await page.locator('[data-branch-row="feature"]').click();
-// 回根后预览行是异步渲染的（路由转场 + 分支查询），等目标行就绪，不固定 sleep。
+await l3Branches.locator('[data-branch-row="feature"]').click();
+// 回根后 L3 页与根预览行短暂并存（两边都读同一 atom → 同为 aria-checked），先等 L3 层
+// 卸载再做根页断言；预览行本身异步渲染，等目标行就绪，不固定 sleep。
+await l3Branches.waitFor({ state: "detached", timeout: 5000 });
 await page
-  .locator('[data-git-branch-row="feature"][aria-pressed="true"]')
+  .locator('[data-git-branch-row="feature"][aria-checked="true"]')
   .waitFor({ timeout: 5000 });
 const viewedAfter = await page.evaluate(() => {
-  const row = document.querySelector('[data-git-branch-row][aria-pressed="true"]');
+  const row = document.querySelector('[data-git-branch-row][aria-checked="true"]');
   return {
     title: row?.querySelector(".tt")?.textContent?.trim() ?? "",
     sub: row?.querySelector(".st")?.textContent?.trim() ?? "",
@@ -832,7 +835,7 @@ ok(
   deepLink.onText?.startsWith("Git"),
   `深链 ?tab=git 映射面板激活 Git 标签（实际 ${deepLink.onText}）`,
 );
-ok(await page.locator(".gitchip").isVisible(), "深链 gitchip 可见");
+ok((await page.locator(".gitchip").count()) === 0, "深链 git 标签同样无 gitchip");
 
 // ── Part 9：批 12 反馈①——打开工具区时激活标签滚入视野（PanelTabBar open 依赖）────
 // 移动检视面板常驻挂载，closed 态（invisible translate-x-full）下挂载首滚在 WebKit 可能

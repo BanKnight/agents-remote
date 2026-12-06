@@ -1194,7 +1194,7 @@ function MobileProjectWorkbench({
     // 幂等映射：slug 维度依赖（focusId 变化但非 wiki_ 时不重触发）。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusId?.startsWith("wiki_") ? (parseWikiFocusId(focusId) ?? "") : ""]);
-  // 检视面板工具 chip（03m gitchip / 03o crumb / 03p wsearch）装配单源（usePanelToolChip，
+  // 检视面板工具 chip（03o crumb / 03p wsearch）装配单源（usePanelToolChip，
   // 桌面右栏同消费——真机反馈 2026-09-29 同构补齐）；搜索 query 提升返回给面板透传。
   const { filesSearchQuery, setWikiSearchQuery, toolChip, wikiSearchQuery } = usePanelToolChip({
     currentPath: filesPath,

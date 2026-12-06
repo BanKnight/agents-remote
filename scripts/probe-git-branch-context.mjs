@@ -51,6 +51,8 @@ const commit = (hash, message) => ({
 
 // ── 可变 mock 状态（Part 5 用于模拟外部 checkout + 分支删除）──────────────────
 let headBranch = "main";
+// 8 个分支（>6）→ 根页截前 5 +「全部分支」入口出现，03v 分支页可达（本探针覆盖 L3 选择）；
+// 小仓库「全部内联、无入口」的断言在 probe-tool-panels-apple（2 分支）。
 let branches = [
   { name: "main", type: "local", isCurrent: true, upstream: "origin/main", ahead: 2, behind: 1 },
   {
@@ -61,6 +63,14 @@ let branches = [
     ahead: 1,
     behind: 0,
   },
+  ...["alpha", "beta", "gamma", "delta", "epsilon", "zeta"].map((name) => ({
+    name,
+    type: "local",
+    isCurrent: false,
+    upstream: null,
+    ahead: 0,
+    behind: 0,
+  })),
 ];
 const logCalls = [];
 
@@ -164,9 +174,9 @@ async function setupMocks(page) {
 // 桌面检视器面（`[data-desktop-inspector]` 限定）：路由切换瞬间移动工作台也可能短暂
 // 挂载同名 tab body，不限定会命中两份。
 const panel = (page) => page.locator('[data-desktop-inspector] [data-panel-tab-body="git"]');
-// 根页分支预览里「查看中的分支」= aria-pressed 的行（2026-12-06 版式批：单行选择器
-// 退役，改为 ≤3 行预览 + 「全部分支」入口）。
-const branchRow = (page) => panel(page).locator('[data-git-branch-row][aria-pressed="true"]');
+// 根页分支列表里「查看中的分支」= aria-checked 的 radio 行（2026-12-06 第二轮：设置式
+// 勾选列表；>6 个分支时截前 5 + 「全部分支」入口）。
+const branchRow = (page) => panel(page).locator('[data-git-branch-row][aria-checked="true"]');
 const readBranchRow = async (page) => {
   // 0 匹配时 locator.evaluate 抛异常会吞掉 FAIL 诊断，先判空。
   if ((await branchRow(page).count()) === 0) return null;
@@ -184,7 +194,7 @@ async function openBranches(page) {
 async function selectBranch(page, name) {
   await panel(page).locator(`[data-branch-row="${name}"]`).click();
   await panel(page)
-    .locator(`[data-git-branch-row="${name}"][aria-pressed="true"]`)
+    .locator(`[data-git-branch-row="${name}"][aria-checked="true"]`)
     .waitFor({ timeout: 5000 });
 }
 
@@ -217,10 +227,14 @@ try {
     .locator("[data-git-branch-row]")
     .evaluateAll((els) => els.map((el) => el.getAttribute("data-git-branch-row")));
   ok(
-    previewNames.length <= 3 && previewNames[0] === "main" && previewNames.includes("feature"),
-    `分支预览 ≤3 行、查看中的分支在首位（实际 ${JSON.stringify(previewNames)}）`,
+    previewNames.length === 5 && previewNames[0] === "main" && previewNames.includes("feature"),
+    `8 分支 → 截前 5 行、查看中的分支在首位（实际 ${JSON.stringify(previewNames)}）`,
   );
   ok((await panel(page).locator("[data-git-branch-all]").count()) === 1, "「全部分支 ›」入口在场");
+  ok(
+    ((await panel(page).locator("[data-git-branch-all] .v").textContent()) ?? "").trim() === "8",
+    "「全部分支」行尾 = 分支总数 8",
+  );
   // glisse 会在按钮内附一份 aria-hidden 的 understudy 副本（玻璃抬升预绘），锚点须排除它。
   const commitBtns = await panel(page)
     .locator('[data-git-commit-action]:not([aria-hidden="true"])')
@@ -228,8 +242,8 @@ try {
   ok(commitBtns === 1, `工作区有改动 → 提交按钮在场（实际 ${commitBtns}）`);
   const sects = await panel(page).locator('[role="heading"][aria-level="2"]').allTextContents();
   ok(
-    sects.map((s) => s.trim()).join("|") === "分支|工作区改动|历史",
-    `HEAD 视图段标题顺序（上游从属工作区、无独立标题；实际 ${JSON.stringify(sects.map((s) => s.trim()))}）`,
+    sects.map((s) => s.trim()).join("|") === "分支|工作区改动|上游|历史",
+    `HEAD 视图段标题顺序（上游独立成组；实际 ${JSON.stringify(sects.map((s) => s.trim()))}）`,
   );
   const aheadText = (
     await panel(page).locator("[data-git-upstream-ahead] .tt").textContent()
@@ -296,7 +310,7 @@ try {
     (await panel(page).locator('[data-git-commit-action]:not([aria-hidden="true"])').count()) === 0,
     "查看非检出分支 → 提交动作隐藏",
   );
-  const fileRows = await panel(page).locator(".setrow > .mk").count();
+  const fileRows = await panel(page).locator(".setrow > .sicon").count();
   ok(fileRows === 0, `查看非检出分支 → 工作区改动隐藏（实际 ${fileRows}）`);
   ok(
     (await panel(page).locator("[data-git-upstream-ahead]").count()) === 0 &&
@@ -352,7 +366,7 @@ try {
       () =>
         document
           .querySelector(
-            '[data-desktop-inspector] [data-panel-tab-body="git"] [data-git-branch-row][aria-pressed="true"] .tt',
+            '[data-desktop-inspector] [data-panel-tab-body="git"] [data-git-branch-row][aria-checked="true"] .tt',
           )
           ?.textContent?.trim() === "release",
       undefined,

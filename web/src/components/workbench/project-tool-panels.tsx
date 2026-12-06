@@ -37,10 +37,10 @@ import {
   ListGroup,
   ListRow,
   ListRowSkeleton,
+  RowCheck,
   RowChevron,
   SectionTitle,
 } from "../shell/shell-primitives";
-import { LargeTitleHeading } from "../shell/mobile-nav-bar";
 import { useT } from "../../i18n";
 import { WIKI_QUERY_SCOPE, useWikiIndex } from "../../hooks/wiki";
 import { ShellIcon } from "../shell/icons";
@@ -111,7 +111,8 @@ function ToolPanel({
 // ── 03m Git 工具（M4）────────────────────────────────────────────────────────
 
 /** 提交行（03m 最近提交 + 03t 提交历史同消费——列表单源）。
- *  标题 = 提交信息，副行 = 作者 · 相对时间，行尾值 = 短 hash（mono），右侧披露箭头。
+ *  标题 = 提交信息，副行 = 作者 · 相对时间，右侧披露箭头。短 hash 只在提交详情页
+ *  （`.dstat`）展示——列表第一层不再重复（2026-12-06 真机反馈：id 在这里多余）。
  *  `data-commit-row` 是探针 / e2e 的稳定锚点（不再依赖排版类名）。 */
 export function GitCommitRow({
   className,
@@ -131,10 +132,59 @@ export function GitCommitRow({
       onClick={onClick}
       subtitle={`${commit.author} · ${commit.relativeTime}`}
       title={commit.message}
-      value={<span className="font-mono">{commit.hash}</span>}
     />
   );
 }
+
+/** 分支选择行（设置「外观 / 语言」单选列表同构；根面板与 L3 分支页同源）。
+ *  原生 button.setrow + role=radio + aria-checked，选中行右侧 accent ✓——不复用
+ *  ListRow：其行根固定 role=button，承载不了 radio 语义；✓ 需要 `.ar` 里的裸 svg
+ *  （`.setrow .ar svg` 定尺寸规则只对无 class 的 svg 生效）。 */
+export function GitBranchRow({
+  checked,
+  name,
+  onSelect,
+  subtitle,
+  title,
+  value,
+}: {
+  /** 行选择态（= 正在查看的分支）。 */
+  checked: boolean;
+  /** 分支名（data 锚点用；标题可被 detached 文案替换）。 */
+  name: string;
+  onSelect: () => void;
+  subtitle?: ReactNode;
+  title: ReactNode;
+  value?: ReactNode;
+}) {
+  return (
+    <button
+      aria-checked={checked}
+      className="setrow h-auto cursor-pointer py-2.5"
+      data-branch-row={name}
+      data-git-branch-row={name}
+      onClick={onSelect}
+      role="radio"
+      type="button"
+    >
+      <span className="tx">
+        <span className="tt">{title}</span>
+        {subtitle ? <span className="st">{subtitle}</span> : null}
+      </span>
+      {value ? <span className="v">{value}</span> : null}
+      {checked ? (
+        <span className="ar text-primary">
+          <RowCheck />
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
+/** 根页分支内联阈值（2026-12-06 真机反馈②）：≤6 个分支全部内联，不出现「全部分支」
+ *  ——用户当前 3 个分支不属于需要分页的量级；>6 才截前 5 行 + 入口（完整列表在 L3 分支页）。 */
+const GIT_BRANCH_INLINE_MAX = 6;
+const GIT_BRANCH_INLINE_PREVIEW = 5;
 
 export type GitToolPanelProps = {
   projectName: string;
@@ -221,11 +271,12 @@ export function GitToolPanel({
   const upstream = branch?.upstream;
   const ahead = branch?.ahead ?? 0;
   const behind = branch?.behind ?? 0;
-  // 根页分支预览（≤3 行，2026-12-06 版式批）：查看中的分支必须入选（切到远程分支后
-  // 上下文不能消失）→ 实际 HEAD → 其余本地 → 远程，按 name 去重后截 3。branches 未到
-  // （首载 / 失败）时用 diff.branch 合成 HEAD 行，卡片不空；远程分支与完整列表由
-  // 「全部分支」入口承载。detached 时 headName = "HEAD"，同样合成一行（标题 = HEAD 分离）。
-  const branchPreview = useMemo(() => {
+  // 根页分支列表（设置式勾选行，2026-12-06 反馈②）：查看中的分支必须入选（切到远程分支后
+  // 上下文不能消失）→ 实际 HEAD → 其余本地 → 远程，按 name 去重。分支数 ≤6 时全部内联
+  // （用户 3 个分支场景不出现「全部分支」）；>6 截前 5 行，完整列表由「全部分支」入口承载。
+  // branches 未到（首载 / 失败）时用 diff.branch 合成 HEAD 行，卡片不空；detached 时
+  // headName = "HEAD"，同样合成一行（标题 = HEAD 分离）。
+  const branchList = useMemo(() => {
     const list = branches.data?.branches ?? [];
     const seeded: GitBranch[] = [];
     // branches 未到 / 失败时仍要保住「查看中的分支是根」：否则带 ?branch= 深链或首载失败
@@ -246,8 +297,14 @@ export function GitToolPanel({
       ...rest.filter((b) => b.type === "remote"),
     ].filter((b): b is GitBranch => b != null);
     const seen = new Set<string>();
-    return ordered.filter((b) => !seen.has(b.name) && seen.add(b.name)).slice(0, 3);
-  }, [branches.data, headName, viewed, viewedRef, upstream, ahead, behind]);
+    const rows = ordered.filter((b) => !seen.has(b.name) && seen.add(b.name));
+    const truncated = onOpenBranches != null && rows.length > GIT_BRANCH_INLINE_MAX;
+    return {
+      rows: truncated ? rows.slice(0, GIT_BRANCH_INLINE_PREVIEW) : rows,
+      total: rows.length,
+      truncated,
+    };
+  }, [branches.data, headName, viewed, viewedRef, upstream, ahead, behind, onOpenBranches]);
   // 选分支 = 视图切换（与分支页同一语义）：选中的就是实际 HEAD 时回到「跟随 HEAD」。
   const selectViewed = (name: string) => {
     setViewedBranch(name === headName ? "" : name);
@@ -314,7 +371,7 @@ export function GitToolPanel({
   const renderUpstreamExpansion = (direction: "ahead" | "behind") => {
     if (expandedUpstream !== direction) return null;
     if (aheadBehind.isPending) {
-      return <ListRowSkeleton action="meta" count={2} embedded marker={false} />;
+      return <ListRowSkeleton action="none" count={2} embedded marker={false} />;
     }
     if (aheadBehind.isLoadingError) {
       // 卡内失败提示：水平内距由卡片承担，不再叠加 --row-inset（会变成 32）。
@@ -334,18 +391,15 @@ export function GitToolPanel({
 
   return (
     <ToolPanel tool="git">
-      {/* 页标题：移动全屏面板 = iOS 26 large title（与项目页同构）；检视器隐藏
-          （`.git-page-title` 在 [data-desktop-inspector] 下 display:none）。 */}
-      <LargeTitleHeading className="git-page-title">{t("git.pageTitle")}</LargeTitleHeading>
-
-      {/* 根上下文 = 查看的分支（视图选择，不 checkout）。预览 ≤3 行 + 「全部分支」入口：
-          查看中的分支必须入选（切到远程分支后上下文不能消失）；完整列表在分支页。
+      {/* 根上下文 = 查看的分支（视图选择，不 checkout）。设置式勾选行（radiogroup）：
+          查看中的分支必须入选（切到远程分支后上下文不能消失）；≤6 个分支全部内联，
+          >6 才截前 5 +「全部分支」入口（导航行另起一张卡——radiogroup 内只能放 radio）。
           查看非 HEAD 的行副行标明本地实际检出在哪，避免误当成分支已切走。 */}
       {headName !== "" ? (
         <>
           <SectionTitle>{t("git.sectBranch")}</SectionTitle>
           {/* 分支列表失败不投影成「仓库只有一个分支」的真值：保留 diff.branch 合成的
-              HEAD 行与「全部分支」入口，同时显式报错（错误不是空数据）。 */}
+              HEAD 行，同时显式报错（错误不是空数据）。 */}
           {branches.isLoadingError ? (
             <ResourceStatePanel
               message={branches.error.message}
@@ -353,16 +407,15 @@ export function GitToolPanel({
               tone="danger"
             />
           ) : null}
-          <ListGroup variant="grouped">
-            {branchPreview.map((b) => {
+          <div aria-label={t("git.sectBranch")} className="sgroup" role="radiogroup">
+            {branchList.rows.map((b) => {
               const rowViewed = viewed === b.name;
               return (
-                <ListRow
-                  aria-pressed={rowViewed}
-                  data-git-branch-row={b.name}
+                <GitBranchRow
+                  checked={rowViewed}
                   key={b.name}
-                  onClick={() => selectViewed(b.name)}
-                  selected={rowViewed}
+                  name={b.name}
+                  onSelect={() => selectViewed(b.name)}
                   subtitle={
                     // 「已检出」以 headName（diff.branch，轮询）为准，不信 branches 快照
                     // 的 isCurrent——停在面板期间外部 checkout 会让它冻结，出现双「已检出」。
@@ -387,16 +440,18 @@ export function GitToolPanel({
                 />
               );
             })}
-            {onOpenBranches ? (
+          </div>
+          {branchList.truncated && onOpenBranches ? (
+            <ListGroup className="mt-2" variant="grouped">
               <ListRow
                 chevron
                 data-git-branch-all=""
                 onClick={onOpenBranches}
                 title={t("git.allBranches")}
-                value={branches.data ? String(branches.data.branches.length) : undefined}
+                value={String(branchList.total)}
               />
-            ) : null}
-          </ListGroup>
+            </ListGroup>
+          ) : null}
         </>
       ) : null}
 
@@ -420,12 +475,14 @@ export function GitToolPanel({
           {/* 工作区改动列表 = 一张分组卡；提交是关键操作，放卡下方（不塞进卡片当普通行）。 */}
           <ListGroup variant="grouped">
             {files.map((file) => (
-              /* 列表单源：状态徽章（M/A/D/R 字母，颜色不是唯一信息载体）+ mono 路径 +
-                 行尾增删计数 + 披露箭头；卡内出血/分隔线/按压全由原语承担。 */
+              /* 列表单源：独立图标列（IconTile，与文件树同构）+ mono 路径 +
+                 行尾增删计数 + 状态徽章（M/A/D/R 字母，颜色不是唯一信息载体）+ 披露箭头；
+                 卡内出血/分隔线/按压全由原语承担。 */
               <ListRow
                 chevron
+                icon={<IconTile color="gray" icon="file" />}
                 key={`${file.scope}/${file.path}`}
-                marker={<GitStatusBadge status={file.status} />}
+                meta={<GitStatusBadge status={file.status} />}
                 mono
                 onClick={() => {
                   // 长按后松手的合成 click 抑制（03w 文件行同款）。
@@ -484,44 +541,47 @@ export function GitToolPanel({
               </Button>
             </div>
           ) : null}
-          {/* 与上游的差异从属工作区（同段、无独立标题），不是并列导航项：自己的卡紧跟
-              提交动作之后；无 upstream 或 ↑↓ 全 0 时整卡不渲染。展开 = 该方向的 commit
-              明细（点开提交详情）。 */}
+          {/* 与上游的差异是工作区之下的独立分组（2026-12-06 反馈⑤：待推送/待拉取也是
+              一组）——SectionTitle + 自己的卡；无 upstream 或 ↑↓ 全 0 时整段不渲染。
+              展开 = 该方向的 commit 明细（点开提交详情）。 */}
           {upstream !== undefined && (ahead > 0 || behind > 0) ? (
-            <ListGroup className="mt-3" variant="grouped">
-              {ahead > 0 ? (
-                <>
-                  <ListRow
-                    aria-expanded={expandedUpstream === "ahead"}
-                    data-git-upstream-ahead=""
-                    onClick={() => setExpandedUpstream((v) => (v === "ahead" ? null : "ahead"))}
-                    title={t("git.upstreamAhead", { n: ahead })}
-                    value={
-                      <span className={`vchev${expandedUpstream === "ahead" ? " open" : ""}`}>
-                        <RowChevron />
-                      </span>
-                    }
-                  />
-                  {renderUpstreamExpansion("ahead")}
-                </>
-              ) : null}
-              {behind > 0 ? (
-                <>
-                  <ListRow
-                    aria-expanded={expandedUpstream === "behind"}
-                    data-git-upstream-behind=""
-                    onClick={() => setExpandedUpstream((v) => (v === "behind" ? null : "behind"))}
-                    title={t("git.upstreamBehind", { n: behind })}
-                    value={
-                      <span className={`vchev${expandedUpstream === "behind" ? " open" : ""}`}>
-                        <RowChevron />
-                      </span>
-                    }
-                  />
-                  {renderUpstreamExpansion("behind")}
-                </>
-              ) : null}
-            </ListGroup>
+            <>
+              <SectionTitle>{t("git.sectUpstream")}</SectionTitle>
+              <ListGroup variant="grouped">
+                {ahead > 0 ? (
+                  <>
+                    <ListRow
+                      aria-expanded={expandedUpstream === "ahead"}
+                      data-git-upstream-ahead=""
+                      onClick={() => setExpandedUpstream((v) => (v === "ahead" ? null : "ahead"))}
+                      title={t("git.upstreamAhead", { n: ahead })}
+                      value={
+                        <span className={`vchev${expandedUpstream === "ahead" ? " open" : ""}`}>
+                          <RowChevron />
+                        </span>
+                      }
+                    />
+                    {renderUpstreamExpansion("ahead")}
+                  </>
+                ) : null}
+                {behind > 0 ? (
+                  <>
+                    <ListRow
+                      aria-expanded={expandedUpstream === "behind"}
+                      data-git-upstream-behind=""
+                      onClick={() => setExpandedUpstream((v) => (v === "behind" ? null : "behind"))}
+                      title={t("git.upstreamBehind", { n: behind })}
+                      value={
+                        <span className={`vchev${expandedUpstream === "behind" ? " open" : ""}`}>
+                          <RowChevron />
+                        </span>
+                      }
+                    />
+                    {renderUpstreamExpansion("behind")}
+                  </>
+                ) : null}
+              </ListGroup>
+            </>
           ) : null}
         </>
       ) : headName !== "" ? (
@@ -546,9 +606,9 @@ export function GitToolPanel({
           ) : null}
           <ListGroup variant="grouped">
             {log.isPending ? (
-              // 首载骨架（§6.12o），同工作区段语义。提交行 = 标题 + 副行（作者·时间）+
-              // 行尾 hash → 双条 + meta 尾块，与真实行同形。
-              <ListRowSkeleton action="meta" count={2} embedded marker={false} />
+              // 首载骨架（§6.12o），同工作区段语义。提交行 = 标题 + 副行（作者·时间），
+              // 无行尾值（hash 已从列表层移除）→ 双条 + 无尾块，与真实行同形。
+              <ListRowSkeleton action="none" count={2} embedded marker={false} />
             ) : log.isLoadingError ? null : (
               <>
                 {commits.map((commit) => (
@@ -1239,11 +1299,11 @@ export function WikiToolPanel({
 }
 
 /**
- * 检视面板工具 chip 装配单源（03m gitchip / 03o crumb+.obtn.srch / 03p wsearch）：移动
- * InspectionPanel 与桌面 RightPanelTabs 消费同一份（多端同构：行为收敛共享组件、两端只
- * 容器不同——真机反馈 2026-09-29 桌面右栏 Files/Wiki 标签零工具行，批3 遗留补齐）。
- * git chip 计数与 GitToolPanel 同 key（缓存共享零额外网络）；files/wiki 搜索 query
- * 提升返回给调用方透传工具面板（chip 与列表同 query state，03x 语义）。
+ * 检视面板工具 chip 装配单源（03o crumb+.obtn.srch / 03p wsearch）：移动 InspectionPanel
+ * 与桌面 RightPanelTabs 消费同一份（多端同构：行为收敛共享组件、两端只容器不同——真机
+ * 反馈 2026-09-29 桌面右栏 Files/Wiki 标签零工具行，批3 遗留补齐）。files/wiki 搜索 query
+ * 提升返回给调用方透传工具面板（chip 与列表同 query state，03x 语义）；git 标签不占
+ * chip 行（2026-12-06 反馈①，返回 null）。
  */
 export function usePanelToolChip({
   currentPath,
@@ -1275,39 +1335,11 @@ export function usePanelToolChip({
   // 03p wiki 搜索：chip 点击展开输入，query 提升共享给 WikiToolPanel。
   const [wikiSearchOpen, setWikiSearchOpen] = useState(false);
   const [wikiSearchQuery, setWikiSearchQuery] = useState("");
-  // git chip 数据（与 GitToolPanel 同 key 缓存共享——开着 git 标签零额外网络）。enabled
-  // gate 空 projectKey：global scope 右栏空态（2026-10-01）也装配本 hook，空串会打出脏请求。
-  const gitDiffForChip = useQuery({
-    enabled: projectKey !== "",
-    queryKey: gitDiffListQueryKey(projectKey),
-    queryFn: () => listProjectGitDiff(projectKey),
-  });
   const crumbSegments = currentPath ? currentPath.split("/") : [];
-  // gitchip 计数（worktree/staged 分 scope 计数；非 repository 恒 0）。
-  const { worktree, staged } = useMemo(() => {
-    const files = gitDiffForChip.data?.repository === true ? gitDiffForChip.data.files : [];
-    const count = (s: string) => files.filter((f) => f.scope === s).length;
-    return { worktree: count("worktree"), staged: count("staged") };
-  }, [gitDiffForChip.data]);
-  // 03m gitchip b = 分支名 + ahead/behind（spec §4.4 `main ↑1 ↓0`）；detached 降级工具名。
-  const chipBranch =
-    gitDiffForChip.data?.repository === true ? gitDiffForChip.data.branch : undefined;
+  // git 标签不占工具 chip 行（2026-12-06 反馈①：分支 / ↑↓ / 工作区·暂存计数与面板
+  // 内容重复）；chip 槽由调用方 `toolChip ? … : null` 跳过。
   const toolChip =
-    kind === "git" ? (
-      <div className="gitchip">
-        <b>
-          {chipBranch ? chipBranch.name : t("git.toolTitle")}
-          {chipBranch?.ahead || chipBranch?.behind
-            ? ` ${formatAheadBehind(chipBranch.ahead, chipBranch.behind)}`
-            : ""}
-        </b>
-        {/* 计数 data 门（批 2 伪零收敛）：请求在途/失败不渲染「工作区 0 · 暂存 0」伪零，
-            只显分支名段；数据到达后计数出现（branch 与计数同源一次渲染，无二次跳变）。 */}
-        {gitDiffForChip.data != null ? (
-          <span>{t("git.chipCounts", { worktree, staged })}</span>
-        ) : null}
-      </div>
-    ) : kind === "files" ? (
+    kind === "files" ? (
       filesSearchOpen ? (
         // 03x ①「行2 内容头变搜索框」：v1.6 真机反馈同构收敛——原 .wsearch chip 内嵌形态
         // 与全局文件/插件页展开态宽度样式不同，统一 CollapsibleSearchRow 单源

@@ -618,6 +618,23 @@ export function RowChevron() {
   );
 }
 
+/** 单选行勾选标（设置「外观 / 语言」与 Git 分支列表同源）。裸 svg：`.setrow .ar svg`
+ *  的 14px 定尺寸规则只对无 class 的 svg 生效（ShellIcon 的 utilities 层 .size-full 会
+ *  压过 components 层定尺寸）；✓ 用 accent 色 = Apple 取值行惯例。 */
+export function RowCheck() {
+  return (
+    <svg aria-hidden="true" fill="none" viewBox="0 0 16 16">
+      <path
+        d="M3.5 8.5 6.5 11.5 12.5 4.5"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="2"
+      />
+    </svg>
+  );
+}
+
 /** 面密度档：page（一级页 / 手机全屏面，默认）/ panel（桌面侧栏 / 面板）/ compact（检视器）。 */
 export type ListDensity = "page" | "panel" | "compact";
 

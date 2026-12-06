@@ -2576,3 +2576,19 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 **design review 修复（交付前落地）**：① 提交按钮命中区：视觉 40 高（glisse `size=lg`）不动，unlayered `.git-commit-btn::before` 上下各外扩 2px = 44（HIG；`::after` 已被 glisse 按压高光占用），探针用 `elementFromPoint` 按实际命中验收而非只读 rect。② 主操作字重 600（glisse `font: inherit` 不设字重，否则与普通行同重、prominent 不成立）。③ 分支预览行 ↑↓ 只在「查看检出分支」时显示，数字取 `/git/diff` 的 branch——消掉与工作区摘要的双管道、也对齐 spec「仅查看检出分支」。④ 分支列表失败不再静默降级成「只有一行分支」：保留 seeded HEAD 行与「全部分支」入口，同时渲染 `ResourceStatePanel` 报错（错误不是空数据）。⑤ 骨架同形（§7.9）：`ListRowSkeleton` 增 `embedded`（不渲染自带 plain 组，直接作为既有 grouped 卡的行子节点），工作区 / 历史 / 分支页首载骨架都进 grouped 卡；补 `.setrow:has(.sk-title)` 的 60 高（检视器 compact 走 7 内距自适应）。⑥ `.gitsub` 分组内缩进回 `var(--row-inset)` token。**已知遗留（review 记录、本轮不改）**：移动面板 nav h1（项目名）与内容 h1「Git」并存（双页标题，待面板标题机制统一）；选中态只有底色、无 checkmark（`aria-pressed` 语义待随单选组规范化）；检视器 compact 面的卡外边距 / SectionTitle 高度仍按 page 档（2px/44px 级差异，待面档统一治理）。
 
 **code review 修复（交付前落地）**：① **HEAD 单源**——分支页与根面板的「已检出 / 选回 HEAD」都改读 `gitDiffListQueryKey` 的 `diff.branch`（同 key 共享缓存 + 10s 轮询），不再用 `branches.current` 快照；否则停在本页期间外部 checkout 会出现两行同时「已检出」，点 A 回根高亮 B。`branches.isCurrent` 退出身份判断（只作后端字段保留），seeded 行不再伪造 `isCurrent`。② **预览保底**——branches 未到 / 失败时除 HEAD 行外也 seed `viewedRef`，「查看分支是根」的上下文不因列表缺席而消失（工作区已按非 HEAD 隐藏，预览不能只剩一行未选中 HEAD）。③ **上游展开骨架**补 `embedded`（不再在 grouped 卡内嵌一层 plain 组）。④ 探针时序：首条 `[data-git-branch-row]` 可能来自 diff 合成行，三个面板探针改为等 branches 派生量（≥2 / ≥3 行）再断言；m4 分支页等待改真实 `[data-branch-row="main"]`（加载骨架也挂 `data-role`），回根去掉固定 sleep 改等目标 `aria-pressed` 行。⑤ 断言补字重/字号（page 17/600、检视器 13/600）与 glisse understudy 的 `startsWith` 文案；`readBranchRow` 0 匹配时返回 null 而非抛异常。⑥ 删除死包裹 `data-git-branch-list`，修正「分支列表恒启用」注释（实际 enabled 依赖 diff 成功）。
+
+**§6.40.c 第二轮真机复看（8 点呈现层收敛，2026-12-06）**：结构（以查看分支为根）保持不变，用户指出的是呈现层三类问题——**多余信息**（header chip / 历史短 hash / 移动 large title）、**选择列表语言不对**（分支列表应像设置页语言切换的勾选行；3 个分支不该出现「全部分支」）、**文件行缺图标列**（工作区改动与提交详情文件行要独立图标列，与文件树同构）。
+
+**决策**：
+1. **删除 header gitchip**：`main ↑1 ↓0 · 工作区 N · 暂存 M` 与面板内容重复，`usePanelToolChip` 的 git 分支返回 `null`，`.gitchip` CSS / `git.chipCounts` i18n 一并退役。
+2. **分支列表 = 设置式单选列表**：`role="radiogroup"` + 原生 `button.setrow` + `role="radio"` + `aria-checked` + 选中行 accent ✓（复用 `RowCheck`，已从 settings-dialog 提升到 shell-primitives 导出）。不再用 `ListRow`（根固定 `role="button"` 承载不了 radio），也不再用 selected 底色。
+3. **阈值 6**：≤6 个分支全部内联、**不渲染「全部分支」**；>6 才截前 5 + 独立单行 grouped 卡「全部分支 · N ›」（导航行不能混入 radiogroup）。L3 分支页保留（大仓库入口），行语言同步为勾选行。
+4. **删除移动 large title「Git」**：面板以「分支」SectionTitle 开头；`.git-page-title` / `git.pageTitle` 退役。
+5. **上游 = 独立分组**：`SectionTitle 上游`（新增 `git.sectUpstream`）+ 自己的 grouped 卡，去掉卡片 `mt-3`（间距交 SectionTitle token）。
+6. **历史第一层去短 hash**：`GitCommitRow` 删除行尾 hash（根历史 / L3 历史 / 上游展开三处生效）；提交详情 `.dstat` 的 hash 保留。骨架 `action="meta"` → `"none"`。
+7. **L3 历史页 = 日期分组列表**：SectionTitle（今天/昨天/本周/更早）+ 每组一张 grouped 卡；分组按「相邻同名日期桶」合并（粗粒度桶名按 isoDate 逐日切会重复出现「本周」标题），组 key = 组首 commit hash。`.dlg` 组头与 `HistoryCommitRow` 退役（`.dlg` CSS 一并删除）。
+8. **提交详情变更文件 = 工作区行同构**：`SectionTitle` + grouped 卡 + `ListRow`（`IconTile gray file` 图标列 / mono 路径 / `.gcount` 增删 / `GitStatusBadge` 在 `.mt` / `chevron`），展开态 `.ar` 箭头旋转 90°（`[data-commit-file-row][aria-expanded="true"]`）；外层 `.setrow-host` 保留以承接展开 diff 的行间发丝线。
+
+**文件面**：`project-tool-panels.tsx`（删 gitchip/计数 query、`GitCommitRow` 去 hash、新增导出 `GitBranchRow`、分支 radiogroup + 阈值、工作区行图标列、上游 SectionTitle）、`mobile-l3.tsx`（L3GitHistory 日期分组 / L3GitCommit 图标列 / L3GitBranches 勾选行）、`shell-primitives.tsx`（导出 `RowCheck`）、`settings-dialog.tsx`（改 import）、`v2-primitives.css`（删 `.gitchip*` / `.git-page-title` / `.dlg`，加展开箭头旋转）、i18n（删 `git.chipCounts` / `git.pageTitle`，加 `git.sectUpstream`）、§4.4 规格同步。
+
+**锚点**：`GitBranchRow` 同时挂 `data-git-branch-row`（根）与 `data-branch-row`（L3 历史探针沿用）；`data-commit-file-row` 为提交详情文件行新增锚点。

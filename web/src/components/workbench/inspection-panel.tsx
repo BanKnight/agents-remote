@@ -139,7 +139,7 @@ export function PanelTabBar({
  * 检视面板（v1.4 03o/03ob 检视面板，redesign-v2 §6.13 批2）：移动端 = 全屏页——自带
  * 「‹ 工作台」nav（back 文案随面板态切换，03o 原型）、动态标签条（.ptabs，标签即内容：
  * 三基础标签不可关、file 标签 ✕、「＋」= 03ob2 新建标签菜单）、工具 chip 槽（03o crumb /
- * 03m gitchip / 03p wsearch——数据与交互由调用方装配，与工作台 header 的 toolChip 同源）、
+ * 03p wsearch——数据与交互由调用方装配，与工作台 header 的 toolChip 同源；git 标签不占）、
  * 内容区（激活标签）与 FAB（仅文件树标签）。
  *
  * **零销毁纪律**：面板容器常驻挂载（调用方固定渲染本组件），开合 = translate + visibility
@@ -190,7 +190,7 @@ export function InspectionPanel({
   open: boolean;
   projectName: string;
   tabs: PanelTab[];
-  /** 工具 chip 槽（03o crumb+搜索 / 03m gitchip / 03p wsearch；调用方按激活标签装配）。 */
+  /** 工具 chip 槽（03o crumb+搜索 / 03p wsearch；调用方按激活标签装配，git 为空）。 */
   toolChip?: ReactNode;
 }) {
   const { t } = useT();
@@ -233,7 +233,7 @@ export function InspectionPanel({
             open={open}
             tabs={tabs}
           />
-          {/* 工具 chip 槽（03o ②：文件树标签 = crumb+收缩搜索；Git = gitchip；Wiki = wsearch）。
+          {/* 工具 chip 槽（03o ②：文件树标签 = crumb+收缩搜索；Wiki = wsearch；Git 无 chip）。
               gap-1.5 对齐全局文件行2（2026-10-10 真机反馈同构）。 */}
           {toolChip ? (
             <div className="mx-4 mt-2.5 flex shrink-0 items-center gap-1.5">{toolChip}</div>

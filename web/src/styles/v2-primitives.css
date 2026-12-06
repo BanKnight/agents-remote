@@ -1460,37 +1460,9 @@
   }
 
   /* ---- M4 工具与深度页原语（v2 M4；03m/03o/03p/03q/03r/03s/03t/03u/03v「仅本页样式」随工具页与 L3 落地入单源）----
-     header 工具 chip：.gitchip 03m / .crumb 03o / .wsearch 03p；列表原语 .sgroup/.setrow（.tgrp 仅存折叠组头）；
-     L3 元信息行 .meta/.csub/.dlg/.loadmore；03t 历史页 .cmsg/.by/.dstat；
+     header 工具 chip：.crumb 03o / .wsearch 03p（.gitchip 03m 已退役，2026-12-06）；列表原语 .sgroup/.setrow（.tgrp 仅存折叠组头）；
+     L3 元信息行 .meta/.csub/.loadmore；03t 历史页 .cmsg/.by/.dstat；
      03s wiki reader .readbtn/.wmeta/.wlink/.rel。 */
-  .gitchip {
-    display: inline-flex;
-    align-items: center;
-    height: 30px;
-    border-radius: var(--radius-pill);
-    background: var(--bg-elevated);
-    border: 1px solid var(--sep);
-    padding: 0 12px;
-  }
-  .gitchip b {
-    font-family: ui-monospace, "SF Mono", Consolas, monospace;
-    font-size: 11px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    font-weight: 500;
-    color: var(--ink-1);
-  }
-  .gitchip span {
-    font-size: 11px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    color: var(--ink-2);
-  }
-  /* Git 工具页大标题（2026-12-06 版式批）：移动全屏面板走 iOS 26 large title（与项目页
-     同构）；桌面检视器已有 Inspector 标题 + 标签条，隐藏以免双层页标题。 */
-  [data-desktop-inspector] .git-page-title {
-    display: none;
-  }
   .crumb {
     /* 单源 components.css :152 flex:1（撑满行、搜索 chip 落右侧兄弟位）——此前
        inline-flex 无 flex:1，短路径下胶囊缩在左侧（真机反馈「地址栏样式不对」实锤）。
@@ -1837,15 +1809,6 @@
     line-height: var(--line-height-ui);
     color: var(--ink-2);
     border-bottom: 1px solid var(--sep-row);
-  }
-  .dlg {
-    /* 段标签（历史日期分组 / 提交文件数 / 分支标题）与 `.sect`（GroupLabel）同档：
-       13/400 sentence case ink-2——同一屏两种组标题规格是「头重脚轻」的来源之一。 */
-    font-size: 13px;
-    line-height: 1.125rem;
-    font-weight: 400;
-    color: var(--ink-2);
-    margin: 14px var(--row-inset) 2px;
   }
   .loadmore {
     display: block;
@@ -4361,6 +4324,11 @@
     height: 14px;
   }
   .setrow .v .vchev.open {
+    transform: rotate(90deg);
+  }
+  /* 提交详情的变更文件行：展开态披露箭头（.ar 槽 chevron）旋转 90° = 朝下，与上游摘要行
+     .vchev.open 同语义（2026-12-06 反馈⑧：与工作区行同构后箭头在 .ar）。 */
+  .sgroup .setrow[data-commit-file-row][aria-expanded="true"] > .ar {
     transform: rotate(90deg);
   }
   /* 退出登录（原型 .logout：elevated 底 + 描边 + 居中红字） */

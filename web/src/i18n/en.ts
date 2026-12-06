@@ -304,13 +304,13 @@ export const en = {
   "git.hunkCounter": "Hunk {{current}}/{{total}}",
   "git.expandFull": "Expand full file",
   "git.collapseChanges": "Changes only",
-  "git.chipCounts": "· {{worktree}} working · {{staged}} staged",
   // Git panel IA: the viewed branch is the root context (switching only changes the ref
   // being viewed; it never checks out).
   "git.sectBranch": "Branch",
   "git.allBranches": "All branches",
   "git.branchPickerSub": "Checked out: {{head}}",
   "git.sectWorktree": "Working tree changes",
+  "git.sectUpstream": "Upstream",
   "git.commitAction": "Commit {{n}} changes…",
   "git.upstreamAhead": "{{n}} commits to push",
   "git.upstreamBehind": "{{n}} commits to pull",
@@ -318,7 +318,6 @@ export const en = {
     "Working tree and upstream differences are shown only for the checked-out {{head}}",
   "git.sectHistory": "History",
   "git.allHistory": "All history",
-  "git.pageTitle": "Git",
   "git.toolTitle": "Git",
   "git.historyTitle": "Commit history",
   "git.historyMeta": "{{branch}} · {{n}} commits",

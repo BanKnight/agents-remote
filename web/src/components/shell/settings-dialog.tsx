@@ -50,6 +50,7 @@ import {
 import { pushDiag } from "../../lib/push-diag";
 import { useTheme } from "../../theme";
 import {
+  RowCheck,
   SectionTitle,
   toggleSwitchKnobClasses,
   toggleSwitchTrackClasses,
@@ -2397,19 +2398,4 @@ function SettingsChoicePage({
   );
 }
 
-// 选择行勾选标（裸 svg：.setrow .ar svg 定尺寸规则只对无 class 的 svg 生效，同 RowChevron
-// 的 cascade 注释——ShellIcon 的 utilities 层 .size-full 会压过 components 层定尺寸；
-// ✓ 用 accent 色 = Apple 取值行惯例，utilities 层 text-primary 胜 .setrow .ar 的 ink-2）。
-function RowCheck() {
-  return (
-    <svg aria-hidden="true" fill="none" viewBox="0 0 16 16">
-      <path
-        d="M3.5 8.5 6.5 11.5 12.5 4.5"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="2"
-      />
-    </svg>
-  );
-}
+// 选择行勾选标已上移 shell-primitives（设置「外观 / 语言」与 Git 分支列表同源）。

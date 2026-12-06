@@ -59,11 +59,10 @@ test("authenticated user can inspect Git worktree and staged diffs", async ({ pa
   await expect(gitRows.filter({ hasText: /README\.md/ })).toBeVisible();
 
   // 查看分支上下文（不 checkout）：选非检出分支 e2e-view → 工作区隐藏、分支预览行副行
-  // 提示「Checked out: main」、历史跟随该分支；选回 main 恢复工作区。
-  await gitBody(files).locator("[data-git-branch-all]").click();
-  await expect(files.locator('[data-role="l3-git-branches"]')).toBeVisible();
-  await files.locator('[data-branch-row="e2e-view"]').click();
-  const branchRow = gitBody(files).locator('[data-git-branch-row][aria-pressed="true"]');
+  // 提示「Checked out: main」、历史跟随该分支；选回 main 恢复工作区。fixture 只有 2 个
+  // 分支（≤6 全内联，无「全部分支」入口）→ 直接点根页勾选行。
+  await gitBody(files).locator('[data-git-branch-row="e2e-view"]').click();
+  const branchRow = gitBody(files).locator('[data-git-branch-row][aria-checked="true"]');
   await expect(branchRow.locator(".tt")).toHaveText("e2e-view");
   await expect(branchRow.locator(".st")).toContainText("main");
   await expect(gitBody(files).locator("[data-git-commit-action]")).toHaveCount(0);
@@ -78,11 +77,10 @@ function gitBody(files: Locator) {
   return files.locator('[data-panel-tab-body="git"]');
 }
 
-/** 从分支页选回检出分支 main（查看上下文复位，后续用例不受影响）。 */
+/** 从根页选回检出分支 main（查看上下文复位，后续用例不受影响）。 */
 async function branchesBackToMain(files: Locator) {
-  await gitBody(files).locator("[data-git-branch-all]").click();
-  await files.locator('[data-branch-row="main"]').click();
-  await expect(gitBody(files).locator('[data-git-branch-row][aria-pressed="true"] .tt')).toHaveText(
+  await gitBody(files).locator('[data-git-branch-row="main"]').click();
+  await expect(gitBody(files).locator('[data-git-branch-row][aria-checked="true"] .tt')).toHaveText(
     "main",
   );
 }

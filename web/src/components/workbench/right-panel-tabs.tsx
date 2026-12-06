@@ -155,7 +155,7 @@ export function RightPanelTabs({
         onNewTab={newPanelTab}
         tabs={inspectorTabs}
       />
-      {/* 工具 chip 槽（03o crumb+搜索 / 03m gitchip / 03p wsearch；与移动 InspectionPanel
+      {/* 工具 chip 槽（03o crumb+搜索 / 03p wsearch；git 标签不占 chip 行；与移动 InspectionPanel
           同款槽结构 mx-4 mt-2.5 gap-1.5（对齐全局文件行2，2026-10-10 真机反馈同构）——装配
           单源 usePanelToolChip，右栏不再裸奔「..」行（真机反馈 2026-09-29 Files 标签缺顶部
           工具行 / Wiki 缺搜索入口）。批 13 反馈②：行尾「＋」退役，新建/上传入口统一 FAB

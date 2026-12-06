@@ -9,6 +9,7 @@ import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { useSetAtom } from "jotai";
 import {
   forwardRef,
+  Fragment,
   lazy,
   Suspense,
   useCallback,
@@ -50,7 +51,8 @@ import {
   SectionTitle,
 } from "../shell/shell-primitives";
 import { ActionMenu, type ActionMenuItem } from "../ui/action-menu";
-import { GitCommitRow } from "./project-tool-panels";
+import { IconTile } from "../shell/icons/icon-tile";
+import { GitBranchRow, GitCommitRow } from "./project-tool-panels";
 import { WIKI_QUERY_SCOPE, useWikiIndex, useWikiPage } from "../../hooks/wiki";
 import { relativeTime } from "./history-list";
 import { ShellIcon } from "../shell/icons";
@@ -1125,7 +1127,7 @@ const GIT_HISTORY_PAGE_SIZE = 30;
 const localDateKey = (d: Date): string =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-/** 03t 日期分组（dlg 标题）：今天/昨天/本周（近 7 天）/更早。纯函数便于复用与测试。 */
+/** 03t 日期分组（SectionTitle 标题）：今天/昨天/本周（近 7 天）/更早。纯函数便于复用与测试。 */
 function dateGroupOf(
   isoDate: string,
   now: Date,
@@ -1144,27 +1146,10 @@ export type L3GitHistoryProps = {
   onOpenCommit: (hash: string) => void;
 };
 
-/** 03t 单条提交行：GitCommitRow 单源（作者已并入行副行）+ 可选日期组头。 */
-function HistoryCommitRow({
-  commit,
-  groupLabel,
-  onClick,
-}: {
-  commit: GitCommitLogItem;
-  groupLabel: string | null;
-  onClick: () => void;
-}) {
-  return (
-    <>
-      {groupLabel !== null ? <div className="dlg">{groupLabel}</div> : null}
-      <GitCommitRow commit={commit} onClick={onClick} />
-    </>
-  );
-}
-
 /**
- * 03t 提交历史页：meta 行（historyMeta「branch · 共 N 次提交」）+ 日期分组（dlg）+ csub
- * 分组壳 + GitCommitRow（ListRow）列表 + loadMore（loaded < total 终止判断，offset 分页追加）。
+ * 03t 提交历史页：meta 行（historyMeta「branch · 共 N 次提交」）+ 日期分组列表（SectionTitle
+ * + grouped 卡，2026-12-06 反馈⑦）+ GitCommitRow（ListRow）列表 + loadMore（loaded < total
+ * 终止判断，offset 分页追加）。
  * 历史属于「查看的分支」：ref 来自共享 atom（空 = HEAD）；查看 HEAD 时用 branches 缓存把
  * meta 里的 HEAD 解析成真实分支名。
  */
@@ -1193,18 +1178,39 @@ export function L3GitHistory({ projectName, onOpenCommit }: L3GitHistoryProps) {
   });
   const total = log.data?.pages[0]?.total ?? 0;
   const commits = useMemo(() => log.data?.pages.flatMap((p) => p.commits) ?? [], [log.data]);
+  // 日期分组 = 相邻提交的同名日期桶（今天 / 昨天 / 本周 / 更早）合成一张卡。桶名是粗粒度
+  // 标签，按 isoDate 逐日分组会重复出现「本周」标题；组 key = 组首提交 hash（分页追加只
+  // 影响末组，前面组的 key 稳定）。
+  const groups = useMemo(() => {
+    const labels = {
+      today: t("git.dlgToday"),
+      yesterday: t("git.dlgYesterday"),
+      thisWeek: t("git.dlgThisWeek"),
+      earlier: t("git.dlgEarlier"),
+    };
+    const out: { commits: GitCommitLogItem[]; key: string; label: string }[] = [];
+    for (const commit of commits) {
+      const label = dateGroupOf(commit.isoDate ?? "", new Date(), labels);
+      const last = out[out.length - 1];
+      if (last?.label === label) last.commits.push(commit);
+      else out.push({ commits: [commit], key: commit.hash, label });
+    }
+    return out;
+  }, [commits, t]);
 
   return (
     <div
-      // sgroup.plain：提交行走列表原语（行内距 / 按压反馈由面层承担；日期组头打断相邻
-      // 关系，只在同组内出现 inset 分隔线）。
+      // sgroup.plain：行内距 / 按压反馈由面层承担；日期分组卡在容器内（与 Git 根面板
+      // ToolPanel 同构）。
       className="sgroup plain flex min-h-0 flex-1 flex-col overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]"
       data-role="l3-git-history"
     >
       {log.isPending ? (
         // 首载骨架（§6.12o）：防 meta 行显「HEAD · 共 0 次提交」伪态；后台刷新不进来。
-        // 提交行 = 标题 + 副行 + 行尾 hash → 双条 + meta 尾块。
-        <ListRowSkeleton action="meta" count={4} marker={false} />
+        // 提交行 = 标题 + 副行（hash 已不在行尾）→ 双条 + 无尾块，直接进 grouped 卡。
+        <ListGroup variant="grouped">
+          <ListRowSkeleton action="none" count={4} embedded marker={false} />
+        </ListGroup>
       ) : log.isLoadingError ? (
         // 错误态：查看的分支已被删除等场景，查询失败不能投影成「共 0 次提交」。
         <div className="p-4">
@@ -1219,25 +1225,20 @@ export function L3GitHistory({ projectName, onOpenCommit }: L3GitHistoryProps) {
           <div className="meta">
             <span>{t("git.historyMeta", { branch: metaBranch, n: total })}</span>
           </div>
-          {commits.map((commit, i) => {
-            const group =
-              i === 0 || commits[i - 1]!.isoDate !== commit.isoDate
-                ? dateGroupOf(commit.isoDate ?? "", new Date(), {
-                    today: t("git.dlgToday"),
-                    yesterday: t("git.dlgYesterday"),
-                    thisWeek: t("git.dlgThisWeek"),
-                    earlier: t("git.dlgEarlier"),
-                  })
-                : null;
-            return (
-              <HistoryCommitRow
-                commit={commit}
-                groupLabel={group}
-                key={commit.hash}
-                onClick={() => onOpenCommit(commit.hash)}
-              />
-            );
-          })}
+          {groups.map((group) => (
+            <Fragment key={group.key}>
+              <SectionTitle>{group.label}</SectionTitle>
+              <ListGroup variant="grouped">
+                {group.commits.map((commit) => (
+                  <GitCommitRow
+                    commit={commit}
+                    key={commit.hash}
+                    onClick={() => onOpenCommit(commit.hash)}
+                  />
+                ))}
+              </ListGroup>
+            </Fragment>
+          ))}
         </>
       )}
       {log.hasNextPage ? (
@@ -1263,8 +1264,8 @@ export type L3GitCommitProps = {
 
 /**
  * 03u 提交详情页：cmsg 提交消息 + by（author · relative）+ dstat（numstat 求和）+ 变更文件
- * plain 列表（点行内嵌展开单文件 diff——对比基准 = 本次提交，getProjectGitCommitFileDiff +
- * DiffContent；不做独立 URL 层，展开态为本地 state）。
+ * grouped 列表（图标列与工作区改动同构；点行内嵌展开单文件 diff——对比基准 = 本次提交，
+ * getProjectGitCommitFileDiff + DiffContent；不做独立 URL 层，展开态为本地 state）。
  */
 export function L3GitCommit({ projectName, hash }: L3GitCommitProps) {
   const { t } = useT();
@@ -1306,43 +1307,40 @@ export function L3GitCommit({ projectName, hash }: L3GitCommitProps) {
         <span className="del">-{removed}</span>
         <span className="font-mono">{meta.hash}</span>
       </div>
-      <div className="dlg">{t("git.commitFiles", { n: files.length })}</div>
-      {/* 2026-12-05 列表单源：变更文件行 = plain 行原语（Git 状态徽章 = 行首 .mk 槽，
-          路径 = mono 标题，增删数 = .v 值列，展开箭头 = .ar）。每行外层的 diff 容器打断
+      <SectionTitle>{t("git.commitFiles", { n: files.length })}</SectionTitle>
+      {/* 2026-12-06 反馈③：变更文件行与工作区改动列表同构——独立图标列（IconTile）+ mono
+          路径 + 增删数（.v）+ Git 状态徽章（.mt）+ 披露箭头。每行外层的 diff 容器打断
           `.setrow + .setrow` 兄弟链 → 宿主标记 .setrow-host 承担行间发丝线。 */}
-      <div className="sgroup plain">
+      <ListGroup variant="grouped">
         {files.map((file) => {
           const open = expanded.has(file.path);
           return (
             <div className="setrow-host" key={file.path}>
-              <button
-                className="setrow cursor-pointer"
+              <ListRow
+                aria-expanded={open}
+                chevron
+                data-commit-file-row=""
+                icon={<IconTile color="gray" icon="file" />}
+                meta={<GitStatusBadge status={file.status} />}
+                mono
                 onClick={() => toggle(file.path)}
-                type="button"
-              >
-                <span className="mk">
-                  <GitStatusBadge status={file.status} />
-                </span>
-                <span className="tx">
-                  <span className="tt mono">{file.path}</span>
-                </span>
-                {file.addedLines !== null && file.removedLines !== null ? (
-                  <span className="v mono">
-                    <span className="text-success-text">+{file.addedLines}</span>{" "}
-                    <span className="text-error">-{file.removedLines}</span>
-                  </span>
-                ) : null}
-                <span className="ar">
-                  <span className="text-subhead">{open ? "▾" : "▸"}</span>
-                </span>
-              </button>
+                title={file.path}
+                value={
+                  file.addedLines === null || file.removedLines === null ? undefined : (
+                    <span className="gcount">
+                      <span className="add">+{file.addedLines}</span>
+                      <span className="del">−{file.removedLines}</span>
+                    </span>
+                  )
+                }
+              />
               {open ? (
                 <CommitFileDiff projectName={projectName} hash={hash} path={file.path} />
               ) : null}
             </div>
           );
         })}
-      </div>
+      </ListGroup>
       <div className="cap mt-4 px-[var(--row-inset)]">{t("git.commitFileCap")}</div>
     </div>
   );
@@ -1454,12 +1452,11 @@ export function L3GitBranches({ projectName, onSelected }: L3GitBranchesProps) {
       .filter(Boolean)
       .join(" · ");
     return (
-      <ListRow
-        aria-pressed={viewed === b.name}
-        data-branch-row={b.name}
+      <GitBranchRow
+        checked={viewed === b.name}
         key={b.name}
-        onClick={() => select(b.name)}
-        selected={viewed === b.name}
+        name={b.name}
+        onSelect={() => select(b.name)}
         subtitle={notes || undefined}
         title={b.name}
         value={
@@ -1482,16 +1479,23 @@ export function L3GitBranches({ projectName, onSelected }: L3GitBranchesProps) {
         <div className="px-4 py-2 text-footnote text-ink-2">{t("git.detached")}</div>
       ) : null}
       <SectionTitle>{t("git.sectLocalBranches", { n: locals.length })}</SectionTitle>
-      <ListGroup variant="grouped">
+      {/* 与 Git 根面板同一套勾选行（设置页单选列表语言）：radiogroup 只放 radio。 */}
+      <div
+        aria-label={t("git.sectLocalBranches", { n: locals.length })}
+        className="sgroup"
+        role="radiogroup"
+      >
         {locals.map(row)}
         {locals.length === 0 ? (
           <div className="py-3 text-footnote text-ink-2">{t("git.noBranches")}</div>
         ) : null}
-      </ListGroup>
+      </div>
       {remotes.length > 0 ? (
         <>
           <SectionTitle>{t("git.sectRemoteBranches")}</SectionTitle>
-          <ListGroup variant="grouped">{remotes.map(row)}</ListGroup>
+          <div aria-label={t("git.sectRemoteBranches")} className="sgroup" role="radiogroup">
+            {remotes.map(row)}
+          </div>
         </>
       ) : null}
       <div className="cap mt-4 px-4">{t("git.branchesReadOnly")}</div>
