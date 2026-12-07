@@ -2635,3 +2635,35 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 7. **`behind > 0` 分叉阻断**：远端有本地没有的提交时 push 必被拒，弹层显式提示「远端还有 N 个提交」并禁用确认，不把失败留给服务端往返。
 
 *退出期间的可交互性（本轮探针实抓）*：`.stack-page` 的退出相位下，**下层此前只是视觉露出却仍可点击**——探针在 160ms 内连点两次「返回」，第二次落进旧层的 `begin()`（幂等直接返回），栈停在中间层。修法 = 桌面三栈与移动 `InspectionPanel` 的 L3 在 exit 相位统一 `inert` + `pointer-events-none`（下层另加 `aria-hidden` + `data-stack-underlay` 锚点）；语义 = 退出动画期间只认「正在离开的那一页」，两页都不接受输入。**用 `inert` 而非裸 `aria-hidden`**：点返回钮后焦点仍在旧层内，给「仍持有焦点的祖先」挂 `aria-hidden` 会被 Chrome 直接拦截（焦点须随之释放）。
+
+### §6.42 五点复看反馈：左栏分组重构 / 按钮限宽 / 加载态 / 返回箭头（2026-12-07）
+
+用户复看桌面与移动后提出 5 点：①「提交 / 推送按钮移动端完美，桌面端因宽度跟分容器走显得太宽」；②「Git 页加载态出现两个列表之间没有任何距离」；③「移动端项目页加载态没有标题，不符合项目页这种固定结构的做法」；④「桌面端 Git 深层页左上角返回是文字按钮，而不是一直用的箭头按钮」；⑤「桌面端左栏应采用分组列表可折叠：项目一个分组；会话列表分组逻辑不变但去除『项目 / 全部』切换只保留全部；每个项目分组标题右侧放『历史』『新建』两个按钮」。
+
+**已确认取舍**：桌面按钮 = 限宽 + 居中（≤20rem / 320px，移动全宽）；顶部项目列表保留；组头「历史」= 该项目的历史；组头控件用 glisse `Toolbar`。
+
+**决策**：
+1. **桌面主操作按钮限宽居中**：提交 / 推送 wrapper 改 `mx-auto mt-3 w-full max-w-[calc(100%-2rem)] sm:max-w-[20rem]`——`sm:` 是 1024px 断点（index.css:585），移动可用宽 358 > 320，裸 `max-w` 会连移动一起限；桌面 22rem 面板下 320 = 面板−32，仅面板拖宽时收紧。内层 glisse `Button` 仍 `w-full`。
+2. **Git 加载态按就绪态节奏**：`diff.isPending` 分支原只渲染一张 grouped 骨架卡、无 `SectionTitle`（`.sgroup` 无竖向 margin），与相邻段零距离。改为两段：`SectionTitle 工作区改动` + 3 行骨架、`SectionTitle 历史` + 2 行骨架；分支段仍等 `headName` 解析（HEAD 未知不伪造）。实测段间距 26.5px（修复前 0）。
+3. **移动项目页加载态用真实段标题**：删掉伪灰条（`skeleton-shimmer h-3 w-16`），骨架卡前渲染 `SectionHeader interactive={false}`（全局活动 / 项目），外层 `aria-hidden`；`SectionHeader` 的 `onToggle` 改为可选。实测两段真实标题 20px、骨架块 21 个。
+4. **深层页返回 = 玻璃箭头**：`MobileNavBackButton` 从 `mobile-nav-bar.tsx` 导出，`DetailBackBar` 由 `ActionButton` 文字钮换用它（44px 命中热区 + 40px glisse `Glass` 圆胶囊 + `size-5 chevron-left`）；文案仍走 `aria-label`（`git.backToRoot` / `git.backToHistory` / `files.backToFiles` / `wiki.backToList`），e2e 的 role+name 定位不变。实测 44×44 热区 / 40×40 胶囊 / 无可见文字 / chevron 在场。
+5. **桌面左栏 = 项目可折叠分组 + 会话按项目分组**：
+   - 删 `scopeSegment` / `historyScope` / `historyOpen` 与整块 seg4 mini（「项目 / 全部」切换退役）、「实例 · X」单组头与 `SideInstanceRow`、`historyBackHint`；`#side-instance-panel` 的 `role="tabpanel"` 随 tablist 退役。
+   - 会话区永远复用 `AllSessionsGroupedList`：组头 `.ghead my-1`（高 36 = panel 密度档，13/600 ink-2）+ 右侧 glisse `Toolbar` 两项（clock「查看历史会话」/ plus「新建会话」，icon-only 由 glisse 自动落 `aria-label`）；标题区是独立可折叠 button（`aria-expanded`，展开 chevron rotate-90），Toolbar 不嵌套；`CollapsibleRows` 常驻 + `inert`。**不覆写 glisse 几何**（36 原生胶囊，§38/§42）。
+   - 新建菜单：hooks 不能按项目循环 → 组头抽 `SideGroupHeader`，内部 `useCreateSession(projectName)`；`ActionMenu` 受控 + `contextMenuPoint` 锚点（**「＋」按钮自身** rect 右下角）+ `contextMenuAlign="end"`（向左下展开，不越出侧栏）；⌘N 仍为布尔 atom + `createMenuTarget` 派生认领，避免所有组同时弹菜单。
+   - 历史视图：组头 clock → `setHistoryProject(name)`，实例区切 `HistoryList projectName`；标题行「会话历史 · {{name}}」+ Toolbar 返回箭头（`workbench.historyBackAria`）。**跨项目历史入口随 seg4 退役**（明确记录；如需另立设计）。
+   - 顶部「项目」段保留：标题 + chevron 整行可折叠，`CollapsibleRows` 放在 `max-h-[40%] overflow-y-auto` 滚动容器**内部**（百分比基准不破），项目行仍是进入 / 右键重命名·删除入口。
+
+**探针适配（过期断言，非回归）**：`probe-desktop-tri-column-firstline` G 段新增组头几何（行高 36 / my-1 4px / Toolbar 胶囊 36 / aria-expanded / 两个 aria-label），H4 去掉 `slice(0,-1)`（尾注「没有更多」不是 microlabel）、H7 间距 18（ghead 4 + seg4 14）、H8 改实心绿 `dot2.bg-success`、H9 panel 档 15/12；`probe-side-projects-scroll` 改按「首个 `button.srow2` 的最近 `overflow-y-auto` 祖先」定位滚动器（CollapsibleRows 内层内容 div 会被误当作滚动器）；`probe-push-transition` Part 2.6 新增返回钮几何三条；`multi-device` Part 4⑥ 项目行导航改点 `nav.side .srow2[title=proj1]`。
+
+**同轮 code / design review 收口（2026-12-07）**：
+- **历史视图 stale state**：`historyProject` 在 scope / `leftMode` / `mode` 变化、以及项目从列表消失（删除 / 重命名 / 外部移除）时复位；chat 模式优先于历史（`activeHistoryProject = chatMode ? null : historyProject`）。进入历史时清 `workbenchCreateMenuOpenAtom` 脉冲（历史视图无组头认领，残留会在返回列表时自弹菜单）。
+- **菜单锚点与 a11y**：锚点由组头 rect 改为「＋」按钮 rect（组头右缘 = 栏右边界，从那里展开会压到中栏），经 `contextMenuAlign="end"` 向左下展开；`ToolbarItem` 类型不接受 aria props，由 `useLayoutEffect` 在渲染后给「＋」注入 `aria-haspopup="menu"` / `aria-expanded`；菜单关闭时若焦点落空（坐标分支锚点是不可聚焦的零尺寸 div，Radix 回焦落到 body）则回焦「＋」（rAF + `document.activeElement === body` 判定，不抢对话框焦点）。
+- **glisse Toolbar understudy 陷阱**：glisse 会给组内 append 一个 `aria-hidden` + inert 的 understudy 克隆（预热玻璃抬起绘制），克隆里的同名按钮同样命中 `.lg-toolbar-item`——按钮定位一律限定 `.lg-toolbar-group > .lg-toolbar-item` 直接子级（产品代码与探针同口径），否则「＋」会锚到隐藏克隆上、断言会数到 4 个按钮。
+- **触屏命中**：组头标题折叠 button 加 `touch:` 伪元素扩区（`-inset-1`，20 → 28px，与同行 plus/clps 同口径）；组间节奏 `pb-0.5 → pb-1`（6 → 8px）。
+- **已知取舍（记录不改）**：`DetailBackBar` 桌面走 page 档胶囊（44 热区）而非 compact 档；glisse Toolbar item 视觉高 28（触屏命中靠 36 胶囊外沿）；组头 chevron（右→旋转 90°）与项目段 chevron 形态一致但旋转语义不同（折叠方向表达）。
+- **探针**：`probe-desktop-tri-column-firstline` 新增 G6–G10（菜单右缘对齐「＋」、向左展开、aria、关闭回焦）；`probe-v2-m9-b` / `e2e/desktop-side` 的折叠钮定位改「组头内第一个 `button[aria-expanded]`」（「＋」现在也带该属性）；G5 按钮清单限定直接子级。
+
+**文件面**：`workbench-side.tsx`、`instance-area.tsx`、`action-menu.tsx`、`mobile-projects-home.tsx`、`project-tool-panels.tsx`、`workbench-tab-plugin.tsx`、`mobile-nav-bar.tsx`、i18n、`v2-primitives.css`、`docs/design/design_spec.md`（§3.2 / §4.4 / §4.9）、e2e 四套与上述探针。
+
+**锚点**：`data-side-group-header`（组头）、`data-side-group`（分组容器）、`data-list-row-title`（行标题）、`data-git-push-action` 等既有；glisse 选择器带 `:not([aria-hidden="true"])`。

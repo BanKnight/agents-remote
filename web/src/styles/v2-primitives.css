@@ -4357,6 +4357,7 @@
   .logout:focus-visible,
   .srow2:focus-visible,
   .footnav button:focus-visible,
+  .ghead button:focus-visible,
   .seg4 span:focus-visible {
     outline: 2px solid var(--c-primary);
     outline-offset: -2px;

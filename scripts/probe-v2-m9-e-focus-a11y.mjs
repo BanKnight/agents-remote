@@ -158,38 +158,49 @@ async function login(page) {
       `G2 .ar computed color = ink-2（浅 #8e8e93 / 深 #98989f，实际 ${arInfo?.color ?? "n/a"}）`,
     );
 
-    // ── H. seg4 aria-controls / tabpanel（§6.12k 批次 2 左栏退役后 panel 改 side-instance-panel） ──
+    // ── H. 左栏会话分组（2026-12-07 反馈⑤：seg4 作用域切换退役；panel 去 tabpanel role） ──
     await page.goto(`${WEB_ORIGIN}/projects/proj1`);
     await page.waitForTimeout(1200);
     const segInfo = await page.evaluate(() => {
-      const span = document.querySelector('.seg4.mini span[aria-controls="side-instance-panel"]');
-      const panel = document.querySelector('#side-instance-panel[role="tabpanel"]');
+      const seg = document.querySelector(".seg4.mini");
+      const panel = document.getElementById("side-instance-panel");
+      const header = document.querySelector("[data-side-group-header]");
       return {
-        spanOk: span !== null,
+        segGone: seg === null,
         panelOk: panel !== null,
-        onCount: document.querySelectorAll(".seg4.mini span.on").length,
+        panelRole: panel?.getAttribute("role") ?? null,
+        headerOk: header !== null,
+        headerExpanded: header
+          ?.querySelector("button[aria-expanded]")
+          ?.getAttribute("aria-expanded"),
       };
     });
-    ok(segInfo.spanOk, "H1 seg4 span aria-controls=side-instance-panel");
-    ok(segInfo.panelOk, "H2 tabpanel #side-instance-panel[role=tabpanel] 存在");
-    ok(segInfo.onCount === 1, "H3 seg4 默认单段 .on（默认「项目」段）");
+    ok(segInfo.segGone, "H1 侧栏 seg4 作用域切换已退役");
+    ok(
+      segInfo.panelOk && segInfo.panelRole === null,
+      "H2 #side-instance-panel 在（tabpanel role 已撤）",
+    );
+    ok(
+      segInfo.headerOk && segInfo.headerExpanded === "true",
+      "H3 项目分组组头在场且默认展开（aria-expanded=true）",
+    );
 
-    // ── I. 键盘 focus-visible 实测（seg4 span + setrow） ──
-    const segSpan = page.locator(".seg4.mini span").first();
+    // ── I. 键盘 focus-visible 实测（组头折叠按钮 + setrow） ──
+    const headerBtn = page.locator("[data-side-group-header] button[aria-expanded]").first();
     await page.keyboard.press("Tab"); // 激活键盘交互启发式（后续编程 focus 判 focus-visible）
-    await segSpan.focus();
+    await headerBtn.focus();
     await page.waitForTimeout(120);
-    const segFv = await segSpan.evaluate((el) => {
+    const segFv = await headerBtn.evaluate((el) => {
       const cs = getComputedStyle(el);
       return {
         fv: el.matches(":focus-visible"),
         outline: `${cs.outlineWidth} ${cs.outlineStyle}`,
       };
     });
-    ok(segFv.fv, "I1 seg4 span 键盘聚焦后 matches(:focus-visible)");
+    ok(segFv.fv, "I1 组头折叠按钮键盘聚焦后 matches(:focus-visible)");
     ok(segFv.outline === "2px solid", `I2 outline 2px solid（实际 ${segFv.outline}）`);
     ok(
-      await segSpan.evaluate((el) => getComputedStyle(el).outlineColor !== "rgba(0, 0, 0, 0)"),
+      await headerBtn.evaluate((el) => getComputedStyle(el).outlineColor !== "rgba(0, 0, 0, 0)"),
       "I3 outline 色 = token primary（非透明）",
     );
 

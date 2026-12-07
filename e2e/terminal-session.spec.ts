@@ -10,14 +10,17 @@ test("authenticated user can create and interact with a Terminal Session", async
   await page.getByRole("button", { name: "Sign in" }).click();
 
   // Desktop workbench: §6.12k 合并 side 项目行（title 属性 = 项目名，项目行独有）进项目，
-  // 再从 side 实例组头 plus（aria-label "New session"，§6.12k 后唯一桌面创建入口）开
-  // ActionMenu 建 Terminal。
+  // 再从该项目会话组头的 Toolbar plus（aria-label "New session"）开 ActionMenu 建
+  // Terminal。组头按项目分组（2026-12-07 反馈⑤）→ 每组各有一个 New session，须按组限定。
   const projectRow = page.locator(`nav.side .srow2[title="${projectName}"]`);
   await expect(projectRow).toBeVisible();
   await projectRow.click();
   await expect(page).toHaveURL(new RegExp(`/projects/${projectName}`));
 
-  await page.getByRole("button", { name: "New session" }).click();
+  await page
+    .locator(`nav.side [data-side-group-header="${projectName}"]`)
+    .getByRole("button", { name: "New session" })
+    .click();
   // Creating a session opens an optional-name prompt; confirm to create.
   // createTerminal's onSuccess navigates straight to the session detail,
   // so there is no need to click the "Open stream" link manually.

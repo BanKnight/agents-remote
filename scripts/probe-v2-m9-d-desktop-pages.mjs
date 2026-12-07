@@ -469,10 +469,11 @@ async function sideOverviewVisible(page) {
     await page.goto(`${WEB_ORIGIN}/projects/proj1`);
     await page.waitForTimeout(1200);
     try {
+      // 2026-12-07 侧栏分组重构：同一会话可同时出现在「置顶」组与项目组 → getByText 命中
+      // 多个节点触发 strict violation。按行原语定位（.srow2 = 会话行 button），取首个。
       await page
-        .locator("main > div > aside")
-        .nth(0)
-        .getByText("Probe Agent A")
+        .locator("nav.side .srow2", { hasText: "Probe Agent A" })
+        .first()
         .click({ timeout: 5000 });
     } catch {
       const dbg = await page.evaluate(() => ({
@@ -625,12 +626,13 @@ async function sideOverviewVisible(page) {
     // ── G. 05g 全部会话分组 + aprow 审批橙行 + 侧栏分档（§6.12j 批次 5）──
     // 当前在 /projects/proj1（F 段）。合并 side = aside nth(0)，右栏 Inspector = nth(1)。
     const side = page.locator("main > div > aside").nth(0);
-    const leftSeg = side.locator(".seg4.mini");
-    ok(await leftSeg.isVisible(), "G1 project side seg4 mini（项目/全部）在");
-    await leftSeg.getByText("全部", { exact: true }).click();
-    // 目标态等待（替代固定 500ms）：「全部」视图 = overview candidates + pinned 两 query
-    // 渲染齐才有全部组头（置顶组最后到——等它在场 = 数据齐；负载时段固定 500ms 会 flaky，
-    // 实测两轮 4→1 fail 波动即数据未齐）。
+    // 2026-12-07 反馈⑤：左栏 seg4「项目/全部」退役——会话区恒按项目分组（全部语义）。
+    ok(
+      (await side.locator(".seg4.mini").count()) === 0,
+      "G1 侧栏 seg4 作用域切换退役（按项目分组恒全部）",
+    );
+    // 目标态等待（替代固定 500ms）：overview candidates + pinned 两 query 渲染齐才有
+    // 全部组头（置顶组最后到——等它在场 = 数据齐；负载时段固定 500ms 会 flaky）。
     await page
       .waitForFunction(
         () =>
@@ -643,16 +645,17 @@ async function sideOverviewVisible(page) {
       )
       .catch(() => {});
     const microLabels = await side.locator(".microlabel").allTextContents();
+    const groupHeads = await side.locator("[data-side-group-header] .tt").allTextContents();
     ok(
       microLabels.some((s) => s.includes("置顶")),
       "G2 05g 置顶组头在（pinned mock）",
     );
     ok(
-      microLabels.some((s) => s.includes("proj2 · 1")),
-      "G3 proj2 分组组头「proj2 · 1」在",
+      groupHeads.some((s) => s.includes("proj2 · 1")),
+      `G3 proj2 分组组头「proj2 · 1」在（实际 ${JSON.stringify(groupHeads)}）`,
     );
     ok(
-      microLabels.some((s) => s.includes("proj3 · 0")),
+      groupHeads.some((s) => s.includes("proj3 · 0")),
       "G4 proj3 空组组头「proj3 · 0」在",
     );
     ok(
@@ -729,14 +732,16 @@ async function sideOverviewVisible(page) {
       "G15 /projects global scope side = 05g 分组列表（microlabel 分组在）",
     );
     ok(
-      await page2.locator("main > div > aside").nth(0).locator(".seg4.mini").isVisible(),
-      "G16 global scope seg4 mini 在（05g:32 原文——「全部」on + 项目段回上次项目，§6.12k review P2④）",
+      (await page2.locator("main > div > aside").nth(0).locator(".seg4.mini").count()) === 0,
+      "G16 global scope 也无 seg4（2026-12-07 反馈⑤统一分组列表）",
     );
     ok(
-      (
-        await page2.locator("main > div > aside").nth(0).locator(".seg4.mini .on").innerText()
-      ).includes("全部"),
-      "G17 global scope seg4「全部」on（05g 语境）",
+      (await page2
+        .locator("main > div > aside")
+        .nth(0)
+        .locator("[data-side-group-header]")
+        .count()) >= 3,
+      "G17 global scope 会话按项目分组（组头 ≥3：proj1/2/3）",
     );
     // iPad 底部状态栏（v1.5 批 7 spec §9:327）：1100px ≥1024（useIsDesktopViewport 分界），
     // iPad 与 Mac 同构渲染 .sbar——旧「移动 return null」在 ≥1024 档不再命中。

@@ -7,10 +7,12 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { Toolbar } from "glisse";
 import { useNavigate } from "@tanstack/react-router";
 import { useAtomValue, useSetAtom } from "jotai";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -50,6 +52,7 @@ import {
   useIsDesktopViewport,
   useWorkbenchNavigate,
   useWorkbenchRouteContext,
+  workbenchCreateMenuOpenAtom,
   workbenchFileTabEditingAtom,
   workbenchRenderContentAtom,
 } from "../../routes/workbench-model";
@@ -103,6 +106,7 @@ import {
   actionButtonClasses,
   chatScrollPaddingClasses,
   ChatSkeleton,
+  CollapsibleRows,
   countsAsRunning,
   InstanceRowTrail,
   instanceDot2,
@@ -415,7 +419,137 @@ export function InstanceArea({
  * 目标（DropZoneOverlay）。onCardDragStart 单一实例由 WorkbenchContent 创建，卡片源 + tab 源共享。
  */
 /**
- * 05g「全部会话」分组列表（§6.12j 批次 5）：microlabel 按项目分组 + 置顶段最前。行 =
+ * 项目分组组头（2026-12-07 反馈⑤：桌面左栏改为按项目分组的可折叠列表）。结构：
+ * - 标题区 = button（`aria-expanded`，前导 chevron 展开 rotate-90），`.ghead .tt`（panel 密度
+ *   13/600 ink-2，frontend-notes §43——不用 page 档 20px SectionTitle，250px 栏里过重）。
+ * - 右侧 = glisse `Toolbar`（用户点名）：原生 36px 玻璃胶囊 + 两个 icon-only 按钮（历史 /
+ *   新建）。icon-only 时 glisse 自动给 button 落 `aria-label`/`title`（组件实现里
+ *   `item.icon != null` 分支），e2e/探针按 role+name 定位。几何不覆写（frontend-notes
+ *   §38/§42：glisse 样式表 unlayered，覆写只能进 index.css unlayered 区，此处不引入）。
+ * - 新建菜单：hooks 不能按项目循环 → 每项目一个组头组件，内部 `useCreateSession` 拥有独立
+ *   创建流程。`ToolbarItem.onSelect` 不带事件 → 菜单用受控 `ActionMenu` +
+ *   `contextMenuPoint`（零尺寸 fixed 锚点，Git 改动行既有范式），锚点取组头 rect 右下角。
+ * - ⌘N：全局 atom 仍是布尔（快捷键零改动），只有 `createMenuTarget` 命中的组认领——不能
+ *   让每组都 `open={createMenuOpen}`（会同时弹开所有组的菜单）。
+ */
+function SideGroupHeader({
+  count,
+  createMenuTarget,
+  expanded,
+  onOpenHistory,
+  onToggle,
+  projectName,
+}: {
+  count: number;
+  createMenuTarget: string | null;
+  expanded: boolean;
+  onOpenHistory: (projectName: string) => void;
+  onToggle: () => void;
+  projectName: string;
+}) {
+  const { t } = useT();
+  const create = useCreateSession(projectName);
+  const providerInfos = useAgentProviderInfos();
+  const createMenuOpen = useAtomValue(workbenchCreateMenuOpenAtom);
+  const setCreateMenuOpen = useSetAtom(workbenchCreateMenuOpenAtom);
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const plusButton = useCallback(() => {
+    // glisse Toolbar 渲染 `.lg-toolbar-item` 按钮；「＋」是组内末项（历史在前）。
+    // 必须限定**直接子级**：glisse 会在组内 append 一个 `aria-hidden` 的 inert understudy
+    // 克隆（预热玻璃抬起绘制，见其 `understudy()`），克隆里同名按钮也在 `.lg-toolbar-item`
+    // 匹配集内——取末项会锚到隐藏克隆上。
+    const items = toolbarRef.current?.querySelectorAll<HTMLButtonElement>(
+      ".lg-toolbar-group > .lg-toolbar-item",
+    );
+    return items?.[items.length - 1] ?? null;
+  }, []);
+  // 点击「＋」开菜单 + ⌘N 由 atom 打开：两路并集，关闭统一清两处。
+  const [localMenuOpen, setLocalMenuOpen] = useState(false);
+  const menuOpen = localMenuOpen || (createMenuOpen && createMenuTarget === projectName);
+  const [menuPoint, setMenuPoint] = useState<{ x: number; y: number } | null>(null);
+  // layout effect：开合翻转后同帧读「＋」几何作锚点（render 期 ref 可能未挂/未布局）。
+  // 锚点必须取按钮自身而非组头 rect：组头右缘 = 栏的右边界，菜单从那里向右下展开会
+  // 越出侧栏压到中栏上。顺带给 plus 补 `aria-haspopup`/`aria-expanded`——ToolbarItem
+  // 类型不接受 aria props，只能渲染后注入 DOM 属性。
+  useLayoutEffect(() => {
+    const plus = plusButton();
+    if (!plus) return;
+    plus.setAttribute("aria-haspopup", "menu");
+    plus.setAttribute("aria-expanded", String(menuOpen));
+    if (!menuOpen) {
+      setMenuPoint(null);
+      return;
+    }
+    const rect = plus.getBoundingClientRect();
+    setMenuPoint({ x: Math.round(rect.right), y: Math.round(rect.bottom + 2) });
+  }, [menuOpen, plusButton]);
+  const closeMenu = () => {
+    setLocalMenuOpen(false);
+    setCreateMenuOpen(false);
+    // 焦点返还：坐标分支的锚点是不可聚焦的零尺寸 div，Radix 关闭后焦点会落到 body
+    //（键盘用户 Tab 序列断掉）。仅在焦点确实落空时接管——菜单项若已把焦点交给
+    // 对话框/输入框（创建流程），不抢。
+    const plus = plusButton();
+    requestAnimationFrame(() => {
+      if (plus && document.activeElement === document.body) plus.focus();
+    });
+  };
+  return (
+    <>
+      <div className="ghead my-1" data-side-group-header={projectName}>
+        <button
+          aria-expanded={expanded}
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 text-left touch:relative touch:after:absolute touch:after:-inset-1 touch:after:content-['']"
+          onClick={onToggle}
+          type="button"
+        >
+          <ShellIcon
+            className={`size-3 shrink-0 text-ink-3 transition-transform motion-reduce:transition-none ${
+              expanded ? "rotate-90" : ""
+            }`}
+            name="chevron-right"
+          />
+          <span className="tt min-w-0 truncate">
+            {t("workbench.allSessionsGroupLabel", { count, name: projectName })}
+          </span>
+        </button>
+        <div className="shrink-0" ref={toolbarRef}>
+          <Toolbar
+            items={[
+              [
+                {
+                  icon: <ShellIcon className="size-[18px]" name="clock" />,
+                  label: t("workbench.historyToggleAria"),
+                  onSelect: () => onOpenHistory(projectName),
+                },
+                {
+                  disabled: create.isCreating,
+                  icon: <ShellIcon className="size-[18px]" name="plus" />,
+                  label: t("workbench.createSessionAria"),
+                  onSelect: () => setLocalMenuOpen(true),
+                },
+              ],
+            ]}
+          />
+        </div>
+      </div>
+      <ActionMenu
+        align="start"
+        cancelLabel={t("cancel")}
+        contextMenuAlign="end"
+        contextMenuPoint={menuPoint}
+        items={createSessionMenuItems(create, t, providerInfos)}
+        onContextMenuClose={closeMenu}
+        trigger={<button aria-hidden="true" className="hidden" tabIndex={-1} type="button" />}
+      />
+      {create.promptHolder}
+    </>
+  );
+}
+
+/**
+ * 05g「全部会话」分组列表（§6.12j 批次 5）：按项目分组（2026-12-07 反馈⑤起组头 =
+ * SideGroupHeader：可折叠 + 历史/新建 Toolbar）+ 置顶段最前。行 =
  * srow2.inst（dot2 状态点：working/running 实心绿、blocked 橙、error 红、其余实心灰
  * bg-ink-2——单源 instanceDot2，2026-11-11 起全状态实心）＋ §4.8 统一行形
  * （品牌标 + 名 + 行尾簇：状态点 + 时间，text-micro）。置顶组行**不显示项目名 chip、不显示
@@ -426,16 +560,23 @@ export function InstanceArea({
  * focusId 命中行 selrow 高亮。右键/触屏长按菜单（§4.8 桌面会话行交互，2026-11-02 拍板平板
  * 触屏对齐项目区）＝ SessionRowMenu 单源（置顶/重命名/关闭），触发行 dashed ring。行不可拖
  * （05g 无拖放语义）：拖源仍由项目树卡片 + 中栏 tab 承担。
- * 组头大写 = uppercase utility（原型 AGENTS-WEB · 2 手写大写，实现交给 CSS）。
+ * 置顶 / 已了结两个特殊段仍用 microlabel 大写（无项目归属，不挂 Toolbar）。
  */
 export function AllSessionsGroupedList({
   candidates,
   closeInstance,
+  createMenuTarget,
+  onOpenHistory,
   pinned,
   projectNames,
 }: {
   candidates: GlobalInstanceCandidate[];
   closeInstance: (sessionId: string, type: "agent" | "terminal") => void;
+  /** ⌘N 目标项目（project scope = 当前 scope.key；global = null）：组头创建菜单按此认领
+   *  全局快捷键脉冲（布尔 atom + 目标派生，见 SideGroupHeader）。 */
+  createMenuTarget: string | null;
+  /** 组头「历史」= 该项目的历史（2026-12-07 反馈⑤；由 side 切历史视图）。 */
+  onOpenHistory: (projectName: string) => void;
   pinned: Set<string>;
   projectNames: string[];
 }) {
@@ -466,6 +607,16 @@ export function AllSessionsGroupedList({
     rowCtx.close();
   };
   const menuCandidate = candidates.find((c) => c.ref.sessionId === menuId);
+  // 分组折叠态（2026-12-07 反馈⑤：桌面左栏按项目分组、组头可折叠）。Set = 已收起组，
+  // 默认全部展开；纯视图态不持久化（同 05g 视图偏好口径）。
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
+  const toggleGroup = (name: string) =>
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
   // 活跃 / 已了结二分（settle，2026-11-13；谓词单源 isSettledView——settled 的在跑会话仍归
   // 活跃，跑完才出列，无抖动）。活跃集喂分组与置顶组，已了结集进底部折叠组。
   const split = useMemo(() => {
@@ -516,44 +667,57 @@ export function AllSessionsGroupedList({
           ))}
         </>
       ) : null}
-      {groups.map((group) => (
-        <div key={group.projectName} className="animate-stagger-rows">
-          <div className="microlabel mx-1.5 mb-0.5 mt-2.5 uppercase">
-            {t("workbench.allSessionsGroupLabel", {
-              count: group.candidates.length,
-              name: group.projectName,
-            })}
+      {groups.map((group) => {
+        const expanded = !collapsedGroups.has(group.projectName);
+        return (
+          <div className="pb-1" data-side-group={group.projectName} key={group.projectName}>
+            <SideGroupHeader
+              count={group.candidates.length}
+              createMenuTarget={createMenuTarget}
+              expanded={expanded}
+              onOpenHistory={onOpenHistory}
+              onToggle={() => toggleGroup(group.projectName)}
+              projectName={group.projectName}
+            />
+            <CollapsibleRows expanded={expanded}>
+              {/* stagger 挂在行容器（CollapsibleRows 的直接子 = 组头之外的唯一内容）；行是
+                  它的直接子，与旧「组 div 直接包行」的入交错节奏一致。折叠只切 0fr/1fr，
+                  不卸载 DOM → 不重播入场。 */}
+              <div className="animate-stagger-rows">
+                {group.candidates.length === 0 ? (
+                  <div className="px-2 py-1 text-caption text-ink-3">
+                    {t("workbench.noActiveSessions")}
+                  </div>
+                ) : (
+                  group.candidates.map((c) => (
+                    <button
+                      className={rowClasses(c)}
+                      key={c.ref.sessionId}
+                      onClick={() => {
+                        if (longPress.guardClick()) return;
+                        focusRow(c);
+                      }}
+                      onContextMenu={(e) => openRowMenu(c.ref.sessionId, e)}
+                      type="button"
+                      {...longPress.bind(c.ref.sessionId)}
+                    >
+                      {/* §4.8 统一行形：品牌件 + 名 + 行尾簇（状态点 + 时间）；置顶标识退出
+                          列表行。 */}
+                      <InstanceTile density="panel" provider={c.provider} type={c.type} />
+                      <span className="min-w-0 flex-1 truncate">{c.displayName}</span>
+                      <InstanceRowTrail
+                        dotClassName={`dot2 ${instanceDot2(c.status)}`}
+                        time={relativeTime(c.updatedAt ?? c.createdAt ?? "", t)}
+                        timeClassName="text-micro text-ink-2"
+                      />
+                    </button>
+                  ))
+                )}
+              </div>
+            </CollapsibleRows>
           </div>
-          {group.candidates.length === 0 ? (
-            <div className="px-2 py-1 text-caption text-ink-3">
-              {t("workbench.noActiveSessions")}
-            </div>
-          ) : (
-            group.candidates.map((c) => (
-              <button
-                className={rowClasses(c)}
-                key={c.ref.sessionId}
-                onClick={() => {
-                  if (longPress.guardClick()) return;
-                  focusRow(c);
-                }}
-                onContextMenu={(e) => openRowMenu(c.ref.sessionId, e)}
-                type="button"
-                {...longPress.bind(c.ref.sessionId)}
-              >
-                {/* §4.8 统一行形：品牌件 + 名 + 行尾簇（状态点 + 时间）；置顶标识退出列表行。 */}
-                <InstanceTile density="panel" provider={c.provider} type={c.type} />
-                <span className="min-w-0 flex-1 truncate">{c.displayName}</span>
-                <InstanceRowTrail
-                  dotClassName={`dot2 ${instanceDot2(c.status)}`}
-                  time={relativeTime(c.updatedAt ?? c.createdAt ?? "", t)}
-                  timeClassName="text-micro text-ink-2"
-                />
-              </button>
-            ))
-          )}
-        </div>
-      ))}
+        );
+      })}
       {/* 已了结折叠组（settle，2026-11-13：列表最底部、默认收起、折叠态不持久化）。行形态与
           普通行同构但降饱和（text-ink-3、无状态点），行尾「N 天前了结」；右键/长按菜单可恢复
           关注（菜单单源，settled=true 时显示「恢复关注」）。 */}

@@ -28,18 +28,19 @@ const json = (body) => ({
   body: JSON.stringify(body),
 });
 
-// 项目列表 wrapper = nav.side 内直接子含 button.srow2 的第一个 div。
+// 项目列表 wrapper = 首个 button.srow2 的最近 overflow-y-auto 祖先。
+// 2026-12-07 反馈⑤：行列表外包了 CollapsibleRows（grid 展开动画层），行不再是滚动器
+// 直接子元素——按「直接子含 button.srow2」会落到内层 auto 高内容 div（1440），量错元素。
 async function measure(page) {
   return page.evaluate(() => {
     const nav = document.querySelector("nav.side");
     if (!nav) return null;
-    let wrapper = null;
-    for (const div of nav.querySelectorAll("div")) {
-      if (div.querySelector(":scope > button.srow2")) {
-        wrapper = div;
-        break;
-      }
+    const firstRow = nav.querySelector("button.srow2");
+    let wrapper = firstRow?.parentElement ?? null;
+    while (wrapper && wrapper !== nav && !/auto|scroll/.test(getComputedStyle(wrapper).overflowY)) {
+      wrapper = wrapper.parentElement;
     }
+    if (wrapper === nav) wrapper = null;
     const panel = document.querySelector("#side-instance-panel");
     if (!wrapper || !panel) return null;
     const navRect = nav.getBoundingClientRect();

@@ -7,7 +7,7 @@ import { useT } from "../../i18n";
 import { settleStackAnimation, useStackExit } from "../../lib/use-stack-exit";
 import type { TranslationKey } from "../../i18n/types";
 import type { WorkbenchInspectionTab } from "../../routes/workbench-model";
-import { ActionButton } from "../shell/shell-primitives";
+import { MobileNavBackButton } from "../shell/mobile-nav-bar";
 import {
   FilePreviewNavMenu,
   L3GitBranches,
@@ -52,7 +52,9 @@ export type WorkbenchTabPlugin = {
   render: (ctx: WorkbenchTabPluginContext) => ReactNode;
 };
 
-/** 栏内详情态返回条（详情态顶部返回控件，files/git/wiki 三 tab 详情态共用）。 */
+/** 栏内详情态返回条（详情态顶部返回控件，files/git/wiki 三 tab 详情态共用）。
+ *  返回 = 全站统一的玻璃胶囊箭头（MobileNavBackButton，44 命中）——`label` 只作
+ *  aria-label，不再渲染成文字按钮（2026-12-07 反馈④）。 */
 function DetailBackBar({
   label,
   onBack,
@@ -66,9 +68,8 @@ function DetailBackBar({
 }) {
   return (
     <div className="shrink-0 border-b border-neutral-line/40 px-3 py-2">
-      {/* 非 compact = 移动端自动撑到 min-h-11 触摸目标、桌面保持行内紧凑（§7 渐进增强）。 */}
       <div className="flex items-center justify-between gap-2">
-        <ActionButton onClick={onBack}>{label}</ActionButton>
+        <MobileNavBackButton back={{ ariaLabel: label, onClick: onBack }} />
         {actions}
       </div>
     </div>

@@ -202,7 +202,10 @@ try {
 
   // 历史浮层：活跃但 idle 的会话必须画 idle 灰点（旧实现 hasActiveSession → working 绿点）。
   await page.getByRole("button", { name: "查看历史会话" }).click();
-  await page.getByText("历史会话").first().waitFor({ state: "visible", timeout: 5000 });
+  await page
+    .getByText(`会话历史 · ${PROJECT}`)
+    .first()
+    .waitFor({ state: "visible", timeout: 5000 });
   const historyDot = await dotFor("历史会话");
   check(
     "2a 历史行：活跃但 idle 的会话 = idle 实心灰点（bg-ink-2 落盘，真实状态非伪 working）",
@@ -213,8 +216,9 @@ try {
     `${historyDot?.cls} bg=${historyDot?.bg}`,
   );
 
-  // 回到活跃列表，点开会话 tab（detail fixture 返回「旧名」，缓存由此拉热）。
-  await page.getByRole("button", { name: "查看历史会话" }).click();
+  // 回到活跃列表（历史视图返回箭头 = 返回分组列表），点开会话 tab（detail fixture 返回
+  //「旧名」，缓存由此拉热）。
+  await page.getByRole("button", { name: "返回分组列表" }).click();
   await page.getByText("旧名").first().waitFor({ state: "visible", timeout: 5000 });
   await page.getByText("旧名").first().click();
   await page.waitForURL("**/session/agent_1", { timeout: 5000 });

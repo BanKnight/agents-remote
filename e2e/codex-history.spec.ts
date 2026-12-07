@@ -62,7 +62,11 @@ const login = async (page: Page) => {
 const enterHistoryMode = async (page: Page) => {
   await side(page).locator(`.srow2[title="${projectName}"]`).click();
   await expect(page).toHaveURL(new RegExp(`/projects/${projectName}`));
-  await side(page).getByRole("button", { name: "View session history" }).click();
+  // 组头按项目分组（2026-12-07 反馈⑤）→ 「历史」= 该项目的历史，按组限定按钮。
+  await side(page)
+    .locator(`[data-side-group-header="${projectName}"]`)
+    .getByRole("button", { name: "View session history" })
+    .click();
   await expect(side(page).getByText(`Session history · ${projectName}`)).toBeVisible();
 };
 
@@ -223,23 +227,28 @@ test("项目历史态列出 codex 行（cwd 过滤），点行 resume 上行 pro
   assertNoConsoleErrors();
 });
 
-test("全局「全部」段：两项目 codex 行同列，行 subtitle 带项目限定符", async ({ page }) => {
+test("左栏按项目分组：两项目组头各带历史入口，历史按项目作用域隔离", async ({ page }) => {
   const assertNoConsoleErrors = collectConsoleErrors(page);
 
   await login(page);
-  await enterHistoryMode(page);
 
-  // seg4 切「全部」→ 全局作用域查询（真实 /api/agent-history 跨项目合流）。
-  const seg4 = side(page).getByRole("tablist", { name: "Instances" });
-  await seg4.getByRole("tab", { name: "All", exact: true }).click();
+  // 2026-12-07 反馈⑤：seg4「项目/全部」退役，会话区恒按项目分组——两项目组头同列可见。
+  const demoHeader = side(page).locator(`[data-side-group-header="${projectName}"]`);
+  const otherHeader = side(page).locator('[data-side-group-header="other"]');
+  await expect(demoHeader).toBeVisible();
+  await expect(otherHeader).toBeVisible();
 
-  const demoRow = side(page).getByRole("button", { name: FIRST_DEMO });
+  // 组头「历史」= 该项目历史：other 组进 other 作用域（demo rollout 不在场）。
+  await otherHeader.getByRole("button", { name: "View session history" }).click();
+  await expect(side(page).getByText("Session history · other")).toBeVisible();
   const otherRow = side(page).getByRole("button", { name: FIRST_OTHER });
-  await expect(demoRow).toBeVisible({ timeout: 15_000 });
-  await expect(otherRow).toBeVisible();
-  // 04g pin②：全局行 subtitle 前缀归属项目（「demo · …」「other · …」）。
-  await expect(demoRow).toContainText(`${projectName} ·`);
-  await expect(otherRow).toContainText("other ·");
+  await expect(otherRow).toBeVisible({ timeout: 15_000 });
+  await expect(side(page).getByRole("button", { name: FIRST_DEMO })).toHaveCount(0);
+
+  // 返回箭头回分组列表。
+  await side(page).getByRole("button", { name: "Back to session groups" }).click();
+  await expect(otherHeader).toBeVisible();
+  await expect(demoHeader).toBeVisible();
 
   assertNoConsoleErrors();
 });

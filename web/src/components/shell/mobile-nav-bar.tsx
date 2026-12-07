@@ -191,8 +191,10 @@ export function MobileNavBar({
  * 一致），≥44×44 命中。
  * 注：glisse `Glass` 渲染 `<div>`，作为 `<button>` 子元素在 HTML 内容模型上不严格合规
  * （button 只允许 phrasing content）；浏览器实际渲染 / 点击 / 可访问性均正常（探针 + 真机
- * 实证）。为保留单层玻璃（自绘则失去 rim/折射质感）接受此偏差，design review P3-6 记档。 */
-function MobileNavBackButton({ back }: { back: MobileNavBack }) {
+ * 实证）。为保留单层玻璃（自绘则失去 rim/折射质感）接受此偏差，design review P3-6 记档。
+ * **导出**：桌面检视器深层页返回条（workbench-tab-plugin 的 DetailBackBar）复用同一形态
+ * ——「一直用的箭头按钮」，不再出现文字返回按钮（2026-12-07 反馈④）。 */
+export function MobileNavBackButton({ back }: { back: MobileNavBack }) {
   return (
     <button
       aria-label={back.ariaLabel}

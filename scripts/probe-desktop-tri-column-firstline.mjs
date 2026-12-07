@@ -55,11 +55,34 @@ try {
   });
   const page = await context.newPage();
 
+  // 2026-12-07 侧栏按项目分组后，会话行数据源 = overview candidates（不再是项目
+  // agent-sessions 查询）——candidates 必须含该会话，否则组内只显示「暂无活跃会话」。
+  const TRI_CANDIDATE = {
+    type: "agent",
+    projectName: projectName,
+    sessionId: "tri-sess-1",
+    displayName: "tri 会话",
+    status: "running",
+    provider: "claude",
+    createdAt: "2026-09-29T00:00:00.000Z",
+    updatedAt: "2026-09-29T00:00:00.000Z",
+  };
   await page.route(/\/api\/overview$/, (r) =>
     r.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ projectNames: [projectName], candidates: [] }),
+      body: JSON.stringify({ projectNames: [projectName], candidates: [TRI_CANDIDATE] }),
+    }),
+  );
+  // sessions-stream WS 与 REST 同源（verification.md：真实帧会整体覆盖 overview 缓存）。
+  await page.routeWebSocket(/\/api\/sessions\/stream/, (ws) => {
+    ws.send(JSON.stringify({ type: "sessions", sessions: [TRI_CANDIDATE] }));
+  });
+  await page.route(/\/api\/state\/overview\/pinned-sessions(?:\/[^/]+)?$/, (r) =>
+    r.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ sessions: [] }),
     }),
   );
   await page.route(/\/api\/projects\/proj1\/agent-sessions(?:\?.*)?$/, (r) =>
@@ -188,10 +211,106 @@ try {
     `F5 右栏首行「检视」中心 = tab 中心（实际 inspector ${data.inspector} vs tab ${data.tabTb}）`,
   );
 
+  // ── G 段：分组会话列表组头（2026-12-07 反馈⑤：项目分组 ghead + glisse Toolbar） ──
+  // panel 密度组头（frontend-notes §43）：行高 36（glisse Toolbar 原生胶囊档，不覆写几何
+  // §38/§42）+ `my-1` 上下 4px；标题区是可折叠 button（aria-expanded），右侧 Toolbar
+  // 两个 icon 按钮（icon-only → glisse 自动落 aria-label）。
+  const ginfo = await page.evaluate(() => {
+    const header = document.querySelector("nav.side [data-side-group-header]");
+    if (!header) return null;
+    const r = header.getBoundingClientRect();
+    const cs = getComputedStyle(header);
+    const capsule = header.querySelector(".lg-toolbar-group");
+    const titleBtn = header.querySelector("button[aria-expanded]");
+    return {
+      h: Math.round(r.height),
+      mt: cs.marginTop,
+      mb: cs.marginBottom,
+      capsuleH: capsule ? Math.round(capsule.getBoundingClientRect().height) : null,
+      expanded: titleBtn?.getAttribute("aria-expanded") ?? null,
+      // 直接子级限定：glisse 组内 append 的 aria-hidden understudy 克隆也含同类按钮
+      // （预热玻璃抬起绘制），全展开选择器会数到 4 个。
+      btnLabels: [...header.querySelectorAll(".lg-toolbar-group > .lg-toolbar-item")].map((b) =>
+        b.getAttribute("aria-label"),
+      ),
+    };
+  });
+  ok(ginfo !== null, "G0 侧栏项目分组组头在场（data-side-group-header）");
+  ok(ginfo?.h === 36, `G1 组头行高 36（panel 档 + Toolbar 原生胶囊；实际 ${ginfo?.h}）`);
+  ok(
+    ginfo?.mt === "4px" && ginfo?.mb === "4px",
+    `G2 组头上下 4px（my-1；实际 ${ginfo?.mt} / ${ginfo?.mb}）`,
+  );
+  ok(
+    ginfo?.capsuleH === 36,
+    `G3 Toolbar 胶囊高 36（glisse 原生，未覆写；实际 ${ginfo?.capsuleH}）`,
+  );
+  ok(
+    ginfo?.expanded === "true",
+    `G4 标题区折叠按钮默认展开（aria-expanded；实际 ${ginfo?.expanded}）`,
+  );
+  ok(
+    JSON.stringify(ginfo?.btnLabels) === JSON.stringify(["查看历史会话", "新建会话"]),
+    `G5 Toolbar = 历史/新建两个 icon 按钮（aria-label 承载；实际 ${JSON.stringify(ginfo?.btnLabels)}）`,
+  );
+
+  // ── G6-G10 组头「新建会话」菜单：锚点在按钮自身（align=end 向左下展开）/ aria / 焦点返还 ──
+  // 2026-12-07 review 收口：ToolbarItem 无事件且不接受 aria props——菜单走坐标分支，
+  // 锚点必须取「＋」按钮 rect（组头右缘 = 栏右边界，从那里展开会压到中栏），aria 与
+  // 关闭回焦由渲染后 DOM 注入承担。
+  // 按 CSS 直接子级定位而非 role：菜单打开后 Radix modal 会给外部内容挂 aria-hidden，
+  // role 查询会把「＋」按钮判为不可见；understudy 克隆也靠直接子级排除。
+  const plusBtn = page
+    .locator("nav.side [data-side-group-header]")
+    .first()
+    .locator(".lg-toolbar-group > .lg-toolbar-item")
+    .nth(1);
+  const plusBox = await plusBtn.boundingBox();
+  await plusBtn.click();
+  await waitMenuOpen(page);
+  const openMenuGeo = await page.evaluate(() => {
+    const menus = [...document.querySelectorAll("[role='menu']")].filter((el) => {
+      const s = getComputedStyle(el);
+      return s.display !== "none" && s.visibility !== "hidden";
+    });
+    const menu = menus[menus.length - 1];
+    if (!menu) return null;
+    const r = menu.getBoundingClientRect();
+    return { left: Math.round(r.left), right: Math.round(r.right) };
+  });
+  ok(openMenuGeo !== null, "G6 「新建会话」→ 菜单弹出");
+  ok(
+    openMenuGeo !== null &&
+      plusBox !== null &&
+      Math.abs(openMenuGeo.right - Math.round(plusBox.x + plusBox.width)) <= 2,
+    `G7 菜单右缘对齐「＋」按钮右缘（align=end；菜单 ${openMenuGeo?.right} vs 按钮 ${
+      plusBox ? Math.round(plusBox.x + plusBox.width) : "?"
+    }）`,
+  );
+  ok(
+    openMenuGeo !== null && plusBox !== null && openMenuGeo.left < Math.round(plusBox.x),
+    `G8 菜单向左展开、不越出侧栏（菜单左缘 ${openMenuGeo?.left} < 按钮左缘 ${
+      plusBox ? Math.round(plusBox.x) : "?"
+    }）`,
+  );
+  const plusAria = await plusBtn.evaluate((b) => ({
+    haspopup: b.getAttribute("aria-haspopup"),
+    expanded: b.getAttribute("aria-expanded"),
+  }));
+  ok(
+    plusAria.haspopup === "menu" && plusAria.expanded === "true",
+    `G9 「＋」按钮 aria-haspopup/aria-expanded（实际 ${JSON.stringify(plusAria)}）`,
+  );
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(150);
+  const focusBack = await plusBtn.evaluate((b) => document.activeElement === b);
+  ok(focusBack, "G10 菜单关闭后焦点返还「＋」按钮（锚点不可聚焦 → 手动回焦）");
+
   // ── H 段：左栏历史态（批5 规模化：segc 三段计数/搜索/五档组头/底部三态/行右键菜单） ──
-  // 时钟按钮 = 实例组头 ghead 内带 aria-pressed 的 button（.dicon 20×20 热区）。
-  const clockBtn = page.locator("nav.side .ghead button[aria-pressed]").first();
-  await clockBtn.click();
+  // 2026-12-07 反馈⑤：历史入口 = 项目分组组头右侧 glisse Toolbar 的「查看历史会话」按钮
+  //（原实例组头时钟 aria-pressed 已退役）。
+  const historyBtn = page.getByRole("button", { name: "查看历史会话" }).first();
+  await historyBtn.click();
   await page
     .locator("#side-instance-panel [data-list-row-title]")
     .first()
@@ -203,31 +322,44 @@ try {
       b.textContent?.trim(),
     );
     const rowsInPanel = panel.querySelectorAll("[data-list-row-title]").length;
-    // 字号档（.srow2.inst 13px / meta 10.5px，05c 历史行规格；默认档 16px = 偏大）。
+    // 字号档（2026-12-05 ListRow 单源：历史行 size="sm" = .setrow.panel，panel 密度
+    // 15px / 副文本 12px；旧 .srow2.inst 13/10.5 随列表统一已退役）。
     const firstTitle = panel.querySelector("[data-list-row-title]");
     const titleFs = firstTitle ? getComputedStyle(firstTitle).fontSize : null;
     const subtitleEl = firstTitle?.parentElement?.querySelector(":scope > span:last-child");
     const subtitleFs =
       subtitleEl && subtitleEl !== firstTitle ? getComputedStyle(subtitleEl).fontSize : null;
-    // microlabel 序 = 组头…+ 尾注（尾注在 HistoryList 外 sibling，恒 last）。
+    // 状态点（2026-11-11 起全状态实心 .dot2，活跃会话 = instanceDot2 绿点 bg-success）。
+    // 行内标题 → 行根 .setrow → 行尾簇 .dot2。
+    const dotClassOf = (title) => {
+      const el = [...panel.querySelectorAll("[data-list-row-title]")].find(
+        (n) => n.textContent?.trim() === title,
+      );
+      return el?.closest(".setrow")?.querySelector(".dot2")?.className ?? null;
+    };
+    // microlabel = 五档组头（尾注「没有更多」是 text-micro，不在 microlabel 内，不参与）。
     const labels = [...panel.querySelectorAll(".microlabel")].map((el) => el.textContent?.trim());
     const searchAria = panel.querySelector('input[type="search"]')?.getAttribute("aria-label");
-    const seg4 = side.querySelector(".seg4.mini");
+    // 历史视图标题行（会话历史 · proj1）+ HistoryList 内部 seg4 的间距。
+    const seg4 = panel.querySelector(".seg4.mini");
     const ghead = panel.querySelector(".ghead");
     const chain = (() => {
       const seg4r = seg4?.getBoundingClientRect();
       const gr = ghead?.getBoundingClientRect();
       if (!seg4r || !gr) return null;
-      return +(gr.top - seg4r.bottom).toFixed(1);
+      return +(seg4r.top - gr.bottom).toFixed(1);
     })();
+    const backAria = [...side.querySelectorAll("button")]
+      .map((b) => b.getAttribute("aria-label"))
+      .find((v) => v === "返回分组列表");
     return {
       segBtns,
       rowsInPanel,
-      groupHeads: labels.slice(0, -1),
-      note: labels.at(-1) ?? null,
+      groupHeads: labels,
+      backAria: backAria ?? null,
       searchAria,
       hasEndMark: (panel.textContent ?? "").includes("没有更多"),
-      pulseCount: panel.querySelectorAll(".animate-pulse").length,
+      activeDot: dotClassOf("tri 历史 0"),
       chain,
       titleFs,
       subtitleFs,
@@ -250,15 +382,19 @@ try {
     `H4 五档组头（实际 ${JSON.stringify(h.groupHeads)}）`,
   );
   ok(h.hasEndMark, "H5 底部「没有更多」尾态在场（nextCursor=null）");
-  ok(h.note === "再次点时钟返回活跃实例列表", `H6 尾注在（实际 ${JSON.stringify(h.note)}）`);
+  ok(h.backAria !== null, "H6 历史视图返回箭头在场（aria-label=返回分组列表）");
+  // 标题行 .ghead 带 my-1（下边距 4px）+ HistoryList 内 seg4 mt-3.5（14px）= 18。
   ok(
-    h.chain !== null && Math.abs(h.chain - 8) <= 2,
-    `H7 seg4 底→组头顶 = 8（ghead mt 8 两态同口径；实际 ${h.chain}）`,
+    h.chain !== null && Math.abs(h.chain - 18) <= 3,
+    `H7 历史标题行底→HistoryList seg4 顶 = 18（ghead my-1 4 + seg4 mt-3.5 14；实际 ${h.chain}）`,
   );
-  ok(h.pulseCount === 1, `H8 活跃行脉动点 1（实际 ${h.pulseCount}）`);
   ok(
-    h.titleFs === "13px" && h.subtitleFs === "10.5px",
-    `H9 历史行字号 13px / 副文本 10.5px（实际 ${h.titleFs} / ${h.subtitleFs}）`,
+    h.activeDot !== null && h.activeDot.includes("bg-success"),
+    `H8 活跃行状态点 = 实心绿（instanceDot2 bg-success；实际 ${JSON.stringify(h.activeDot)}）`,
+  );
+  ok(
+    h.titleFs === "15px" && h.subtitleFs === "12px",
+    `H9 历史行字号 panel 档 15px / 副文本 12px（ListRow 单源；实际 ${h.titleFs} / ${h.subtitleFs}）`,
   );
 
   // 「进行中」段：服务端 filter 切片 → 1 行（活跃行）。
@@ -272,7 +408,7 @@ try {
   );
   ok(true, "H10 「进行中」段 → 1 行（服务端 filter 切片）");
 
-  // 「已结束」段：6 行 + 无脉动点。
+  // 「已结束」段：6 行 + 无活跃绿点（已结束行状态点 = 灰 bg-ink-2）。
   await page
     .locator('#side-instance-panel [role="tablist"] > [role="tab"]')
     .filter({ hasText: "已结束" })
@@ -281,10 +417,17 @@ try {
     () => document.querySelectorAll("#side-instance-panel [data-list-row-title]").length === 6,
     { timeout: 8000 },
   );
-  const endedPulse = await page.evaluate(
-    () => document.querySelectorAll("#side-instance-panel .animate-pulse").length,
+  const endedDots = await page.evaluate(() => {
+    const panel = document.querySelector("#side-instance-panel");
+    return {
+      total: panel.querySelectorAll(".dot2").length,
+      success: panel.querySelectorAll(".dot2.bg-success").length,
+    };
+  });
+  ok(
+    endedDots.total === 6 && endedDots.success === 0,
+    `H11 「已结束」段 → 6 行且无活跃绿点（实际点 ${endedDots.total} / 绿点 ${endedDots.success}）`,
   );
-  ok(endedPulse === 0, `H11 「已结束」段 → 6 行且无脉动点（实际脉动 ${endedPulse}）`);
 
   // 搜索（服务端按名过滤 + 300ms 防抖）：命中 1 行；清空恢复（已结束段仍 6 行）。
   await page.locator('#side-instance-panel input[type="search"]').fill("tri 历史 3");

@@ -573,8 +573,37 @@ try {
   const settled = await readStackState(dp, "[data-desktop-inspector] .stack-page");
   ok(settled?.state === null, `入栈动画结束收成 idle（data-stack-state=${settled?.state}）`);
 
+  // 返回按钮形态（2026-12-07 反馈④）：深层页返回 = 「一直用的箭头按钮」——44px 命中热区
+  // （MobileNavBackButton 外层 h-11 min-w-11）+ 内部 40px 玻璃圆胶囊 + aria-label 承载文案，
+  // 无可见文字（此前是文字按钮）。
+  const backGeo = await gitBody.getByRole("button", { name: "返回 Git" }).evaluate((btn) => {
+    const glass = btn.querySelector(".lg-glass");
+    const r = btn.getBoundingClientRect();
+    const g = glass?.getBoundingClientRect();
+    return {
+      hitW: Math.round(r.width),
+      hitH: Math.round(r.height),
+      capsuleW: g ? Math.round(g.width) : null,
+      capsuleH: g ? Math.round(g.height) : null,
+      text: btn.textContent?.trim() ?? "",
+      hasChevron: !!btn.querySelector("svg, [data-shell-icon]"),
+    };
+  });
+  ok(
+    backGeo.hitW >= 44 && backGeo.hitH >= 44,
+    `返回钮命中热区 ≥44×44（实际 ${backGeo.hitW}×${backGeo.hitH}）`,
+  );
+  ok(
+    backGeo.capsuleW === 40 && backGeo.capsuleH === 40,
+    `返回钮玻璃胶囊 40×40（实际 ${backGeo.capsuleW}×${backGeo.capsuleH}）`,
+  );
+  ok(
+    backGeo.text === "" && backGeo.hasChevron,
+    `返回钮 = 纯箭头（无可见文字；text=${JSON.stringify(backGeo.text)} chevron=${backGeo.hasChevron}）`,
+  );
+
   // 返回 → exit 相位：退出动画在播、下层以视觉快照露出且不可交互。
-  await gitBody.getByText("返回 Git").click();
+  await gitBody.getByRole("button", { name: "返回 Git" }).click();
   const exiting = await readStackState(dp, "[data-desktop-inspector] .stack-page");
   ok(exiting?.state === "exit", `返回时 data-stack-state=exit（${exiting?.state}）`);
   ok(
@@ -626,7 +655,7 @@ try {
     `Files 栏内 diff 入栈播 stack-page-in（${JSON.stringify(filesEnter?.anims)}）`,
   );
   await dp.waitForTimeout(VT_SETTLE);
-  await filesBody.getByText("返回 Git").click();
+  await filesBody.getByRole("button", { name: "返回 Git" }).click();
   const filesExit = await readStackState(
     dp,
     '[data-desktop-inspector] [data-panel-tab-body="files"] .stack-page',

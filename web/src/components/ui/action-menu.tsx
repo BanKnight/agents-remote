@@ -71,6 +71,11 @@ type ActionMenuProps = {
    * 调用方行/卡 `onContextMenu` → `useRowContextMenu()` 提供 point/close。
    */
   contextMenuPoint?: { x: number; y: number } | null;
+  /**
+   * 坐标触发菜单的横向展开方向：默认 `start`（行右键从指针向右下展开）；贴容器右缘的
+   * 入口（如侧栏组头 Toolbar 的「＋」）传 `end`，菜单向左下展开、不越出容器。
+   */
+  contextMenuAlign?: "start" | "end";
   onContextMenuClose?: () => void;
   /**
    * 移动端容器形态（桌面恒为锚定 popover，不受此 prop 影响）：
@@ -103,6 +108,7 @@ export function ActionMenu({
   align = "end",
   cancelLabel,
   contextMenuPoint = null,
+  contextMenuAlign = "start",
   onContextMenuClose,
   mobilePlacement = "sheet",
   open: openProp,
@@ -228,7 +234,11 @@ export function ActionMenu({
               style={{ left: contextMenuPoint.x, top: contextMenuPoint.y }}
             />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" side="bottom" className="menu-sep [--menu-pad-x:6px]">
+          <DropdownMenuContent
+            align={contextMenuAlign}
+            side="bottom"
+            className="menu-sep [--menu-pad-x:6px]"
+          >
             {renderItems()}
           </DropdownMenuContent>
         </DropdownMenu>

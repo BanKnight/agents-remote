@@ -187,32 +187,39 @@ async function login(page) {
       );
     }
 
-    // ── seg4 作用域 ──
-    const seg = page.getByRole("tablist");
-    const segTabs = seg.getByRole("tab");
-    ok((await segTabs.count()) === 2, "seg4 两段（项目/全部）");
-    ok((await segTabs.first().getAttribute("aria-selected")) === "true", "默认「项目」作用域选中");
-    // 全部 = 跨项目平铺：proj2 的实例卡片也出现。
-    await segTabs.nth(1).click();
-    await page.waitForTimeout(400);
-    const allCards = await page.evaluate(() => {
-      // 合并 side 行文本（srow2 inst 行含 displayName）。
-      const aside = document.querySelectorAll("main > div > aside")[0];
-      return aside ? aside.textContent : "";
-    });
+    // ── 左栏会话区：按项目分组（2026-12-07 反馈⑤：seg4 项目/全部退役，恒全部 + 分组） ──
+    const sideAside = page.locator("main > div > aside").nth(0);
     ok(
-      allCards.includes("Probe Agent B"),
-      "「全部」含其他项目实例（proj2 Probe Agent B 平铺进来）",
+      (await sideAside.locator('[role="tablist"]').count()) === 0,
+      "侧栏无 seg4 作用域切换（项目/全部 退役）",
     );
-    await segTabs.first().click();
-    await page.waitForTimeout(400);
-    const projCards = await page.evaluate(() => {
-      const aside = document.querySelectorAll("main > div > aside")[0];
-      return aside ? aside.textContent : "";
-    });
+    const groupHeaders = await sideAside
+      .locator("[data-side-group-header]")
+      .evaluateAll((els) => els.map((el) => el.getAttribute("data-side-group-header")));
     ok(
-      projCards.includes("Probe Agent A") && !projCards.includes("Probe Agent B"),
-      "「项目」只含本项目实例",
+      groupHeaders.join(",") === "proj1,proj2",
+      `会话按项目分组（组头 = proj1,proj2；实际 ${JSON.stringify(groupHeaders)}）`,
+    );
+    const sideText = await sideAside.evaluate((el) => el.textContent ?? "");
+    ok(sideText.includes("Probe Agent A"), "proj1 组含本项目实例 Probe Agent A");
+    ok(sideText.includes("Probe Agent B"), "proj2 组含其他项目实例 Probe Agent B（恒全部）");
+    // 组头折叠：proj2 收起 → 行不可见；再展开恢复。
+    // 标题区折叠钮 = 组头内第一个带 aria-expanded 的 button（Toolbar 的「＋」也带
+    // aria-expanded，DOM 序里标题钮在前）。
+    const proj2Toggle = sideAside
+      .locator('[data-side-group-header="proj2"] button[aria-expanded]')
+      .first();
+    await proj2Toggle.click();
+    await page.waitForTimeout(400);
+    ok(
+      (await sideAside.locator('[data-side-group="proj2"] [inert]').count()) === 1,
+      "proj2 组头可折叠（收起态 inert）",
+    );
+    await proj2Toggle.click();
+    await page.waitForTimeout(400);
+    ok(
+      (await sideAside.locator('[data-side-group="proj2"] [inert]').count()) === 0,
+      "proj2 组头再展开恢复",
     );
 
     // ── 右栏 ptabs（v1.4 批3：Inspector 分段 .seg4 退役，换 PanelTabBar 动态标签条

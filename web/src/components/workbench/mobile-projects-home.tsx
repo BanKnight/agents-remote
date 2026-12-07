@@ -72,15 +72,15 @@ function activityRowIcon(candidate: GlobalInstanceCandidate): ReactNode {
  * 行高 ≥44（HIG 命中区）；搜索中/空列表 = 非交互（无 chevron），占位不变防切换跳动。
  */
 function SectionHeader({
-  expanded,
+  expanded = false,
   interactive,
   label,
   onToggle,
 }: {
-  expanded: boolean;
+  expanded?: boolean;
   interactive: boolean;
   label: string;
-  onToggle: () => void;
+  onToggle?: () => void;
 }) {
   return (
     <SectionTitle
@@ -424,8 +424,12 @@ export function MobileProjectsHome() {
             // （活动卡 品牌件+名+行尾簇 / 项目卡 30×30 徽章+名副+右徽章）——原 ListRowSkeleton 双条
             // + 行 px-3 与卡壳 px-3 叠加双重内缩 + 行形不符（右 square 方块 vs 真实徽章条），
             // 加载完跳变大。
+            // **段标题用真实 SectionHeader**（2026-12-07 反馈③）：项目页是固定结构，加载中
+            // 也要有大标题下的「全局活动 / 项目」两段——原伪灰条没有文字，骨架块像无主浮层。
+            // 非交互 = 无 chevron（此时无内容可折叠）；外层 aria-hidden 保证不进读屏树。
             <div aria-hidden="true">
-              <div className="mx-4 mt-[18px] rounded-xl bg-elevated px-3 py-1">
+              <SectionHeader interactive={false} label={t("home.globalActivity")} />
+              <div className="mx-4 rounded-xl bg-elevated px-3 py-1">
                 {[0, 1, 2].map((i) => (
                   <div key={i}>
                     {i > 0 ? <div className="ml-[41px] border-t border-sep-row" /> : null}
@@ -438,9 +442,7 @@ export function MobileProjectsHome() {
                   </div>
                 ))}
               </div>
-              <div className="mx-4 mb-1.5 mt-[18px]">
-                <span className="skeleton-shimmer block h-3 w-16 rounded" />
-              </div>
+              <SectionHeader interactive={false} label={t("nav.projects")} />
               <div className="mx-4 rounded-xl bg-elevated px-3 py-0.5">
                 {[0, 1, 2].map((i) => (
                   <div key={i}>

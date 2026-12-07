@@ -424,11 +424,15 @@ try {
   await waitMenuOpen(page);
   const diffItem = page.getByRole("menuitem").filter({ hasText: "查看 diff" }).first();
   await diffItem.click();
-  await page.locator("main > div > aside").nth(1).getByText("返回 Git").waitFor({ timeout: 5000 });
+  await page
+    .locator("main > div > aside")
+    .nth(1)
+    .getByRole("button", { name: "返回 Git" })
+    .waitFor({ timeout: 5000 });
   // DiffContent 渲染 <table>(diff 行表)——右栏 aside 内出现 table = 详情态内容在。
   const diffBody = await page.locator("main > div > aside").nth(1).locator("table").count();
   ok(diffBody > 0, "G4 「查看 diff」进栏内 diff 详情态（diff 内容在）");
-  await page.locator("main > div > aside").nth(1).getByText("返回 Git").click();
+  await page.locator("main > div > aside").nth(1).getByRole("button", { name: "返回 Git" }).click();
   // 返回列表目标态等待（替代死 sleep）。
   await page
     .locator("main > div > aside")
@@ -458,10 +462,11 @@ try {
     .locator('[data-role="l3-git-commit"]');
   await commitDetail.waitFor({ timeout: 5000 }).catch(() => {});
   ok((await commitDetail.count()) > 0, "G8 历史点 commit 进栏内详情（03u 同组件）");
-  await page.locator("main > div > aside").nth(1).getByText("返回历史").click();
+  // 返回按钮 2026-12-07 起 = 玻璃箭头（aria-label 承载文案，无可见文字）。
+  await page.locator("main > div > aside").nth(1).getByRole("button", { name: "返回历史" }).click();
   ok((await history.count()) > 0, "G9 返回历史逐级弹栈");
   // 回列表态再断言 links（links 段在 GitToolPanel 列表态，历史/详情页没有）。
-  await page.locator("main > div > aside").nth(1).getByText("返回 Git").click();
+  await page.locator("main > div > aside").nth(1).getByRole("button", { name: "返回 Git" }).click();
   const branchLink = page
     .locator("main > div > aside")
     .nth(1)

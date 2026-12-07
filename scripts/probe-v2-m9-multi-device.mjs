@@ -135,9 +135,12 @@ async function login(page) {
       };
     });
     ok(!portrait.hasDesktopSide, "无桌面 nav.side（中档不入三栏）");
+    // v1.5 批2（36b2195f）工作台 Tab 退役 → 底 nav 三项；glisse TabBar 每项渲染两份
+    //（选中态动画层）→ 去重后比对。
     ok(
-      portrait.bottomNavTabs?.join(",") === "项目,工作台,文件,插件",
-      `底 nav 4 Tab 在（实际 ${JSON.stringify(portrait.bottomNavTabs)}）`,
+      JSON.stringify([...new Set(portrait.bottomNavTabs ?? [])]) ===
+        JSON.stringify(["项目", "文件", "插件"]),
+      `底 nav 3 Tab 在（项目/文件/插件；实际 ${JSON.stringify(portrait.bottomNavTabs)}）`,
     );
     ok(!portrait.hasDesktopSection, "无桌面三栏 section（MobileWorkbench 形态）");
     ok(
@@ -208,6 +211,9 @@ async function login(page) {
       },
       { timeout: 5000 },
     );
+    // 网格轨道 transition 280ms：waitForFunction 在首帧 >0 即返回，直接量会读中间值
+    // （frontend-notes §18 中间值采样的同族）——等过渡播完再取几何。
+    await p2.waitForTimeout(450);
     const col = await p2.evaluate(() => {
       const grid = document.querySelector("main > div.grid");
       if (!grid) return null;
@@ -245,6 +251,8 @@ async function login(page) {
       },
       { timeout: 5000 },
     );
+    // 轨道 transition 280ms：等过渡播完再量（§18 中间值采样）。
+    await p3.waitForTimeout(450);
     const col1600 = await p3.evaluate(() => {
       const grid = document.querySelector("main > div.grid");
       if (!grid) return null;
@@ -293,6 +301,8 @@ async function login(page) {
       },
       { timeout: 5000 },
     );
+    // 轨道 transition 280ms：等过渡播完再量（§18 中间值采样）。
+    await gp.waitForTimeout(450);
     const g2 = await gp.evaluate(() => ({
       asideW: Math.round(
         document.querySelectorAll("main > div > aside")[1].getBoundingClientRect().width,
@@ -334,17 +344,15 @@ async function login(page) {
       g5.asideW !== null && Math.abs(g5.asideW - 352) <= 2,
       `⑤ 项目页展开态切 global → 右栏保持展开空态 352px（实际 ${g5.asideW}；修复前蒸发）`,
     );
-    // ⑥ seg4「项目」段点击 → selectProjectSeg 导航回 lastProject → 右栏仍展开。
-    await gp.locator('.seg4 span[role="tab"]', { hasText: "项目" }).click();
+    // ⑥ 项目行点击 → 导航回 proj1（2026-12-07 反馈⑤：seg4「项目」段退役，项目行即导航）
+    //   → 右栏仍展开。
+    await gp.locator('nav.side .srow2[title="proj1"]').click();
     await gp.waitForTimeout(900);
     const g6 = await gp.evaluate(() => {
       const side = document.querySelectorAll("main > div > aside")[1];
       return side ? Math.round(side.getBoundingClientRect().width) : null;
     });
-    ok(
-      g6 !== null && Math.abs(g6 - 352) <= 2,
-      `⑥ seg4「项目」段导航回项目页 → 右栏仍展开（实际 ${g6}）`,
-    );
+    ok(g6 !== null && Math.abs(g6 - 352) <= 2, `⑥ 项目行导航回项目页 → 右栏仍展开（实际 ${g6}）`);
 
     await gctx.close();
 
@@ -371,6 +379,8 @@ async function login(page) {
       },
       { timeout: 5000 },
     );
+    // 轨道 transition 280ms：等过渡播完再量（同上，§18 中间值采样）。
+    await ep.waitForTimeout(450);
     const e1 = await ep.evaluate(() => {
       const side = document.querySelectorAll("main > div > aside")[1];
       return {
@@ -403,9 +413,10 @@ async function login(page) {
     await ep.waitForTimeout(400);
     const e2before = await ep.evaluate(() => {
       const side = document.querySelectorAll("main > div > aside")[1];
-      const gutter = [...side.querySelectorAll("div")].find(
-        (el) => getComputedStyle(el).cursor === "col-resize",
-      );
+      // gutter 定位用 WAI separator 契约（role="separator"）——cursor 早已换成自定义
+      // 双箭头 SVG 光标（computed cursor 是 `url(...) 12 12, col-resize` 整串，不再 ===
+      // "col-resize"），按 cursor 字符串匹配会永远落空。
+      const gutter = side.querySelector('[role="separator"]');
       if (!gutter) return null;
       const r = gutter.getBoundingClientRect();
       return {

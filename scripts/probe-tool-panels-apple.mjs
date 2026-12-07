@@ -370,6 +370,7 @@ try {
             tag: actionBtn.tagName,
             height: +actionBtn.getBoundingClientRect().height.toFixed(1),
             width: +actionBtn.getBoundingClientRect().width.toFixed(1),
+            left: +actionBtn.getBoundingClientRect().left.toFixed(1),
             bg: cs(actionBtn).backgroundColor,
             color: cs(actionBtn).color,
             radius: cs(actionBtn).borderTopLeftRadius,
@@ -414,6 +415,7 @@ try {
             tag: pushBtn.tagName,
             height: +pushBtn.getBoundingClientRect().height.toFixed(1),
             width: +pushBtn.getBoundingClientRect().width.toFixed(1),
+            left: +pushBtn.getBoundingClientRect().left.toFixed(1),
             bg: cs(pushBtn).backgroundColor,
             color: cs(pushBtn).color,
             radius: cs(pushBtn).borderTopLeftRadius,
@@ -583,8 +585,12 @@ try {
     `G25 提交 = 真按钮「提交 3 项更改…」（实际 ${git.action?.tag} / ${git.action?.text}）`,
   );
   ok(
-    git.action?.height === 40 && Math.abs(git.action.width - (git.bodyRect.width - 32)) < 1,
-    `G26 提交按钮 glisse lg = 40 高、宽度 = 面板 − 32（实际 ${git.action?.height} / ${git.action?.width}）`,
+    git.action?.height === 40 &&
+      Math.abs(git.action.width - Math.min(git.bodyRect.width - 32, 320)) < 1 &&
+      Math.abs(
+        git.action.left - (git.bodyRect.left + (git.bodyRect.width - git.action.width) / 2),
+      ) < 1,
+    `G26 提交按钮 glisse lg = 40 高、宽度 = min(面板−32, 320) 且居中（实际 ${git.action?.height} / ${git.action?.width} / left ${git.action?.left}）`,
   );
   ok(
     git.action?.bg === git.primary &&
@@ -661,8 +667,10 @@ try {
     `G38 推送 = 真按钮「推送 1 个提交…」（实际 ${git.push?.tag} / ${git.push?.text}）`,
   );
   ok(
-    git.push?.height === 40 && Math.abs(git.push.width - (git.bodyRect.width - 32)) < 1,
-    `G39 推送按钮 glisse lg = 40 高、宽度 = 面板 − 32（实际 ${git.push?.height} / ${git.push?.width}）`,
+    git.push?.height === 40 &&
+      Math.abs(git.push.width - Math.min(git.bodyRect.width - 32, 320)) < 1 &&
+      Math.abs(git.push.left - (git.bodyRect.left + (git.bodyRect.width - git.push.width) / 2)) < 1,
+    `G39 推送按钮 glisse lg = 40 高、宽度 = min(面板−32, 320) 且居中（实际 ${git.push?.height} / ${git.push?.width} / left ${git.push?.left}）`,
   );
   ok(
     git.push?.bg === git.primary &&

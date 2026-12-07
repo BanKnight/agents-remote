@@ -600,9 +600,14 @@ export function GitToolPanel({
         // 首载骨架：此时 HEAD 名尚未解析（branches 依赖 diff 结果），不能先渲染「工作区差异
         // 仅在已检出的 <空> 上显示」这类依赖 HEAD 名的文案。骨架直接进 grouped 卡（embedded），
         // 行内距 / 图标列与真实改动行同形，加载完成不横向跳变。
-        <ListGroup variant="grouped">
-          <ListRowSkeleton count={3} embedded lines={1} />
-        </ListGroup>
+        // **段标题必须一起渲染**：`.sgroup` 之间没有竖向 margin，段间距全靠 SectionTitle
+        // 的外边距——首载时分支卡与工作区骨架卡会贴在一起（2026-12-07 反馈②）。
+        <>
+          <SectionTitle>{t("git.sectWorktree")}</SectionTitle>
+          <ListGroup variant="grouped">
+            <ListRowSkeleton count={3} embedded lines={1} />
+          </ListGroup>
+        </>
       ) : diff.isLoadingError ? (
         // 错误态（批 2 收敛）：原落「暂无改动」伪空态（失败被当成没有文件）。
         <ResourceStatePanel
@@ -660,8 +665,10 @@ export function GitToolPanel({
           {copiedPath ? <div className="cap mt-2 px-4">{t("files.copied")}</div> : null}
           {files.length > 0 ? (
             // glisse 主按钮：filled = primary action（glisse 规范）；w-full 必须由外层
-            // 承担左右边距（.lg-button 的 width 不扣 margin）。
-            <div className="mx-4 mt-3 shrink-0">
+            // 承担左右边距（.lg-button 的 width 不扣 margin）。桌面面板拖宽后按钮跟着
+            // 变宽会显得过宽（2026-12-07 反馈①）→ 桌面限宽 20rem 并居中；移动维持全宽
+            // （`sm` = 1024px 断点，见 index.css）。
+            <div className="mx-auto mt-3 w-full max-w-[calc(100%-2rem)] shrink-0 sm:max-w-80">
               <Button
                 className="git-commit-btn w-full"
                 data-git-commit-action=""
@@ -703,9 +710,10 @@ export function GitToolPanel({
               <CollapsibleRows expanded={upstreamExpanded}>
                 <ListGroup variant="grouped">{renderUpstreamExpansion()}</ListGroup>
               </CollapsibleRows>
-              {/* 推送是关键操作，与提交按钮同构：独立全宽 filled 主按钮，不塞进卡片。 */}
+              {/* 推送是关键操作，与提交按钮同构：独立全宽 filled 主按钮，不塞进卡片；
+                  桌面限宽 20rem 居中（反馈①，同上）。 */}
               {ahead > 0 ? (
-                <div className="mx-4 mt-3 shrink-0">
+                <div className="mx-auto mt-3 w-full max-w-[calc(100%-2rem)] shrink-0 sm:max-w-80">
                   <Button
                     className="git-push-btn w-full"
                     data-git-push-action=""

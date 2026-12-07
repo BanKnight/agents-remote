@@ -80,6 +80,7 @@ L3 深层详情（移动端顶部返回式；桌面 = 右栏对应分段）
 
 ### 3.2 项目 Tab（02 深色 / 02x 浅色）
 - 结构：Large Title「项目」+ ⚙/＋ → 搜索（项目与会话）→ **全局活动**卡（纵向，置顶优先，一行一会话：状态点 + 标题（单行截断）+ 摘要 + 项目 chip + 时间）→ **项目** 列表（图标 + 名称 + 最近活动摘要 + live 徽标）。**两段的展开/收起入口统一在段标题行右侧**（2026-12-02 四轮优化点②）：原卡片底部「查看全部 ›」文字按钮与标题行统计（「● N 进行中」/「项目 · N」计数）删除，右侧改为**蓝色 chevron**——向下（`chevron-right` 旋转 90°）= 展开中、向右 = 折叠中（iOS DisclosureGroup 语义），`aria-expanded` + 原名文案承担可访问名；列表非空即出现。**折叠 = 完全折叠**（用户确认）：折叠态整卡收起、一行不留（不是「预览 N 行」），卡片经 `grid-template-rows 0fr↔1fr` 纯 CSS 过渡出展开/收起动画（`CollapsibleRows`；reduced-motion 瞬切），展开态由持久化 atom 记忆；搜索命中 / 空态无折叠意义时强制展开（避免输入关键词后结果不可见）。审批入口行不受列表折叠影响（pending 审批时卡片常驻，仅列表行折叠）。
+- **加载态（2026-12-07）**：骨架卡前渲染**真实段标题**（「全局活动」/「项目」，`SectionHeader interactive={false}`、外层 `aria-hidden`），与就绪态同一固定结构；不用伪灰条占位。
 - 交互：点项目 → push 工作台；点活动行 → 跨项目直达该会话；点置顶行同；＋ → 08 sheet；⚙ → 07 设置；**长按项目行 → 行操作菜单**（project-row-menu；Mac = mac-project-row-menu 右键菜单已落图，iPad 长按同构）：**打开**（= 点行等效）/ 重命名…（有活跃实例时**先弹影响提醒** project-rename：将关闭全部实例（运行中亦然）、**会话历史保留、归属更新为新名称** → 继续 = 03w2 预填输入；无实例直接进输入）/ **删除…**（红 → project-delete 贴底 sheet 二次确认）。
 - **删除项目**（project-delete，v1.5 补缺——此前无任何删除入口）：**贴底 sheet 确认**（族B；信息从容 + checkbox 内嵌），影响清单四行：**关闭全部会话实例（运行中亦然）** / **会话历史将一并清除（不可再 resume——项目移除后无 resume 宿主）** / 移出全局活动与置顶记录 / ☐ **同时删除磁盘上的项目文件**（默认不勾 = 磁盘保留，路径缩进小字）。语义 = **移出工作台管理 + 所有会话实例真正关闭 + 历史清除 + 磁盘由用户勾选定夺**；主按钮文案随勾选升级：未勾「移出项目（保留文件）」/ 勾选「删除项目（含磁盘文件，不可恢复）」；取消/✕/点 dim 均默认安全；**无阻止规则**（sheet 确认即足够）。语义边界：删除 = 用户显式销毁，是铁律 2「运行状态永不销毁」的**唯一例外**（仅用户显式删除触发）；「关闭」非「删除」——关闭的实例可从会话历史 resume。
 - **重命名规则**：不置灰不禁用——有活跃实例时点击先到影响提醒（关闭全部实例 + 历史保留归属更新），确认后进 03w2 预填输入；无实例直达输入。与删除的规则差：**删除替你关（销毁兜底），重命名提醒你关（保留性操作）**。
@@ -152,6 +153,9 @@ L3 深层详情（移动端顶部返回式；桌面 = 右栏对应分段）
 - **03m3 放弃改动确认**：变更行长按/右键 →「放弃更改」→ 居中 Alert（恢复 HEAD、不可撤销）；Agent 编辑冲突红色提示（条件出现）；?? 文件放弃 = 删除（03w4 警示）。
 - **03t 提交历史**：日期分组列表（SectionTitle 今天/昨天/本周/更早 + 每组一张 grouped 卡）；行 = 信息 + 作者·相对时间（✦ = Agent 会话提交，标注来源会话；无短 hash）；上滑加载更早。点提交 → **03u 提交详情**：信息 + 来源标注 + 变更文件 grouped 列表（图标列与工作区改动行同构）→ 点文件 → diff（基准 = 本次提交）。
 - **03v 分支（视图选择器，不 checkout）**：`SectionTitle 本地分支 · N`（含实际检出分支）+ `SectionTitle 远程分支`，各随一张 `role="radiogroup"` 分组卡，行 = `GitBranchRow` 勾选行（与 Git 根同一套语言，选中行 accent ✓）；实际检出分支副行「已检出」、已合并分支副行「已合并」（文本标注，不再整行置灰）；有 upstream 时行尾 ↑↓ 或「已同步」。点行 = 把查看分支设为它并回 Git 根（历史跟随），**不改动本地分支 / 工作区**；合并仍交给 Agent 或终端（底部一行说明，原只读橙框退役）。
+- **加载态（2026-12-07）**：分支未解析时只等分支行；diff 请求挂起时按**就绪态节奏**渲染两段——`SectionTitle 工作区改动` + 3 行骨架卡、`SectionTitle 历史` + 2 行骨架卡，两段由 SectionTitle 的 token 外边距隔开（修复「两个列表之间没有任何距离」的零间距）。骨架不伪造分支段（HEAD 未知）。
+- **主操作按钮宽度（2026-12-07）**：提交 / 推送按钮在桌面（`sm:` ≥1024）**限宽 320px 并居中**（面板拖宽时不再随容器撑满）；移动维持 `容器宽 − 32px` 全宽。
+- **深层页返回 = 玻璃箭头（2026-12-07）**：Git 深层页（历史 / 提交详情 / diff / 分支）左上返回统一复用 `MobileNavBackButton`（44px 命中热区 + 40px glisse `Glass` 圆胶囊 + `chevron-left`），文案走 `aria-label`（`git.backToRoot` / `git.backToHistory` 等），不再用文字按钮。
 - 桌面对齐：右栏「历史」分段点提交 → 详情在右栏展开；Git 无改动 → 空态「工作区干净」；操作 sheet/Alert = 居中（04c 形制）。
 
 ### 4.5 工具：文件（03o → 03x/03w/03y/03z → 03q 系）
@@ -204,6 +208,17 @@ L3 深层详情（移动端顶部返回式；桌面 = 右栏对应分段）
 **置顶统一**：置顶语义承载 = 05g 置顶分组头（置顶段最前）+ 顶部置顶会话条（快捷切换器：白环 = 当前、长按气泡同行形）+ 项目 Tab 活动行 pin 图标 + ⋯ 菜单 ✓ 动作态标注（保留）。
 **桌面左栏会话行交互（2026-11-02 用户拍板，平板触屏对齐项目区）**：左栏会话行（项目视图实例行 / 05g 全部会话行）补**右键 / 触屏长按菜单**（族A 锚定浮卡，同项目行 `ProjectRowMenu` 形态：坐标锚定 + 触发行 dashed ring 高亮），动作集 = ⋯ 菜单动作单源 `useInstanceRowActions`：置顶 ✓（keepOpen）/ 重命名…（预填当前名）/ 关闭会话（红）。
 **时间口径**：agent = `updatedAt ?? createdAt`；terminal = `updatedAt`（无 createdAt——数据源管线不向 terminal 发 `createdAt`（`metadataToCandidate` 按类型门控），缺失时整槽不渲染、不用「—」占位）；历史行 = `lastActivityAt ?? startedAt`。项目 Tab 沿用 30s ticker 刷新「N 分钟前」。**输入框默认收起**（终端以输出为主、输入框不占常驻高度）：快捷键条常驻贴底（esc/ctrl/tab/方向键/管道点按即注入），右端「展开输入」钮唤出 composer（⚙ 键位自定义移入 composer 控制行；⇧回车发送；再点 ⇲ 收回；展开时快捷键条上移不消失）。**展开态 composer 宽高口径 = agent 家族同款（2026-10-14 真机反馈）**：内容组（快捷键条 + composer 卡）限宽 `max-w-2xl`（672px）居中，不再横跨全宽；textarea min-h 基线 `[2.5rem]`/宽端 `sm:[4.5rem]`、max-h-32 封顶、行高走 `text-sm` 捆绑（整数 20px）——原 `leading-[1.35]`（18.9px 非整数）与 agent 不一致，随批对齐（**归因修正 2026-10-14**：真机「上下滚动条」经诊断实证在**终端输出区**而非输入框，见下句）。**空隙结构同构 agent（同日复核「终端高度明显比 agent 高」）**：min-h 数值同而空隙结构不同构——agent 的 72px 含 textarea 自带 `px-3.5 pt-2.5 pb-1`（14px 纵向 padding）、终端 72px 是纯内容区，空态文字下方空白 52 vs 38px、卡高 120 vs 108px；修正 = 卡去 `px-3 py-2`、空隙移交 textarea + 底行（`h-9` + `px-2.5 pb-2 pt-0.5`，agent 逐字同款），空态卡高 108/76（宽/窄端）两端一致。**卡形制全对齐 agent（2026-10-14 用户拍板「除快捷键条外全对齐」）**：圆角 12（rounded-xl）/ 描边 + 浮起衬底 + 毛玻璃 + focus 边框亮起 = agent 卡骨架逐字同款，原 code 面描边 + rounded-2xl + mono 字体退役。**终端输出区滚动条隐藏（同日反馈「很明显不应该出现」）**：滚动条真身 = xterm 6 内置 vscode 浮层滚动条（`.xterm-scrollable-element > .scrollbar`，scrollback 有滚动量时 slider 浮现；折叠 composer 区域变高、rows 消化少量溢出才暂时消失——数值巧合非修复）；本项目滚动语义 = 滚轮/触摸全走 tmux copy-mode（frontend-notes §6），本地 buffer（scrollback 5000）滚动条为纯视觉噪音 → CSS 双隐藏（`.scrollbar` display:none + `.xterm-viewport` scrollbar-width:none / ::-webkit-scrollbar none，v2-primitives 终端段；内部滚动机制不动，非 mouse-mode 滚轮兜底保留）。
+
+### 4.9 桌面左栏分组列表（2026-12-07）
+
+桌面侧栏 = 两段：顶部「项目」段（结构保留：项目行进入项目 / 右键重命名·删除；标题行右侧「＋新建项目」「折叠左栏」不变，标题 + chevron 整行可点折叠，`CollapsibleRows` 作用在 `max-h-[40%] overflow-y-auto` 滚动容器**内部**——百分比高度基准不失效）＋ 会话段。
+
+会话段 = **按项目分组的可折叠列表**（`AllSessionsGroupedList` 唯一形态；「项目 / 全部」seg4 切换与「实例 · X」「会话历史 · X」单组头均已退役）：
+
+- **组头**（`data-side-group-header`）= `.ghead my-1` 行（高 36 = panel 密度档；标题 13/600 ink-2，文案「{{name}} · {{count}}」）+ 右侧 glisse `Toolbar` 两个 icon 按钮（`clock` = 该项目会话历史，`plus` = 新建会话菜单）；icon-only 由 glisse 自动落 `aria-label`。**不覆写 glisse 几何**（胶囊 36 原生档；frontend-notes §38/§42）。标题区是可折叠 button（`aria-expanded` + 前导 chevron 展开 rotate-90，`CollapsibleRows`），Toolbar 为独立按钮、不嵌套；折叠状态 = 组件内 `Set<string>`（默认全展开，不持久化）。
+- **新建菜单锚定**：锚点 = 「＋」按钮自身 rect 右下角（组头右缘 = 栏右边界，从那里展开会压到中栏），`contextMenuAlign="end"` 向左下展开；「＋」由渲染后 DOM 注入 `aria-haspopup="menu"` / `aria-expanded`（glisse `ToolbarItem` 不接受 aria props），菜单关闭焦点落空时回焦「＋」。按钮定位须限定 `.lg-toolbar-group > .lg-toolbar-item` 直接子级——glisse 组内 understudy 克隆（`aria-hidden` + inert）含同名按钮。
+- **置顶组 / 已了结组 / 行菜单**：分组逻辑与行形不变（§4.8）；置顶组无项目归属，不挂 Toolbar。
+- **历史视图**：组头 `clock` → 实例区切为 `HistoryList projectName`；标题行「会话历史 · {{name}}」+ 右侧 glisse Toolbar 返回箭头（`aria-label` = 返回分组列表）。**跨项目历史入口随 seg4 一并退役**——本项目历史从该项目组头进入；全局历史如需，另立设计。
 
 ## 5. 浮层清单（容器规则：手机=sheet，桌面=Popover/Sheet/Alert，见 05d）
 

@@ -22,15 +22,19 @@ test("drag-source: tabstrip tab 拖到 GroupCell 左 zone → split（dropIntoLe
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
 
-  // 建 Terminal ×2（§6.12k 入口：side 实例组头 plus → ActionMenu → menuitem Terminal →
-  // 可选名 prompt confirm；createTerminal onSuccess 直达会话 detail，两 tab 同 group）。
+  // 建 Terminal ×2（§6.12k 入口：side 会话组头 Toolbar plus → ActionMenu → menuitem
+  // Terminal → 可选名 prompt confirm；createTerminal onSuccess 直达会话 detail，两 tab
+  // 同 group）。组头按项目分组（2026-12-07 反馈⑤）→ 每组各有一个 New session，按组限定。
   await page.locator(`nav.side .srow2[title="${projectName}"]`).click();
-  await page.getByRole("button", { name: "New session" }).click();
+  const groupNewSession = page
+    .locator(`nav.side [data-side-group-header="${projectName}"]`)
+    .getByRole("button", { name: "New session" });
+  await groupNewSession.click();
   await page.getByRole("menuitem", { name: "Terminal" }).click();
   // prompt「Create」限定 dialog（防撞 side "Create or adopt Project"，同 terminal-session）。
   await page.getByRole("dialog").getByRole("button", { name: "Create", exact: true }).click();
   await expect(page.locator(".tabstrip .tb").first()).toBeVisible({ timeout: 15_000 });
-  await page.getByRole("button", { name: "New session" }).click();
+  await groupNewSession.click();
   await page.getByRole("menuitem", { name: "Terminal" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Create", exact: true }).click();
   // 单 tab 拖自身 leaf 边缘 = drop-to-self no-op（设计 §7.2）→ 先建满 2 tab 再拖。

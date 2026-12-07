@@ -308,13 +308,13 @@ ok(
   seg4R?.container === "12px" && seg4R?.thumb === "10px",
   `.seg4 容器 12 / 滑块 10（实测 ${seg4R?.container} / ${seg4R?.thumb}）`,
 );
-const seg4Mini = await dpage.evaluate(() => {
-  const seg = document.querySelector(".seg4.mini");
-  return seg ? Math.round(seg.getBoundingClientRect().height) : null;
-});
-ok(seg4Mini === 28, `.seg4.mini 升档 28(实测 ${seg4Mini})`);
+// 侧栏 seg4.mini（项目/全部）2026-12-07 反馈⑤ 退役——/files mainPage 的 side 不再渲染。
+const seg4MiniCount = await dpage.evaluate(
+  () => document.querySelectorAll("nav.side .seg4.mini").length,
+);
+ok(seg4MiniCount === 0, `侧栏 seg4.mini 已退役(实测 ${seg4MiniCount})`);
 // 中栏 file tab 预览(FilePreviewPane desktop 档,mini → sm 28):/files 根 → proj1 → README.md。
-await dpage.locator('section button:has-text("proj1")').first().click();
+await dpage.locator("main .setrow", { hasText: "proj1" }).first().click();
 await dpage.waitForTimeout(900);
 await dpage.getByText("README.md", { exact: true }).first().click();
 await dpage.waitForSelector(".lg-segmented", { timeout: 8000 });
