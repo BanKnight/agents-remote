@@ -219,6 +219,7 @@ L3 深层详情（移动端顶部返回式；桌面 = 右栏对应分段）
 - **新建菜单锚定**：锚点 = 「＋」按钮自身 rect 右下角（组头右缘 = 栏右边界，从那里展开会压到中栏），`contextMenuAlign="end"` 向左下展开；「＋」由渲染后 DOM 注入 `aria-haspopup="menu"` / `aria-expanded`（glisse `ToolbarItem` 不接受 aria props），菜单关闭焦点落空时回焦「＋」。按钮定位须限定 `.lg-toolbar-group > .lg-toolbar-item` 直接子级——glisse 组内 understudy 克隆（`aria-hidden` + inert）含同名按钮。
 - **置顶组 / 已了结组 / 行菜单**：分组逻辑与行形不变（§4.8）；置顶组无项目归属，不挂 Toolbar。
 - **历史视图**：组头 `clock` → 实例区切为 `HistoryList projectName`；标题行「会话历史 · {{name}}」+ 右侧 glisse Toolbar 返回箭头（`aria-label` = 返回分组列表）。**跨项目历史入口随 seg4 一并退役**——本项目历史从该项目组头进入；全局历史如需，另立设计。
+- **侧栏不加分组卡（2026-12-07 用户拍板「最贴合苹果」）**：项目列表与各组会话列表（含置顶 / 已了结）**直接铺在侧栏材质上**（`--bg-sidebar`），不包 `ListGroup variant="grouped"` 圆角卡、不加行间分隔线——依据 HIG `sidebars.md`：侧栏以**组小标题 + 组间留白**分组，选中态为**持久胶囊高亮**（`.selrow` = `--fill-selected` + `--radius-tile`），层级靠缩进与 chevron；分组卡（grouped list）属于内容区，侧栏不是内容区。同日二次复看曾按「带父容器」实现分组卡（`--bg-sidebar-card` token + 卡内分隔线/按压规则），经用户确认改回本方案，相关 CSS/token 已全部移除（避免与内容区 grouped 卡混淆）。
 
 ## 5. 浮层清单（容器规则：手机=sheet，桌面=Popover/Sheet/Alert，见 05d）
 

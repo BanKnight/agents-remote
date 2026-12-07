@@ -306,11 +306,13 @@ try {
   await mobile.getByRole("button", { name: "登录" }).click();
   await mobile.waitForTimeout(1200);
   await mobile.goto(`${WEB_ORIGIN}/projects/${PROJECT}/session/${LIVE_ID}`);
-  await mobile.locator(".nav h1 button").waitFor({ state: "visible", timeout: 10_000 });
+  // 移动导航标题触发器 = 实例切换胶囊（2026-12-02 优化点后：aria-label = `<标题> · 切换实例`）。
+  const switchTrigger = mobile.getByRole("button", { name: /· 切换实例/ });
+  await switchTrigger.waitFor({ state: "visible", timeout: 10_000 });
   await mobile.waitForTimeout(800);
 
   const openSwitchMenu = async () => {
-    await mobile.locator(".nav h1 button").click();
+    await switchTrigger.click();
     await mobile.getByRole("menuitem").first().waitFor({ state: "visible", timeout: 5000 });
   };
   const settledRowVisible = () =>
@@ -354,12 +356,18 @@ try {
   // 已了结行只按会话自身名称/副行匹配（项目名命中不纳入）。
   console.log("\n===== 移动首页搜索可达（已了结命中） =====");
   await mobile.goto(`${WEB_ORIGIN}/projects`);
+  // 2026-12-02 起全局活动卡默认完全折叠（persisted atom 默认 false）：先点段标题展开,
+  // 再等活动行可见。
+  await mobile.getByRole("button", { name: /全局活动/ }).click();
   await mobile.getByText("进行中会话").first().waitFor({ state: "visible", timeout: 10_000 });
   await mobile.waitForTimeout(600);
 
-  /** 活动卡行按钮（行形 class 前缀；项目行/其它按钮不命中）。 */
+  /** 活动行按钮（2026-12-02 行形统一为横排行）。项目行副行会带「最近：<会话名>」——
+   *  必须用活动行特有的 `span.text-subhead` 行名收敛，否则项目行也被名字命中。 */
   const homeRow = (name) =>
-    mobile.locator("button.flex.w-full.cursor-pointer.flex-col", { hasText: name });
+    mobile.locator("button.flex.w-full.cursor-pointer.items-center:has(span.text-subhead)", {
+      hasText: name,
+    });
   const searchHome = mobile.getByLabel("搜索项目与会话");
 
   check(

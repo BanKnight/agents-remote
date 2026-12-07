@@ -41,7 +41,8 @@ const OVERVIEW = {
       projectName: "proj-a",
       sessionId: "prm-s1",
       displayName: "prm 会话 1",
-      status: "running",
+      // agent 的「运行中」= turn 在飞（working/blocked）；running 是 terminal 的进程语义。
+      status: "working",
       provider: "claude",
       createdAt: iso(30),
       updatedAt: iso(1),
@@ -83,6 +84,11 @@ try {
     if (r.request().method() !== "GET") return methodNotAllowed(r);
     overviewGets += 1;
     return r.fulfill(json(OVERVIEW));
+  });
+  // sessions-stream WS 与 REST 同源（verification.md：真实帧会整体覆盖 overview 缓存，
+  // 会话区/项目行运行数随之被真实数据替换 → rename 影响提醒分支失效）。
+  await page.routeWebSocket(/\/api\/sessions\/stream/, (ws) => {
+    ws.send(JSON.stringify({ type: "sessions", sessions: OVERVIEW.candidates }));
   });
   await page.route(/\/api\/overview\/subtitles$/, (r) => r.fulfill(json({ subtitles: {} })));
   await page.route(/\/api\/projects$/, (r) => {
@@ -136,8 +142,10 @@ try {
       const el = [...document.querySelectorAll('[data-slot="popover-content"]')].at(-1);
       if (!el) return null;
       const r = el.getBoundingClientRect();
+      // 浮层材质 = glisse 玻璃（2026-12-02 优化点④，popover.tsx bg-[var(--lg-glass)]），
+      // 不再是纯 --menu 实色。
       const probe = document.createElement("div");
-      probe.style.background = "var(--menu)";
+      probe.style.background = "var(--lg-glass)";
       document.body.appendChild(probe);
       const tokenBg = getComputedStyle(probe).backgroundColor;
       probe.remove();
@@ -147,6 +155,7 @@ try {
         left: r.left,
         bg: getComputedStyle(el).backgroundColor,
         tokenBg,
+        blur: getComputedStyle(el).backdropFilter,
         items: [...el.querySelectorAll("button")].map((b) => b.textContent?.trim() ?? ""),
       };
     });
@@ -188,14 +197,17 @@ try {
   );
   ok(menu !== null && menu.width === 176, `P3 浮卡宽 176（实际 ${menu?.width}）`);
   ok(
-    menu !== null && menu.bg === menu.tokenBg,
-    `P4 容器 bg = --menu token（实际 ${menu?.bg} vs token ${menu?.tokenBg}）`,
+    menu !== null && menu.bg === menu.tokenBg && /blur\(/.test(menu.blur),
+    `P4 容器材质 = glisse 玻璃（bg ${menu?.bg} vs --lg-glass ${menu?.tokenBg}；blur ${menu?.blur}）`,
   );
   ok(
     menu !== null && Math.abs(menu.top - (clickY + 6)) <= 12,
     `P5 锚定几何 top ≈ 右键 y+6（实际 ${menu?.top} vs 期望 ${clickY + 6} ±12）`,
   );
-  await page.mouse.click(20, 20);
+  // 点外部收起：落点取侧栏左内边距（x < .side padding-left 10px）——该处无行/按钮，
+  // 事件冒泡到 window 触发 Radix 外部点击关闭，且不会误触组头折叠钮（原先点 (20,20)
+  // 命中了项目段折叠标题，列表被折叠致后续行不可见）。
+  await page.mouse.click(4, 700);
   await page
     .waitForSelector('[data-slot="popover-content"]', { state: "detached", timeout: 3000 })
     .catch(() => {});

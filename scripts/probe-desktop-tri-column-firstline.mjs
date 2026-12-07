@@ -67,16 +67,29 @@ try {
     createdAt: "2026-09-29T00:00:00.000Z",
     updatedAt: "2026-09-29T00:00:00.000Z",
   };
+  // 第二个会话：G11+ 分组卡分隔线断言需要组内 ≥2 行（名称刻意不与「tri 会话」互含，
+  // 防 F 段 getByText 子串命中两行触发 strict violation）。
+  const TRI_CANDIDATE_2 = {
+    ...TRI_CANDIDATE,
+    sessionId: "tri-sess-2",
+    displayName: "tri 另一个会话",
+    status: "idle",
+    createdAt: "2026-09-29T01:00:00.000Z",
+    updatedAt: "2026-09-29T01:00:00.000Z",
+  };
   await page.route(/\/api\/overview$/, (r) =>
     r.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ projectNames: [projectName], candidates: [TRI_CANDIDATE] }),
+      body: JSON.stringify({
+        projectNames: [projectName],
+        candidates: [TRI_CANDIDATE, TRI_CANDIDATE_2],
+      }),
     }),
   );
   // sessions-stream WS 与 REST 同源（verification.md：真实帧会整体覆盖 overview 缓存）。
   await page.routeWebSocket(/\/api\/sessions\/stream/, (ws) => {
-    ws.send(JSON.stringify({ type: "sessions", sessions: [TRI_CANDIDATE] }));
+    ws.send(JSON.stringify({ type: "sessions", sessions: [TRI_CANDIDATE, TRI_CANDIDATE_2] }));
   });
   await page.route(/\/api\/state\/overview\/pinned-sessions(?:\/[^/]+)?$/, (r) =>
     r.fulfill({
@@ -228,11 +241,12 @@ try {
       mb: cs.marginBottom,
       capsuleH: capsule ? Math.round(capsule.getBoundingClientRect().height) : null,
       expanded: titleBtn?.getAttribute("aria-expanded") ?? null,
-      // 直接子级限定：glisse 组内 append 的 aria-hidden understudy 克隆也含同类按钮
-      // （预热玻璃抬起绘制），全展开选择器会数到 4 个。
-      btnLabels: [...header.querySelectorAll(".lg-toolbar-group > .lg-toolbar-item")].map((b) =>
-        b.getAttribute("aria-label"),
-      ),
+      // glisse 预热玻璃抬起时会在工具栏内 append 一份 aria-hidden 的 understudy 克隆
+      //（数帧后移除，时序敏感）——克隆自带 .lg-toolbar-group > .lg-toolbar-item，
+      // 必须排除 aria-hidden 子树，否则偶发数到 4 个。
+      btnLabels: [...header.querySelectorAll(".lg-toolbar-group > .lg-toolbar-item")]
+        .filter((b) => b.closest('[aria-hidden="true"]') === null)
+        .map((b) => b.getAttribute("aria-label")),
     };
   });
   ok(ginfo !== null, "G0 侧栏项目分组组头在场（data-side-group-header）");
@@ -305,6 +319,108 @@ try {
   await page.waitForTimeout(150);
   const focusBack = await plusBtn.evaluate((b) => document.activeElement === b);
   ok(focusBack, "G10 菜单关闭后焦点返还「＋」按钮（锚点不可聚焦 → 手动回焦）");
+
+  // ── G11-G19 侧栏不加分组卡（2026-12-07 用户拍板「最贴合苹果」）────────────────
+  // HIG sidebars：侧栏靠小标题 + 组间留白分组、选中为持久胶囊；grouped 卡属于内容区。
+  // 项目行 / 各组会话行直接铺在侧栏材质上（.srow2 面板档原语），组头留在行列表外。
+  // 同日曾按「带父容器」实现 grouped 卡（--bg-sidebar-card / 卡内分隔线），经用户确认改回。
+  const layout = await page.evaluate(() => {
+    const side = document.querySelector("nav.side");
+    const navRect = side.getBoundingClientRect();
+    const sideCs = getComputedStyle(side);
+    const padLeft = parseFloat(sideCs.paddingLeft);
+    const padRight = parseFloat(sideCs.paddingRight);
+    const borderRight = parseFloat(sideCs.borderRightWidth);
+    const contentLeft = navRect.left + padLeft;
+    const contentRight = navRect.right - borderRight - padRight;
+    const projectRow = side.querySelector("button.srow2[title]");
+    const group = side.querySelector("[data-side-group]");
+    const sessionRows = group ? [...group.querySelectorAll(".srow2.inst")] : [];
+    const header = side.querySelector("[data-side-group-header]");
+    const selected = side.querySelector(".srow2.selrow");
+    const rowRect = (el) => {
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return {
+        leftDelta: +(r.left - contentLeft).toFixed(1),
+        rightDelta: +(r.right - contentRight).toFixed(1),
+      };
+    };
+    const tokenBg = (name) => {
+      const probe = document.createElement("div");
+      probe.style.background = `var(${name})`;
+      document.body.append(probe);
+      const v = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return v;
+    };
+    const sep = sessionRows[1] ? getComputedStyle(sessionRows[1], "::before") : null;
+    // 当前聚焦会话行同样带 .selrow —— 「非选中行」要挑真正没有选中态的会话行。
+    const plainRow = sessionRows.find((r) => !r.classList.contains("selrow"));
+    return {
+      cardCount: side.querySelectorAll(".sgroup:not(.plain)").length,
+      projectInCard: projectRow ? projectRow.closest(".sgroup") !== null : null,
+      project: rowRect(projectRow),
+      sessionCount: sessionRows.length,
+      sessionInCard: sessionRows.length > 0 ? sessionRows[0].closest(".sgroup") !== null : null,
+      headerHasRow: header ? header.querySelector(".srow2") !== null : null,
+      plainRowBg: plainRow ? getComputedStyle(plainRow).backgroundColor : null,
+      selectedBg: selected ? getComputedStyle(selected).backgroundColor : null,
+      selectedRadius: selected ? parseFloat(getComputedStyle(selected).borderTopLeftRadius) : null,
+      fillSelected: tokenBg("--fill-selected"),
+      radiusTile: parseFloat(
+        getComputedStyle(document.documentElement).getPropertyValue("--radius-tile"),
+      ),
+      sepContent: sep ? sep.content : null,
+    };
+  });
+  ok(layout.cardCount === 0, `G11 侧栏无分组卡外壳（实际 ${layout.cardCount} 张；HIG sidebars）`);
+  ok(layout.projectInCard === false, "G12 项目行直接铺在侧栏材质上（不被 .sgroup 包裹）");
+  ok(
+    layout.project !== null &&
+      Math.abs(layout.project.leftDelta) <= 0.5 &&
+      Math.abs(layout.project.rightDelta) <= 0.5,
+    `G13 项目行与栏内容同列（左Δ ${layout.project?.leftDelta} / 右Δ ${layout.project?.rightDelta}）`,
+  );
+  ok(
+    layout.sessionCount === 2 && layout.sessionInCard === false,
+    `G14 每组会话行裸铺（${layout.sessionCount} 行、无卡包裹）`,
+  );
+  ok(layout.headerHasRow === false, "G15 组头留在行列表外（section header 不包行）");
+  ok(
+    layout.plainRowBg === "rgba(0, 0, 0, 0)",
+    `G16 非选中行无底色（透明铺在侧栏上；实际 ${layout.plainRowBg}）`,
+  );
+  ok(
+    layout.selectedBg !== null &&
+      layout.selectedBg === layout.fillSelected &&
+      layout.selectedRadius !== null &&
+      Math.abs(layout.selectedRadius - layout.radiusTile) <= 0.5 &&
+      layout.selectedRadius > 0,
+    `G17 选中 = 胶囊（bg ${layout.selectedBg} = --fill-selected；圆角 ${layout.selectedRadius} = --radius-tile ${layout.radiusTile}）`,
+  );
+  ok(layout.sepContent === "none", `G18 行间无分隔线（::before content ${layout.sepContent}）`);
+  // 卡内「按压不缩放」规则随卡退役——.srow2:active 恢复 scale 0.98（frontend-notes §19）。
+  const pressRow = page.locator("nav.side .srow2.inst").first();
+  const pressBox = await pressRow.boundingBox();
+  if (pressBox) {
+    await page.mouse.move(pressBox.x + 40, pressBox.y + pressBox.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(250);
+  }
+  const press = await page.evaluate(() => {
+    const el = document.querySelector("nav.side .srow2:active");
+    if (!el) return null;
+    return { scale: getComputedStyle(el).scale };
+  });
+  if (pressBox) {
+    await page.mouse.move(10, 500); // 移出行再松手：不触发 click 导航
+    await page.mouse.up();
+  }
+  ok(
+    press !== null && Math.abs(parseFloat(press.scale) - 0.98) <= 0.01,
+    `G19 行按压恢复缩放（scale ${press?.scale} ≈ 0.98；卡内不缩放规则已退役）`,
+  );
 
   // ── H 段：左栏历史态（批5 规模化：segc 三段计数/搜索/五档组头/底部三态/行右键菜单） ──
   // 2026-12-07 反馈⑤：历史入口 = 项目分组组头右侧 glisse Toolbar 的「查看历史会话」按钮

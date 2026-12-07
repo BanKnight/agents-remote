@@ -404,6 +404,13 @@ try {
   );
 
   await page.waitForSelector("[data-desktop-inspector] .setrow .sicon", { timeout: 15000 });
+  // 检视器多段（文件树 / 全部历史…）并发加载：骨架行同样命中 `.setrow .sicon`，
+  // 早测会把 skeleton-shimmer 当图标（边长 0、无 tile-glyph）。等骨架退场再量。
+  await page
+    .waitForFunction(() => !document.querySelector("[data-desktop-inspector] .skeleton-shimmer"), {
+      timeout: 15000,
+    })
+    .catch(() => {});
   const inspectorTiles = await readTiles(page, "[data-desktop-inspector] .setrow .sicon");
   assertTiles(inspectorTiles, {
     size: 17,

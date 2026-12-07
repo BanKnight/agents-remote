@@ -2667,3 +2667,10 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 **文件面**：`workbench-side.tsx`、`instance-area.tsx`、`action-menu.tsx`、`mobile-projects-home.tsx`、`project-tool-panels.tsx`、`workbench-tab-plugin.tsx`、`mobile-nav-bar.tsx`、i18n、`v2-primitives.css`、`docs/design/design_spec.md`（§3.2 / §4.4 / §4.9）、e2e 四套与上述探针。
 
 **锚点**：`data-side-group-header`（组头）、`data-side-group`（分组容器）、`data-list-row-title`（行标题）、`data-git-push-action` 等既有；glisse 选择器带 `:not([aria-hidden="true"])`。
+
+**二次复看补拍与回退（同日，反馈⑤二轮 → 用户拍板「最贴合」）**：
+- **过程**：用户复看左栏后先指出「① 项目列表要带父容器的那种；② 会话列表，他们之下的多个列表也是分组列表」→ 当日实现 `ListGroup variant="grouped"` 卡壳（含 `--bg-sidebar-card` token、卡内分隔线、卡内选中/按压规则），全门禁复绿；随后用户追问「苹果怎么解决」「如果我想要最贴合」，明确选择**最贴合苹果**。
+- **结论（当前实现）**：侧栏**不加分组卡**——依据 HIG `sidebars.md`，侧栏靠组小标题 + 组间留白分组、选中为持久胶囊（`.selrow`）；grouped 卡属于内容区。项目行与各组会话行（含置顶 / 已了结）直接铺在 `--bg-sidebar` 上，行原语仍是 `.srow2` 面板档；卡壳 CSS 段、`--bg-sidebar-card` 变量与 `bgSidebarCard` token 已全部移除，卡内分隔线 / 圆角归零 / 按压不缩放规则一并退役。
+- **保留**：折叠、组头 glisse Toolbar（历史/新建）、⌘N 布尔 atom + 目标派生、空组引导文案、stagger（挂行容器）、行右键 / 长按菜单。
+- **探针**：`probe-desktop-tri-column-firstline` G11–G21 改写为无卡结构断言（G11 无 `.sgroup` 外壳 / G12–G14 行裸铺且与栏内容同列 / G15 组头在行外 / G16 非选中行透明 / G17 选中 = `--fill-selected` 胶囊 / G18 无分隔线 / G19 按压 scale ≈ 0.98）。
+- **同轮探针过期修复（非回归，保留）**：`probe-desktop-project-row-menu` 外部点击落点从 (20,20)（已命中新增的项目段折叠钮）改侧栏左内边距 (4,700)；mock 的 agent 运行态 `running → working`（agent「运行中」= turn 在飞，`countsAsRunning` 单源）；补 `sessions/stream` WS 同源 mock（真实帧会整体覆盖 overview 缓存）；P4 材质断言从 `--menu` 实色改 `--lg-glass` 玻璃 + blur（2026-12-02 浮层玻璃化后的过期断言）。`probe-icon-tile` 等检视器骨架退场再量（骨架 `.setrow .sicon` 早测假失败）；`probe-settle` 移动段旧选择器（`.nav h1 button` / 横排活动行 / `flex-col` 行形 / 默认收起需先展开段）一并更新。

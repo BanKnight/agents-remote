@@ -680,16 +680,16 @@ export function AllSessionsGroupedList({
               projectName={group.projectName}
             />
             <CollapsibleRows expanded={expanded}>
-              {/* stagger 挂在行容器（CollapsibleRows 的直接子 = 组头之外的唯一内容）；行是
-                  它的直接子，与旧「组 div 直接包行」的入交错节奏一致。折叠只切 0fr/1fr，
-                  不卸载 DOM → 不重播入场。 */}
-              <div className="animate-stagger-rows">
-                {group.candidates.length === 0 ? (
-                  <div className="px-2 py-1 text-caption text-ink-3">
-                    {t("workbench.noActiveSessions")}
-                  </div>
-                ) : (
-                  group.candidates.map((c) => (
+              {/* 会话行直接铺在侧栏材质上（HIG sidebars：小标题 + 留白分组、胶囊选中）。
+                  stagger 挂在行容器上（直接子 = 行）；折叠只切 0fr/1fr，不卸载 DOM →
+                  不重播入场。空组只留引导文案。 */}
+              {group.candidates.length === 0 ? (
+                <div className="px-2 py-1 text-caption text-ink-3">
+                  {t("workbench.noActiveSessions")}
+                </div>
+              ) : (
+                <div className="animate-stagger-rows">
+                  {group.candidates.map((c) => (
                     <button
                       className={rowClasses(c)}
                       key={c.ref.sessionId}
@@ -711,9 +711,9 @@ export function AllSessionsGroupedList({
                         timeClassName="text-micro text-ink-2"
                       />
                     </button>
-                  ))
-                )}
-              </div>
+                  ))}
+                </div>
+              )}
             </CollapsibleRows>
           </div>
         );

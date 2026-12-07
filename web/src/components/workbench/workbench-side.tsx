@@ -301,6 +301,8 @@ export function WorkbenchSide({
             高度，把滚动容器本身包进 grid 后基准失效（项目多时列表无上限撑高，
             probe-side-projects-scroll 的「≤40% 栏高」不变量）。 */}
         <CollapsibleRows expanded={projectsExpanded}>
+          {/* 侧栏行直接铺在侧栏材质上（HIG sidebars：侧栏靠小标题 + 留白分组、胶囊选中，
+              不放假的分组卡）：.srow2 面板档行原语，选中 = .selrow 圆角胶囊。 */}
           {projectRows.map((row) => {
             const selected = isProject && scope.key === row.name;
             return (
@@ -333,7 +335,7 @@ export function WorkbenchSide({
                   )}
                 </button>
                 {/* 项目行菜单 open 期间触发行 dashed ring 高亮（原型 .ring，两端共用常量）；
-                  回调走 flow（重命名/删除流转 + scope 兜底导航）。 */}
+                    回调走 flow（重命名/删除流转 + scope 兜底导航）。 */}
                 <ProjectRowMenu
                   anchor={rowCtx.pointFor(row.name)}
                   onClose={rowCtx.close}
