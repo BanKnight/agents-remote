@@ -1,6 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { Toolbar } from "glisse";
 import { useSetAtom } from "jotai";
 
 import { usePinnedSessions } from "../../hooks/pinned-sessions";
@@ -30,7 +29,11 @@ import {
   buildProjectRows,
   useGlobalInstanceCandidates,
 } from "./instance-area";
-import { CollapsibleRows, ListRowSkeleton } from "../shell/shell-primitives";
+import {
+  CollapsibleRows,
+  groupHeaderIconButtonClasses,
+  ListRowSkeleton,
+} from "../shell/shell-primitives";
 import { HistoryList } from "./history-list";
 import { SessionModeTabs } from "./mobile-workbench";
 
@@ -45,9 +48,9 @@ import { SessionModeTabs } from "./mobile-workbench";
  *    项目行菜单（v1.5 §3.2 批6：打开 / 重命名… / 删除…，ProjectRowMenu + 重命名/删除流转）。
  * 2. **会话区 = 永远按项目分组的可折叠列表**（2026-12-07 反馈⑤：「项目/全部」seg4 切换退役，
  *    只保留全部；分组逻辑不变）：AllSessionsGroupedList（05g 形态单源）。组头 = `.ghead` 行
- *    （标题 13/600 panel 档 + 前导 chevron 折叠）+ glisse `Toolbar`（该项目历史 / 新建会话
- *    两个 icon 按钮，⌘N 走 workbenchCreateMenuOpenAtom + 目标项目派生）。
- * 3. **历史视图**（组头「历史」进入）：ghead「会话历史 · <项目名>」+ Toolbar 单项返回箭头，
+ *    （标题 13/600 panel 档 + 前导 chevron 折叠）+ 20×20 无底图标按钮（该项目历史 / 新建
+ *    会话，⌘N 走 workbenchCreateMenuOpenAtom + 目标项目派生）。
+ * 3. **历史视图**（组头「历史」进入）：ghead「会话历史 · <项目名>」+ 20×20 返回箭头，
  *    主体 = HistoryList（该项目）。与分组列表互斥；进入项目 = 退出历史视图。
  * 4. global scope 一级会话页：SessionModeTabs（Agent/Chat）+（chat 模式 → ChatOverview）。
  * 5. 审批入口 = 状态栏审批段（StatusBar `.sbar` 内 ApprovalPopover，Mac/iPad 同构；
@@ -162,7 +165,8 @@ export function WorkbenchSide({
   // ── 实例区主体 ──────────────────────────────────────────────────────────────
   let body = null;
   if (activeHistoryProject !== null) {
-    // 该项目历史（2026-12-07 反馈⑤：组头「历史」进入；返回 = 组头右侧 Toolbar 单项箭头）。
+    // 该项目历史（2026-12-07 反馈⑤：组头「历史」进入；返回 = 组头右侧 20×20 箭头按钮，
+    // 与分组组头动作同档——不用 glisse Toolbar，理由见 SideGroupHeader 注释）。
     // HistoryList 根 flex-1 需要父级 flex-col + min-h-0 才吃得剩余高（§8 高度链）。
     // key = 项目名：换项目重挂（filter/search 随组件 state 重建，防 keepPreviousData 把
     // 旧项目条目投影到新语境）。
@@ -172,17 +176,15 @@ export function WorkbenchSide({
           <span className="tt min-w-0 flex-1 truncate">
             {t("workbench.historyGroupTitle", { name: activeHistoryProject })}
           </span>
-          <Toolbar
-            items={[
-              [
-                {
-                  icon: <ShellIcon className="size-[18px]" name="chevron-left" />,
-                  label: t("workbench.historyBackAria"),
-                  onSelect: () => setHistoryProject(null),
-                },
-              ],
-            ]}
-          />
+          <button
+            aria-label={t("workbench.historyBackAria")}
+            className={groupHeaderIconButtonClasses}
+            onClick={() => setHistoryProject(null)}
+            title={t("workbench.historyBackAria")}
+            type="button"
+          >
+            <ShellIcon className="size-4" name="chevron-left" />
+          </button>
         </div>
         <HistoryList
           focusId={focusId}

@@ -180,7 +180,9 @@ test("batch-4 file operations: new item sheet, rename, move, delete confirm", as
   // ── 03w4 删除确认：src 层右键 renamed 文件 → confirm 文案（文件版措辞）→ 确认移除。──
   await filesBody.locator(".setrow", { hasText: `-renamed.txt` }).click({ button: "right" });
   await page.locator('[role="menuitem"]', { hasText: "Delete" }).dispatchEvent("click");
-  const delBox = page.getByRole("dialog");
+  // 删除确认 = glisse Dialog 的 danger 档（dismissible=false → role="alertdialog"，
+  // getByRole("dialog") 不再命中）；按原生 dialog 类名 + open 定位。
+  const delBox = page.locator("dialog.lg-dialog[open]");
   await expect(delBox).toContainText("removed from the project and the Git worktree");
   await delBox.getByRole("button", { name: "Delete", exact: true }).click();
   // count 0 保持全局（files + git 变更行都应消失，比 body 限定更严）。

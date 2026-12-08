@@ -66,8 +66,14 @@ async function run() {
     const page = await ctx.newPage();
 
     const h1Text = async () => ((await page.locator("h1").textContent()) ?? "").trim();
+    // glisse Dialog 渲染原生 <dialog class="lg-dialog">，默认不写 role 属性（仅
+    // dismissible=false 才写 alertdialog）——属性选择器 [role="dialog"] 匹配不到；
+    // 且关闭后 <dialog> 元素仍挂着，只有 open 属性区分显隐，故只数打开的
+    //（2026-12-08）。
     const overlayCount = () =>
-      page.locator('[role="dialog"], [role="alertdialog"], .msheet').count();
+      page
+        .locator('dialog.lg-dialog[open], [role="dialog"], [role="alertdialog"], .msheet')
+        .count();
     const back = () => page.getByRole("button", { name: "Back" }).click();
     /** 推入页内点选项行（选中即提交返回）。 */
     const pick = async (name) => {
@@ -364,11 +370,16 @@ async function run() {
         `删除行贴卡缘（行 x${delGeo.rowX} vs 卡 x${delGeo.cardX}，出血铺满）`,
       );
       await deleteRow.click();
-      const dialog = page.locator('[role="dialog"]');
+      // 桌面 confirm-dialog = glisse Dialog → 原生 <dialog class="lg-dialog">（无 role 属性；
+      // 关闭态的 dialog 元素仍挂着，只有 open 属性区分——且页面可能另有 prompt-dialog 实例）。
+      const dialog = page.locator("dialog.lg-dialog[open]");
       await dialog.waitFor({ timeout: 5000 });
       ok(await dialog.isVisible(), "删除行 → 确认 alert（runtime 段唯一允许的弹层）");
+      // danger 档 dismissible=false → glisse 写 role="alertdialog"（HIG：破坏性 alert
+      // 不可被 Esc / 点遮罩关掉；普通确认无该属性，靠 <dialog> 隐式 role）。
+      ok((await dialog.getAttribute("role")) === "alertdialog", "删除确认 role = alertdialog");
       await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
-      await page.waitForFunction(() => !document.querySelector('[role="dialog"]'));
+      await page.waitForFunction(() => !document.querySelector("dialog.lg-dialog[open]"));
       ok((await page.locator("section").last().count()) >= 0, "取消确认后未删除数据");
       await back();
       ok((await h1Text()) === "Claude runtime", "返回 claude detail");

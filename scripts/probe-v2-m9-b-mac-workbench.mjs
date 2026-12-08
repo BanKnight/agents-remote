@@ -204,7 +204,7 @@ async function login(page) {
     ok(sideText.includes("Probe Agent A"), "proj1 组含本项目实例 Probe Agent A");
     ok(sideText.includes("Probe Agent B"), "proj2 组含其他项目实例 Probe Agent B（恒全部）");
     // 组头折叠：proj2 收起 → 行不可见；再展开恢复。
-    // 标题区折叠钮 = 组头内第一个带 aria-expanded 的 button（Toolbar 的「＋」也带
+    // 标题区折叠钮 = 组头内第一个带 aria-expanded 的 button（Radix trigger「＋」也带
     // aria-expanded，DOM 序里标题钮在前）。
     const proj2Toggle = sideAside
       .locator('[data-side-group-header="proj2"] button[aria-expanded]')

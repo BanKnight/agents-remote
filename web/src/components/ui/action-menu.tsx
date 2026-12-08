@@ -73,7 +73,7 @@ type ActionMenuProps = {
   contextMenuPoint?: { x: number; y: number } | null;
   /**
    * 坐标触发菜单的横向展开方向：默认 `start`（行右键从指针向右下展开）；贴容器右缘的
-   * 入口（如侧栏组头 Toolbar 的「＋」）传 `end`，菜单向左下展开、不越出容器。
+   * 入口传 `end`，菜单向左下展开、不越出容器。
    */
   contextMenuAlign?: "start" | "end";
   onContextMenuClose?: () => void;

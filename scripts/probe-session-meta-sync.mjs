@@ -206,6 +206,12 @@ try {
     .getByText(`会话历史 · ${PROJECT}`)
     .first()
     .waitFor({ state: "visible", timeout: 5000 });
+  // 浮层标题先于行列表渲染（骨架/查询 pending 期间只有标题）——不先等行可见，
+  // dotFor 在页内 find 不到叶子返回 null（探针竞态，非产品缺陷）。
+  await page
+    .getByText("历史会话", { exact: true })
+    .first()
+    .waitFor({ state: "visible", timeout: 5000 });
   const historyDot = await dotFor("历史会话");
   check(
     "2a 历史行：活跃但 idle 的会话 = idle 实心灰点（bg-ink-2 落盘，真实状态非伪 working）",

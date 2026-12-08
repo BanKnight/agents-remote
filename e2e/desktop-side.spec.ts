@@ -5,11 +5,11 @@ import { expect, test, type Page } from "@playwright/test";
  *
  * side 自上而下：项目组（ghead「Projects」可折叠：标题 + chevron 是 button、右侧 plus 与
  * 折叠左栏；srow2 项目行）→ 会话区 = 按项目分组的可折叠列表（2026-12-07 反馈⑤：去「项目/
- * 全部」seg4 切换，只保留全部；组头 = `<name> · <count>` 标题 button + glisse Toolbar
- * 的历史 / 新建两个 icon 按钮）→ footnav 三项（All Files / Plugins / Settings，active =
+ * 全部」seg4 切换，只保留全部；组头 = `<name> · <count>` 标题 button + 历史 / 新建
+ * 两个 20×20 无底 icon 按钮）→ footnav 三项（All Files / Plugins / Settings，active =
  * .on class，无 aria-current）。
- * 组头「历史」= 该项目历史（05c）：标题行切 `Session history · <name>`，右侧 Toolbar
- * 单项返回箭头回分组列表。
+ * 组头「历史」= 该项目历史（05c）：标题行切 `Session history · <name>`，右侧 20×20
+ * 返回箭头回分组列表。
  *
  * 已退役断言对象（勿复活）：middle tab bar（Overview/History/Plugins 切左栏主体）、4 目的地
  * 活动栏（Projects/Workbench/Files/Plugins 按钮列）、左栏 seg4「项目/全部」作用域切换。
@@ -35,7 +35,7 @@ const groupHeader = (page: Page, name = projectName) =>
 // 项目段标题 button（可折叠）：组头行内第一个 button（标题 + chevron）。
 const projectsToggle = (page: Page) => page.getByRole("button", { name: "Projects", exact: true });
 
-test("project scope: side 结构（项目行选中 + 会话组头 Toolbar + footnav 三项）", async ({
+test("project scope: side 结构（项目行选中 + 会话组头图标按钮 + footnav 三项）", async ({
   page,
 }) => {
   await projectRow(page).click();
@@ -44,14 +44,14 @@ test("project scope: side 结构（项目行选中 + 会话组头 Toolbar + foot
   // 项目行选中态：aria-current="page"（selrow 视觉由 class 承载，aria 语义这里断）。
   await expect(projectRow(page)).toHaveAttribute("aria-current", "page");
 
-  // 会话组头：按项目分组（`<name> · <count>`），标题 button 可折叠 + Toolbar 两按钮。
+  // 会话组头：按项目分组（`<name> · <count>`），标题 button 可折叠 + 历史/新建两按钮。
   await expect(groupHeader(page)).toBeVisible();
   await expect(groupHeader(page).locator(".tt")).toHaveText(new RegExp(`^${projectName} · \\d+$`));
   await expect(
     groupHeader(page).getByRole("button", { name: "View session history" }),
   ).toBeVisible();
   await expect(groupHeader(page).getByRole("button", { name: "New session" })).toBeVisible();
-  // 直接子级限定：Toolbar 的「New session」也带 aria-expanded（aria-haspopup 菜单）。
+  // 直接子级限定：Radix trigger「New session」也带 aria-expanded（aria-haspopup 菜单）。
   await expect(groupHeader(page).locator("button[aria-expanded]").first()).toHaveAttribute(
     "aria-expanded",
     "true",
@@ -103,14 +103,14 @@ test("分组折叠：项目段与会话组头都可折叠（aria-expanded 翻转
   await expect(projectRow(page)).toBeVisible();
 });
 
-test("组头历史：该项目历史视图 + Toolbar 返回箭头回分组列表", async ({ page }) => {
+test("组头历史：该项目历史视图 + 20×20 返回箭头回分组列表", async ({ page }) => {
   await projectRow(page).click();
   await expect(page).toHaveURL(new RegExp(`/projects/${projectName}`));
 
   // 组头「历史」= 该项目历史（明确取舍：非全局）。
   await groupHeader(page).getByRole("button", { name: "View session history" }).click();
   await expect(side(page).getByText(`Session history · ${projectName}`)).toBeVisible();
-  // 返回 = Toolbar 单项箭头（aria-label = workbench.historyBackAria）。
+  // 返回 = 20×20 箭头按钮（aria-label = workbench.historyBackAria）。
   const back = side(page).getByRole("button", { name: "Back to session groups" });
   await expect(back).toBeVisible();
   // 历史视图与分组列表互斥：组头（历史 / 新建）不在。

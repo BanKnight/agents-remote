@@ -228,7 +228,8 @@ try {
   );
   ok(impactText.includes("会话历史保留，项目归属将更新为新名称。"), "P8 影响提醒行2 = 历史保留");
   await impact.getByRole("button", { name: "继续" }).click();
-  const renameInput = page.locator('[data-slot="dialog-content"] input[type="text"]');
+  // RenameDialog 已迁 glisse Dialog（原生 <dialog open>，不再是 Radix data-slot 容器）。
+  const renameInput = page.locator('dialog.lg-dialog[open] input[type="text"]');
   await renameInput.waitFor({ timeout: 5000 }).catch(() => {});
   const prefill = await renameInput.inputValue().catch(() => null);
   ok(prefill === "proj-a", `P9 RenameDialog 预填 proj-a（实际 ${prefill}）`);
@@ -238,7 +239,7 @@ try {
   await page.waitForTimeout(150);
   const renameDlgText =
     (await page
-      .locator('[data-slot="dialog-content"]')
+      .locator("dialog.lg-dialog[open]")
       .innerText()
       .catch(() => "")) ?? "";
   const disabledOnConflict = await submitBtn.isDisabled();
@@ -256,14 +257,14 @@ try {
   // 桌面侧栏行数据源 = overview（常驻 ["projects"] 列表查询已随 review P2-3 删除）。
   const refetched = await waitFor(() => overviewGets >= 2);
   ok(refetched, `P12 rename 成功 invalidate → GET /api/overview 重拉（实际 ${overviewGets} 次）`);
+  // glisse Dialog 关闭 = 移除 <dialog open>（元素本身常驻，不做 unmount）。
   await page
-    .locator('[data-slot="dialog-content"]')
-    .filter({ hasText: "同步 Git 工作区" })
+    .locator("dialog.lg-dialog[open]")
     .waitFor({ state: "detached", timeout: 3000 })
     .catch(() => {});
   const renameGone = await page.evaluate(
     () =>
-      !document.querySelector('[data-slot="dialog-content"] input[type="text"]') &&
+      !document.querySelector("dialog.lg-dialog[open]") &&
       !document.querySelector('[data-slot="popover-content"]'),
   );
   ok(renameGone, "P13 提交后 RenameDialog 关闭且菜单不残留");

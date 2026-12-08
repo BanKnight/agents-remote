@@ -548,13 +548,14 @@ await page.waitForFunction(
 // → 确认后 resume（唯一允许 resume 的态）。
 resumePosts = [];
 await closedRow.click();
-await page.waitForSelector("[data-prompt-input]", { timeout: 5000 });
-ok(
-  (await page.locator("[data-prompt-input]").inputValue()) === "Probe Agent B",
-  "closed 行 prompt 预填 title",
-);
+// prompt-dialog 受控化后不再带 data-prompt-input（桌面 glisse Input / 移动 raw input
+// 共用同一份 value）；两端 input 均带 aria-label={title}（结构锚点，不随 placeholder
+// 文案 / i18n 漂移）。本轮 = closed 行 resume → title 是「恢复会话」。
+const promptInput = page.locator('.msheet input[aria-label="恢复会话"]');
+await promptInput.waitFor({ timeout: 5000 });
+ok((await promptInput.inputValue()) === "Probe Agent B", "closed 行 prompt 预填 title");
 // 输入框 Enter = 确认（prompt-dialog onKeyDown；避开底部 sheet 进出动画期的 click 稳定性）。
-await page.locator("[data-prompt-input]").press("Enter");
+await promptInput.press("Enter");
 await page.waitForTimeout(600);
 ok(resumePosts.length === 1, `closed 行确认后 resume（POST 数 ${resumePosts.length}）`);
 ok(resumePosts[0]?.claudeSessionId === "c1aude-uuid-b", "resume 带 claudeSessionId");

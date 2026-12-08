@@ -210,7 +210,8 @@ test("项目历史态列出 codex 行（cwd 过滤），点行 resume 上行 pro
   await demoRow.click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
-  await expect(dialog.locator("[data-prompt-input]")).toHaveValue(FIRST_DEMO);
+  // prompt-dialog 迁 glisse Dialog 后输入框是原生 input（不再带 data-prompt-input）。
+  await expect(dialog.locator("input")).toHaveValue(FIRST_DEMO);
   await dialog.getByRole("button", { name: "Create" }).click();
 
   // POST body 断言（web 分流接线）：provider=codex + codexThreadId=fixture thread。

@@ -224,40 +224,46 @@ try {
     `F5 右栏首行「检视」中心 = tab 中心（实际 inspector ${data.inspector} vs tab ${data.tabTb}）`,
   );
 
-  // ── G 段：分组会话列表组头（2026-12-07 反馈⑤：项目分组 ghead + glisse Toolbar） ──
-  // panel 密度组头（frontend-notes §43）：行高 36（glisse Toolbar 原生胶囊档，不覆写几何
-  // §38/§42）+ `my-1` 上下 4px；标题区是可折叠 button（aria-expanded），右侧 Toolbar
-  // 两个 icon 按钮（icon-only → glisse 自动落 aria-label）。
+  // ── G 段：分组会话列表组头（2026-12-07 反馈⑤：项目分组 ghead，去 glisse Toolbar） ──
+  // 组头 = 20 高行（panel 密度，frontend-notes §43）：标题区可折叠 button（aria-expanded）
+  // + 两个 20×20 无底 icon 按钮（clock / plus）。Toolbar 是 macOS 窗口级控件、不进侧栏
+  // 组内动作位（HIG sidebars.md；glisse 最小 28px 玻璃胶囊也重于组头语境）。
   const ginfo = await page.evaluate(() => {
     const header = document.querySelector("nav.side [data-side-group-header]");
     if (!header) return null;
     const r = header.getBoundingClientRect();
     const cs = getComputedStyle(header);
-    const capsule = header.querySelector(".lg-toolbar-group");
     const titleBtn = header.querySelector("button[aria-expanded]");
+    const iconButtons = [...header.querySelectorAll("button[aria-label]")];
     return {
       h: Math.round(r.height),
       mt: cs.marginTop,
       mb: cs.marginBottom,
-      capsuleH: capsule ? Math.round(capsule.getBoundingClientRect().height) : null,
+      hasToolbar: header.querySelector(".lg-toolbar-group") !== null,
       expanded: titleBtn?.getAttribute("aria-expanded") ?? null,
-      // glisse 预热玻璃抬起时会在工具栏内 append 一份 aria-hidden 的 understudy 克隆
-      //（数帧后移除，时序敏感）——克隆自带 .lg-toolbar-group > .lg-toolbar-item，
-      // 必须排除 aria-hidden 子树，否则偶发数到 4 个。
-      btnLabels: [...header.querySelectorAll(".lg-toolbar-group > .lg-toolbar-item")]
-        .filter((b) => b.closest('[aria-hidden="true"]') === null)
-        .map((b) => b.getAttribute("aria-label")),
+      btnLabels: iconButtons.map((b) => b.getAttribute("aria-label")),
+      btnSizes: iconButtons.map((b) => {
+        const br = b.getBoundingClientRect();
+        return [Math.round(br.width), Math.round(br.height)];
+      }),
     };
   });
   ok(ginfo !== null, "G0 侧栏项目分组组头在场（data-side-group-header）");
-  ok(ginfo?.h === 36, `G1 组头行高 36（panel 档 + Toolbar 原生胶囊；实际 ${ginfo?.h}）`);
+  ok(ginfo?.h === 20, `G1 组头行高 20（panel 档，去 Toolbar 胶囊；实际 ${ginfo?.h}）`);
   ok(
     ginfo?.mt === "4px" && ginfo?.mb === "4px",
     `G2 组头上下 4px（my-1；实际 ${ginfo?.mt} / ${ginfo?.mb}）`,
   );
   ok(
-    ginfo?.capsuleH === 36,
-    `G3 Toolbar 胶囊高 36（glisse 原生，未覆写；实际 ${ginfo?.capsuleH}）`,
+    ginfo?.hasToolbar === false &&
+      JSON.stringify(ginfo?.btnSizes) ===
+        JSON.stringify([
+          [20, 20],
+          [20, 20],
+        ]),
+    `G3 组头两个 20×20 无底 icon 按钮、无 glisse Toolbar（实际尺寸 ${JSON.stringify(
+      ginfo?.btnSizes,
+    )} / toolbar=${ginfo?.hasToolbar}）`,
   );
   ok(
     ginfo?.expanded === "true",
@@ -265,20 +271,18 @@ try {
   );
   ok(
     JSON.stringify(ginfo?.btnLabels) === JSON.stringify(["查看历史会话", "新建会话"]),
-    `G5 Toolbar = 历史/新建两个 icon 按钮（aria-label 承载；实际 ${JSON.stringify(ginfo?.btnLabels)}）`,
+    `G5 组头 = 历史/新建两个 icon 按钮（aria-label 承载；实际 ${JSON.stringify(ginfo?.btnLabels)}）`,
   );
 
-  // ── G6-G10 组头「新建会话」菜单：锚点在按钮自身（align=end 向左下展开）/ aria / 焦点返还 ──
-  // 2026-12-07 review 收口：ToolbarItem 无事件且不接受 aria props——菜单走坐标分支，
-  // 锚点必须取「＋」按钮 rect（组头右缘 = 栏右边界，从那里展开会压到中栏），aria 与
-  // 关闭回焦由渲染后 DOM 注入承担。
-  // 按 CSS 直接子级定位而非 role：菜单打开后 Radix modal 会给外部内容挂 aria-hidden，
-  // role 查询会把「＋」按钮判为不可见；understudy 克隆也靠直接子级排除。
+  // ── G6-G10 组头「新建会话」菜单：锚定 plus 自身（Radix align=end 向左下展开）/ aria / 回焦 ──
+  // 2026-12-07 去 Toolbar：plus 是真实可聚焦按钮、直接作 ActionMenu trigger——锚定、aria
+  // （aria-haspopup/aria-expanded）与关闭回焦全交 Radix DropdownMenu 默认行为。
+  // 按 aria-label 定位而非 role：菜单打开后 Radix modal 会给外部内容挂 aria-hidden，
+  // role 查询会把「＋」按钮判为不可见。
   const plusBtn = page
     .locator("nav.side [data-side-group-header]")
     .first()
-    .locator(".lg-toolbar-group > .lg-toolbar-item")
-    .nth(1);
+    .locator('button[aria-label="新建会话"]');
   const plusBox = await plusBtn.boundingBox();
   await plusBtn.click();
   await waitMenuOpen(page);
@@ -316,9 +320,21 @@ try {
     `G9 「＋」按钮 aria-haspopup/aria-expanded（实际 ${JSON.stringify(plusAria)}）`,
   );
   await page.keyboard.press("Escape");
-  await page.waitForTimeout(150);
+  // Radix 的回焦发生在退场动画播完、Content 卸载之后（onCloseAutoFocus），固定短 sleep
+  // 会与退场时长赛跑（实测偶发抢跑）。先等菜单真正消失再读 activeElement。
+  await page
+    .waitForFunction(
+      () =>
+        ![...document.querySelectorAll("[role='menu']")].some((el) => {
+          const s = getComputedStyle(el);
+          return s.display !== "none" && s.visibility !== "hidden";
+        }),
+      { timeout: 3000 },
+    )
+    .catch(() => {});
+  await page.waitForTimeout(80);
   const focusBack = await plusBtn.evaluate((b) => document.activeElement === b);
-  ok(focusBack, "G10 菜单关闭后焦点返还「＋」按钮（锚点不可聚焦 → 手动回焦）");
+  ok(focusBack, "G10 菜单关闭后焦点返还「＋」按钮（Radix 默认回焦 trigger）");
 
   // ── G11-G19 侧栏不加分组卡（2026-12-07 用户拍板「最贴合苹果」）────────────────
   // HIG sidebars：侧栏靠小标题 + 组间留白分组、选中为持久胶囊；grouped 卡属于内容区。
@@ -406,7 +422,19 @@ try {
   if (pressBox) {
     await page.mouse.move(pressBox.x + 40, pressBox.y + pressBox.height / 2);
     await page.mouse.down();
-    await page.waitForTimeout(250);
+    // 等按压过渡真正落到 0.98 再采（transition scale 120ms）——固定 sleep 会与上一段
+    // 菜单退场/Radix pointer-events 还原赛跑，实测首跑读到 1、复跑读到 0.98。
+    await page
+      .waitForFunction(
+        () => {
+          const el = document.querySelector("nav.side .srow2:active");
+          // 阈值取 0.985：只等「已越过 0.99」会采到过渡中段（实测 0.987，容差边缘）。
+          return el ? parseFloat(getComputedStyle(el).scale) <= 0.985 : false;
+        },
+        undefined,
+        { timeout: 2000 },
+      )
+      .catch(() => {});
   }
   const press = await page.evaluate(() => {
     const el = document.querySelector("nav.side .srow2:active");
@@ -423,7 +451,7 @@ try {
   );
 
   // ── H 段：左栏历史态（批5 规模化：segc 三段计数/搜索/五档组头/底部三态/行右键菜单） ──
-  // 2026-12-07 反馈⑤：历史入口 = 项目分组组头右侧 glisse Toolbar 的「查看历史会话」按钮
+  // 2026-12-07 反馈⑤：历史入口 = 项目分组组头右侧「查看历史会话」20×20 图标按钮
   //（原实例组头时钟 aria-pressed 已退役）。
   const historyBtn = page.getByRole("button", { name: "查看历史会话" }).first();
   await historyBtn.click();

@@ -66,6 +66,17 @@ export const shellSurfaceClasses = {
 };
 
 /**
+ * 侧栏组头动作按钮（20×20 无底图标钮，HIG desktop 控件最小档，对齐 `.clps` 先例
+ * frontend-notes §31）：桌面对话列表组头「历史 / 新建」与历史视图返回箭头共用。
+ * 不用 glisse Button——其最小 28px 玻璃胶囊在 20px 组头行必然溢出（design_spec §4.9）。
+ * hover/active 轻底是桌面指针反馈（`.clps` 无底是 2026-10-13 遗留，不作反向对齐）。
+ * 触屏扩热区**纵向 4px、横向各 2px**：两个动作钮的间距 = `.ghead` gap 6px，各扩 4px 会在
+ * 中缝重叠 2px（点前者右缘误命中后者）；横向取 2px → 中心距 26 > 热区 24，无重叠。
+ */
+export const groupHeaderIconButtonClasses =
+  "flex h-5 w-5 shrink-0 items-center justify-center rounded-thumb border-none bg-transparent text-ink-2 transition-colors active:bg-on-surface/10 hover:bg-on-surface/5 motion-reduce:transition-none touch:relative touch:after:absolute touch:after:-inset-y-1 touch:after:-inset-x-0.5 touch:after:content-['']";
+
+/**
  * 聊天流滚动区 padding 单源（VirtualizedThreadContent scroller 与首载骨架壳同消费）——
  * 首载两段（detail 骨架 → 历史回放骨架）边距一致，切换不跳变（2026-10-12 反馈⑤）。
  */

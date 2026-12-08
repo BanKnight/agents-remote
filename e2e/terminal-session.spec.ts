@@ -10,7 +10,7 @@ test("authenticated user can create and interact with a Terminal Session", async
   await page.getByRole("button", { name: "Sign in" }).click();
 
   // Desktop workbench: §6.12k 合并 side 项目行（title 属性 = 项目名，项目行独有）进项目，
-  // 再从该项目会话组头的 Toolbar plus（aria-label "New session"）开 ActionMenu 建
+  // 再从该项目会话组头的 plus 图标按钮（aria-label "New session"）开 ActionMenu 建
   // Terminal。组头按项目分组（2026-12-07 反馈⑤）→ 每组各有一个 New session，须按组限定。
   const projectRow = page.locator(`nav.side .srow2[title="${projectName}"]`);
   await expect(projectRow).toBeVisible();

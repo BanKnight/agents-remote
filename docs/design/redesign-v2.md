@@ -2640,7 +2640,7 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 
 用户复看桌面与移动后提出 5 点：①「提交 / 推送按钮移动端完美，桌面端因宽度跟分容器走显得太宽」；②「Git 页加载态出现两个列表之间没有任何距离」；③「移动端项目页加载态没有标题，不符合项目页这种固定结构的做法」；④「桌面端 Git 深层页左上角返回是文字按钮，而不是一直用的箭头按钮」；⑤「桌面端左栏应采用分组列表可折叠：项目一个分组；会话列表分组逻辑不变但去除『项目 / 全部』切换只保留全部；每个项目分组标题右侧放『历史』『新建』两个按钮」。
 
-**已确认取舍**：桌面按钮 = 限宽 + 居中（≤20rem / 320px，移动全宽）；顶部项目列表保留；组头「历史」= 该项目的历史；组头控件用 glisse `Toolbar`。
+**已确认取舍**：桌面按钮 = 限宽 + 居中（≤20rem / 320px，移动全宽）；顶部项目列表保留；组头「历史」= 该项目的历史；组头控件先拟用 glisse `Toolbar`，**同日修正为原生 20×20 图标按钮**（Toolbar 是窗口级控件，见文末「组头 Toolbar 修正」）。
 
 **决策**：
 1. **桌面主操作按钮限宽居中**：提交 / 推送 wrapper 改 `mx-auto mt-3 w-full max-w-[calc(100%-2rem)] sm:max-w-[20rem]`——`sm:` 是 1024px 断点（index.css:585），移动可用宽 358 > 320，裸 `max-w` 会连移动一起限；桌面 22rem 面板下 320 = 面板−32，仅面板拖宽时收紧。内层 glisse `Button` 仍 `w-full`。
@@ -2649,19 +2649,19 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 4. **深层页返回 = 玻璃箭头**：`MobileNavBackButton` 从 `mobile-nav-bar.tsx` 导出，`DetailBackBar` 由 `ActionButton` 文字钮换用它（44px 命中热区 + 40px glisse `Glass` 圆胶囊 + `size-5 chevron-left`）；文案仍走 `aria-label`（`git.backToRoot` / `git.backToHistory` / `files.backToFiles` / `wiki.backToList`），e2e 的 role+name 定位不变。实测 44×44 热区 / 40×40 胶囊 / 无可见文字 / chevron 在场。
 5. **桌面左栏 = 项目可折叠分组 + 会话按项目分组**：
    - 删 `scopeSegment` / `historyScope` / `historyOpen` 与整块 seg4 mini（「项目 / 全部」切换退役）、「实例 · X」单组头与 `SideInstanceRow`、`historyBackHint`；`#side-instance-panel` 的 `role="tabpanel"` 随 tablist 退役。
-   - 会话区永远复用 `AllSessionsGroupedList`：组头 `.ghead my-1`（高 36 = panel 密度档，13/600 ink-2）+ 右侧 glisse `Toolbar` 两项（clock「查看历史会话」/ plus「新建会话」，icon-only 由 glisse 自动落 `aria-label`）；标题区是独立可折叠 button（`aria-expanded`，展开 chevron rotate-90），Toolbar 不嵌套；`CollapsibleRows` 常驻 + `inert`。**不覆写 glisse 几何**（36 原生胶囊，§38/§42）。
-   - 新建菜单：hooks 不能按项目循环 → 组头抽 `SideGroupHeader`，内部 `useCreateSession(projectName)`；`ActionMenu` 受控 + `contextMenuPoint` 锚点（**「＋」按钮自身** rect 右下角）+ `contextMenuAlign="end"`（向左下展开，不越出侧栏）；⌘N 仍为布尔 atom + `createMenuTarget` 派生认领，避免所有组同时弹菜单。
-   - 历史视图：组头 clock → `setHistoryProject(name)`，实例区切 `HistoryList projectName`；标题行「会话历史 · {{name}}」+ Toolbar 返回箭头（`workbench.historyBackAria`）。**跨项目历史入口随 seg4 退役**（明确记录；如需另立设计）。
+   - 会话区永远复用 `AllSessionsGroupedList`：组头 `.ghead my-1`（高 20 = panel 密度档，13/600 ink-2）+ 右侧两个 **20×20 无底图标按钮**（clock「查看历史会话」/ plus「新建会话」，`aria-label` + `title`）；标题区是可折叠 button（`aria-expanded`，展开 chevron rotate-90），动作按钮独立、不嵌套；`CollapsibleRows` 常驻 + `inert`。
+   - 新建菜单：hooks 不能按项目循环 → 组头抽 `SideGroupHeader`，内部 `useCreateSession(projectName)`；「＋」**直接作 `ActionMenu` 的 trigger**（桌面 Radix `align="end"` 锚定，移动 MobileSheet 触发），`aria-haspopup` / `aria-expanded` 由 Radix 注入，关闭回焦由 Radix 默认回 trigger；⌘N 仍为布尔 atom + `createMenuTarget` 派生认领，避免所有组同时弹菜单。
+   - 历史视图：组头 clock → `setHistoryProject(name)`，实例区切 `HistoryList projectName`；标题行「会话历史 · {{name}}」+ 同款 20×20 箭头按钮（`workbench.historyBackAria`）。**跨项目历史入口随 seg4 退役**（明确记录；如需另立设计）。
    - 顶部「项目」段保留：标题 + chevron 整行可折叠，`CollapsibleRows` 放在 `max-h-[40%] overflow-y-auto` 滚动容器**内部**（百分比基准不破），项目行仍是进入 / 右键重命名·删除入口。
 
 **探针适配（过期断言，非回归）**：`probe-desktop-tri-column-firstline` G 段新增组头几何（行高 36 / my-1 4px / Toolbar 胶囊 36 / aria-expanded / 两个 aria-label），H4 去掉 `slice(0,-1)`（尾注「没有更多」不是 microlabel）、H7 间距 18（ghead 4 + seg4 14）、H8 改实心绿 `dot2.bg-success`、H9 panel 档 15/12；`probe-side-projects-scroll` 改按「首个 `button.srow2` 的最近 `overflow-y-auto` 祖先」定位滚动器（CollapsibleRows 内层内容 div 会被误当作滚动器）；`probe-push-transition` Part 2.6 新增返回钮几何三条；`multi-device` Part 4⑥ 项目行导航改点 `nav.side .srow2[title=proj1]`。
 
 **同轮 code / design review 收口（2026-12-07）**：
 - **历史视图 stale state**：`historyProject` 在 scope / `leftMode` / `mode` 变化、以及项目从列表消失（删除 / 重命名 / 外部移除）时复位；chat 模式优先于历史（`activeHistoryProject = chatMode ? null : historyProject`）。进入历史时清 `workbenchCreateMenuOpenAtom` 脉冲（历史视图无组头认领，残留会在返回列表时自弹菜单）。
-- **菜单锚点与 a11y**：锚点由组头 rect 改为「＋」按钮 rect（组头右缘 = 栏右边界，从那里展开会压到中栏），经 `contextMenuAlign="end"` 向左下展开；`ToolbarItem` 类型不接受 aria props，由 `useLayoutEffect` 在渲染后给「＋」注入 `aria-haspopup="menu"` / `aria-expanded`；菜单关闭时若焦点落空（坐标分支锚点是不可聚焦的零尺寸 div，Radix 回焦落到 body）则回焦「＋」（rAF + `document.activeElement === body` 判定，不抢对话框焦点）。
-- **glisse Toolbar understudy 陷阱**：glisse 会给组内 append 一个 `aria-hidden` + inert 的 understudy 克隆（预热玻璃抬起绘制），克隆里的同名按钮同样命中 `.lg-toolbar-item`——按钮定位一律限定 `.lg-toolbar-group > .lg-toolbar-item` 直接子级（产品代码与探针同口径），否则「＋」会锚到隐藏克隆上、断言会数到 4 个按钮。
+- **菜单锚点与 a11y**：锚点由组头 rect 改为「＋」按钮 rect（组头右缘 = 栏右边界，从那里展开会压到中栏），经 `contextMenuAlign="end"` 向左下展开；`ToolbarItem` 类型不接受 aria props，由 `useLayoutEffect` 在渲染后给「＋」注入 `aria-haspopup="menu"` / `aria-expanded`；菜单关闭时若焦点落空（坐标分支锚点是不可聚焦的零尺寸 div，Radix 回焦落到 body）则回焦「＋」（rAF + `document.activeElement === body` 判定，不抢对话框焦点）。**同日修正**：Toolbar 退役后「＋」是真实 `<button>` trigger，改由 Radix 原生锚定/aria/回焦承担，以上手工逻辑已删除。
+- **glisse Toolbar understudy 陷阱**：glisse 会给组内 append 一个 `aria-hidden` + inert 的 understudy 克隆（预热玻璃抬起绘制），克隆里的同名按钮同样命中 `.lg-toolbar-item`——按钮定位一律限定 `.lg-toolbar-group > .lg-toolbar-item` 直接子级（产品代码与探针同口径），否则「＋」会锚到隐藏克隆上、断言会数到 4 个按钮。**Toolbar 已退役，该陷阱随之消失，保留作历史记录**。
 - **触屏命中**：组头标题折叠 button 加 `touch:` 伪元素扩区（`-inset-1`，20 → 28px，与同行 plus/clps 同口径）；组间节奏 `pb-0.5 → pb-1`（6 → 8px）。
-- **已知取舍（记录不改）**：`DetailBackBar` 桌面走 page 档胶囊（44 热区）而非 compact 档；glisse Toolbar item 视觉高 28（触屏命中靠 36 胶囊外沿）；组头 chevron（右→旋转 90°）与项目段 chevron 形态一致但旋转语义不同（折叠方向表达）。
+- **已知取舍（记录不改）**：`DetailBackBar` 桌面走 page 档胶囊（44 热区）而非 compact 档；组头动作按钮为 20×20 视觉 + 触屏 `::after` 扩 4px（28px 命中）；组头 chevron（右→旋转 90°）与项目段 chevron 形态一致但旋转语义不同（折叠方向表达）。
 - **探针**：`probe-desktop-tri-column-firstline` 新增 G6–G10（菜单右缘对齐「＋」、向左展开、aria、关闭回焦）；`probe-v2-m9-b` / `e2e/desktop-side` 的折叠钮定位改「组头内第一个 `button[aria-expanded]`」（「＋」现在也带该属性）；G5 按钮清单限定直接子级。
 
 **文件面**：`workbench-side.tsx`、`instance-area.tsx`、`action-menu.tsx`、`mobile-projects-home.tsx`、`project-tool-panels.tsx`、`workbench-tab-plugin.tsx`、`mobile-nav-bar.tsx`、i18n、`v2-primitives.css`、`docs/design/design_spec.md`（§3.2 / §4.4 / §4.9）、e2e 四套与上述探针。
@@ -2671,6 +2671,35 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 **二次复看补拍与回退（同日，反馈⑤二轮 → 用户拍板「最贴合」）**：
 - **过程**：用户复看左栏后先指出「① 项目列表要带父容器的那种；② 会话列表，他们之下的多个列表也是分组列表」→ 当日实现 `ListGroup variant="grouped"` 卡壳（含 `--bg-sidebar-card` token、卡内分隔线、卡内选中/按压规则），全门禁复绿；随后用户追问「苹果怎么解决」「如果我想要最贴合」，明确选择**最贴合苹果**。
 - **结论（当前实现）**：侧栏**不加分组卡**——依据 HIG `sidebars.md`，侧栏靠组小标题 + 组间留白分组、选中为持久胶囊（`.selrow`）；grouped 卡属于内容区。项目行与各组会话行（含置顶 / 已了结）直接铺在 `--bg-sidebar` 上，行原语仍是 `.srow2` 面板档；卡壳 CSS 段、`--bg-sidebar-card` 变量与 `bgSidebarCard` token 已全部移除，卡内分隔线 / 圆角归零 / 按压不缩放规则一并退役。
-- **保留**：折叠、组头 glisse Toolbar（历史/新建）、⌘N 布尔 atom + 目标派生、空组引导文案、stagger（挂行容器）、行右键 / 长按菜单。
+- **保留**：折叠、组头动作按钮（历史/新建）、⌘N 布尔 atom + 目标派生、空组引导文案、stagger（挂行容器）、行右键 / 长按菜单。
 - **探针**：`probe-desktop-tri-column-firstline` G11–G21 改写为无卡结构断言（G11 无 `.sgroup` 外壳 / G12–G14 行裸铺且与栏内容同列 / G15 组头在行外 / G16 非选中行透明 / G17 选中 = `--fill-selected` 胶囊 / G18 无分隔线 / G19 按压 scale ≈ 0.98）。
 - **同轮探针过期修复（非回归，保留）**：`probe-desktop-project-row-menu` 外部点击落点从 (20,20)（已命中新增的项目段折叠钮）改侧栏左内边距 (4,700)；mock 的 agent 运行态 `running → working`（agent「运行中」= turn 在飞，`countsAsRunning` 单源）；补 `sessions/stream` WS 同源 mock（真实帧会整体覆盖 overview 缓存）；P4 材质断言从 `--menu` 实色改 `--lg-glass` 玻璃 + blur（2026-12-02 浮层玻璃化后的过期断言）。`probe-icon-tile` 等检视器骨架退场再量（骨架 `.setrow .sicon` 早测假失败）；`probe-settle` 移动段旧选择器（`.nav h1 button` / 横排活动行 / `flex-col` 行形 / 默认收起需先展开段）一并更新。
+
+**组头 Toolbar 修正（2026-12-07 第三轮复看）**：
+- **反馈**：「桌面端的会话列表中的历史和新建，用的是 toolbar，大小看起来格格不入，我更担心的是这个组件本身都不适合苹果规范」。
+- **结论**：`Toolbar` 是 macOS 窗口工具栏语义（36px 共享玻璃胶囊），不是侧栏组内动作控件；HIG `sidebars.md` 的侧栏组头 = 小标题 + 留白 + 贴行轻量字形按钮。改为两个原生 **20×20 无底图标按钮**（HIG desktop 控件最小档，对齐 `.clps` 先例，frontend-notes §31），组头行高 36 → 20；历史视图返回箭头同款。
+- **新建菜单简化**：「＋」直接作 `ActionMenu` 的 trigger——桌面 Radix `align="end"` 锚定、移动 MobileSheet 触发；删除手工坐标锚点、隐藏 trigger、DOM 注入 aria、rAF 手动回焦（Radix 原生承担锚定/aria/回焦）。
+- **探针**：`probe-desktop-tri-column-firstline` G1 行高 20 / G3 两钮 20×20 且无 `.lg-toolbar` / G5 aria-label 两项；G6–G10 改按真实 trigger 断言菜单锚定、aria、回焦。
+- **glisse 优先规范**：同日建立 `design_spec §4.10`（映射表 + 例外清单），分族迁移；本批完成桌面 `confirm / prompt / rename` → glisse `Dialog` + `Button`（`prompt` 另用 `Input`），移动端保持 `MobileSheet`；菜单 / Sheet / 全量按钮留后续批。
+- **依赖**：glisse 1.0.1 → 1.0.2（**用户显式指定使用新版本**，`supply-chain.md` 七天窗口按显式指令豁免——1.0.2 发布于 2026-12-01，距今 6 天）。API 面无变化（`dist/index.d.ts` 与 1.0.1 逐字节相同），但运行时确实有改动，回归面已逐项核对：
+  - `:where([class^=lg-])` 等元素统一 `corner-shape: var(--lg-corner-shape, round)`——默认值 `round`，且项目从未设 `--lg-corner-shape`，**视觉零变化**；项目自身的 `@supports` 连续圆角块（`.rounded-card` 等，specificity 0,1,0）也压过这条 `:where`（0,0,0）。
+  - `.lg-switch-track` 背景改 `var(--lg-off, var(--lg-track))`——项目**未使用** glisse `Switch`（开关一直是自绘 `toggleSwitch*`，frontend-notes §38），零影响。
+  - 玻璃折射内部改为 squircle 边缘求值（`edgeOf`/`squarer`）——只影响 `Glass`/`SearchField`/`Button` 的折射高光；现有消费点（移动 nav Glass、搜索框、Git 主按钮）已随本轮回归（m9-b / m11 / m5 / button-press 探针全绿）。
+
+**同批 code review 收口（2026-12-08）**：
+- **对话框按钮档位修正（P1）**：首版把 `tone !== "danger"` 一律映射成 `variant="filled"` + 主蓝 tint，导致 `tone="default"` 的中性确认（「放弃未保存改动」`files.discard`、MCP follow-up「发送」）被画成主操作蓝实心——破坏性动作呈现成主按钮。修正为三档严格对应旧 `ActionButton`：`accent` = filled + `tint="var(--primary)"`、`default` = 玻璃默认档（无 tint/variant）、`danger` = 只传 `destructive`。`confirm-dialog` / `prompt-dialog` 同步。
+- **组头动作钮类串单源（P2）**：`groupHeaderIconButtonClasses` 提到 `shell-primitives`，`instance-area`（另缀 `disabled:opacity-50`）与 `workbench-side` 共用，不再两处手抄。
+- **移动 rename 聚焦 shim 加固（P2）**：`useRef` → ref callback 作 state（frontend-notes §14），effect 依赖 DOM 就绪；注释区分 HTML `autofocus` 属性与 React `autoFocus`。防止 glisse 若改为延迟挂载/portal 时静默失效。
+- **移动 prompt 输入框补 `aria-label={title}`（P2）**：与桌面 glisse `Input` 同口径，兼作探针结构锚点（`probe-v2-m5-sheets` 原先按 i18n placeholder 文案定位，改词即静默失配）。
+- **jsdom 预演噪音（P2）**：`mcp-app-card.test.tsx` 的 `requestIdleCallback` shim 加 try/catch + 句柄集合清理（glisse `useAhead` 读 `dialog.current.className` 无 null 保护，卸载后派发会抛 TypeError）。
+- **`contextMenuAlign` 零消费**：唯一消费点随 Toolbar 退役消失；按克制删除原则只记档，后续批统一清理。
+- **`tone="default"` 两键同款（已知项，记录不改）**：glisse `.lg-dialog-actions > * { flex: 1 }` + 两键同为玻璃默认档 ⇒ 中性确认框里确认与取消视觉上完全同宽同材质（旧 `ActionButton` 有 `bg-surface-raised + border` 与 `bg-surface-inset/60 + 灰字` 的差别）。受影响 = 桌面「放弃未保存改动」（`file-browser.tsx:1201`；移动 `mobile-l3` 走 MobileSheet 不受影响）。判定维持：与 iOS alert「两键同宽、仅确认键加粗」惯例一致，「放弃」本不属于破坏性红色语义（未落盘，可重来），不改为 `tone="danger"`；需要区分时由 disable 态与文案承担。后续如接入 glisse 的 alert 键重映射，再统一复看。
+- **两处探针时序加固**：`probe-v2-m9-c` 的 Esc 后固定 300ms 改 `waitForFunction` 等 `[role="menu"]` 清零；`probe-desktop-tri-column-firstline` G19 改等按压过渡越过 0.985 再采（此前会读到过渡前 1 或中段 0.987）。
+
+**同批 design review 收口（2026-12-08）**：
+- **glisse Dialog 两个默认值（H，观察记录，未落地）**：glisse Dialog 默认值与全站浮层不一致——卡片圆角 `--lg-dialog-radius` 默认 26（项目 sheet / modal / dialog = 28），遮罩 `--lg-scrim` 默认 `rgb(0 0 0 / .2)`（项目浅 .4 / 深 .45）。覆写路径已确认可行（两变量在 glisse 侧都是 `var(--x, fallback)` 兜底消费，`index.css` unlayered 区祖先声明即继承到 card / scrim，frontend-notes §38）。**当前按用户要求保留 glisse 默认值，待用户看过真机效果后再决定是否对齐**，届时覆写 + 补 computed 断言一并落地。spec §7.8 同步记录「暂保留默认，待确认」。
+- **Dialog 内单行输入统一 `.kfield`（M，待用户确认）**：`prompt` 桌面原用 glisse `Input`（40 高、圆角 = size/2 = 20），与 `rename` 的 `.kfield`（38 / 14）在同族对话框里并存两套字段度量。工作区当前已改为 `.kfield` + 受控 input（spec §4.10 例外表已登记「glisse Input 圆角由 size/2 派生，对齐不上 input 档 14」），**待用户确认后定去留**。
+- **破坏性确认不可被动关闭（M）**：`tone="danger"` 传 `dismissible={false}`（HIG alerts：Esc / 点遮罩不消弹；同时得到 `role="alertdialog"`），普通确认保留 Esc / 遮罩取消。连带走查：所有用 `getByRole("dialog")` 抓确认框的探针 / e2e 改 `dialog.lg-dialog[open]`——`e2e/file-browser`（删除文件）与 `probe-replay-cache-cleanup`（关闭会话）；其余 `getByRole("dialog")` 均指向 default / accent 档或 Radix 浮层，不受影响。
+- **触屏热区不再重叠（M）**：`::after` 原四向各扩 4px，但 `.ghead` gap = 6px → 相邻钮在中缝重叠 2px（点前者右缘会命中后者）。改纵向 4px / 横向各 2px：中心距 26 > 热区 24，无重叠。
+- **20×20 控件圆角**：`rounded-md`（重映射后 12）→ `rounded-thumb`（10，§7.8 档位）。
+- **记录不改**：① 组头 hover / active 轻底保留（`.clps` 无底是 2026-10-13 遗留，不作反向对齐；且桌面指针反馈有实际可用性收益）；② 会话段「＋」= Phosphor `size-4`、项目段 `.plus` = CSS 字形——字形不同但**颜色同为 ink-2**（review 所述「颜色不同」不成立），项目段属本批范围外，留待图标统一批；③ `groupHeaderIconButtonClasses` 保持裸串导出（两个消费点无 className 冲突面，暂不引入 cn 包装）。

@@ -218,7 +218,13 @@ async function login(page) {
     await page.waitForTimeout(300);
     ok((await page.getByRole("menu").count()) >= 1, "⌘N 打开左栏创建菜单（ActionMenu 半受控）");
     await page.keyboard.press("Escape");
-    await page.waitForTimeout(300);
+    // 等退场动画播完 + Radix Presence 卸载（固定 300ms 在冷启动/机器负载下会抢跑，
+    // 实测首跑假 FAIL、复跑绿）。
+    await page
+      .waitForFunction(() => document.querySelectorAll('[role="menu"]').length === 0, null, {
+        timeout: 3000,
+      })
+      .catch(() => {});
     ok((await page.getByRole("menu").count()) === 0, "Esc 关闭创建菜单（Radix 内建）");
 
     // ── ⌘\ 分屏（复制激活 tab，不新建会话）──

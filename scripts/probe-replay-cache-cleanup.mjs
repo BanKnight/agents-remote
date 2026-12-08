@@ -148,6 +148,8 @@ try {
   await menuItem.waitFor({ state: "visible", timeout: 5000 });
   // §26：portal 弹层 menuitem 偶发 in-viewport 误判，dispatchEvent 语义等价 onSelect。
   await menuItem.dispatchEvent("click");
+  // 本探针走移动视口（390）→ useConfirm 的移动分支 = MobileSheet（Radix Dialog，
+  // role="dialog"）；glisse Dialog 的 danger 档 alertdialog 只存在于桌面分支。
   const dialog = page.getByRole("dialog");
   await dialog.waitFor({ state: "visible", timeout: 5000 });
   await dialog.getByRole("button", { name: "关闭", exact: true }).click();

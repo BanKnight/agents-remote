@@ -22,7 +22,7 @@ test("drag-source: tabstrip tab 拖到 GroupCell 左 zone → split（dropIntoLe
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
 
-  // 建 Terminal ×2（§6.12k 入口：side 会话组头 Toolbar plus → ActionMenu → menuitem
+  // 建 Terminal ×2（§6.12k 入口：side 会话组头 plus 图标按钮 → ActionMenu → menuitem
   // Terminal → 可选名 prompt confirm；createTerminal onSuccess 直达会话 detail，两 tab
   // 同 group）。组头按项目分组（2026-12-07 反馈⑤）→ 每组各有一个 New session，按组限定。
   await page.locator(`nav.side .srow2[title="${projectName}"]`).click();

@@ -215,11 +215,35 @@ L3 深层详情（移动端顶部返回式；桌面 = 右栏对应分段）
 
 会话段 = **按项目分组的可折叠列表**（`AllSessionsGroupedList` 唯一形态；「项目 / 全部」seg4 切换与「实例 · X」「会话历史 · X」单组头均已退役）：
 
-- **组头**（`data-side-group-header`）= `.ghead my-1` 行（高 36 = panel 密度档；标题 13/600 ink-2，文案「{{name}} · {{count}}」）+ 右侧 glisse `Toolbar` 两个 icon 按钮（`clock` = 该项目会话历史，`plus` = 新建会话菜单）；icon-only 由 glisse 自动落 `aria-label`。**不覆写 glisse 几何**（胶囊 36 原生档；frontend-notes §38/§42）。标题区是可折叠 button（`aria-expanded` + 前导 chevron 展开 rotate-90，`CollapsibleRows`），Toolbar 为独立按钮、不嵌套；折叠状态 = 组件内 `Set<string>`（默认全展开，不持久化）。
-- **新建菜单锚定**：锚点 = 「＋」按钮自身 rect 右下角（组头右缘 = 栏右边界，从那里展开会压到中栏），`contextMenuAlign="end"` 向左下展开；「＋」由渲染后 DOM 注入 `aria-haspopup="menu"` / `aria-expanded`（glisse `ToolbarItem` 不接受 aria props），菜单关闭焦点落空时回焦「＋」。按钮定位须限定 `.lg-toolbar-group > .lg-toolbar-item` 直接子级——glisse 组内 understudy 克隆（`aria-hidden` + inert）含同名按钮。
-- **置顶组 / 已了结组 / 行菜单**：分组逻辑与行形不变（§4.8）；置顶组无项目归属，不挂 Toolbar。
-- **历史视图**：组头 `clock` → 实例区切为 `HistoryList projectName`；标题行「会话历史 · {{name}}」+ 右侧 glisse Toolbar 返回箭头（`aria-label` = 返回分组列表）。**跨项目历史入口随 seg4 一并退役**——本项目历史从该项目组头进入；全局历史如需，另立设计。
+- **组头**（`data-side-group-header`）= `.ghead my-1` 行（高 20 = panel 密度档；标题 13/600 ink-2，文案「{{name}} · {{count}}」）+ 右侧两个 **20×20 无底图标按钮**（`clock` = 该项目会话历史，`plus` = 新建会话菜单）。**不用 glisse `Toolbar`**：Toolbar 是 macOS 窗口工具栏语义（36px 共享玻璃胶囊），放进侧栏组内动作位会把行撑高、视觉重量压过 13px 组标题；HIG `sidebars.md` 的组头 = 小标题 + 留白 + 贴行轻量字形按钮。20×20 = HIG desktop 控件最小档，对齐项目段组头 `.clps` 先例（frontend-notes §31）；hover/active 轻底（`.clps` 无底是 2026-10-13 遗留，不作反向对齐）。触屏扩热区**纵向 4px、横向各 2px**（`::after`）——两个动作钮间距 = `.ghead` gap 6px，各扩 4px 会在中缝重叠 2px（点前者右缘误命中后者）；横向 2px → 中心距 26 > 热区 24，无重叠。icon-only 必须有 `aria-label` + `title`。标题区是可折叠 button（`aria-expanded` + 前导 chevron 展开 rotate-90，`CollapsibleRows`），动作按钮独立、不嵌套；折叠状态 = 组件内 `Set<string>`（默认全展开，不持久化）。
+- **新建菜单锚定**：「＋」直接作 `ActionMenu` 的 trigger——桌面 Radix 锚定（`align="end"`，菜单右缘对齐按钮右缘、向左下展开、不越侧栏），移动 `MobileSheet` 触发；`aria-haspopup="menu"` / `aria-expanded` 由 Radix 注入，关闭回焦由 Radix 默认回 trigger 承担。不再手工算坐标、不再渲染隐藏 trigger、不再 DOM 注入 aria。
+- **置顶组 / 已了结组 / 行菜单**：分组逻辑与行形不变（§4.8）；置顶组无项目归属，不挂组头动作。
+- **历史视图**：组头 `clock` → 实例区切为 `HistoryList projectName`；标题行「会话历史 · {{name}}」+ 右侧同款 20×20 箭头按钮（`aria-label` = 返回分组列表）。**跨项目历史入口随 seg4 一并退役**——本项目历史从该项目组头进入；全局历史如需，另立设计。
 - **侧栏不加分组卡（2026-12-07 用户拍板「最贴合苹果」）**：项目列表与各组会话列表（含置顶 / 已了结）**直接铺在侧栏材质上**（`--bg-sidebar`），不包 `ListGroup variant="grouped"` 圆角卡、不加行间分隔线——依据 HIG `sidebars.md`：侧栏以**组小标题 + 组间留白**分组，选中态为**持久胶囊高亮**（`.selrow` = `--fill-selected` + `--radius-tile`），层级靠缩进与 chevron；分组卡（grouped list）属于内容区，侧栏不是内容区。同日二次复看曾按「带父容器」实现分组卡（`--bg-sidebar-card` token + 卡内分隔线/按压规则），经用户确认改回本方案，相关 CSS/token 已全部移除（避免与内容区 grouped 卡混淆）。
+
+### 4.10 控件选型：glisse 优先（2026-12-07）
+
+**原则**：新控件优先用 glisse 对应组件（同一套 Liquid Glass 材质与 Apple 几何）；自研只在 glisse 能力缺口或本项目深度定制处保留，并在此表登记为例外。已落地基线（glisse 1.0.2）。
+
+| 场景 | 现状 | glisse 对应 | 决策 |
+| --- | --- | --- | --- |
+| 行右键 / 长按 | `ActionMenu` 坐标分支 | `ContextMenu` | Phase 2 试点迁移（`project-row-actions` 先行） |
+| 纯「⋯」触发菜单 | `ActionMenu` | `Menu` | 仅无 checkmark / keepOpen / 受控的场景 |
+| 富选择器（model / mode / thinking） | `OptionMenu` | `Select` | **保留**：glisse Select 无副标题/角色色/描述 |
+| 一问一答 / 带输入弹窗 | `ui/dialog` + `ActionButton` | `Dialog` | Phase 1 已迁：confirm / prompt 迁桌面（移动保持 MobileSheet action sheet 形制）；rename 双端同款居中 Alert，两端都走 glisse `Dialog` |
+| 表单 / 面板弹窗 | `ui/dialog` | `Modal` | 后续按族迁移桌面 |
+| 底部 sheet | `MobileSheet` | `Sheet` | Phase 4 试点 A/B（自研手势物理是硬约束） |
+| 动作按钮 | `ActionButton` / `actionButtonClasses` | `Button` | Phase 3 分批；行内热区/密集图标按钮不迁 |
+| 满宽等分分段 | 自研 `.segc` / `SegmentedControl` | `SegmentedControl` | **保留**：glisse 段宽固定，不支持满宽等分 |
+| 侧栏导航 | 自研 `nav.side` | `Sidebar` | **保留**：结构 / 密度 / 滚动深度定制 |
+| 行 | `.srow2` | 无 | **保留** |
+| Textarea / Table / Tooltip / Popover / Accordion | 自研 | 无 | **保留**；需要玻璃时放 `Glass` 上 |
+| Dialog 内单行输入 | `.kfield` | `Input` | **保留 `.kfield`**：glisse Input 圆角 = size/2（40 高 → 20 胶囊），对齐不上 input 档 14（§7.7/§7.8）；与 `RenameDialog` 同源 |
+| 侧栏组头动作 | 原生 20×20 图标按钮 | （`Toolbar` 不适用） | **保留原生**：Toolbar 是窗口级控件，见 §4.9 |
+
+**禁项**：不覆写 glisse 组件的几何/材质（frontend-notes §38 / §42）；不在自研浮层里再包一层玻璃（双玻璃浑浊）。
+
+**glisse `Button` 档位映射（对话框试点定案）**：`accent`（主操作）= `variant="filled"` + `tint="var(--primary)"`——主蓝走 app token，不吃 glisse 自带 `--lg-fill` #0088ff，全站只有一个主蓝；`default`（中性确认）= 不传 `tint`/`variant`（玻璃默认档，等价旧 `ActionButton tone="default"`）；`danger` = 只传 `destructive`，**不叠 tint**（`[data-destructive]:not([data-tint])` 才会吃到 glisse 危险红，叠 tint 会变成「玻璃底 + 红字」）。取消档 = `Button` 默认玻璃档。
 
 ## 5. 浮层清单（容器规则：手机=sheet，桌面=Popover/Sheet/Alert，见 05d）
 
@@ -395,7 +419,7 @@ iOS 26 基线 =「everything's rounder and more spacious」+ Apple **concentric*
 - **搜索框圆角 = `radius.input` 14**（属输入档，不是旧写死的 10）：卡片 20 内的 concentric 内层档；几何 36/14/17（移动）、32/14/13（桌面），材质为平铺 `--fill-search`、无描边无投影（frontend-notes §42）。
 - **地址栏 `.crumb` = `radius.input` 14**（2026-12-03 真机反馈①）：与同排搜索框同档（地址行 34/13/14），此前 tile 10 与搜索框并排出现两种圆角档；文件页、工作台检视面板、移动工作台同一 FileCrumb 单源，一处生效。
 - **分段控件容器 = `radius.segmented` 12 / 滑块 = `radius.thumb` 10**（2026-12-03 归位）：`.seg4`（含 `.mini`）/`.segc`/`.tabseg`/`.stabseg` 容器此前误用 tile 10，与本节档位表不符；12−内缩 2–3 = 同心。
-- **glisse 浮层**（sheet/dialog 自带半径 36/26）当前无消费点（移动浮层走 Radix `MobileSheet`）；若接入，须在 index.css unlayered 区覆写 `--lg-sheet-radius` / `--lg-dialog-radius` 对齐 28（frontend-notes §38 层叠规则）。
+- **glisse 浮层**（sheet 自带半径 36 / dialog 26）：已接入 = 桌面 `confirm` / `prompt` / `rename` 三处 `Dialog`（`rename` 双端，2026-12-08 glisse 优先第一批）。**圆角与遮罩暂保留 glisse 原生档**（卡片 26、遮罩 `rgb(0 0 0 / .2)`），与项目档（sheet/modal/dialog 28、遮罩浅 .4 / 深 .45）的差异**待用户确认后再定是否覆写**——覆写方式 = `index.css` unlayered 区声明 `--lg-dialog-radius` / `--lg-scrim`（frontend-notes §38 层叠规则，glisse 侧是 `var(--x, fallback)` 兜底消费）。glisse `Sheet` 尚无消费点（移动浮层走 Radix `MobileSheet`）。
 - **行间分隔线只走内容区，两端都不贴边**（2026-12-04 立规、2026-12-05 用户补正）：行首图标列**不参与分隔**——有图标行线从文字列起（16 行内边距 + 29 图标 + 12 间距 = 57），无图标行线更长（从 16 起）；**右端止于内容尾缘**（与内容右内边距对齐，不触卡缘——Apple 分割线不碰右边缘）。实现单源 = `.sgroup .setrow` 的 `--row-lead` + `:has(> .sicon)`（设置 / 插件 / 预设编辑器通用；混合图标组逐行自算；`::before` 右端 16）；项目页两类行的分隔 div 右侧不再用负 margin 吃掉卡内距；`/files` 根层卡行与子目录树行同口径（`.gfrow`/`.gfile` 分隔线左 41/57、右 0/16；文件树 page 档把通栏 `border-top` 换成 `::before` 57/16）。
 - **间距节奏**（tokens.space）：段间距 24（`sectionGap`）、段标题上 24（`sectionTitleTop`）、标题→首行 8（`sectionTitleBottom`）、行高 ≥44（`rowPaddingY` 11）、卡片内距 16（`cardPadding`）、卡间距 12（`cardGap`）。
 

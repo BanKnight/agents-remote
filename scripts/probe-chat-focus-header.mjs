@@ -48,8 +48,10 @@ const MODE_TAB_GROUP =
   'div[role="group"][aria-label="Session mode switch"], div[role="group"][aria-label="会话模式切换"]';
 const SEARCH_BOX =
   'input[aria-label="搜索对话…"], input[aria-label="Search chats…"], input[type="search"]';
-const CHAT_COMPOSER =
-  'textarea[placeholder="向 Claude 提问..."], textarea[placeholder="Ask Claude..."]';
+// composer 按 provider 区分 placeholder（commit ad5ec431：claude/codex/pi/acp 各自文案，
+// chat 页现为「向 pi 提问...」）——按 placeholder 匹配必然随 provider 漂移。改按
+// assistant-ui ComposerPrimitive.Input 稳定输出的 name="input" 定位（URL 里的 chat_ 已锁定语境）。
+const CHAT_COMPOSER = 'textarea[name="input"]';
 
 // ⚠️ MODE_TAB_GROUP 是逗号 selector list，`${MODE_TAB_GROUP} button` 的后缀只作用于最后一个
 // selector（匹配到 group div 本身而非按钮）。必须链式 .locator("button") 收窄。

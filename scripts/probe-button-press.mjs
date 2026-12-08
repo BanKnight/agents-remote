@@ -8,8 +8,12 @@
 //   ② transition 收窄为 scale/background-color/box-shadow——computed
 //     transitionProperty 精确三属性(不含 all,也不含 23 属性大表)。
 //
-// 样本 = 「新建会话」链打开的 prompt Dialog 内按钮(桌面工作台无常驻 ui Button;
-// 批B 探针同款链)。mock 无需;密码自读,不进 agent 上下文、不打印值。
+// 样本 = 桌面右栏 Wiki 标签的错误态「重试」ActionButton(ui/button.tsx 的 data-slot
+// button)。2026-12-07 对话框迁 glisse 后,原「prompt Dialog 内按钮」样本不再承载
+// ui Button——改走仍由 ActionButton 渲染的 Wiki 面板错误态(mock /wiki 500 触发)。
+// 注意必须**按 tab body 作用域**取样本:Pages 面板同样有错误态「重试」且默认隐藏,
+// 全局 .first() 会命中隐藏副本(实测假 FAIL 根因)。
+// 密码自读,不进 agent 上下文、不打印值。
 // 用法:bun scripts/probe-button-press.mjs
 
 import { chromium } from "@playwright/test";
@@ -53,6 +57,14 @@ async function setupMocks(page) {
   await page.route(new RegExp(`/api/projects/${PROJECT}/terminal-sessions(?:\\?.*)?$`), (r) =>
     r.fulfill(json({ sessions: [] })),
   );
+  // Wiki 索引故障 → WikiToolPanel 错误态渲染「重试」ActionButton（ui Button 样本）。
+  await page.route(new RegExp(`/api/projects/${PROJECT}/wiki(?:\\?.*)?$`), (r) =>
+    r.fulfill({
+      status: 500,
+      contentType: "application/json",
+      body: JSON.stringify({ error: "probe wiki error" }),
+    }),
+  );
   await page.routeWebSocket(/stream/, (ws) => ws.connectToServer());
 }
 
@@ -79,21 +91,23 @@ function ok(cond, msg) {
   await page.getByRole("button", { name: "登录" }).click();
   await page.waitForTimeout(700);
 
-  // 桌面侧栏「新建会话」ActionMenu → 「Claude」→ prompt Dialog(弹层内 ui Button)。
+  // 桌面右栏展开 → Wiki 标签（wiki 索引 mock 500）→ 错误态「重试」ActionButton。
   await page.goto(`${WEB_ORIGIN}/projects/${PROJECT}`);
-  await page.waitForTimeout(600);
-  await page.locator('[aria-label="新建会话"]').first().click();
-  await page.waitForTimeout(400); // dropdown spring 播放中
-  await page.getByRole("menuitem", { name: "Claude" }).click();
-  await page.waitForTimeout(400); // dialog spring 播放中
-  const cancel = page
-    .locator('[role="dialog"] button[data-slot="button"]', { hasText: /取消/ })
+  await page.waitForSelector("nav[aria-label]", { timeout: 8000 });
+  await page.getByRole("button", { name: "展开右栏" }).click();
+  await page.waitForFunction(() => document.querySelectorAll("main > div > aside").length === 2, {
+    timeout: 8000,
+  });
+  await page.getByRole("tab", { name: "Wiki" }).click();
+  const sample = page
+    .locator('[data-panel-tab-body="wiki"] [data-slot="button"]')
+    .filter({ hasText: "重试" })
     .first();
-  await cancel.waitFor({ timeout: 8000 });
+  await sample.waitFor({ timeout: 15000 });
 
   // ── Part 1:transition 收窄断言 ──
   console.log("Part 1: transitionProperty 收窄为三属性");
-  const tp = await cancel.evaluate((el) => getComputedStyle(el).transitionProperty);
+  const tp = await sample.evaluate((el) => getComputedStyle(el).transitionProperty);
   const props = new Set(
     tp
       .split(",")
@@ -108,7 +122,7 @@ function ok(cond, msg) {
 
   // ── Part 2:active scale 0.97(skill §1 pointer-down 即反馈) ──
   console.log("Part 2: 按住 scale 0.97(中间值证明在插值),松手回 none");
-  const box = await cancel.boundingBox();
+  const box = await sample.boundingBox();
   // 页面内 rAF 采样器:中间值必须证明「过渡真的在插值」,而由 Node 定时往返采样
   // (down → waitForTimeout(60) → evaluate)在机器负载下往返可超 100ms 过渡时长 →
   // 只能读到终态 0.97 = 假 fail(实测)。rAF 逐帧采样不依赖往返延迟,transitionrun
@@ -117,7 +131,9 @@ function ok(cond, msg) {
   await page.evaluate(() => {
     window.__pressSamples = [];
     window.__pressRun = false;
-    const el = document.querySelector('[role="dialog"] button[data-slot="button"]');
+    const el = [...document.querySelectorAll('[data-slot="button"]')].find(
+      (b) => b.closest('[data-panel-tab-body="wiki"]') !== null && b.textContent?.includes("重试"),
+    );
     el?.addEventListener("transitionrun", (e) => {
       if (e.propertyName === "scale") window.__pressRun = true;
     });
@@ -143,20 +159,22 @@ function ok(cond, msg) {
     mids.length > 0,
     `过渡中间值 0.97 < scale < 1 存在(实测样本 ${mids.length} 个,峰值 ${Math.max(...mids, 0)} —— 瞬切会得 0 个)`,
   );
-  const pressed = await cancel.evaluate((el) => getComputedStyle(el).scale);
+  const pressed = await sample.evaluate((el) => getComputedStyle(el).scale);
   ok(pressed === "0.97", `按住终态 scale = 0.97(实测 ${pressed})`);
   // 松手前把指针移开:down/up 异元素时 click 落最近公共祖先,避免 click 命中
-  // 「取消」把 dialog 关掉(down 在按钮上按住 60ms 已完成断言采样)。
+  // 「重试」清掉错误态(down 在按钮上按住 450ms 已完成断言采样)。
   await page.mouse.move(box.x + box.width / 2, 10);
   await page.mouse.up();
   await page.waitForTimeout(300);
-  const released = await cancel.evaluate((el) => getComputedStyle(el).scale);
+  const released = await sample.evaluate((el) => getComputedStyle(el).scale);
   ok(released === "none", `松手 scale = none(实测 ${released})`);
 
   // ── Part 3:aria-haspopup trigger 例外(不缩,锚点稳定) ──
   console.log("Part 3: aria-haspopup trigger 按住不缩");
   const exempt = await page.evaluate(() => {
-    const el = document.querySelector('[role="dialog"] button[data-slot="button"]');
+    const el = [...document.querySelectorAll('[data-slot="button"]')].find(
+      (b) => b.closest('[data-panel-tab-body="wiki"]') !== null && b.textContent?.includes("重试"),
+    );
     if (!el) return null;
     el.setAttribute("aria-haspopup", "menu"); // 纯 DOM 层验证 CSS 条件,不动 React props
     const r = el.getBoundingClientRect();
@@ -167,16 +185,14 @@ function ok(cond, msg) {
     await page.mouse.down();
     await page.waitForTimeout(60);
     const exPressed = await page.evaluate(() => {
-      const el = document.querySelector(
-        '[role="dialog"] button[data-slot="button"][aria-haspopup="menu"]',
-      );
+      const el = document.querySelector('[data-slot="button"][aria-haspopup="menu"]');
       return getComputedStyle(el).scale;
     });
     ok(exPressed === "none", `haspopup trigger 按住 scale = none(实测 ${exPressed})`);
     await page.mouse.move(exempt.x, 10); // 同 Part 2:移开再松手,防 click 误触按钮
     await page.mouse.up();
   } else {
-    console.error("  ✗ dialog 内无 ui Button 样本");
+    console.error("  ✗ 右栏 Wiki 错误态无 ui Button 样本");
     failCount++;
   }
 

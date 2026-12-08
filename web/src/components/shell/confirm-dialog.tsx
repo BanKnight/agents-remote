@@ -1,9 +1,9 @@
 import { useCallback, useRef, useState } from "react";
+import { Button, Dialog as GlisseDialog } from "glisse";
 
 import { useIsMobile } from "@/lib/use-is-mobile";
 
-import { Dialog, DialogContent } from "../ui/dialog";
-import { ActionButton, shellSurfaceClasses } from "./shell-primitives";
+import { shellSurfaceClasses } from "./shell-primitives";
 import { MobileSheet, SHEET_UNMOUNT_DELAY_MS } from "./mobile-sheet";
 
 type ConfirmTone = "danger" | "accent" | "default";
@@ -42,8 +42,8 @@ export function useConfirm() {
     resolveRef.current = null;
     setOpen(false);
     const seq = seqRef.current;
-    // 延迟清 pending：先让 Radix 播完 exit 动画 + DismissableLayer 清理还原 body 锁
-    //（SHEET_UNMOUNT_DELAY_MS，立即卸载会截断动画 + 竞态残留 pointer-events:none）。
+    // 延迟清 pending：移动分支的 MobileSheet 卸载会截断退场动画（SHEET_UNMOUNT_DELAY_MS）；
+    // 桌面分支 glisse Dialog 走原生 <dialog>，关闭由 open 属性驱动，同样等它收起再卸载。
     setTimeout(() => {
       setPending((p) => (p?.seq === seq ? null : p));
     }, SHEET_UNMOUNT_DELAY_MS);
@@ -112,24 +112,36 @@ function ConfirmDialog({
     );
   }
 
+  // 桌面 = glisse Dialog（真原生 dialog top layer + 玻璃材质，一问一答的 alert 语义）。
+  // 移动端仍走 MobileSheet（iOS action sheet），待 Phase 4 与 glisse Sheet 做 A/B 后再定。
+  // 破坏性确认不可被动关闭（HIG alerts：Esc / 点遮罩不消弹，必须显式选一个按钮）——
+  // glisse `dismissible={false}` 同时给出 `role="alertdialog"`；普通确认保留默认（可 Esc 取消）。
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onCancel()}>
-      <DialogContent>
-        <div
-          className={`rounded-2xl p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
-        >
-          <h2 className="text-title font-semibold text-on-surface">{title}</h2>
-          <p className="mt-2 text-sm leading-6 text-on-surface-muted">{message}</p>
-          <div className="mt-5 flex justify-end gap-3">
-            <ActionButton tone="muted" onClick={onCancel}>
-              {cancelLabel}
-            </ActionButton>
-            <ActionButton tone={tone} onClick={onConfirm}>
-              {confirmLabel}
-            </ActionButton>
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
+    <GlisseDialog
+      actions={
+        <>
+          <Button onClick={onCancel}>{cancelLabel}</Button>
+          <Button
+            destructive={tone === "danger"}
+            onClick={onConfirm}
+            // 三档语义与旧 ActionButton 对齐：accent = 主操作（filled 主蓝）；default = 中性
+            // 确认（玻璃默认档，对应旧 tone="default" 的灰底）；danger = destructive 红。
+            // 主蓝走 app token（--c-primary #007aff），不吃 glisse 自带的 --lg-fill
+            // #0088ff——与仓库其余 glisse 主按钮（Git 提交/推送）同一口径，全站只有一个主蓝。
+            // 危险档交给 `destructive`（glisse 自带红 #ff383c 与 --c-danger #ff3b30 肉眼无差），
+            // 不叠 tint，避免两个红源并存。
+            tint={tone === "accent" ? "var(--primary)" : undefined}
+            variant={tone === "accent" ? "filled" : undefined}
+          >
+            {confirmLabel}
+          </Button>
+        </>
+      }
+      description={message}
+      dismissible={tone === "danger" ? false : undefined}
+      onOpenChange={(next) => !next && onCancel()}
+      open={open}
+      title={title}
+    />
   );
 }

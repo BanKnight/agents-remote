@@ -337,9 +337,11 @@ try {
 
   // 取消路径：确认框取消 → 不发请求、浮层仍在。取消必须限定在确认框内——浮层自身
   // 也有「取消」，DOM 序在确认框之前，`.first()` 会误点浮层取消把浮层关掉。
+  // 确认框 = glisse Dialog（原生 <dialog class="lg-dialog">，嵌套在 Radix 浮层内）——
+  // 按 role 过滤会同时命中外层浮层（它也含「确认回滚」），须按类名限定内层。
   await page.getByRole("button", { name: "执行回滚" }).click();
   const confirmDialog = page
-    .getByRole("dialog")
+    .locator("dialog.lg-dialog[open]")
     .filter({ has: page.getByRole("button", { name: "确认回滚" }) });
   await confirmDialog.getByRole("button", { name: "取消" }).click();
   await page.waitForTimeout(400);

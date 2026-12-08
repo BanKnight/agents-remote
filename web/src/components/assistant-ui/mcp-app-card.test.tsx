@@ -10,7 +10,21 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { JSDOM } from "jsdom";
 
-const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "https://app.example/" });
+const dom = new JSDOM("<!doctype html><html><body></body></html>", {
+  url: "https://app.example/",
+  // glisse 玻璃布局/按压动效用 rAF 驱动；jsdom 默认不提供 requestAnimationFrame。
+  pretendToBeVisual: true,
+});
+// jsdom 未实现 <dialog> 的 showModal/close；glisse Dialog 用原生 top layer 打开。
+// 最小 shim：置 open + 派发 close（关闭路径只关心 onOpenChange，不依赖真 top layer）。
+dom.window.HTMLDialogElement.prototype.showModal = function showModal() {
+  this.open = true;
+};
+dom.window.HTMLDialogElement.prototype.close = function close() {
+  if (!this.open) return;
+  this.open = false;
+  this.dispatchEvent(new dom.window.Event("close"));
+};
 dom.window.matchMedia = (() => ({
   matches: false,
   addEventListener: () => {},
@@ -39,17 +53,62 @@ const DOM_GLOBAL_KEYS = [
   "MutationObserver",
 ] as const;
 
+// glisse 空闲回调的未执行句柄（用例之间统一清理，见 requestIdleCallback shim）。
+const idleHandles = new Set<number>();
+
 function installDomGlobals() {
   globalThis.window = dom.window as unknown as Window & typeof globalThis;
   globalThis.document = dom.window.document as unknown as Document;
   globalThis.navigator = dom.window.navigator as unknown as Navigator;
   globalThis.localStorage = dom.window.localStorage;
+  // jsdom 的 matchMedia 只挂在 window 上；glisse 主题监听调裸 `matchMedia(...)`。
+  globalThis.matchMedia = dom.window.matchMedia;
+  globalThis.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.window);
+  globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.window);
+  // glisse 的首次「预演」走 requestIdleCallback；jsdom 没有 → 它会退到 50ms setTimeout，
+  // 常在组件 unmount 之后才触发。补一个立即排队的实现，让预演在挂载期内跑完（浏览器里
+  // idle 回调同样发生在组件存活时）。回调里再兜一层：glisse 的预演读 dialog ref 时没有
+  // null 保护（dist `useAhead → kind` 读 `dialog.current.className`），组件同轮卸载后
+  // 回调仍可能被派发 → TypeError 噪音（26 pass 不受影响），仅 jsdom 面存在。
+  // 上一个用例残留的预演回调先清掉（installDomGlobals 每个用例都会重装全局）。
+  for (const handle of idleHandles) dom.window.clearTimeout(handle);
+  idleHandles.clear();
+  const requestIdleCallback = (cb: IdleRequestCallback) => {
+    const handle = dom.window.setTimeout(() => {
+      idleHandles.delete(handle);
+      try {
+        cb({ didTimeout: false, timeRemaining: () => 0 });
+      } catch {
+        // 预演回调落到已卸载的组件上：忽略（见上注）。
+      }
+    }, 0);
+    idleHandles.add(handle);
+    return handle;
+  };
+  const cancelIdleCallback = (id: number) => {
+    idleHandles.delete(id);
+    dom.window.clearTimeout(id);
+  };
+  dom.window.requestIdleCallback = requestIdleCallback as never;
+  dom.window.cancelIdleCallback = cancelIdleCallback as never;
+  // glisse 的 `whenIdle` 判 `"requestIdleCallback" in window` 后调裸全局函数。
+  globalThis.requestIdleCallback = requestIdleCallback as never;
+  globalThis.cancelIdleCallback = cancelIdleCallback as never;
   for (const key of DOM_GLOBAL_KEYS) {
     globalThis[key] = dom.window[key as keyof typeof dom.window] as never;
   }
 }
 
 installDomGlobals();
+
+// glisse 组件（ConfirmDialog → glisse Dialog 的玻璃布局）在 layout effect 里 new
+// ResizeObserver；jsdom 没有该 API → 挂空实现（本文件不依赖其回调）。
+class ResizeObserverStub {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver = ResizeObserverStub as unknown as typeof ResizeObserver;
 
 const TEMPLATE_HTML =
   '<!doctype html><html><head></head><body><div id="body"></div><script>0</script></body></html>';

@@ -475,3 +475,23 @@
 **标准做法**：① 所有几何值落 `var(--radius-*)` / `var(--size-*)` / `var(--setting-icon-tile)` 等 token 变量，即使当前值写死也先建变量（变量是未来调整的唯一抓手）；② 机检补规则：`border-radius:\s*\d+px` 与 `rounded-\[\d+px\]` 判违例（token 声明区白名单除外），先 report-only 再收紧为硬闸；③ **判据**：改 token 后逐一实测「目标消费点」的 computed 值——token 变了而目标点没变，就是某处字面量/别名绕过了 token；④ 三方组件几何（glisse `--lg-control-*` 派生链）优先覆写其变量，变量不存在（如圆角由 size/2 派生）才写变量化的兜底属性。
 
 **来源**：2026-12-03 真机反馈⑥之①（搜索圆角 10 未随 token 重映射）+ 用户追问「token 化了不应该遗漏」；redesign-v2 §6.29；与 §38（unlayered 覆盖）、§42（glisse 材质变量覆写清单）同族。
+
+## 45. glisse 浮层是原生 `<dialog>`：没有 `role` 属性，且关闭后元素常驻（探针定位必须按类名 + `[open]`）
+
+**现象**：桌面 confirm/prompt/rename 迁 glisse `Dialog` 后，`page.locator('[role="dialog"]')` 5s 超时；同一批探针里 `overlayCount() === 0`（断「无浮层」）反而恒假——刚关掉的对话框被判成还在。
+
+**机制**：glisse `Dialog` 渲染的是**原生 `<dialog class="lg-dialog">`**，`role` 只在 `dismissible={false}` 时才显式写 `alertdialog`（默认 `undefined`，靠 `<dialog>` 的隐式 dialog role）。CSS 属性选择器 `[role="dialog"]` 匹配不到；而 `getByRole("dialog")` 走可访问性树，能命中。第二个坑：**关闭只是移除 `open` 属性，元素本身常驻**（不 unmount），所以「有没有浮层」必须数 `dialog.lg-dialog[open]`，数元素总数恒 ≥1。
+
+**标准做法**：① 探针定位 glisse 浮层用 `page.locator("dialog.lg-dialog[open]")`（需要限定内层时配 `.filter({ has: … })`——嵌套在 Radix 浮层里时外层浮层也含同名按钮）；② 关闭断言用 `waitForFunction(() => !document.querySelector("dialog.lg-dialog[open]"))` 或 `waitFor({ state: "detached" })` 不可用时轮询 `[open]`；③ `getByRole("dialog")` 在只有一层时可用，多层嵌套会 strict violation；④ **迁移任何共享弹窗组件后，先 `rg '\[role="dialog"\]' scripts/ e2e/` 逐个核**——用属性选择器的是受影响面，用 `getByRole` 的不受影响。
+
+**来源**：2026-12-08 glisse 优先第一批（`probe-settings-pi-dialog.mjs` 81/81、`probe-checkpoint.mjs` 17/17 修复）；`glisse/dist/index.js` Dialog 渲染函数。
+
+## 46. glisse Dialog 的两个默认值（radius 26 / scrim .2）与项目浮层不一致——覆写路径已确认，暂未启用
+
+**现象**：三处桌面对话框（`confirm` / `prompt` / `rename`）迁 glisse `Dialog` 后，圆角与遮罩比同页其余浮层浅——卡片 26px（项目 sheet / modal / dialog = 28）、遮罩 `rgb(0 0 0 / .2)`（项目浅 .4 / 深 .45）。功能断言全绿，只有肉眼能看出「和别的浮层不是一套」。
+
+**机制**：glisse 侧是 `border-radius: var(--lg-dialog-radius, 26px)` 与 `background: var(--lg-scrim, rgb(0 0 0 / 0.2))`——**兜底消费，glisse 自身不声明这两个变量**，所以项目在祖先上声明即被 card / scrim 继承。样式表 unlayered，规则必须进 `index.css` unlayered 区（§38 层叠规则）。
+
+**标准做法（当前 = 不覆写，保留 glisse 默认）**：用户 2026-12-08 明确要求两个默认值先保留、看过真机再决定。若后续决定对齐：`index.css` unlayered 声明 `.lg-dialog { --lg-dialog-radius: var(--radius-sheet); --lg-scrim: var(--scrim); }`，并补 computed 硬断言（card `borderRadius === "28px"`、scrim `backgroundColor === "rgba(0, 0, 0, 0.4)"`——只断「dialog 打开」会放过这两个默认值）；`--lg-scrim-over`（页面上已有另一个 dialog 时的 .36）项目单层场景用不到；glisse `Sheet` 未接入，不预写 `--lg-sheet-radius`。
+
+**来源**：2026-12-08 glisse 优先第一批 design review；`glisse/dist/styles.css` L1938 / L2167；与 §38 / §42 同族「三方控件默认值必须显式覆写」——但本条**是否覆写属用户决策**，不是默认必须。

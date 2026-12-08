@@ -6,9 +6,11 @@
 // 用 rAF 采样断言全程升起真实发生。
 //
 // 覆盖单测验不到的行为（DOM computed 硬数据，禁截图）：
-//   Part 1（桌面 1440×900）：SettingsDialog enter = linear( + 0.12s（spring
-//     standard 近瞬时档）；overlay scrim 保持默认 ease（快速 dim，不跟 spring）；Esc 关闭
-//     exit 保持 0.15s ease（快速离开）；reduced-motion 下动画即时到位（全局兜底）。
+//   Part 1（桌面 1440×900）：新建项目 Dialog（仍由 Radix `ui/dialog` 承载）enter =
+//     linear( + 0.12s（spring standard 近瞬时档）；overlay scrim 保持默认 ease（快速
+//     dim，不跟 spring）；Esc 关闭 exit 保持 0.15s ease（快速离开）；reduced-motion 下
+//     动画即时到位（全局兜底）。⚠️ 曾用「新建会话 → Claude」的 prompt Dialog 作样本，
+//     2026-12-07 该弹窗迁 glisse（原生 <dialog>，无 data-slot）后样本失效，改走本入口。
 //   Part 2（桌面）：侧栏「新建会话」DropdownMenu enter = linear( + 0.12s
 //     （spring snappy）+ transform-origin 锚定触发源（非 center）。
 //   Part 3（移动 390×844）：会话页「切换」MobileSheet = motion 弹簧全程升起
@@ -87,6 +89,12 @@ async function setupMocks(page) {
       }),
     ),
   );
+  // Dialog 样本 = 「创建或采用项目」：其候选查询（enabled: open）会拉 root 文件 + 项目列表，
+  // mock 成空集即可（探针只看弹层动效，不碰真实目录）。
+  await page.route(/\/api\/root\/files(?:\?.*)?$/, (r) =>
+    r.fulfill(json({ path: "", parentPath: null, entries: [] })),
+  );
+  await page.route(/\/api\/projects(?:\?.*)?$/, (r) => r.fulfill(json({ projects: [] })));
   // session 面板 WS（fake session → error，panel 容器仍渲染）。
   await page.routeWebSocket(/stream/, (ws) => ws.connectToServer());
 }
@@ -151,7 +159,9 @@ async function assertEnter(page, selector, wantDuration, label) {
 
   const browser = await chromium.launch();
   try {
-    // ── Part 1+2：桌面侧栏「新建会话」一条链覆盖 DropdownMenu 与 prompt Dialog ──
+    // ── Part 1+2：桌面侧栏「新建会话」开 DropdownMenu；Dialog 样本改走侧栏「创建或采用
+    // 项目」（ProjectSetup 仍是 Radix ui/dialog）——prompt Dialog 迁 glisse 后不再有
+    // data-slot="dialog-content"。 ──
     // 点「＋」开 ActionMenu（桌面 = DropdownMenu）→ 断言 spring snappy + origin 锚定；
     // 点「Claude」→ createAgentPrompt 开 prompt Dialog → 断言 spring standard 0.525s
     // + scrim 保持 ease + exit 保持 0.15s ease；最后「取消」退出（不创建实例，零污染）。
@@ -173,7 +183,13 @@ async function assertEnter(page, selector, wantDuration, label) {
     ok(origin !== "center", `transform-origin 锚定触发源非 center（实测 ${origin}）`);
 
     console.log("Part 1: Dialog enter spring standard + scrim ease + exit 保持 + reduced-motion");
-    await d.getByRole("menuitem", { name: "Claude" }).click();
+    // DropdownMenu 先关（Radix 打开 dialog 时会给外部挂 aria-hidden；菜单还在会挡指针）。
+    await d.keyboard.press("Escape");
+    await d
+      .locator('[data-slot="dropdown-menu-content"][data-state="closed"]')
+      .waitFor({ state: "detached", timeout: 3000 })
+      .catch(() => {});
+    await d.getByRole("button", { name: "创建或采用项目" }).click();
     await assertEnter(d, '[data-slot="dialog-content"]', "0.12s", "dialog content");
 
     const overlayTiming = await d
@@ -225,8 +241,7 @@ async function assertEnter(page, selector, wantDuration, label) {
     // ── Part 1b：reduced-motion 即时到位（同浏览器 context emulateMedia 够用——
     // 弹层动画读取的 media query 是全局的；换 context 反而要重新 login） ──
     await d.emulateMedia({ reducedMotion: "reduce" });
-    await d.locator('button[aria-label="新建会话"]').click();
-    await d.getByRole("menuitem", { name: "Claude" }).click();
+    await d.getByRole("button", { name: "创建或采用项目" }).click();
     const rmDur = await d
       .locator('[data-slot="dialog-content"][data-state="open"]')
       .evaluate((node) => getComputedStyle(node).animationDuration);
@@ -253,7 +268,10 @@ async function assertEnter(page, selector, wantDuration, label) {
     await setupMocks(m);
     await login(m);
     await m.goto(`${WEB_ORIGIN}/projects/${PROJECT}/session/${AGENT.id}`);
-    await m.waitForSelector(".nav h1 button", { timeout: 10000 });
+    // 2026-12-01 移动导航换代：`.nav` 原语退役（MobileNavBar 单源），实例切换菜单也从
+    // MobileSheet 变为锚定 DropdownMenu（不再是 .msheet 样本）。改从行 1 右端「更多操作」
+    // →「会话历史」进 MobileSessionHistorySheet（仍是 MobileSheet）作弹簧样本。
+    await m.waitForSelector('button[aria-label="更多操作"]', { timeout: 10000 });
     await m.evaluate(() =>
       document.documentElement.style.setProperty("--spring-sheet-duration", "1600ms"),
     );
@@ -278,7 +296,8 @@ async function assertEnter(page, selector, wantDuration, label) {
       };
       requestAnimationFrame(tick);
     });
-    await m.locator(".nav h1 button").click();
+    await m.locator('button[aria-label="更多操作"]').click();
+    await m.getByRole("menuitem", { name: "会话历史" }).click();
     await m.locator('.msheet[data-state="open"]').waitFor({ timeout: 8000 });
     await m
       .waitForFunction(() => (window.__rise?.length ?? 0) > 5 && window.__rise.at(-1) === 0, null, {

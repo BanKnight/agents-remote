@@ -42,14 +42,16 @@ function hexToRgbStr(hex) {
 }
 
 const iso = (offsetMs) => new Date(Date.now() - offsetMs).toISOString();
-// proj-a 2 个 agent 候选（1 running 1 idle）→ 行聚合 instanceCount=2 / runningCount=1；
+// proj-a 2 个 agent 候选（1 working 1 idle）→ 行聚合 instanceCount=2 / runningCount=1；
+// **agent 的「运行中」= turn 在飞（working/blocked），running 是 terminal 的进程语义**
+// （countsAsRunning 单源）——写过 "running" 则 runningCount=0、影响提醒不弹、A3 恒挂。
 // 无 subtitle 字段 → 活动行不出项目 chip，保证「proj-a」文本只在项目行出现。
 const CANDIDATES = [
   {
     sessionId: "pa-1",
     projectName: PROJECT,
     displayName: "A 跑动中",
-    status: "running",
+    status: "working",
     provider: "claude",
     type: "agent",
     createdAt: iso(60_000),
@@ -142,7 +144,19 @@ try {
   await page.route(/\/api\/approvals(?:\?.*)?$/, (r) => r.fulfill(json({ approvals: [] })));
   // approvals WS 不连（保持 inert）：审批态全走上面 REST mock，真实服务端帧不进探针。
   await page.routeWebSocket(/\/api\/approvals\/stream/, () => {});
+  // sessions-stream WS 必须 mock 且与 REST 同源（verification.md 铁律）：use-session-shells
+  // 的 applyShellsFrame 用服务端帧**整体覆盖** ["overview"] 缓存——不 mock 则真实实例快照
+  // 顶掉探针 candidates，项目行聚合 instances/running 归零，影响提醒不弹（A3 恒挂）。
+  await page.routeWebSocket(/\/api\/sessions\/stream/, (ws) => {
+    ws.send(JSON.stringify({ type: "sessions", sessions: CANDIDATES }));
+  });
 
+  // 项目段默认收起（2026-11-05「查看全部」收起 + localStorage 记忆，默认值 false）——
+  // 不先展开则 proj-a 行不渲染、A0 恒挂。探针只动自己这个 key（同
+  // probe-projects-home-collapse 的口径），登录前 seed。
+  await page.addInitScript(() => {
+    localStorage.setItem("projectsHome.projectsExpanded", JSON.stringify(true));
+  });
   // 登录（真实 dev api，密码自读不打印）→ 进移动项目 Tab。
   await page.goto(`${WEB_ORIGIN}/`);
   await page.locator("input[type='password']").fill(await readAppPassword());
@@ -234,6 +248,12 @@ try {
     .catch(() => false);
   ok(t1 && t2, "A3a 影响提醒两行文案在场（2 实例 · 1 运行中 + 历史保留归属更新）");
   await page.getByRole("button", { name: "继续" }).click();
+  // 影响提醒（Radix）退场动画期间 DismissableLayer 仍挂着 document keydown capture，会把
+  // 紧随的 Escape 吃掉（preventDefault，原生 <dialog> 收不到 cancel）——等它真正卸载再继续。
+  await page
+    .locator('[data-slot="dialog-content"]')
+    .waitFor({ state: "detached", timeout: 3000 })
+    .catch(() => {});
   const input = page.locator("input[aria-label='重命名']");
   await input.waitFor({ state: "visible", timeout: 5000 });
   ok(
@@ -336,10 +356,15 @@ try {
     .waitFor({ timeout: 5000 })
     .catch(() => {});
   await page.getByRole("button", { name: "继续" }).click();
+  await page
+    .locator('[data-slot="dialog-content"]')
+    .waitFor({ state: "detached", timeout: 3000 })
+    .catch(() => {});
   const input2 = page.locator("input[aria-label='重命名']");
   await input2.waitFor({ state: "visible", timeout: 5000 });
   await input2.fill("proj-a2");
-  const renameDialog = input2.locator("xpath=ancestor::div[@data-slot='dialog-content']");
+  // RenameDialog 已迁 glisse（原生 <dialog open>），不再是 Radix data-slot 容器。
+  const renameDialog = input2.locator("xpath=ancestor::dialog[@open]");
   await renameDialog.getByRole("button", { name: "重命名", exact: true }).click();
   const renameDeadline = Date.now() + 5000;
   while (recorded.renames.length === 0 && Date.now() < renameDeadline) {
@@ -407,6 +432,13 @@ try {
     );
     await page.route(/\/api\/approvals(?:\?.*)?$/, (r) => r.fulfill(json({ approvals: [] })));
     await page.routeWebSocket(/\/api\/approvals\/stream/, () => {});
+    await page.routeWebSocket(/\/api\/sessions\/stream/, (ws) => {
+      ws.send(JSON.stringify({ type: "sessions", sessions: CANDIDATES }));
+    });
+    // 同 Part A：项目段默认收起（localStorage 记忆）→ 登录前 seed 展开；缺它 B1 恒挂。
+    await page.addInitScript(() => {
+      localStorage.setItem("projectsHome.projectsExpanded", JSON.stringify(true));
+    });
 
     await page.goto(`${WEB_ORIGIN}/`);
     await page.locator("input[type='password']").fill(await readAppPassword());
