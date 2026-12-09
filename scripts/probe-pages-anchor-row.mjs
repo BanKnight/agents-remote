@@ -121,12 +121,17 @@ try {
   await row.hover();
   const copyButton = row.getByRole("button", { name: "复制链接" });
   await copyButton.click();
+  // 反馈是 clipboard promise 落地后才置位（写失败不冒充已复制）——等标签翻转而非取快照。
+  const copiedFlipped = await row
+    .getByRole("button", { name: "已复制" })
+    .waitFor({ state: "visible", timeout: 6000 })
+    .then(() => true)
+    .catch(() => false);
   const clipboardText = await page.evaluate(() => navigator.clipboard.readText());
-  const copiedLabel = await row.getByRole("button", { name: "已复制" }).count();
   record(
     "copy button writes absolute page URL and flips label",
-    clipboardText === `${WEB_ORIGIN}/p/agents-remote/` && copiedLabel === 1,
-    `clipboard=${clipboardText} copiedBtn=${copiedLabel}`,
+    clipboardText === `${WEB_ORIGIN}/p/agents-remote/` && copiedFlipped,
+    `clipboard=${clipboardText} copiedLabel=${copiedFlipped}`,
   );
   await page.waitForFunction(
     () =>

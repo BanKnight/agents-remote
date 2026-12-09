@@ -995,6 +995,21 @@ try {
   console.log("\nPart 3: Pages 面板");
   await page.goto(`${ORIGIN}/projects/${projectName}?rightTab=pages`);
   await page.waitForSelector('[data-panel-tab-body="pages"] .setrow', { timeout: 15000 });
+  // 右栏 grid 轨道带 280ms transition（收起/展开时 0px ↔ 22rem）：行已挂载但列宽可能仍在
+  // 过渡中间态，此时取几何会把行量窄 → P15/P16 假 FAIL（实测复现 1/3 概率）。等行宽在
+  // 两帧内稳定再读。
+  await page.waitForFunction(
+    () => {
+      const row = document.querySelector('[data-panel-tab-body="pages"] .setrow');
+      if (!row) return false;
+      const w = row.getBoundingClientRect().width;
+      const prev = window.__pagesRowW;
+      window.__pagesRowW = w;
+      return prev !== undefined && Math.abs(prev - w) < 0.5 && w > 300;
+    },
+    undefined,
+    { polling: "raf", timeout: 15000 },
+  );
   const pages = await page.evaluate(() => {
     const cs = (el, pseudo) => getComputedStyle(el, pseudo);
     const body = document.querySelector('[data-panel-tab-body="pages"]');
@@ -1073,8 +1088,13 @@ try {
     `P8 双行行高按内容（实际 ${pages.map((r) => r.height).join("/")}）`,
   );
   ok(
-    pages.every((r) => r.actions.length === 2 && r.actions.every((a) => a.w >= 28 && a.h >= 28)),
-    `P9 行内编辑/删除按钮在场且点击区 ≥28（实际 ${JSON.stringify(pages[0]?.actions)}）`,
+    pages.every(
+      (r) =>
+        r.actions.length === 3 &&
+        r.actions.map((a) => a.label).join("/") === "复制链接/编辑/删除" &&
+        r.actions.every((a) => a.w >= 28 && a.h >= 28),
+    ),
+    `P9 行内复制链接/编辑/删除按钮在场且点击区 ≥28（实际 ${JSON.stringify(pages[0]?.actions)}）`,
   );
   ok(
     pages[1]?.sep?.left === "43px" && pages[1]?.sep?.right === "14px",

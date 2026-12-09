@@ -1,7 +1,10 @@
 # 当前状态（current.md — 滚动更新）
 
-> 最后更新：2026-12-09 17:10（**pages 公网域名供给批**：实现完成 + 全门禁绿 + 探针 14/14
-> + 学习链路 curl 实测通过；两位 reviewer 后台审查中。**未提交**。）
+> 最后更新：2026-12-09 19:40（pages 域名供给批后续修正（code review 消化）**已落盘待提交**：
+> H1 学习只认 Host / M1 空 env 不覆盖 / M2 报错不回显凭据 / M4 路径拼接提 shared
+> `pagesServePath` / L1 复制失败不冒充成功 / L2 私网拒绝补全 / L3 行按钮类抽常量 /
+> M3+P15/P16 探针修复。全门禁 + 单测 api 1538 / shared 19 / web 1119 0 fail，
+> 探针 14/14 与 88/88（连跑 4 次稳定）。**
 
 ## 一句话状态
 
@@ -15,8 +18,10 @@ AI 拼外发绝对链接不再缺域名（配置 `public_origin` 优先，未配
    `PUBLIC_ORIGIN`）；归一化在 `validateConfig`（只收裸 http(s) origin，path/query/hash/
    凭据一律 `CONFIG_INVALID`；返回 `new URL(raw).origin`）。模板与 `stringifyConfigYaml`
    同步。
-2. 学习：新 `api/src/public-origin.ts`——只认带 `X-Forwarded-Proto` 的请求；host 取
-   `X-Forwarded-Host ?? Host` 首段；拒 loopback；模块级缓存不持久化。
+2. 学习：新 `api/src/public-origin.ts`——只认带 `X-Forwarded-Proto` 的请求；host **只取
+   `Host`**（不取 `X-Forwarded-Host`，可被客户端伪造 = code review H1）；本机 / 私网 /
+   未指定地址一律不学（localhost 含尾点与 `*.localhost`、IPv4 10/127/169.254/172.16-31/
+   192.168、IPv6 `::1`/`::`/`::ffff:*`/`fe80::`）；模块级缓存不持久化，变化时打一行日志。
    `api/src/index.ts` 把 `Bun.serve` 的 fetch 包一层：`recordPublicOrigin(req)` 后交既有
    纯函数 `createFetchHandler`。
 3. 优先级与注入：`config.publicOrigin ?? getLearnedPublicOrigin()` 经
@@ -36,31 +41,47 @@ AI 拼外发绝对链接不再缺域名（配置 `public_origin` 优先，未配
 
 1. 域名优先级 = **显式配置 > 学习值**；学习值不持久化（域名变更自愈；重启后首个公网请求
    前为 null，note 已引导）。
-2. 只学带反代证据（`X-Forwarded-Proto`）的请求——本机直连不污染；loopback 一律拒绝。
+2. 只学带反代证据（`X-Forwarded-Proto`）的请求——本机直连不污染；本机 / 私网一律拒绝。
+   host 取 `Host`（CF 路由依据，不可伪造），不取 `X-Forwarded-Host`。
 3. `createFetchHandler` 保持纯函数，学习在 serve 入口做（单测不受模块状态影响）。
 4. UI 复制用「当前访问 origin + 相对路径」，不新增 API 端点（与 wiki 复制链接先例一致）；
    显式配置了不同域名时以 MCP 的 `publicOrigin` 为准。
-5. 绝对 URL 语义单源对齐 web `pagesServeUrl`，两处注释互指。
+5. 绝对 URL 语义单源 = shared `pagesServePath`（`packages/shared/src/index.ts`），
+   web `pagesServeUrl` 与 api `pagesLinks` 都调它（code review M4 消除两处手抄）。
 
 ## 进度
 
-- 已完成（工作区未提交）：上列文件全部（含新文件 `api/src/public-origin.ts`、
-  `api/src/public-origin.test.ts`、`web/src/hooks/use-copy-feedback.ts`）。
-- 验证：
-  - typecheck 三包 ✓；format:check 605 files ✓；lint 0 warning 0 error。
-  - 单测 api **1538** / shared 18 / web **1119** 全 0 fail（2G cgroup）。
-  - `ar-verify-css` ✓（214010 bytes，text/css）；`ar-verify-tokens` 0 违例。
-  - 探针 `probe-pages-anchor-row` **14/14**（新增 2z 段：复制按钮写剪贴板 ==
-    `http://127.0.0.1:43012/p/agents-remote/`、aria-label 切「已复制」）。
-  - 学习链路实测：`curl -H 'Host: example.com' -H 'X-Forwarded-Proto: https'
-    http://127.0.0.1:43011/api/health` 后经 MCP `pages_list` 得
-    `https://example.com` / `.../p/agents-remote/`；`respawn-pane -k` 重启后回到 null。
+### 批一（已提交推送 a0a3f95f）
+
+a0a3f95f：配置 / 学习 / MCP 三字段 / PAGES_GUIDE / UI 复制按钮 / 文档 / 单测 / 探针。
+
+### 批二（code review 消化，**已落盘、门禁全绿、待用户批准提交**）
+
+- H1：`public-origin.ts` 学习改 **Host 优先**（不认 XFH）+ 私网/尾点/IPv4-mapped 全拒；
+  单测改「uses Host, not a client-supplied X-Forwarded-Host」。
+- M1：`config.ts` `applyEnvOverrides` 的空/空白 `PUBLIC_ORIGIN` 不覆盖 yaml；补用例。
+- M2：`optionalPublicOrigin` 报错改 `describeOriginShape`（只描述形态），补「凭据不回显」用例。
+- M4：新增 shared `pagesServePath` + 用例；api `pagesLinks` 与 web `pagesServeUrl` 共用。
+- L1：`useCopyFeedback` 只在 `writeText` 成功后显示「已复制」。
+- L2：私网判定补全（见上）。
+- L3：`pages-panel.tsx` 抽 `ROW_ACTION_CLASS` 常量（三个行按钮共用）。
+- M3/L5+时序：`probe-tool-panels-apple` P9 改断 3 按钮；并把 P15/P16 偶发假 FAIL 的根因
+  定位为「右栏 grid 轨道 280ms 过渡期间取几何」——加「行宽两帧稳定」等待，连跑 4 次稳定。
+  `probe-pages-anchor-row` 2z 段改 `waitFor` 等标签翻转，不再取 count 快照。
+- 文档：runbook 补「学习要求反代注入 `X-Forwarded-Proto`」；redesign-v2 §6.46 同步新语义。
+
+- 验证：typecheck 三包 ✓；format:check 605 ✓；lint 0 warning；单测 api **1538** /
+  shared **19** / web **1119** 全 0 fail（2G cgroup）；`ar-verify-css` ✓（214010 bytes
+  text/css）；`ar-verify-tokens` 0 违例；`probe-pages-anchor-row` 14/14；
+  `probe-tool-panels-apple` 88/88（连跑 4 次）。
+- 学习链路实测（新语义）：`curl -H 'Host: agents.example.com' -H 'X-Forwarded-Proto:
+  https' -H 'X-Forwarded-Host: evil.example.net'` → 学到 `https://agents.example.com`
+  （XFH 被忽略）+ api 日志一行；`Host: 192.168.1.9:43011` 不学；重启后回 null。
 
 ## 待办
 
-1. 消化 code / design reviewer 报告（后台运行中），按需修。
-2. 用户点头后提交（不带未跟踪 `.claude/skills/gen-ui/`）。
-3. 真机验收（交用户）：
+1. **批二提交**：待用户批准后 `git add` 上列文件并 commit（不含 `.claude/skills/gen-ui/`）。
+2. 真机验收（交用户）：
    - 经公网域名打开一次 web → 让 Agent 调 `pages_list`，确认返回真实域名 + 可点绝对链接。
    - Pages 面板行「复制链接」→ 粘贴得到 `https://<域名>/p/<project>/`。
    - 未配置时重启 api，首个公网请求前 MCP 返回 null（note 引导）。
@@ -76,5 +97,4 @@ AI 拼外发绝对链接不再缺域名（配置 `public_origin` 优先，未配
 - 探针定位：getByRole/aria-label；glisse Dialog 用 `dialog.lg-dialog[open]`。
 - 提交纪律：`git add <paths> && git commit`；不含未跟踪 `.claude/skills/gen-ui/`。
 
-最后更新：2026-12-09 17:10 / 触发原因：pages 域名供给批实现收口（全门禁绿 + 探针
-14/14 + 学习链路实测），等 reviewer 报告与用户点头。
+最后更新：2026-12-09 19:45 / 触发原因：批二（code review 消化）全绿待提交，随后交真机验收。

@@ -8,6 +8,7 @@ import {
   isCompactBoundarySubtype,
   isOneClickApprovable,
   isUnresolvedControlRequest,
+  pagesServePath,
   permissionModeTier,
   resolveAutoRetryCapability,
   resolveModeSwitch,
@@ -503,4 +504,13 @@ test("resolvePermissionCeiling: 同档/跨名同档/降档 ok，升档 escalatio
   expect(resolvePermissionCeiling("mystery", "bypassPermissions")).toBe("ok");
   // target 未知值 → 防御放行（白名单闸在 session_create 上游已拦截）
   expect(resolvePermissionCeiling("plan", "mystery")).toBe("ok");
+});
+
+test("pagesServePath: 根带尾斜杠、嵌套原样、项目名编码、缺前导斜杠补齐", () => {
+  expect(pagesServePath("demo", "/")).toBe("/p/demo/");
+  expect(pagesServePath("demo", "/index.html")).toBe("/p/demo/index.html");
+  expect(pagesServePath("demo", "/docs/api.html")).toBe("/p/demo/docs/api.html");
+  expect(pagesServePath("hello world 中文", "/")).toBe("/p/hello%20world%20%E4%B8%AD%E6%96%87/");
+  // 调用方漏写前导 "/" 时补齐（MCP 工具的 urlPath 来自配置，可能不带斜杠）
+  expect(pagesServePath("demo", "docs")).toBe("/p/demo/docs");
 });

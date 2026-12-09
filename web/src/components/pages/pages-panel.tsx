@@ -25,6 +25,10 @@ type PagesPanelProps = {
 
 type EditingRoot = { mode: "add" } | { mode: "edit"; root: PagesRoot };
 
+/** 行 actions 按钮底座（28×28 桌面 / 44×44 触屏，避让预留给行点击）。 */
+const ROW_ACTION_CLASS =
+  "flex h-7 w-7 items-center justify-center rounded-md text-on-surface-soft transition touch:h-11 touch:w-11";
+
 /**
  * pages 静态根配置面板（middle tab [pages]，与 files/git 同构 inspection）。自带 getPagesConfig
  * query（PAGES_QUERY_SCOPE 隔离缓存），列出当前项目的静态根：每行 urlPath → fsDir + 访问权限
@@ -172,7 +176,7 @@ export function PagesPanel({ createRequest, projectName }: PagesPanelProps) {
                         aria-label={
                           copied === absoluteUrl ? t("pages.copied") : t("pages.copyLink")
                         }
-                        className="flex h-7 w-7 items-center justify-center rounded-md text-on-surface-soft transition hover:bg-primary/10 hover:text-primary touch:h-11 touch:w-11"
+                        className={`${ROW_ACTION_CLASS} hover:bg-primary/10 hover:text-primary`}
                         onClick={() => copy(absoluteUrl)}
                         type="button"
                       >
@@ -183,7 +187,7 @@ export function PagesPanel({ createRequest, projectName }: PagesPanelProps) {
                       </button>
                       <button
                         aria-label={t("pages.edit")}
-                        className="flex h-7 w-7 items-center justify-center rounded-md text-on-surface-soft transition hover:bg-primary/10 hover:text-primary touch:h-11 touch:w-11"
+                        className={`${ROW_ACTION_CLASS} hover:bg-primary/10 hover:text-primary`}
                         onClick={() => beginEdit({ mode: "edit", root })}
                         type="button"
                       >
@@ -191,7 +195,7 @@ export function PagesPanel({ createRequest, projectName }: PagesPanelProps) {
                       </button>
                       <button
                         aria-label={t("pages.delete")}
-                        className="flex h-7 w-7 items-center justify-center rounded-md text-on-surface-soft transition hover:bg-error/10 hover:text-error touch:h-11 touch:w-11"
+                        className={`${ROW_ACTION_CLASS} hover:bg-error/10 hover:text-error`}
                         onClick={() => void deleteRoot(root)}
                         type="button"
                       >

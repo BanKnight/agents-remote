@@ -3,6 +3,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { homedir } from "node:os";
 import { z } from "zod";
+import { pagesServePath } from "@agents-remote/shared";
 import type { CanvasElement, McpCapability } from "@agents-remote/shared";
 import {
   CANVAS_APP_URI,
@@ -541,8 +542,8 @@ const pagesErrorResponse = (error: unknown) => {
 };
 
 /**
- * pages 对外链接（absolute URL 语义与 web `pagesServeUrl`（web/src/api/client.ts）逐字
- * 对齐：根 "/" 带尾斜杠触发 index.html，嵌套根原样追加——两处任一方改动必须同步）。
+ * pages 对外链接。路径拼接走 shared `pagesServePath`（与 web `pagesServeUrl` 同一份实现：
+ * 根 "/" 带尾斜杠触发 index.html，嵌套根原样追加）。
  * publicOrigin 未知（config 未配且尚未学到）→ 三个字段全 null，相对 servePrefix 照常。
  */
 const pagesLinks = (
@@ -557,17 +558,13 @@ const pagesLinks = (
   if (!publicOrigin) {
     return { publicOrigin: null, publicBaseUrl: null, urls: null };
   }
-  const publicBaseUrl = `${publicOrigin}/p/${encodeURIComponent(project)}`;
   return {
     publicOrigin,
-    publicBaseUrl,
-    urls: roots.map((root) => {
-      const path = root.urlPath.startsWith("/") ? root.urlPath : `/${root.urlPath}`;
-      return {
-        urlPath: root.urlPath,
-        url: path === "/" ? `${publicBaseUrl}/` : `${publicBaseUrl}${path}`,
-      };
-    }),
+    publicBaseUrl: `${publicOrigin}/p/${encodeURIComponent(project)}`,
+    urls: roots.map((root) => ({
+      urlPath: root.urlPath,
+      url: `${publicOrigin}${pagesServePath(project, root.urlPath)}`,
+    })),
   };
 };
 

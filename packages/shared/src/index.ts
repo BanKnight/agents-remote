@@ -152,6 +152,16 @@ export type PagesConfigResponse = { config: PagesConfig };
 export type UpdatePagesConfigRequest = { roots: PagesRoot[] };
 export type UpdatePagesConfigResponse = { config: PagesConfig };
 
+/**
+ * 页面 serve 路径单源（web 链接 / iframe src、api MCP 工具的绝对 URL 都从这里拼）。
+ * urlPath 须含前导 "/"（根传 "/"）；根返回带尾斜杠 `/p/{name}/`——触发 index.html 默认页，
+ * 且页面内相对路径资源按目录解析。项目名做 encodeURIComponent（可含 `/` 之外的特殊字符）。
+ */
+export function pagesServePath(projectName: string, urlPath: string): string {
+  const path = urlPath.startsWith("/") ? urlPath : `/${urlPath}`;
+  return `/p/${encodeURIComponent(projectName)}${path === "/" ? "/" : path}`;
+}
+
 // ── Gen UI（生成式界面，ZCode Gen UI 契约对齐）──────────────────────────
 
 /** GET /api/projects/{name}/gen-ui-file 响应：生成页 HTML 单文件（≤1MB，service 层闸）。 */

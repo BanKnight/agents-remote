@@ -12,9 +12,15 @@ const COPY_FEEDBACK_MS = 2000;
 export function useCopyFeedback() {
   const [copied, setCopied] = useState<string | null>(null);
   const copy = (text: string) => {
-    void navigator.clipboard.writeText(text);
-    setCopied(text);
-    window.setTimeout(() => setCopied((p) => (p === text ? null : p)), COPY_FEEDBACK_MS);
+    // 只在真正写入成功后才显示「已复制」——剪贴板被拒绝（非安全上下文 / 无权限）时
+    // 不能假装成功。
+    navigator.clipboard
+      ?.writeText(text)
+      .then(() => {
+        setCopied(text);
+        window.setTimeout(() => setCopied((p) => (p === text ? null : p)), COPY_FEEDBACK_MS);
+      })
+      .catch(() => {});
   };
   return { copied, copy };
 }

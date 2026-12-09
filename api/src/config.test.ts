@@ -134,6 +134,12 @@ test("public_origin is optional, normalized, and env-overridable", async () => {
   });
   expect(fromEnv.publicOrigin).toBe("http://127.0.0.1:8080");
 
+  // 空串 / 纯空白的 env 视为未设置，不覆盖 yaml 的合法值。
+  for (const PUBLIC_ORIGIN of ["", "   "]) {
+    const blankEnv = await loadConfig({ configPath, env: { PUBLIC_ORIGIN } });
+    expect(blankEnv.publicOrigin).toBe("https://example.com");
+  }
+
   const absentPath = join(dir, "no-origin.yaml");
   await writeFile(absentPath, YAML_BASE, { mode: 0o600 });
   const absent = await loadConfig({ configPath: absentPath, env: {} });
@@ -155,6 +161,24 @@ test("public_origin rejects values that are not a bare http(s) origin", async ()
     await expect(loadConfig({ configPath, env: {} })).rejects.toMatchObject({
       code: "CONFIG_INVALID",
     });
+  }
+
+  // 错误信息只描述形态，不回显原值（避免把凭据带进启动日志）。
+  const credentialPath = join(dir, "credential.yaml");
+  await writeFile(
+    credentialPath,
+    `${YAML_BASE}\npublic_origin: "https://user:s3cret@example.com"`,
+    { mode: 0o600 },
+  );
+  try {
+    await loadConfig({ configPath: credentialPath, env: {} });
+    throw new Error("Expected loadConfig to fail");
+  } catch (error) {
+    const message = (error as Error).message;
+    expect(message).toContain("public_origin");
+    expect(message).toContain("has credentials");
+    expect(message).not.toContain("s3cret");
+    expect(message).not.toContain("user:");
   }
 });
 

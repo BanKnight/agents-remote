@@ -226,7 +226,8 @@ const applyEnvOverrides = (
   tokenTtlHours: env.TOKEN_TTL_HOURS
     ? parseTokenTtlHours(env.TOKEN_TTL_HOURS)
     : config.tokenTtlHours,
-  publicOrigin: env.PUBLIC_ORIGIN ?? config.publicOrigin,
+  // 空串 / 纯空白的 env 视为「未设置」——否则会覆盖 yaml 里的合法值并触发启动失败。
+  publicOrigin: env.PUBLIC_ORIGIN?.trim() ? env.PUBLIC_ORIGIN : config.publicOrigin,
 });
 
 const validateConfig = (config: DeployConfig, configPath: string): ResolvedConfig => {
@@ -349,6 +350,9 @@ const optionalString = (value: string | number | undefined, field: string, confi
  * public_origin 归一化（yaml 与 env 共用）：只接受裸 origin——绝对 http(s)、无 path
  * （"/" 除外）/ query / hash / 用户名密码；返回 URL.origin（去尾斜杠、小写主机、省略
  * 默认端口）。它是拼页面对外绝对链接的域名来源，路径类写法一律视为配置错误。
+ *
+ * 错误信息**不回显原值**——用户可能误把 `https://user:secret@host` 写进来，回显会把
+ * 凭据带进启动日志。
  */
 const optionalPublicOrigin = (
   value: string | undefined,
@@ -365,25 +369,37 @@ const optionalPublicOrigin = (
   } catch {
     throw new StartupError(
       "CONFIG_INVALID",
-      `${field} must be an absolute http(s) URL in ${configPath}: ${value}`,
+      `${field} must be an absolute http(s) URL in ${configPath} (got: ${describeOriginShape(value)})`,
     );
   }
 
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     throw new StartupError(
       "CONFIG_INVALID",
-      `${field} must use http or https in ${configPath}: ${value}`,
+      `${field} must use http or https in ${configPath} (got scheme: ${url.protocol.replace(/:$/, "")})`,
     );
   }
 
   if (url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
     throw new StartupError(
       "CONFIG_INVALID",
-      `${field} must be a bare origin (scheme://host[:port]) in ${configPath}: ${value}`,
+      `${field} must be a bare origin (scheme://host[:port]) in ${configPath} (got: ${describeOriginShape(value)})`,
     );
   }
 
   return url.origin;
+};
+
+/** 只描述形态（有无 path / query / hash / 凭据），不泄露其中的具体内容。 */
+const describeOriginShape = (value: string): string => {
+  const parts: string[] = [];
+  if (/[/?#]/.test(value.replace(/^[a-z][a-z0-9+.-]*:\/\//i, ""))) {
+    parts.push("has path, query, or fragment");
+  }
+  if (/:\/\/[^/?#]*@/.test(value)) {
+    parts.push("has credentials");
+  }
+  return parts.length > 0 ? parts.join(", ") : "not an absolute URL";
 };
 
 const optionalPort = (value: string | number | undefined, field: string, configPath: string) => {

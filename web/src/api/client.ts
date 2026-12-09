@@ -155,7 +155,7 @@ import type {
 import type { TranslationKey } from "../i18n/types";
 import type { DiagEntry } from "../lib/diag-log";
 import { resolveTranslation } from "../i18n/translate";
-import { UPLOAD_CHUNK_SIZE_BYTES } from "@agents-remote/shared";
+import { pagesServePath, UPLOAD_CHUNK_SIZE_BYTES } from "@agents-remote/shared";
 
 const fail = (key: TranslationKey, status: number) =>
   new Error(`${resolveTranslation(key)}: ${status}`);
@@ -868,13 +868,10 @@ export async function putProjectGenUiState(
  * pages serve 的对外干净 URL（/p/{name}{urlPath}）。web vite proxy 把 /p/{name}{urlPath}
  * rewrite 到 /api/projects/{name}/pages{urlPath}（见 web/vite.config.ts）。浏览器直访新标签页:
  * HttpOnly cookie Path=/ 自动携带——public 根免登录,token 根凭已登录态 cookie 放行。
- * urlPath 须含前导 "/"（根传 "/"）；根返回带尾斜杠 `/p/{name}/`（触发 index.html 默认页 +
- * 相对路径资源正确解析）。MCP 侧 `pagesLinks`（api/src/mcp-hub-server.ts）的绝对 URL 必须
- * 与这里逐字同语义——改一处必须同步另一处。
+ * 拼接实现 = shared `pagesServePath`（api 侧 MCP 绝对链接同一份，不再两处手抄）。
  */
 export function pagesServeUrl(projectName: string, urlPath: string): string {
-  const path = urlPath.startsWith("/") ? urlPath : `/${urlPath}`;
-  return `/p/${encodeURIComponent(projectName)}${path === "/" ? "/" : path}`;
+  return pagesServePath(projectName, urlPath);
 }
 
 export async function getProjectGitFileDiff(
