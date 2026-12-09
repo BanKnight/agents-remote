@@ -149,7 +149,6 @@ import {
 import { PROJECT_ROW_TRIGGER_RING, SessionRowMenu } from "./session-row-menu";
 
 import { Dialog, DialogContent } from "../ui/dialog";
-import { MobileSheet } from "../shell/mobile-sheet";
 import { ShellIcon } from "../shell/icons";
 import { ProviderIcon } from "../shell/icons/provider-icon";
 import { PhosphorIcon } from "../shell/phosphor-icon";
@@ -563,6 +562,9 @@ export function AllSessionsGroupedList({
   };
   // 右键/长按菜单（§4.8 桌面会话行交互，同 SideInstanceRow）：键域 = sessionId；菜单
   // 单实例挂列表尾，openAt 只带键，panelRef/displayName 由 id 回查。
+  // 动作 hook 在此常驻（不放进 SessionRowMenu）：重命名的 prompt 状态挂在它上面，而菜单会
+  // 随 anchor 清空卸载——放内层则「重命名」永远打不开对话框（同 mobile-workbench 口径）。
+  const rowActions = useInstanceRowActions(closeInstance);
   const rowCtx = useRowContextMenu();
   const longPress = useLongPressActions(rowCtx.openAt);
   const [menuId, setMenuId] = useState<string | null>(null);
@@ -723,15 +725,21 @@ export function AllSessionsGroupedList({
           行菜单须显示「恢复关注」而非再次「标记已了结」。 */}
       {menuCandidate ? (
         <SessionRowMenu
+          actions={rowActions.build(
+            menuCandidate.ref,
+            menuCandidate.type,
+            Boolean(menuCandidate.settledAt),
+          )}
           anchor={rowCtx.pointFor(menuCandidate.ref.sessionId)}
-          closeInstance={closeInstance}
           displayName={menuCandidate.displayName}
           onClose={closeRowMenu}
-          panelRef={menuCandidate.ref}
-          sessionType={menuCandidate.type}
+          sessionId={menuCandidate.ref.sessionId}
           settled={Boolean(menuCandidate.settledAt)}
         />
       ) : null}
+      {/* renameHolder 必须挂在常驻容器（不能放进随菜单卸载的 SessionRowMenu）——
+          点「重命名」先 onClose 清 menuCandidate，对话框状态挂在 rowActions 上。 */}
+      {rowActions.renameHolder}
     </div>
   );
 }
@@ -1425,7 +1433,7 @@ export function useInstanceInfoActions(
   const infoSheet = useInstanceInfoSheet();
   // 运行配置选择面（第八轮批次 2b）：model/permission/effort 行 onSelect 打开的下钻字段。
   const [runtimeField, setRuntimeField] = useState<RuntimeConfigField | null>(null);
-  const autoRetryEditor = useAutoRetryEditor(panelRef, variant);
+  const autoRetryEditor = useAutoRetryEditor(panelRef);
   // 会话目录（v1.6 workspace-instance-info）：项目工作目录从项目详情派生，仅 agent 型落行
   //（终端原型仅 项目/类型 两行）。hook 层常开（openInfo 是闭包不能挂 query），未就绪/失败
   // 不落行（不伪造）；跨调用同 queryKey dedupe 零额外网络。
@@ -1618,9 +1626,9 @@ export function shortenHomePath(path: string, home?: string): string {
  * 控件化重构：原型 workspace-retry-config 无保存/取消按钮 → **即点即存**——控件改动
  * 即时 commit（服务端为真相，成功后 invalidate detail/list）；失败显式提示且面板保持
  * 打开（否则失败看起来像成功）。多端同构（frontend.md 铁律）：控件层 AutoRetryEditorControls
- * 单份实现，容器分流——移动 = 半屏 sheet（MobileSheet）、桌面 = 居中 Dialog 卡片。
+ * 单份实现，容器 = 居中 Dialog 卡片（双端同款；2026-12-08 浮层对齐批去掉移动端底部 sheet）。
  */
-function useAutoRetryEditor(panelRef: SessionPanelRef, variant: "sheet" | "modal") {
+function useAutoRetryEditor(panelRef: SessionPanelRef) {
   const { t } = useT();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -1680,21 +1688,12 @@ function useAutoRetryEditor(panelRef: SessionPanelRef, variant: "sheet" | "modal
 
   const holder =
     open && config ? (
-      variant === "sheet" ? (
-        <AutoRetryEditorSheet
-          config={config}
-          onClose={() => setOpen(false)}
-          onCommit={commit}
-          saveError={saveError}
-        />
-      ) : (
-        <AutoRetryEditorDialog
-          config={config}
-          onClose={() => setOpen(false)}
-          onCommit={commit}
-          saveError={saveError}
-        />
-      )
+      <AutoRetryEditorDialog
+        config={config}
+        onClose={() => setOpen(false)}
+        onCommit={commit}
+        saveError={saveError}
+      />
     ) : null;
 
   return { openEditor, holder };
@@ -2011,37 +2010,7 @@ function AutoRetryEditorControls({
   );
 }
 
-/** 移动容器：半屏 sheet（原型 sheet 形态——grab + shd 标题 + 副题 + 控件区）。 */
-function AutoRetryEditorSheet({
-  config,
-  onClose,
-  onCommit,
-  saveError,
-}: {
-  config: ClaudeAutoRetryConfig;
-  onClose: () => void;
-  onCommit: (config: ClaudeAutoRetryConfig) => void;
-  saveError: boolean;
-}) {
-  const { t } = useT();
-  return (
-    <MobileSheet
-      onOpenChange={(next) => {
-        if (!next) onClose();
-      }}
-      open
-      title={t("session.autoRetry.label")}
-    >
-      <p className="mt-0.5 text-caption font-semibold text-on-surface-soft">
-        {t("session.autoRetry.scopeSubtitle")}
-      </p>
-      <div className="mt-2.5 border-t border-sep-row" />
-      <AutoRetryEditorControls config={config} onCommit={onCommit} saveError={saveError} />
-    </MobileSheet>
-  );
-}
-
-/** 桌面容器：居中 Dialog 卡片（同副题 + 控件区；多端同构只是容器不同）。 */
+/** 容器：居中 Dialog 卡片（副题 + 控件区；多端同款——表单类不再走底部 sheet）。 */
 function AutoRetryEditorDialog({
   config,
   onClose,
@@ -2058,7 +2027,7 @@ function AutoRetryEditorDialog({
     <Dialog defaultOpen onOpenChange={(next) => !next && onClose()}>
       <DialogContent>
         <div
-          className={`rounded-2xl p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
+          className={`rounded-dialog p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
         >
           <h2 className="text-title font-semibold text-on-surface">
             {t("session.autoRetry.label")}

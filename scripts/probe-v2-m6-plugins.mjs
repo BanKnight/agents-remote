@@ -469,18 +469,33 @@ ok(
     btnGeo.cta.h === btnGeo.rm.h,
   `.cta/.rm 并排均分等高 = (vw-40)/2±2（cta ${btnGeo.cta.w}×${btnGeo.cta.h} / rm ${btnGeo.rm.w}×${btnGeo.rm.h} / vw ${btnGeo.vw}）`,
 );
-// 卸载确认 Alert（spec §5：删除类确认走 useConfirm；移动形态 = iOS action sheet，即
-// ConfirmDialog 的 MobileSheet 分支——39a8aca 起移动收敛单源，桌面才是 Dialog）。
+// 卸载确认 Alert（spec §5：删除类确认走 useConfirm → glisse Dialog 双端同款；2026-12-08
+// 浮层对齐批把移动端 action sheet 分支删除——「一问一答」不用 sheet，破坏性确认同时带
+// `role="alertdialog"`（dismissible=false，Esc/遮罩不消）。
 await page.locator(".rm").click();
-await page.waitForSelector(".msheet", { timeout: 5000 });
+await page.waitForSelector("dialog.lg-dialog[open]", { timeout: 5000 });
 ok(
-  (await page.locator(".msheet .shd h2").textContent())?.includes("卸载技能") === true,
+  (await page.locator("dialog.lg-dialog[open] .lg-dialog-title").textContent())?.includes(
+    "卸载技能",
+  ) === true,
   "卸载确认 Alert 标题",
 );
-const alertConfirm = page.locator(".msheet button", { hasText: "卸载" }).first();
+await page.waitForTimeout(450); // glisse 退场/入场弹簧收敛
+const alertDialog = page.locator("dialog.lg-dialog[open]");
 ok(
-  (await alertConfirm.getAttribute("class"))?.includes("text-error") === true,
-  "Alert 确认钮红字（action sheet destructive）",
+  (await alertDialog.getAttribute("role")) === "alertdialog",
+  "卸载确认 role=alertdialog（dismissible=false，不可被动关闭）",
+);
+const alertConfirm = alertDialog.getByRole("button", { name: "卸载", exact: true });
+// glisse destructive（非 filled）= 红底白字（`[data-destructive]:not([data-variant=filled])`），
+// 不是旧 action sheet 的「白底红字」——断属性 + 底色双证。
+const alertStyle = await alertConfirm.evaluate((n) => ({
+  destructive: n.hasAttribute("data-destructive"),
+  bg: getComputedStyle(n).backgroundColor,
+}));
+ok(
+  alertStyle.destructive && alertStyle.bg.startsWith("color(srgb 1 0.2196"),
+  `Alert 确认钮 = destructive 红底（实测 ${alertStyle.bg}）`,
 );
 ok(
   (await page.locator(".rmnote").textContent())?.includes("重载") === true,
@@ -490,15 +505,15 @@ ok(
   (await page.locator(".rmnote").textContent())?.includes("卸载将删除") === false,
   "rmnote ≠ 卸载确认 Alert 文案（第七轮去重）",
 );
-const rmBox = await page.locator(".rm").boundingBox();
+// glisse 两钮并排等宽（`.lg-dialog-actions > *{flex:1}`），确认钮高 = 控件档 32。
 const dangerBox = await alertConfirm.boundingBox();
 ok(
-  dangerBox !== null && rmBox !== null && dangerBox.height >= 44 && dangerBox.width >= 200,
-  "Alert 确认钮几何（全宽 ≥200×44）",
+  dangerBox !== null && dangerBox.height >= 28 && dangerBox.width >= 100,
+  `Alert 确认钮几何（并排等宽档 ≥100×28，实测 ${dangerBox?.width.toFixed(0)}×${dangerBox?.height.toFixed(0)}）`,
 );
-await page.locator(".msheet button", { hasText: "取消" }).click();
-await page.waitForTimeout(700); // SHEET_UNMOUNT_DELAY_MS 延迟卸载
-ok((await page.locator(".msheet").count()) === 0, "取消后 Alert 关闭");
+await alertDialog.getByRole("button", { name: "取消", exact: true }).click();
+await page.waitForTimeout(700); // SHEET_UNMOUNT_DELAY_MS 覆盖 glisse 退场弹簧
+ok((await page.locator("dialog.lg-dialog[open]").count()) === 0, "取消后 Alert 关闭");
 // 返回 09（.back 设计语言：‹ + 可见返回文字）。
 ok(
   (await page.locator('[data-nav-bar] button[aria-label="已安装技能"]').count()) === 1,
@@ -541,30 +556,45 @@ await page
   .locator(".psect", { hasText: "MCP 服务器" })
   .locator("button.r", { hasText: "＋ 添加" })
   .click();
-await page.waitForSelector(".msheet", { timeout: 5000 });
+await page.waitForSelector("dialog.lg-sheet[open] .lg-sheet-panel", { timeout: 5000 });
 ok(
-  (await page.locator(".msheet .shd h2").textContent())?.includes("添加 MCP") === true,
+  (await page.locator(".lg-sheet-title").textContent())?.includes("添加 MCP") === true,
   "sheet 标题「添加 MCP 服务器」",
 );
 ok(
-  (await page.locator(".msheet .stabseg button").count()) === 3,
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .stabseg button").count()) === 3,
   "stabseg = 3 段（stdio/sse/http）",
 );
-ok((await page.locator(".msheet input.kfield").count()) === 3, "stdio 字段：名称/命令/参数 = 3");
+ok(
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel input.kfield").count()) === 3,
+  "stdio 字段：名称/命令/参数 = 3",
+);
 // 切 SSE：URL 字段出现、命令字段消失。
-await page.locator(".msheet .stabseg button", { hasText: "SSE" }).click();
+await page
+  .locator("dialog.lg-sheet[open] .lg-sheet-panel .stabseg button", { hasText: "SSE" })
+  .click();
 await page.waitForTimeout(200);
-ok((await page.locator(".msheet input.kfield").count()) === 2, "SSE 模式字段 = 名称 + URL");
-ok((await page.locator(".msheet textarea").count()) === 0, "SSE 模式无 env textarea");
+ok(
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel input.kfield").count()) === 2,
+  "SSE 模式字段 = 名称 + URL",
+);
+ok(
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel textarea").count()) === 0,
+  "SSE 模式无 env textarea",
+);
 // 切回 stdio，填表提交。
-await page.locator(".msheet .stabseg button").first().click();
+await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .stabseg button").first().click();
 await page.waitForTimeout(200);
-await page.locator(".msheet input.kfield").first().fill("docs-mcp");
+await page.locator("dialog.lg-sheet[open] .lg-sheet-panel input.kfield").first().fill("docs-mcp");
 // stdio 模式 kfield：名称 / 命令 / 参数。aria-label 定位（Radix 无关，业务标签定位）。
-await page.locator('.msheet input[aria-label="命令"]').fill("npx");
-await page.locator('.msheet input[aria-label="参数"]').fill("-y docs-mcp");
-await page.locator('.msheet textarea[aria-label="环境变量"]').fill("DOCS_TOKEN=abc123");
-await page.locator(".msheet .kbtns .p").click();
+await page.locator('dialog.lg-sheet[open] .lg-sheet-panel input[aria-label="命令"]').fill("npx");
+await page
+  .locator('dialog.lg-sheet[open] .lg-sheet-panel input[aria-label="参数"]')
+  .fill("-y docs-mcp");
+await page
+  .locator('dialog.lg-sheet[open] .lg-sheet-panel textarea[aria-label="环境变量"]')
+  .fill("DOCS_TOKEN=abc123");
+await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .kbtns .p").click();
 await page.waitForTimeout(600);
 ok(mcpAddPosts.length === 1, `POST /api/mcp/add 恰 1 次（实际 ${mcpAddPosts.length}）`);
 if (mcpAddPosts.length === 1) {
@@ -576,7 +606,10 @@ if (mcpAddPosts.length === 1) {
   );
   ok(JSON.stringify(body.env) === '{"DOCS_TOKEN":"abc123"}', "env 多行解析（空行/无= 行忽略）");
 }
-ok((await page.locator(".msheet").count()) === 0, "提交成功后 sheet 关闭");
+ok(
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel").count()) === 0,
+  "提交成功后 sheet 关闭",
+);
 
 // ── Part 5: 18 市场 + 16 审计 sheet ────────────────────────────────────────
 console.log("Part 5: 18 技能市场 + 16 安装审计 sheet");
@@ -614,20 +647,24 @@ ok(
   "mcard 名 docs-writer",
 );
 await page.locator(".mcard .btn2").click();
-await page.waitForSelector(".msheet", { timeout: 5000 });
+await page.waitForSelector("dialog.lg-sheet[open] .lg-sheet-panel", { timeout: 5000 });
 ok(
-  (await page.locator(".msheet .shd h2").textContent())?.includes("安装前请确认") === true,
+  (await page.locator(".lg-sheet-title").textContent())?.includes("安装前请确认") === true,
   "16 审计 sheet 标题「安装前请确认」",
 );
 ok(
-  (await page.locator(".msheet .skrow .v").textContent())?.includes("全局") === true,
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .skrow .v").textContent())?.includes(
+    "全局",
+  ) === true,
   "审计作用域行（全局）",
 );
 ok(
-  (await page.locator(".msheet").textContent())?.includes("sha256") === false,
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel").textContent())?.includes(
+    "sha256",
+  ) === false,
   "sha256 行不画（§6.6 无数据源）",
 );
-await page.locator(".msheet .kbtns .p.solid").click();
+await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .kbtns .p.solid").click();
 await page.waitForTimeout(800);
 ok(
   skillInstallPosts.length === 1,
@@ -791,14 +828,17 @@ await page.locator(".obtn.srch").click();
 await page.getByRole("searchbox").first().fill("style");
 await page.waitForSelector(".mrow", { timeout: 5000 });
 await page.locator(".mrow", { hasText: "code-style" }).click();
-await page.waitForSelector(".msheet", { timeout: 5000 });
+await page.waitForSelector("dialog.lg-sheet[open] .lg-sheet-panel", { timeout: 5000 });
 ok(
-  (await page.locator(".msheet .shd h2").textContent())?.includes("安装前请确认") === true,
+  (await page.locator(".lg-sheet-title").textContent())?.includes("安装前请确认") === true,
   "搜索行 → 16 审计 sheet（复用单源）",
 );
-await page.locator(".msheet .kbtns .c").click();
+await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .kbtns .c").click();
 await page.waitForTimeout(400);
-ok((await page.locator(".msheet").count()) === 0, "取消后审计 sheet 关闭");
+ok(
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel").count()) === 0,
+  "取消后审计 sheet 关闭",
+);
 await page.getByRole("searchbox").first().fill("");
 
 // 09mb：桌面语境（hideTitle）▾ → .spop 作用域 Popover。

@@ -1,5 +1,6 @@
 // M5-a 浮层族 sheet 页（§6.4 摊牌：03l 切换 / 03n 会话历史 / 03j 新建实例）。原语消费
-// v2-primitives M5 段（grp/sess/fc/hrow…）；容器 = `MobileSheet`（Radix modal + .msheet）。
+// v2-primitives M5 段（grp/sess/fc/hrow…）；容器 = `MobileSheet`（内部 glisse Sheet：
+// `dialog.lg-sheet` + `.lg-sheet-panel`）。
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -358,8 +359,9 @@ export function MobileSessionHistorySheet({
     if (!open) setSwipedId(null);
   }, [open]);
 
-  // 滚动到底自动 +20（03n 编号④）：哨兵 IntersectionObserver——.msheet 裁剪后哨兵可见
-  // 即与视口相交，root 缺省（视口）即可；isFetchingNextPage 期不重复触发。
+  // 滚动到底自动 +20（03n 编号④）：哨兵 IntersectionObserver——sheet 滚动容器
+  // （glisse `.lg-sheet-body`）裁剪后哨兵可见即与视口相交，root 缺省（视口）即可；
+  // isFetchingNextPage 期不重复触发。
   const [tailNode, setTailNode] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
     if (!tailNode || !open || !hasNextPage || isFetchingNextPage) return;

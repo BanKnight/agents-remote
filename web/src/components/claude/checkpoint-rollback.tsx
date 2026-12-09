@@ -9,10 +9,9 @@ import {
   useSessionCheckpointDiff,
   useSessionCheckpoints,
 } from "../../hooks/session-checkpoints";
-import { useIsMobile } from "@/lib/use-is-mobile";
 import { PhosphorIcon } from "../shell/phosphor-icon";
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
-import { MobileSheet, SHEET_UNMOUNT_DELAY_MS } from "../shell/mobile-sheet";
+import { SHEET_UNMOUNT_DELAY_MS } from "../shell/mobile-sheet";
 import { ActionButton, isTurnActive, shellSurfaceClasses } from "../shell/shell-primitives";
 import { DiffContent, GitStatusBadge } from "../git/git-diff-viewer";
 import { useConfirm } from "../shell/confirm-dialog";
@@ -107,7 +106,6 @@ function CheckpointRollbackPanel({
   sessionId: string;
 }) {
   const { t } = useT();
-  const isMobile = useIsMobile();
   // 受控关闭桥：`open` 恒 true 时父级置 target=null 会在下一帧卸载整棵树，sheet 滑出/
   // dialog 淡出全被截断（frontend-notes §9），且与 DismissableLayer 清理序竞态（body 残留
   // pointer-events:none）。先内部 open=false 播完 exit，再延迟通知父级卸载——先例
@@ -137,30 +135,13 @@ function CheckpointRollbackPanel({
     />
   );
 
-  // 容器分流（移动 sheet / 桌面 dialog），内容同一个 Body。
-  if (isMobile) {
-    return (
-      <MobileSheet
-        aside={
-          // 触屏正常态/禁用态都要有明确退出口（桌面另有 Esc/scrim）；先例 commit-sheet。
-          <button className="cursor-pointer text-inherit" onClick={requestClose} type="button">
-            {t("cancel")}
-          </button>
-        }
-        onOpenChange={(next) => !next && requestClose()}
-        open={open}
-        title={title}
-      >
-        {body}
-      </MobileSheet>
-    );
-  }
-
+  // 双端同款居中 Dialog（2026-12-08 浮层对齐批：移动端 sheet 分支删除——这一屏的主体是
+  // diff 检视 + 两个开关 + 破坏性动作，放居中卡片比底部 sheet 更容易读；内容同一个 Body）。
   return (
     <Dialog onOpenChange={(next) => !next && requestClose()} open={open}>
-      <DialogContent aria-describedby={undefined} className="max-w-2xl sm:max-w-2xl">
+      <DialogContent aria-describedby={undefined} className="max-w-[calc(100%-2rem)] sm:max-w-2xl">
         <div
-          className={`rounded-2xl p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
+          className={`rounded-dialog p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
         >
           <DialogTitle className="text-title font-semibold text-on-surface">{title}</DialogTitle>
           <div className="mt-3">{body}</div>

@@ -8,9 +8,10 @@
 //      点击页面空白处 (20,20) → 菜单关闭
 //   A3 重命名流转（running>0）：菜单重命名 → 影响提醒两行文案在场 →「继续」→ RenameDialog
 //      输入框预填 proj-a
-//   A4 删除确认：菜单删除 → 贴底 sheet（.msheet 底边贴视口底、宽 ≈ 视口宽，左右各留 10px）+
-//      checkbox 行在场 + 磁盘路径提示行（getProject 回填）+ 主按钮初始「移出项目（保留文件）」
-//      → 勾选后文案升级「删除项目（含磁盘文件，不可恢复）」且 class 含 bg-error
+//   A4 删除确认：菜单删除 → 居中 Dialog（[data-slot=dialog-content]，2026-12-08 起不再用贴底
+//      sheet：破坏性确认属「一问一答」）+ checkbox 行在场 + 磁盘路径提示行（getProject 回填）+
+//      主按钮初始「移出项目（保留文件）」→ 勾选后文案升级「删除项目（含磁盘文件，不可恢复）」
+//      且 class 含 bg-error
 //   A5 确认执行：DELETE /api/projects/proj-a 带 deleteFiles=true searchParam + mock 响应体
 //      {deleted,projectName,filesDeleted} + invalidate → GET /api/overview 重新拉取（本页活跃
 //      数据源；["projects"] 在移动项目页无活跃观察者，不产生 GET /api/projects —— 契约现状）。
@@ -264,31 +265,42 @@ try {
   await input.waitFor({ state: "detached", timeout: 3000 }).catch(() => {});
   await page.waitForTimeout(350); // Radix exit + DismissableLayer 清理序（SHEET_UNMOUNT_DELAY 同级）
 
-  // ── A4 删除确认：贴底 sheet + checkbox + 路径行 + 主按钮随勾选升级 ──
+  // ── A4 删除确认：居中 Dialog（2026-12-08 浮层对齐批把移动端贴底 sheet 删除——破坏性
+  // 确认属「一问一答」，按规范不用 sheet；实现保留仓库既有 Radix Dialog 形制，即
+  // `[data-slot=dialog-content]` + 内层卡片 div）+ checkbox + 路径行 + 主按钮随勾选升级。
+  // 几何改断「居中、宽 = max-w-sm 且留 1rem 缝、卡片圆角 = radius-dialog 26」。
   await longPressRow();
   await menu.locator("button").filter({ hasText: "删除…" }).click();
-  const sheet = page.locator(".msheet");
-  await sheet.waitFor({ state: "visible", timeout: 5000 });
-  await page.waitForTimeout(450); // enter 升起弹簧收敛后再取几何
-  const geo = await sheet.evaluate((el) => {
+  const dialogContent = page.locator('[data-slot="dialog-content"]');
+  await dialogContent.waitFor({ state: "visible", timeout: 5000 });
+  await page.waitForTimeout(450); // enter 弹簧收敛后再取几何
+  const card = dialogContent.locator("> div");
+  const geo = await card.evaluate((el) => {
     const r = el.getBoundingClientRect();
     return {
+      top: r.top,
       bottom: r.bottom,
       height: r.height,
       vh: window.innerHeight,
       vw: window.innerWidth,
       width: r.width,
+      centerX: r.left + r.width / 2,
+      radius: getComputedStyle(el).borderRadius,
     };
   });
   ok(
-    geo.bottom <= geo.vh + 0.5 && geo.vh - geo.bottom <= 16,
-    `A4a 删除 sheet 贴底（底边 ${geo.bottom.toFixed(1)} vs 视口底 ${geo.vh}，设计 bottom 留 10px）`,
+    Math.abs(geo.centerX - geo.vw / 2) <= 1 && geo.top > 40 && geo.bottom < geo.vh - 40,
+    `A4a 删除确认居中（centerX ${geo.centerX.toFixed(1)} vs ${(geo.vw / 2).toFixed(1)}，top ${geo.top.toFixed(1)} / bottom ${geo.bottom.toFixed(1)}）`,
   );
   ok(
-    geo.vw - geo.width <= 24,
-    `A4b 删除 sheet 宽 ≈ 视口宽（实际 ${geo.width.toFixed(1)} vs ${geo.vw}，设计左右各留 10px）`,
+    geo.width <= 384 && geo.vw - geo.width >= 24,
+    `A4b 卡片宽 = max-w-sm 且两侧留缝（实际 ${geo.width.toFixed(1)} vs 视口 ${geo.vw}）`,
   );
-  const checkbox = sheet.locator('[role="checkbox"]');
+  ok(
+    geo.radius === "26px",
+    `A4b2 卡片圆角 = glisse --lg-dialog-radius 默认 26（实测 ${geo.radius}）`,
+  );
+  const checkbox = dialogContent.locator('[role="checkbox"]');
   ok((await checkbox.count()) === 1, "A4c checkbox 行在场（整行点按切换）");
   ok(
     (await checkbox.getAttribute("aria-checked")) === "false",
@@ -299,10 +311,10 @@ try {
     "A4e checkbox 文案「同时删除磁盘上的项目文件」在场",
   );
   ok(
-    ((await sheet.textContent()) ?? "").includes(PROJECT_PATH),
+    ((await dialogContent.textContent()) ?? "").includes(PROJECT_PATH),
     `A4f 磁盘路径提示行在场（getProject 回填 ${PROJECT_PATH}）`,
   );
-  const mainBtn = sheet.locator("button.rounded-lg");
+  const mainBtn = dialogContent.locator("button.rounded-lg");
   const initialText = ((await mainBtn.textContent()) ?? "").trim();
   ok(
     initialText === "移出项目（保留文件）",
@@ -345,7 +357,7 @@ try {
       `A5b mutation 后 invalidate → GET /api/overview 重新拉取（本页活跃源；DEL 时计数 ${del.overviewCountAtDelete} → 现 ${overviewCalls}；GET /api/projects 计数 ${projectsListCalls}，["projects"] 无活跃观察者）`,
     );
   }
-  await sheet.waitFor({ state: "detached", timeout: 3000 }).catch(() => {});
+  await dialogContent.waitFor({ state: "detached", timeout: 3000 }).catch(() => {});
   await page.waitForTimeout(350);
 
   // ── A6 重命名提交：POST rename body {"name":"proj-a2"} ──

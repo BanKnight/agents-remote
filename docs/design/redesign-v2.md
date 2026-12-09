@@ -2703,3 +2703,39 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 - **触屏热区不再重叠（M）**：`::after` 原四向各扩 4px，但 `.ghead` gap = 6px → 相邻钮在中缝重叠 2px（点前者右缘会命中后者）。改纵向 4px / 横向各 2px：中心距 26 > 热区 24，无重叠。
 - **20×20 控件圆角**：`rounded-md`（重映射后 12）→ `rounded-thumb`（10，§7.8 档位）。
 - **记录不改**：① 组头 hover / active 轻底保留（`.clps` 无底是 2026-10-13 遗留，不作反向对齐；且桌面指针反馈有实际可用性收益）；② 会话段「＋」= Phosphor `size-4`、项目段 `.plus` = CSS 字形——字形不同但**颜色同为 ink-2**（review 所述「颜色不同」不成立），项目段属本批范围外，留待图标统一批；③ `groupHeaderIconButtonClasses` 保持裸串导出（两个消费点无 className 冲突面，暂不引入 cn 包装）。
+
+### §6.43 浮层统一批：Dialog 间距 / Sheet 换 glisse / 圆角遮罩对齐（2026-12-08）
+
+**用户 5 点反馈（原文）**：①「新建会话的对话框，我发现标题和输入框之间是贴着，不符合规范，其他的框也有类似问题」；②「会话重命名，在桌面端中有两种路径，1是通过列表的菜单入口，2是通过中栏的右上角重命名入口，但是最终结果不一样，一个是原地在列表项那里输入，一个却是在弹出对话框修改，我认为应该统一成对话框」；③「确认框目前非常棒」（**不改**）；④「原有底部 sheet 也理应更换成 glisse 提供的，并且，除非是承载复杂内容，否则也不应该用 sheet」；⑤「其他浮层的圆角和遮罩，向 glisse 对齐！」
+
+**用户裁决**：行内重命名入口 = **左栏会话行菜单**（第 2 点两条路径统一到对话框，不回退成行内输入）；Sheet 迁移 = **一次性全量替换**；圆角 / 遮罩 = **全部按 glisse 取值**（dialog 26 / menu 20 / sheet 36（全宽 28）/ scrim 0.20）。后续又裁决：glisse `Dialog` 自身两个默认值（radius 26 / scrim .2）**先保留不覆写**，待真机确认。
+
+**根因（第 1 点）**：glisse `Dialog` 的 `.lg-dialog-card` 是 flex column——`title` margin `0 4px`、`description` `8px 4px 0`、`actions` margin-top 16，但**自定义 children 没有任何包裹、没有间距**。`prompt`（桌面 glisse `Input` 版）与 `rename`（双端）都把 `.kfield` 直接作 children → 紧贴标题/描述。
+
+**第 2 点核查**：左栏会话行菜单与中栏 tabstrip ⋯ 菜单都调同一个 `useInstanceRowActions().rename.run()` → `useRenameSession` → `prompt()` → glisse `Dialog`，代码层本就统一；全仓唯一行内重命名是文件树。但实测（探针 N 段）抓出一个**真实产品缺陷**（HEAD 已存在）：`instance-area.tsx` 用 `{menuCandidate ? <SessionRowMenu/> : null}` 条件渲染，菜单项点击先 `onClose()` 清 anchor → 组件卸载 → 组件内 `usePromptDialog` 状态丢失 → **左栏「重命名」对话框永远打不开**。修复 = `useInstanceRowActions` 提升到常驻的 `AllSessionsGroupedList`，`renameHolder` 在其最外层渲染，`SessionRowMenu` 改收 `actions` prop（同移动端 `mobile-workbench` 的 holders 提升口径）。
+
+**决策与迁移表**：
+
+| 面 | 决策 |
+| --- | --- |
+| 几何 token | `color.scrim` 0.40/0.45 → **0.20/0.20**；`radius.sheet` 28 → **36**；`radius.menu` 18 → **20**；新增 `radius.dialog` **26** + `.rounded-dialog` utility（twMerge rounded 组同步注册） |
+| 桌面 `DialogContent` 表面 | 14 处浮层卡片 `rounded-2xl`（20）→ `rounded-dialog`（26）；`rounded-2xl` 的非浮层用途（icon 容器、普通卡片）不动 |
+| glisse `Dialog` children 间距 | `shell-primitives` 导出 `glisseDialogBodyClassName = "mt-2"`（8px，与 description 下边距同档），prompt / rename / 所有新增 Dialog 消费点统一包裹 |
+| 底部 sheet 基座 | `MobileSheet` 导出名与 props 不变，**内部整换 glisse `Sheet`**（原生 `<dialog>` top layer + 玻璃 + 自带拖拽/回弹），24 处消费点不动；自研手势物理（velocity handoff / 弹簧 / touchmove preventDefault，frontend-notes §21–§25）随基座退役 |
+| 简单一问一答 | 双端改居中 glisse `Dialog`，**删除全部移动 sheet 分支**：`confirm`、`prompt`、`rename`（双端）、`new-item`、`AutoRetryEditor`、`checkpoint-rollback`、`project-row-actions` 删除确认、`files/discard` |
+| 保留 Sheet | 菜单 / 选择列表 / 复杂表单 / 长列表：`action-menu`、`option-menu`、`info-sheet`、`project-setup`、`diag-fab`、`move-sheet`、`runtime-config-dialog`、`quick-keys-editor`、`mobile-plugins-market`、`mobile-plugins-detail`（主面板 + 添加 MCP 表单）、`push-dialog`、`commit-sheet`、`pages-root-dialog`、`mobile-sheets` |
+
+**保留 Sheet 的理由（与计划字面分歧，已按规范裁定）**：`MobileAddMcpSheet` 是完整多字段表单（名称 / 传输类型三段 / 命令+参数+env / URL / 作用域 / 安全说明），属「复杂内容」，按用户第 4 点「除非承载复杂内容」**保留 Sheet**，不迁 Dialog。
+
+**glisse Sheet 接入要点**：
+- `trigger` 用 `cloneElement` 注入 `onClick / aria-haspopup="dialog" / aria-expanded`（glisse Sheet 无 trigger prop；holder / 受控调用方不传）。
+- `SHEET_UNMOUNT_DELAY_MS` 保留 360ms（glisse 关闭是 rAF 弹簧 settle [380, 39] 推回屏外，约 260–300ms 才达 dialog.close 判定，留余量防消费方提前卸载截断退场）。
+- 标题栏：glisse `.lg-sheet-bar` 居中标题 + `action` 槽；原 `headerExtra` + `aside` 合成一簇放 `action`。
+- 内容内距：`.lg-sheet-body` 自带 16 / 20 / 20，消费方不再补容器级水平 padding；静止态（data-top）自带 `overflow-y: auto` + 原生惯性，消费方不要再套固定 max-height 滚动容器。
+- 打开聚焦：glisse 走 `showModal()`，浏览器按对话框聚焦步骤聚焦首个可聚焦元素 → 基座在打开后一帧把焦点从内容里摘掉并聚焦 dialog 本体（移动端不得弹软键盘，frontend-notes §14）。
+- 关闭回焦：原生 `dialog.close()` 会把焦点还给打开前元素 → 基座在退场后 blur 掉带 `aria-haspopup="dialog"` 的 trigger，避免 WebKit 默认蓝环（frontend-notes §33）。
+- 打开手势尾巴 click 必须吞：触屏长按菜单时 pointerdown 早于 sheet 打开，松手浏览器补发的 click 可能落在 scrim（刚升起就关）或面板（误点菜单项）——glisse scrim 只挂裸 `click`，无 Radix 那层「pointerdown 早于挂载则不算 outside」判断。基座 capture 阶段拦截「打开后未出现新 pointerdown」的 click。
+
+**风险与回退**：glisse Sheet 的手势/滚动/焦点行为与自研物理不同（自研经多轮真机调优）。回退点 = 基座单文件恢复 + `.msheet` 样式恢复，消费点不受影响。遮罩 0.2 在桌面深色下层级感变弱（用户明确要求按 glisse）。
+
+**验证**：门禁全绿；`probe-desktop-tri-column-firstline` N1–N7 锁第 2 点两条路径（同一 `dialog.lg-dialog[open]`、同标题「重命名会话」、同预填、标题↔输入 16px、行列表内零 input）；`probe-v2-m5-sheets` / `probe-mobile-motion` / `probe-spring-overlays` / `probe-sheet-focus-policy` 等 15 套改为 `dialog.lg-sheet[open] .lg-sheet-panel` 定位与 glisse 集成行为断言（自研弹簧数值断言随物理退役）。

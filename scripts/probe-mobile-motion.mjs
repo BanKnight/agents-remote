@@ -3,17 +3,17 @@
 //     项目头部 ⋯ 改 anchored popper，sheet 形态入口 = 行右键/长按同一 ctx.openAt）——
 //     role="menu" 容器挂 .animate-stagger-rows，菜单项 animation-name =
 //     stagger-row-enter、delay 按 nth-child 递增（0/28/56ms）、fill backwards（§17）。
-//   Part 1b（移动）：「打开即下拉」——enter 升起中拖拽即时接管（视觉跟手 + inline
-//     驱动 + 接管即定格），慢速松手回弹（非 dismiss），exit 类串仍在。enter 已换
-//     motion rAF 弹簧（CSS enter 类串删除）——getAnimations/pause 拿不到实例，
-//     fixture = 页内放慢 token --spring-sheet-duration + 跨起步阈值接管（stop 后
-//     transform 纯 inline = 确定性静止基准）。
-//   Part 1b2（移动）：升起期宽热区——升起中按**内容区**（非热区）也即时接管。
-//   Part 1b3/1b4/1b5（移动）：播完后按内容可滚性分档——不可滚（菜单）整面可拖；
-//     可滚（人为造溢出 fixture）保窄热区拒绝；内容区上滑放弃手势不劫持。
-//   Part 1b6（移动）：回弹弹簧收敛（接管后启动采样，逐帧收敛到 0、inline 清空）。
-//   Part 1b7（移动）：慢拖过阈值即收起（投影判定）。
-//   Part 1c（移动）：关闭后重开——enter 弹簧重播（inline 起点/中途非空且在升起）。
+//   Part 1b（移动）：整面板拖拽 → glisse 自带手势（任意处 pointerdown 起拖、SLOP 4px
+//     后接管并 setPointerCapture、行程比 CLOSE 0.25 × closed 距离判收起）；拖拽中 panel
+//     带 data-dragging + inline translateY 跟手；越过阈值 → dialog 关闭 + 面板卸载。
+//   Part 1b2（移动）：小幅拖拽 → 弹簧回弹到静止位，sheet 保持打开（不误收）。
+//   Part 1b3（移动）：取消项关闭路径 + 打开态 scrim 不透明度 / data-top 时
+//     `.lg-sheet-body` 可滚。
+//   Part 1b4（移动）：含输入框的 sheet 打开后焦点不在输入元素（基座 shim，不弹软键盘）。
+//   Part 1c（移动）：关闭再打开 → 面板重建、不带 data-dragging、静止在 snap 位。
+//   注：自研手势物理（pending / 热区分档 / 弹簧回弹数值）随基座换 glisse 整体退役；
+//   glisse 只在 pointerType!=="mouse" 时收集内容滚动容器，故「可滚内容区保窄热区」
+//   只能真机验收，不在 CDP 探针内构造。
 //   Part 2（移动）：/projects 全局活动段会话行按住 scale 0.98——先展开折叠段（0fr 裁剪
 //     态下行被段标题压住，命中测试不生效），中段 rAF 采样有中间值（真插值非瞬切，§19）
 //     + transitionrun 派发 + 松手释放。
@@ -118,19 +118,27 @@ async function login(page) {
  *  stagger、拖拽物理、渐入重播全部照常可测。长按阈值 500ms（useLongPressActions），
  *  pointerType 必须 touch 否则 hook 直接 return。 */
 async function openRowSheet(page) {
-  // 首次调用前可能还在 /projects；统一落到 /files → proj1 文件列表（已在该页则复用）。
-  if (
-    !(await page.locator('[aria-label="Project files"] .setrow', { hasText: "README.md" }).count())
-  ) {
-    await page.goto(`${WEB_ORIGIN}/files`);
-    const proj = page.locator('[aria-label="Project files"] .setrow', { hasText: PROJECT }).first();
-    await proj.waitFor({ state: "visible", timeout: 15000 });
-    await proj.click();
-    await page.locator('[aria-label="Project files"]').waitFor({ timeout: 15000 });
-  }
-  const row = page
+  const readme = page
     .locator('[aria-label="Project files"] .setrow', { hasText: "README.md" })
     .first();
+  // 首次调用前可能还在 /projects；落到 /files 后 cwd 有记忆（frontend-notes §13）——
+  // 已在本探针先前进过的 proj1 目录里时根目录列表不渲染 proj1 行，此时 README 直接在场，
+  // 不要再去找项目行（否则 15s 超时）。
+  if (!(await readme.count())) {
+    if (!page.url().startsWith(`${WEB_ORIGIN}/files`)) {
+      await page.goto(`${WEB_ORIGIN}/files`);
+    }
+    await page.locator('[aria-label="Project files"]').waitFor({ timeout: 15000 });
+    if (!(await readme.count())) {
+      const proj = page
+        .locator('[aria-label="Project files"] .setrow', { hasText: PROJECT })
+        .first();
+      await proj.waitFor({ state: "visible", timeout: 15000 });
+      await proj.click();
+      await page.locator('[aria-label="Project files"]').waitFor({ timeout: 15000 });
+    }
+  }
+  const row = readme;
   await row.waitFor({ state: "visible", timeout: 10000 });
   const box = await row.boundingBox();
   if (!box) throw new Error("文件行无 boundingBox，无法长按开 sheet");
@@ -150,7 +158,7 @@ async function openRowSheet(page) {
     clientX: seq.clientX,
     clientY: seq.clientY,
   });
-  await page.locator('.msheet[data-state="open"]').waitFor({ timeout: 8000 });
+  await page.waitForSelector("dialog.lg-sheet[open] .lg-sheet-panel", { timeout: 8000 });
 }
 
 let passCount = 0;
@@ -167,8 +175,21 @@ function ok(cond, msg) {
 
 /** 行/nav 项按压统一断言：页面内 rAF 逐帧采样 + transitionrun 双证据（Node 侧定时
  *  采样往返可慢于 120ms 过渡窗口 = 假 fail，probe-button-press 实测范式），终态读
- *  computed scale（§19 独立属性），松手移开指针防 click 误导航。 */
+ *  computed scale（§19 独立属性）。
+ *
+ *  松手策略（2026-12-08 glisse 迁移后修正）：「移开指针再松手」在 glisse Sheet 里会被
+ *  面板的 pointerdown 收进拖拽状态机（panel 级 capture），松手变拖拽收尾且**不产生
+ *  click 抑制**——旧写法同时踩「scale 回滚读成中间值」与「可能误触菜单项」。改为
+ *  原地松手 + 一次性捕获 click 拦截，只压掉这一下合成 click（不触发行/菜单动作）。 */
 async function pressAssert(page, sel, locator, label) {
+  await page.evaluate(() => {
+    const swallow = (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+    };
+    window.addEventListener("click", swallow, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 500);
+  });
   await page.evaluate((s) => {
     window.__pressSamples = [];
     window.__pressRun = false;
@@ -213,60 +234,17 @@ async function pressAssert(page, sel, locator, label) {
   );
   const pressed = await locator.evaluate((el) => getComputedStyle(el).scale);
   ok(pressed === "0.98", `${label}: 按住终态 scale = 0.98（实测 ${pressed}）`);
-  // 移开再松手：click 落最近公共祖先（html），不触发行导航。
-  await page.mouse.move(box.x + box.width / 2, 10);
+  // 原地松手（合成 click 已由上面的 once 捕获拦截）：scale 回落 1 → computed none。
+  // 回弹过渡播完的时长不定（glisse Sheet 里菜单项与面板 spring 同帧竞争），按终态轮询——
+  // 固定 300ms 在慢帧下读到 0.9967 级中间值是时序彩票（§29）。
   await page.mouse.up();
-  await page.waitForTimeout(250);
+  await page
+    .waitForFunction((s) => getComputedStyle(document.querySelector(s)).scale === "none", sel, {
+      timeout: 2000,
+    })
+    .catch(() => {});
   const released = await locator.evaluate((el) => getComputedStyle(el).scale);
   ok(released === "none", `${label}: 松手 scale = none（实测 ${released}）`);
-}
-
-/** enter 弹簧 fixture：motion rAF 动画拿不到实例（WAAPI getAnimations/pause 失效），
- *  页内放慢 token --spring-sheet-duration 做确定性升起窗口；用完必须 restore 防污染
- *  后续段（mobile-sheet enter 时长运行时读该变量）。 */
-const slowEnter = (page) =>
-  page.evaluate(() =>
-    document.documentElement.style.setProperty("--spring-sheet-duration", "1600ms"),
-  );
-const restoreEnter = (page) =>
-  page.evaluate(() => document.documentElement.style.removeProperty("--spring-sheet-duration"));
-
-/** 等 sheet 升入视口（放慢窗口内 down 落 sheet 底部固定区——底边贴屏不动、落点恒在
- *  sheet 内，避开顶边持续升起导致的 boundingBox 往返 race，§21）。 */
-async function waitSheetRising(page) {
-  await page.waitForFunction(
-    () => {
-      const el = document.querySelector(".msheet");
-      return el && el.getBoundingClientRect().top < 700;
-    },
-    null,
-    { timeout: 3000 },
-  );
-}
-
-/** 页内 rAF 等静止（相邻帧 top 差 <0.5px）并返回静止 top + 等待帧数——接管步的 CDP
- *  事件派发异步于 Node await 返回，直接读 top0 基准会 race 到「接管生效前」（实测假
- *  fail 两次），静止检测必须在页内逐帧做。frames 过大（>30 ≈ 500ms）= stop 未生效
- * （等到的是 enter 自然播完），断言失败即暴露。sheet 消失（close 竞态）→ resolve
- * null，断言侧判掉——不用魔数 top 充当基准让断言空转通过。 */
-async function waitStillTop(page) {
-  return page.evaluate(
-    () =>
-      new Promise((resolve) => {
-        const getEl = () => document.querySelector(".msheet");
-        let prev = getEl()?.getBoundingClientRect().top ?? 0;
-        let frames = 0;
-        const tick = () => {
-          const cur = getEl()?.getBoundingClientRect().top;
-          if (cur == null) return resolve(null);
-          frames++;
-          if (Math.abs(cur - prev) < 0.5) return resolve({ top: cur, frames });
-          prev = cur;
-          requestAnimationFrame(tick);
-        };
-        requestAnimationFrame(tick);
-      }),
-  );
 }
 
 (async () => {
@@ -320,322 +298,202 @@ async function waitStillTop(page) {
   await menuItem.waitFor({ timeout: 5000 });
   await pressAssert(m, '[role="menu"] > button:nth-child(1)', menuItem, "sheet 菜单项");
   await m.getByRole("menuitem", { name: "取消" }).click();
-  await m.locator('.msheet[data-state="open"]').waitFor({ state: "detached", timeout: 3000 });
+  await m.waitForFunction(() => !document.querySelector("dialog.lg-sheet[open]"), null, {
+    timeout: 3000,
+  });
 
-  // Part 1b：「打开即下拉」——enter 升起中拖拽即时接管。enter 已换 motion rAF 弹簧
-  // （CSS enter 类串删除），getAnimations/pause 拿不到实例——fixture = 页内放慢
-  // --spring-sheet-duration（1600ms 确定性窗口）+ 跨起步阈值接管（enterControls.stop
-  // 后 transform 纯 inline 驱动 = 静止基准，等效原 WAAPI pause 定格）。修复前（WebKit
-  // CSS 动画时代）：cancel 后 animation-name 仍匹配 → 动画实例重建 → keyframes transform
-  // 压过 inline → 拖不动；motion 时代 stop 即死、无重建面。
-  console.log("Part 1b: 打开即下拉（enter 播放中拖拽即时接管）");
-  await slowEnter(m);
+  // Part 1b：拖拽收起（glisse 集成行为）——自研手势物理（pending / 热区分档 / 弹簧
+  // 回弹）随 2026-12-08 基座换 glisse Sheet 整体退役，行为断言改为 glisse 自带语义：
+  // 整面板任意处起拖（pointerdown 在 panel 上）、4px slop 后接管并 setPointerCapture、
+  // 松手按「行程比 CLOSE 0.25 × (closed 距离)」判定收起，收起后 dialog 关闭 + panel 卸载。
+  console.log("Part 1b: 整面板拖拽 → 越过收起阈值关 sheet");
   await openRowSheet(m);
-  await waitSheetRising(m);
-  const sheetBox = await m.locator(".msheet").boundingBox();
-  const cx = sheetBox.x + sheetBox.width / 2;
-  // down 落 sheet 底部固定区（升起期宽热区整面可起拖），立即 +8px 跨起步阈值接管。
-  await m.mouse.move(cx, 800);
-  await m.mouse.down();
-  await m.mouse.move(cx, 808); // +8 > DRAG_START_PX(6)：接管、enter stop = 静止
-  // 接管生效需等 CDP 事件派发完成（异步于 Node await）——页内等静止再读基准，防 race。
-  // frames=1 也可能是 enter 慢速尾段（每帧 <0.5px）的误判静止——visShift=30±0.5 的
-  // 硬断言兜底：误判时 top0 基准偏高，visShift 必然偏出容差（motion stop「最后一写」
-  // 修复前实测 42-46px）。
-  const still = await waitStillTop(m);
+  await m.waitForTimeout(350); // 等升起弹簧落定（§18：入场未完成时几何取到屏外值）
+  const panel1 = m.locator("dialog.lg-sheet[open] .lg-sheet-panel");
+  const box1 = await panel1.boundingBox();
+  // 浮层几何（用户第 5 点：向 glisse 对齐，2026-12-08 批）——sheet 面板圆角 36
+  // （glisse --lg-sheet-radius；全宽形态 28）、遮罩 rgba(0,0,0,0.2)（--lg-scrim）。
+  const sheetGeo = await m.evaluate(() => {
+    const dlg = document.querySelector("dialog.lg-sheet[open]");
+    const panel = dlg?.querySelector(".lg-sheet-panel");
+    const scrim = dlg?.querySelector(".lg-sheet-scrim");
+    return panel && scrim
+      ? {
+          radius: getComputedStyle(panel).borderRadius,
+          scrimBg: getComputedStyle(scrim).backgroundColor,
+        }
+      : null;
+  });
+  ok(sheetGeo?.radius === "36px", `sheet 面板圆角 = 36（实测 ${sheetGeo?.radius}）`);
   ok(
-    still != null && still.frames < 30,
-    `打开即下拉: 接管即定格（${still ? `${still.frames} 帧内静止` : "sheet 消失"} = enter stop 生效）`,
+    sheetGeo?.scrimBg === "rgba(0, 0, 0, 0.2)",
+    `sheet 遮罩 = rgba(0,0,0,0.2)（实测 ${sheetGeo?.scrimBg}）`,
   );
-  if (!still) throw new Error("1b: 接管等待期间 sheet 消失（close 竞态），本轮结果无效");
-  const top0 = still.top;
-  // 分步下拖 30px，步间 140ms 压低末速（总 dy=38、v≈0.05 → 投影 38+15=53 < 64 阈值，
-  // 走回弹分支）。
-  for (let i = 1; i <= 4; i++) {
-    await m.mouse.move(cx, 808 + i * 7.5);
-    await m.waitForTimeout(140);
+  // 起始点取面板中下部（非 handle、非 bar、非输入框——panel 级 pointerdown 全区域可起拖）。
+  const dragX = box1.x + box1.width / 2;
+  const dragY = box1.y + box1.height * 0.6;
+  await m.mouse.move(dragX, dragY);
+  await m.mouse.down();
+  // 分步下拖到面板高的一半（> CLOSE 0.25 阈值；慢速 → 速度不参与判定，只走行程比）。
+  const dragBy = Math.max(120, Math.round(box1.height * 0.5));
+  for (let i = 1; i <= 6; i++) {
+    await m.mouse.move(dragX, dragY + (i * dragBy) / 6);
+    await m.waitForTimeout(40);
   }
-  const during = await m.evaluate(() => {
-    const el = document.querySelector(".msheet");
-    const computed = getComputedStyle(el).transform;
+  const dragging = await m.evaluate(() => {
+    const p = document.querySelector("dialog.lg-sheet[open] .lg-sheet-panel");
+    const t = p?.style.transform ?? "";
     return {
-      top: el.getBoundingClientRect().top,
-      inline: el.style.transform,
-      m42: computed === "none" ? 0 : new DOMMatrixReadOnly(computed).m42,
+      inline: t,
+      m42: t.startsWith("translateY") ? Number.parseFloat(t.slice(11)) : 0,
+      dragging: p?.hasAttribute("data-dragging") ?? false,
     };
   });
-  // 视觉跟手且无跳变：接管后手指移 30px，sheet 视觉顶同移 30px（±0.5 硬容差——
-  // 1:1 跟手是硬约束，无跳变；motion stop「最后一写」覆盖接管写入时必偏出）。修复前
-  // 直接写 translateY(dy) 会从升起中段瞬跳到近终态再跟手（位移 = 30-base ≠ 30）。
-  const visShift = during.top - top0;
+  ok(dragging.dragging, "拖拽中: panel 带 data-dragging（glisse 已接管指针）");
   ok(
-    Math.abs(visShift - 30) <= 0.5,
-    `打开即下拉: 手指移 30px 视觉跟手无跳变（实测视觉移 ${visShift.toFixed(1)}px）`,
+    dragging.m42 > dragBy * 0.7,
+    `拖拽中: panel inline translateY 跟手（实测 ${dragging.m42.toFixed(1)}px / 手指 ${dragBy}px）`,
   );
-  const inlineN = Number.parseFloat(during.inline.replace("translateY(", "")) || 0;
-  ok(
-    Math.abs(during.m42 - inlineN) < 1 && inlineN > 0,
-    `打开即下拉: 视觉由 inline 决定（computed m42=${during.m42.toFixed(1)} ≈ inline ${inlineN}）`,
-  );
-  // 慢速松手 → 回弹分支：sheet 仍在、exit 类串未受影响。
   await m.mouse.up();
-  await m.waitForTimeout(280); // 覆盖 200ms 回弹
-  const afterBack = await m.evaluate(() => {
-    const el = document.querySelector(".msheet");
-    return { state: el?.getAttribute("data-state"), cls: el?.className ?? "" };
+  // glisse 收起 = 弹簧推到屏外 → root.close() + left()（面板卸载）；全程 ~300ms。
+  await m.waitForFunction(() => !document.querySelector("dialog.lg-sheet[open]"), null, {
+    timeout: 3000,
   });
-  ok(
-    afterBack.state === "open",
-    `打开即下拉: 慢速松手走回弹非 dismiss（data-state=${afterBack.state}）`,
-  );
-  ok(
-    afterBack.cls.includes("data-[state=closed]:animate-out"),
-    "打开即下拉: 回弹后 exit 类串仍在（关闭动画能力未破坏）",
-  );
-  await m.getByRole("menuitem", { name: "取消" }).click();
-  await m.locator('.msheet[data-state="open"]').waitFor({ state: "detached", timeout: 3000 });
-  await restoreEnter(m);
+  ok(true, "松手越过收起阈值 → dialog.lg-sheet 关闭（[open] 移除）");
+  await panel1.waitFor({ state: "detached", timeout: 3000 });
+  ok(true, "收起后 .lg-sheet-panel 从 DOM 卸载");
 
-  // Part 1b2：升起期宽热区——enter 运行期（motion 弹簧在播）内容尚未就位无交互意义，
-  // 整个 Content 可起拖。放慢窗口内 down 落内容区（菜单项上，非 grab/shd 热区）→
-  // 拖 30px 应即时接管（真机取证定的真根因在「播完后窄热区拒绝」段，见 1b3）。
-  console.log("Part 1b2: 升起中按内容区（非热区）也即时接管");
-  await slowEnter(m);
+  // Part 1b2：未越过阈值 → 回弹（弹簧回到静止位），sheet 保持打开。
+  console.log("Part 1b2: 小幅拖拽 → 回弹不关 sheet");
   await openRowSheet(m);
-  await waitSheetRising(m);
-  const sheetBox2 = await m.locator(".msheet").boundingBox();
-  const cx2 = sheetBox2.x + sheetBox2.width / 2;
-  await m.mouse.move(cx2, 760); // 内容区（菜单项上），非热区
+  // 基准必须在弹簧完全静止后取：glisse 升起弹簧带余摆，350ms 时面板仍差 ~2px
+  // （探针实测 top 512.8 时真实静止位 511），会把「回弹到位」误判成越界。
+  await m
+    .waitForFunction(
+      () => {
+        const p = document.querySelector("dialog.lg-sheet[open] .lg-sheet-panel");
+        if (!p) return false;
+        const t = getComputedStyle(p).transform;
+        return t === "none" || Math.abs(new DOMMatrixReadOnly(t).m42) < 0.2;
+      },
+      null,
+      { timeout: 3000 },
+    )
+    .catch(() => {});
+  const box2 = await m.locator("dialog.lg-sheet[open] .lg-sheet-panel").boundingBox();
+  const restTop2 = box2.y;
+  const dragX2 = box2.x + box2.width / 2;
+  const dragY2 = box2.y + box2.height * 0.5;
+  await m.mouse.move(dragX2, dragY2);
   await m.mouse.down();
-  await m.mouse.move(cx2, 768); // +8 跨起步阈值：接管、enter stop = 非静止基准前先等停
-  const still2 = await waitStillTop(m);
-  ok(
-    still2 != null && still2.frames < 30,
-    `内容区起拖: 接管即定格（${still2 ? `${still2.frames} 帧内静止` : "sheet 消失"} = enter stop 生效）`,
-  );
-  if (!still2) throw new Error("1b2: 接管等待期间 sheet 消失（close 竞态），本轮结果无效");
-  const top0b = still2.top;
   for (let i = 1; i <= 4; i++) {
-    await m.mouse.move(cx2, 768 + i * 7.5);
-    await m.waitForTimeout(140);
+    await m.mouse.move(dragX2, dragY2 + i * 6); // 共 24px：远小于面板高的 25% 与 FLICK 阈值
+    await m.waitForTimeout(90);
   }
-  const during2 = await m.evaluate(() => {
-    const el = document.querySelector(".msheet");
-    const computed = getComputedStyle(el).transform;
+  // 停顿 200ms 把松手速度压到 0（否则 24px/400ms ≈ 0.06px/ms 本也远低于 FLICK 0.4）。
+  await m.waitForTimeout(200);
+  await m.mouse.up();
+  await m
+    .waitForFunction(
+      () => {
+        const p = document.querySelector("dialog.lg-sheet[open] .lg-sheet-panel");
+        if (!p) return false;
+        const t = getComputedStyle(p).transform;
+        return t === "none" || Math.abs(new DOMMatrixReadOnly(t).m42) < 0.2;
+      },
+      null,
+      { timeout: 3000 },
+    )
+    .catch(() => {});
+  const back2 = await m.evaluate(() => {
+    const d = document.querySelector("dialog.lg-sheet[open]");
+    const p = d?.querySelector(".lg-sheet-panel");
     return {
-      top: el.getBoundingClientRect().top,
-      inline: el.style.transform,
-      m42: computed === "none" ? 0 : new DOMMatrixReadOnly(computed).m42,
+      open: !!d,
+      top: p?.getBoundingClientRect().top ?? null,
     };
   });
-  const visShift2 = during2.top - top0b;
+  ok(back2.open, "小幅拖拽松手 → sheet 仍打开（未达收起阈值）");
   ok(
-    Math.abs(visShift2 - 30) <= 3,
-    `内容区起拖: pending 建立、视觉跟手无跳变（实测视觉移 ${visShift2.toFixed(1)}px）`,
+    back2.top != null && Math.abs(back2.top - restTop2) <= 1.5,
+    `回弹回到静止位（实测 top ${back2.top?.toFixed(1)} vs 基准 ${restTop2.toFixed(1)}）`,
   );
-  const inlineN2 = Number.parseFloat(during2.inline.replace("translateY(", "")) || 0;
-  ok(
-    Math.abs(during2.m42 - inlineN2) < 1 && inlineN2 > 0,
-    `内容区起拖: 视觉由 inline 决定（computed m42=${during2.m42.toFixed(1)} ≈ inline ${inlineN2}）`,
-  );
-  await m.mouse.up();
-  await m.waitForTimeout(280);
-  const back2 = await m.evaluate(() =>
-    document.querySelector(".msheet")?.getAttribute("data-state"),
-  );
-  ok(back2 === "open", `内容区起拖: 慢速松手回弹非 dismiss（data-state=${back2}）`);
   await m.getByRole("menuitem", { name: "取消" }).click();
-  await m.locator('.msheet[data-state="open"]').waitFor({ state: "detached", timeout: 3000 });
-  await restoreEnter(m);
+  await m.waitForFunction(() => !document.querySelector("dialog.lg-sheet[open]"), null, {
+    timeout: 3000,
+  });
 
-  // Part 1b3：播完后内容区仍可拖（真机取证定的根因修复：升起播完后手指落在内容区曾是
-  // 窄热区拒绝 = 「打开后拖必失败」的真根因——人的「打开→按下拖」反应必然超过动画时长
-  //（近瞬时档 120ms 下更是）；现在按内容可滚性分档，ActionMenu 菜单不可滚 → 整面可拖。
-  // 拖成功同时证明 hasScrollableContent 对菜单判 false）。
-  console.log("Part 1b3: 播完后内容区仍可拖（不可滚 sheet 整面起拖）");
+  // Part 1b3：取消项（关闭路径）→ 弹簧推屏外后 dialog 关闭、面板卸载、scrim 归零。
+  console.log("Part 1b3: 取消项关闭路径 + scrim 归零");
   await openRowSheet(m);
-  await m.waitForTimeout(350); // 等 120ms enter 播完 + 余量（§18）
-  const grab3 = await m.locator(".msheet .grab").boundingBox();
-  const top3 = await m.evaluate(
-    () => document.querySelector(".msheet").getBoundingClientRect().top,
+  await m.waitForTimeout(350);
+  const scrimOpen = await m.evaluate(
+    () => getComputedStyle(document.querySelector("dialog.lg-sheet[open] .lg-sheet-scrim")).opacity,
   );
-  await m.mouse.move(grab3.x + grab3.width / 2, grab3.y + 80); // 内容区（菜单项上）
-  await m.mouse.down();
-  // 慢拖 30px（v≈0.05 → 投影 ≈46 < 64 阈值，走回弹不收起）。
-  for (let i = 1; i <= 4; i++) {
-    await m.mouse.move(grab3.x + grab3.width / 2, grab3.y + 80 + i * 7.5);
-    await m.waitForTimeout(140);
-  }
-  const during3 = await m.evaluate(() => {
-    const el = document.querySelector(".msheet");
-    const computed = getComputedStyle(el).transform;
+  ok(Number.parseFloat(scrimOpen) > 0.5, `打开时 scrim 不透明度 > 0.5（实测 ${scrimOpen}）`);
+  const bodyOverflow = await m.evaluate(() => {
+    const b = document.querySelector("dialog.lg-sheet[open] .lg-sheet-body");
+    const p = b.closest(".lg-sheet-panel");
+    return { overflow: getComputedStyle(b).overflowY, top: p.hasAttribute("data-top") };
+  });
+  ok(
+    bodyOverflow.overflow === "auto" && bodyOverflow.top,
+    `停在最高 snap 时 .lg-sheet-body 可滚（overflow-y=${bodyOverflow.overflow}，data-top=${bodyOverflow.top}）`,
+  );
+  await m.getByRole("menuitem", { name: "取消" }).click();
+  await m.waitForFunction(() => !document.querySelector("dialog.lg-sheet[open]"), null, {
+    timeout: 3000,
+  });
+  ok(true, "取消项 → dialog.lg-sheet 关闭");
+
+  // Part 1b4：打开不自动弹软键盘（基座 shim）——sheet 内无输入框时焦点不得落在可编辑元素。
+  // ActionMenu 无输入；改用 /projects 的新建项目 sheet（含 folder 输入框）验证焦点摘除。
+  console.log("Part 1b4: 打开含输入框的 sheet 不自动聚焦输入（不弹键盘）");
+  await m.goto(`${WEB_ORIGIN}/projects`);
+  const newProjectBtn = m.getByRole("button", { name: "创建或采用项目" }).first();
+  await newProjectBtn.waitFor({ timeout: 10000 });
+  await newProjectBtn.click();
+  await m.waitForSelector("dialog.lg-sheet[open] .lg-sheet-panel", { timeout: 5000 });
+  await m.waitForTimeout(400); // 基座打开后一帧的焦点摘除
+  const focusInfo = await m.evaluate(() => {
+    const d = document.querySelector("dialog.lg-sheet[open]");
+    const active = document.activeElement;
     return {
-      top: el.getBoundingClientRect().top,
-      inline: el.style.transform,
-      m42: computed === "none" ? 0 : new DOMMatrixReadOnly(computed).m42,
+      tag: active?.tagName ?? null,
+      editable: active?.matches("input, textarea, [contenteditable]") ?? false,
+      insideDialog: d ? d.contains(active) : false,
     };
   });
-  const visShift3 = during3.top - top3;
-  ok(
-    Math.abs(visShift3 - 30) <= 3,
-    `播完后: 内容区起拖仍接管、视觉跟手（实测视觉移 ${visShift3.toFixed(1)}px）`,
-  );
-  const inlineN3 = Number.parseFloat(during3.inline.replace("translateY(", "")) || 0;
-  ok(
-    Math.abs(during3.m42 - inlineN3) < 1 && inlineN3 > 0,
-    `播完后: 视觉由 inline 决定（m42=${during3.m42.toFixed(1)} ≈ inline ${inlineN3}）`,
-  );
-  // 慢速松手回弹（非 dismiss），再正常取消关闭。
-  await m.mouse.up();
-  await m.waitForTimeout(280);
-  await m.getByRole("menuitem", { name: "取消" }).click();
-  await m.locator('.msheet[data-state="open"]').waitFor({ state: "detached", timeout: 3000 });
-
-  // Part 1b4：可滚内容区保窄热区——列表类 sheet 的原生滚动不被拖拽劫持。页内给菜单容器
-  // 人为造溢出（max-height + overflow-y:auto）作可滚 fixture，播完后按内容区拖 → 拒绝。
-  console.log("Part 1b4: 可滚内容区仍走窄热区拒绝");
-  await openRowSheet(m);
-  await m.waitForTimeout(350); // 等 120ms enter 播完 + 余量（§18）
-  await m.evaluate(() => {
-    const menu = document.querySelector('[role="menu"]');
-    menu.style.maxHeight = "120px";
-    menu.style.overflowY = "auto";
+  ok(!focusInfo.editable, `sheet 打开后焦点不在输入元素（activeElement=${focusInfo.tag}）`);
+  ok(focusInfo.insideDialog, "焦点落在 dialog 本体（不逃出 top layer）");
+  // 关掉（点 scrim 外 = 不可达的顶层；用 dialog.cancel 触发 Esc 路径）。
+  await m.keyboard.press("Escape");
+  await m.waitForFunction(() => !document.querySelector("dialog.lg-sheet[open]"), null, {
+    timeout: 3000,
   });
-  const grab4 = await m.locator(".msheet .grab").boundingBox();
-  await m.mouse.move(grab4.x + grab4.width / 2, grab4.y + 80);
-  await m.mouse.down();
-  for (let i = 1; i <= 4; i++) {
-    await m.mouse.move(grab4.x + grab4.width / 2, grab4.y + 80 + i * 10);
-    await m.waitForTimeout(30);
-  }
-  const during4 = await m.evaluate(() => ({
-    inline: document.querySelector(".msheet").style.transform,
-  }));
-  ok(
-    during4.inline === "",
-    `可滚 sheet: 内容区拖动仍拒绝、inline 恒空（实测 "${during4.inline}"）`,
-  );
-  // 未 capture → click 落 down/up 公共祖先：移开指针再松手防误触菜单项导航。
-  await m.mouse.move(grab4.x + grab4.width / 2, 10);
-  await m.mouse.up();
-  await m.waitForTimeout(250);
-  await m.getByRole("menuitem", { name: "取消" }).click();
-  await m.locator('.msheet[data-state="open"]').waitFor({ state: "detached", timeout: 3000 });
 
-  // Part 1b5：内容区上滑 = 放弃手势（向上是滚动/选择方向，不劫持；回 idle 后菜单项
-  // 照常可点）。
-  console.log("Part 1b5: 内容区上滑放弃手势");
+  // Part 1c：重开（关闭 → 再打开）面板重建且不残留上一轮 inline 位移。
+  console.log("Part 1c: 关闭重开后面板重建、transform 归位");
   await openRowSheet(m);
-  await m.waitForTimeout(350); // 等 120ms enter 播完 + 余量（§18）
-  const grab5 = await m.locator(".msheet .grab").boundingBox();
-  await m.mouse.move(grab5.x + grab5.width / 2, grab5.y + 80);
-  await m.mouse.down();
-  for (let i = 1; i <= 3; i++) {
-    await m.mouse.move(grab5.x + grab5.width / 2, grab5.y + 80 - i * 10); // 向上滑
-    await m.waitForTimeout(30);
-  }
-  const during5 = await m.evaluate(() => ({
-    inline: document.querySelector(".msheet").style.transform,
-  }));
-  ok(during5.inline === "", `上滑: 放弃手势、inline 恒空（实测 "${during5.inline}"）`);
-  // 放弃手势 = 未 capture；原地松手会把 click 合成到手指下的菜单项（打开文件 → 导航）。
-  // 移出 sheet 再松手（1b4 同法），只验证手势语义、不触发业务动作。
-  await m.mouse.move(grab5.x + grab5.width / 2, 10);
-  await m.mouse.up();
-  await m.waitForTimeout(250);
-  await m.getByRole("menuitem", { name: "取消" }).click();
-  await m.locator('.msheet[data-state="open"]').waitFor({ state: "detached", timeout: 3000 });
-
-  // Part 1b6：回弹弹簧收敛（速度继承的数值验证在 motion spring 的行为断言——CDP 输入
-  // 节流做不出高松手速度，诊断实测 4×5px/5ms 只得 0.17px/ms；此处断言回弹发生、逐帧收敛
-  // 到 0、收敛后 inline 清空交还 Radix 动画）。rAF 采样在接管（enter stop = 静止）后
-  // 启动，采样窗口 = 纯回弹段（放慢的 enter 已被 stop，不占采样窗口）。
-  console.log("Part 1b6: 回弹弹簧收敛");
-  await slowEnter(m);
-  await openRowSheet(m);
-  await waitSheetRising(m);
-  const sheetBox6 = await m.locator(".msheet").boundingBox();
-  const cx6 = sheetBox6.x + sheetBox6.width / 2;
-  await m.mouse.move(cx6, 800);
-  await m.mouse.down();
-  await m.mouse.move(cx6, 808); // +8 跨起步阈值：接管、enter stop = 静止
-  await m.evaluate(() => {
-    window.__spring = [];
-    const tick = () => {
-      const t = getComputedStyle(document.querySelector(".msheet")).transform;
-      window.__spring.push(t === "none" ? 0 : new DOMMatrixReadOnly(t).m42);
-      if (window.__spring.length < 50) requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  });
-  for (let i = 1; i <= 4; i++) {
-    await m.mouse.move(cx6, 808 + i * 5);
-    await m.waitForTimeout(5);
-  }
-  // 尾步 1px/300ms 把末速压回 ≈0（否则投影 29+51 ≥ 阈值会判 dismiss，测不到 bounce）。
-  await m.mouse.move(cx6, 829);
-  await m.waitForTimeout(300);
-  await m.mouse.up();
-  await m.waitForTimeout(700); // 覆盖采样 50 帧与 spring 收敛
-  const springRes = await m.evaluate(() => ({
-    peak: Math.max(...window.__spring),
-    min: Math.min(...window.__spring),
-    transform: getComputedStyle(document.querySelector(".msheet")).transform,
-  }));
-  // 采样第 50 帧可能恰落在收敛完成前的 ~1px 处（窗口边界竞态），收敛证据取 min + 终态。
-  ok(
-    springRes.peak > 0 && springRes.min < 2 && springRes.transform === "none",
-    `回弹弹簧: 发生且收敛到 ~0、inline 清空（峰值 ${springRes.peak.toFixed(1)} → 最小 ${springRes.min.toFixed(2)}，computed=${springRes.transform}）`,
-  );
-  await m.getByRole("menuitem", { name: "取消" }).click();
-  await m.locator('.msheet[data-state="open"]').waitFor({ state: "detached", timeout: 3000 });
-  await restoreEnter(m);
-
-  // Part 1b7：慢拖过阈值即收起（iOS snap point 投影）——阈值 = max(64, sheet 实时高 ×25%)，
-  // 拖距随之自适应（h×40%，曾按 h≈214 固定 70px，菜单长到 h=390 后 70px 落回弹区假挂）；
-  // 慢速拖（5 步 ×140ms → v ≈ 拖距/700 → 投影 = 拖距 + v×300 ≈ 拖距 ×1.43 ≥ 阈值）即收起，
-  // 不要求高速度（「慢拖都有回弹」的修复）。
-  console.log("Part 1b7: 慢拖过阈值即收起（投影判定）");
-  await openRowSheet(m);
-  await m.waitForTimeout(350); // 等 120ms enter 播完 + 余量（§18）
-  // 拖距按 sheet 实时高度自适应（阈值 = max(64, h×25%) 会随菜单项增删漂移——曾按
-  // h≈214 取 70px，菜单长到 h=390 后 70px 落回弹区，慢拖 70px 假挂）。
-  const h7 = (await m.locator(".msheet").boundingBox()).height;
-  const drag7 = Math.max(90, Math.round(h7 * 0.4));
-  const grab7 = await m.locator(".msheet .grab").boundingBox();
-  await m.mouse.move(grab7.x + grab7.width / 2, grab7.y + grab7.height / 2);
-  await m.mouse.down();
-  for (let i = 1; i <= 5; i++) {
-    await m.mouse.move(grab7.x + grab7.width / 2, grab7.y + grab7.height / 2 + (i * drag7) / 5);
-    await m.waitForTimeout(140);
-  }
-  await m.mouse.up();
-  await m.locator('.msheet[data-state="open"]').waitFor({ state: "detached", timeout: 3000 });
-  ok(true, `慢拖 70px（v≈0.05）松手 → 投影过阈值直接收起（sheet 已 detach）`);
-  // 注：velocity-first（无行程门，<24px 快甩也收起）无法在此构造——CDP 每步 ~6ms 管道
-  // 开销把短距快甩的窗口速度稀释到 0.5 以下，构造不出即不硬造；该行为交真机复验。
-
-  // Part 1c：重开验证 enter 弹簧重播——motion 驱动下「重播」证据 = inline transform
-  // 非空（起点/中途值在写）且 sheet 仍在升起中（m42 > 0）。放慢窗口保证读取时机落在
-  // 播放期内（120ms 自然窗口对 CDP 往返太窄）。
-  console.log("Part 1c: 关闭重开后 enter 弹簧重播");
-  await slowEnter(m);
-  await openRowSheet(m);
+  await m.waitForTimeout(400);
   const reopened = await m.evaluate(() => {
-    const el = document.querySelector(".msheet");
-    const computed = getComputedStyle(el).transform;
+    const p = document.querySelector("dialog.lg-sheet[open] .lg-sheet-panel");
     return {
-      inline: el.style.transform,
-      m42: computed === "none" ? 0 : new DOMMatrixReadOnly(computed).m42,
+      inline: p?.style.transform ?? "",
+      dragging: p?.hasAttribute("data-dragging") ?? false,
     };
   });
+  ok(!reopened.dragging, "重开: 不带 data-dragging（手势状态机已归位）");
   ok(
-    reopened.inline.startsWith("translateY") && reopened.m42 > 50,
-    `重开: enter 弹簧重播中（inline="${reopened.inline}"，m42=${reopened.m42.toFixed(0)}）`,
+    /translateY\(-?[\d.]+px\)/.test(reopened.inline)
+      ? Math.abs(Number.parseFloat(reopened.inline.slice(11))) < 1
+      : true,
+    `重开: 面板静止在 snap 位（inline="${reopened.inline}"）`,
   );
   await m.getByRole("menuitem", { name: "取消" }).click();
-  await m.locator('.msheet[data-state="open"]').waitFor({ state: "detached", timeout: 3000 });
-  await restoreEnter(m);
+  await m.waitForFunction(() => !document.querySelector("dialog.lg-sheet[open]"), null, {
+    timeout: 3000,
+  });
 
   // Part 2：移动 /projects 首页活动行（mobile-projects-home，触屏按压统一三处之一）
   console.log("Part 2: 首页活动行按住 scale 0.98");

@@ -137,7 +137,8 @@ export function OptionMenu({
   if (presentation === "auto" && isMobile) {
     return (
       <MobileSheet ariaLabel="选择菜单" onOpenChange={setOpen} open={open} trigger={trigger}>
-        {/* .msheet 自带 max-height 内滚（frontend-notes §8），无需内部再设滚动约束。
+        {/* 滚动由 glisse Sheet 的 `.lg-sheet-body`（data-top 态 overflow-y:auto + 原生惯性）
+            接管（frontend-notes §8/§39），无需内部再设滚动约束。
             条目间分割线（批 14）：.menu-sep 伪元素全宽直线（同 action-menu 移动分支，
             容器无横 padding）；取消项进线链，分组间距由取消项 mt-2 恢复。 */}
         <div className="menu-sep" role="menu">

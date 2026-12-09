@@ -60,7 +60,7 @@ try {
   const TRI_CANDIDATE = {
     type: "agent",
     projectName: projectName,
-    sessionId: "tri-sess-1",
+    sessionId: "agent_tri-sess-1",
     displayName: "tri 会话",
     status: "running",
     provider: "claude",
@@ -71,7 +71,7 @@ try {
   // 防 F 段 getByText 子串命中两行触发 strict violation）。
   const TRI_CANDIDATE_2 = {
     ...TRI_CANDIDATE,
-    sessionId: "tri-sess-2",
+    sessionId: "agent_tri-sess-2",
     displayName: "tri 另一个会话",
     status: "idle",
     createdAt: "2026-09-29T01:00:00.000Z",
@@ -105,7 +105,7 @@ try {
       body: JSON.stringify({
         sessions: [
           {
-            id: "tri-sess-1",
+            id: "agent_tri-sess-1",
             type: "agent",
             provider: "claude",
             projectName: "proj1",
@@ -133,7 +133,7 @@ try {
     title: `tri 历史 ${i}`,
     firstMessage: `tri 历史 ${i} 首条消息`,
     hasActiveSession: active,
-    activeSessionId: active ? "tri-sess-1" : undefined,
+    activeSessionId: active ? "agent_tri-sess-1" : undefined,
     lastActivityAt: new Date(Date.now() - i * 86_400_000).toISOString(),
     startedAt: new Date(Date.now() - i * 86_400_000).toISOString(),
     fileSize: 4096,
@@ -449,6 +449,143 @@ try {
     press !== null && Math.abs(parseFloat(press.scale) - 0.98) <= 0.01,
     `G19 行按压恢复缩放（scale ${press?.scale} ≈ 0.98；卡内不缩放规则已退役）`,
   );
+
+  // ── N 段：重命名两条路径统一（2026-12-08 浮层对齐批，用户诉求第 2 点） ──
+  // 左栏会话行菜单与中栏 tabstrip ⋯ 都走 useInstanceRowActions.rename → useRenameSession
+  // → usePromptDialog → glisse Dialog。锁定「结果一致」：两处入口都打开同一个居中 `dialog
+  // .lg-dialog[open]`（标题「重命名会话」+ 预填当前名），且左栏行内**不出现**行内 input
+  //（曾经的「原地输入」形态）。glisse 浮层定位约定见 frontend-notes §45。
+  const sideRow = page
+    .locator("nav.side")
+    .locator("button.srow2")
+    .filter({ hasText: "tri 会话" })
+    .first();
+  await sideRow.click({ button: "right" });
+  await waitMenuOpen(page);
+  const renameMenu = await readMenu(page);
+  ok(
+    renameMenu.open && renameMenu.items.includes("重命名"),
+    `N1 会话行菜单含「重命名」（实际 ${renameMenu.items.join("/") || "未开"}）`,
+  );
+  // 浮层几何（用户第 5 点：圆角与遮罩向 glisse 对齐，2026-12-08 批）——菜单圆角 = 20
+  // （tokens radius.menu 取 glisse 菜单卡值）。取 menu 容器 computed，不用 token 变量。
+  const menuGeo = await page.evaluate(() => {
+    const menus = [...document.querySelectorAll("[role='menu']")].filter((el) => {
+      const s = getComputedStyle(el);
+      return s.display !== "none" && s.visibility !== "hidden";
+    });
+    const menu = menus[menus.length - 1];
+    return menu ? getComputedStyle(menu).borderRadius : null;
+  });
+  ok(menuGeo === "20px", `N0a 菜单圆角 = glisse 20（实测 ${menuGeo}）`);
+  await page.getByRole("menuitem").filter({ hasText: "重命名" }).click();
+  // Radix 菜单退场动画期间 DismissableLayer 仍挂 document keydown capture，会把紧随的
+  // Escape 吃掉（probe-projects-home-row-menu A3 同类等待）——先等菜单真正卸载。
+  await page
+    .waitForFunction(() => document.querySelectorAll("[role='menu']").length === 0, {
+      timeout: 5000,
+    })
+    .catch(() => {});
+  const renameDialog = page.locator("dialog.lg-dialog[open]");
+  await renameDialog.waitFor({ timeout: 5000 }).catch(() => {});
+  const renameInput = renameDialog.locator('input[aria-label="重命名会话"]');
+  await renameInput.waitFor({ timeout: 5000 }).catch(() => {});
+  const renameState = await page.evaluate(() => {
+    const dlg = document.querySelector("dialog.lg-dialog[open]");
+    const title = dlg?.querySelector(".lg-dialog-title");
+    const input = dlg?.querySelector('input[aria-label="重命名会话"]');
+    if (!dlg || !title || !input) return null;
+    return {
+      role: dlg.getAttribute("role"),
+      title: title.textContent?.trim() ?? null,
+      value: input.value,
+      // 用户诉求①：标题与输入框不得相贴——glisse Dialog children 无内建间距，
+      // 统一由 glisseDialogBodyClassName（mt-2 = 8px）包裹。
+      gap: +(input.getBoundingClientRect().top - title.getBoundingClientRect().bottom).toFixed(1),
+      // 「行内 input」口径 = 会话列表行（.srow2）内部；对话框自身的输入在 top layer，
+      // 但 DOM 仍挂侧栏容器内，裸数 #side-instance-panel input 会把它算进来（假失败）。
+      inlineInputs: document.querySelectorAll("#side-instance-panel .srow2 input").length,
+    };
+  });
+  ok(
+    renameState !== null && renameState.title === "重命名会话" && renameState.role === null,
+    `N2 行菜单「重命名」→ glisse 居中 Dialog（title=重命名会话，role=${renameState?.role ?? "?"}）`,
+  );
+  ok(
+    renameState?.value === "tri 会话",
+    `N3 Dialog 预填当前 displayName（实际 ${JSON.stringify(renameState?.value)}）`,
+  );
+  ok(
+    renameState !== null && renameState.gap >= 8,
+    `N4 标题↔输入框间距 ≥ 8px（实际 ${renameState?.gap ?? "未取到"}px）`,
+  );
+  ok(renameState?.inlineInputs === 0, "N5 左栏行列表内无行内 input（列表项不原地编辑）");
+  // Dialog 卡片圆角 = 26（glisse --lg-dialog-radius 默认）+ 遮罩 = rgba(0,0,0,0.2)
+  //（glisse --lg-scrim；项目 --scrim 同值，桌面 Radix 浮层与 glisse 浮层观感一致）。
+  const dialogGeo = await page.evaluate(() => {
+    const dlg = document.querySelector("dialog.lg-dialog[open]");
+    const card = dlg?.querySelector(".lg-dialog-card");
+    const scrim = dlg?.querySelector(".lg-dialog-scrim");
+    if (!dlg || !card || !scrim) return null;
+    return {
+      cardRadius: getComputedStyle(card).borderRadius,
+      scrimBg: getComputedStyle(scrim).backgroundColor,
+    };
+  });
+  ok(dialogGeo?.cardRadius === "26px", `N4a Dialog 卡片圆角 = 26（实测 ${dialogGeo?.cardRadius}）`);
+  ok(
+    dialogGeo?.scrimBg === "rgba(0, 0, 0, 0.2)",
+    `N4b Dialog 遮罩 = rgba(0,0,0,0.2)（实测 ${dialogGeo?.scrimBg}）`,
+  );
+  await page.keyboard.press("Escape");
+  await page
+    .waitForFunction(() => document.querySelector("dialog.lg-dialog[open]") === null, {
+      timeout: 5000,
+    })
+    .catch(() => {});
+  const afterEsc = await page.evaluate(() => ({
+    openDialogs: document.querySelectorAll("dialog.lg-dialog[open]").length,
+    inlineInputs: document.querySelectorAll("#side-instance-panel .srow2 input").length,
+  }));
+  ok(
+    afterEsc.openDialogs === 0 && afterEsc.inlineInputs === 0,
+    `N6 Esc 关闭后无残留（open=${afterEsc.openDialogs}，行内 input=${afterEsc.inlineInputs}）`,
+  );
+
+  // 路径二：中栏 tabstrip ⋯ → 重命名，必须落到同一个 glisse Dialog（同标题 + 同预填）。
+  await page.locator('.tabstrip button[aria-label="更多操作"]').click();
+  await waitMenuOpen(page);
+  await page.getByRole("menuitem").filter({ hasText: "重命名" }).click();
+  // 同上：菜单 DismissableLayer 退场前会吞 Escape，等它卸载再继续（N7 之后要按 Esc）。
+  await page
+    .waitForFunction(() => document.querySelectorAll("[role='menu']").length === 0, {
+      timeout: 5000,
+    })
+    .catch(() => {});
+  await page
+    .locator("dialog.lg-dialog[open]")
+    .waitFor({ timeout: 5000 })
+    .catch(() => {});
+  const tabRename = await page.evaluate(() => {
+    const dlg = document.querySelector("dialog.lg-dialog[open]");
+    const input = dlg?.querySelector('input[aria-label="重命名会话"]');
+    return dlg && input
+      ? {
+          title: dlg.querySelector(".lg-dialog-title")?.textContent?.trim() ?? null,
+          value: input.value,
+        }
+      : null;
+  });
+  ok(
+    tabRename !== null && tabRename.title === "重命名会话" && tabRename.value === "tri 会话",
+    `N7 tabstrip ⋯「重命名」→ 同一 glisse Dialog（title=${tabRename?.title ?? "无"} / value=${JSON.stringify(tabRename?.value ?? null)}）`,
+  );
+  await page.keyboard.press("Escape");
+  await page
+    .waitForFunction(() => document.querySelector("dialog.lg-dialog[open]") === null, {
+      timeout: 5000,
+    })
+    .catch(() => {});
 
   // ── H 段：左栏历史态（批5 规模化：segc 三段计数/搜索/五档组头/底部三态/行右键菜单） ──
   // 2026-12-07 反馈⑤：历史入口 = 项目分组组头右侧「查看历史会话」20×20 图标按钮

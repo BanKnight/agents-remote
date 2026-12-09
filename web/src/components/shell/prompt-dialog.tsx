@@ -3,8 +3,9 @@ import { Button, Dialog as GlisseDialog } from "glisse";
 
 import { useIsMobile } from "@/lib/use-is-mobile";
 
-import { shellSurfaceClasses } from "./shell-primitives";
-import { MobileSheet, SHEET_UNMOUNT_DELAY_MS } from "./mobile-sheet";
+import { useMobileDialogFocus } from "./dialog-focus";
+import { SHEET_UNMOUNT_DELAY_MS } from "./mobile-sheet";
+import { glisseDialogBodyClassName } from "./shell-primitives";
 
 type PromptConfig = {
   cancelLabel: string;
@@ -87,8 +88,8 @@ function PromptDialog({
   tone = "accent",
 }: PromptConfig & { onCancel: () => void; onConfirm: (value: string) => void; open: boolean }) {
   const isMobile = useIsMobile();
-  // 受控值提升到组件层（原实现由 hook 在确认时 querySelector 读 DOM）：桌面 `.kfield`
-  // 与移动 raw input 共用同一份值，回车/按钮都直接回传，不再依赖 data-prompt-input。
+  // 受控值提升到组件层（原实现由 hook 在确认时 querySelector 读 DOM）：两端 `.kfield`
+  // 共用同一份值，回车/按钮都直接回传，不再依赖 data-prompt-input。
   // 重开时用渲染期状态调整同步预填值（同 RenameDialog）：若等 useEffect 才填，autoFocus 的
   // onFocus select() 会落在空值上，预填值不再全选。
   const [value, setValue] = useState(initialValue ?? "");
@@ -97,55 +98,14 @@ function PromptDialog({
     setWasOpen(open);
     if (open) setValue(initialValue ?? "");
   }
-  const inputClassName =
-    "mt-3 w-full rounded-lg border border-neutral-line bg-surface-inset px-3 py-2 text-sm text-on-surface placeholder:text-on-surface-muted/60 focus:border-primary focus:outline-none";
+  // 移动端不得自动聚焦输入框：glisse Dialog 走原生 <dialog>.showModal()，浏览器打开时
+  // 会聚焦首个可聚焦元素——输入框一聚焦就立刻弹软键盘、与升起动画抢位。shim 统一在
+  // `useMobileDialogFocus`（同 RenameDialog，2026-10-04 用户拍板「输入是用户的行为」）。
+  const dialogRef = useMobileDialogFocus(open);
 
-  if (isMobile) {
-    // iOS 底部 sheet with input：shd 标题（对齐 03 原型，§6.12n）+ 输入 + 竖排全宽按钮。
-    const confirmToneText = tone === "accent" ? "text-primary" : "text-on-surface-soft";
-    return (
-      <MobileSheet onOpenChange={(next) => !next && onCancel()} open={open} title={title}>
-        <div className="flex flex-col gap-2">
-          {/* 移动面不 autoFocus（MobileSheet 基座统一拦 initial focus：键盘与升起动画
-              同时唤起打架，2026-10-04 用户拍板「输入是用户的行为」）；桌面面保留 autoFocus
-              （无键盘推挤，表单惯例）。 */}
-          <input
-            // aria-label 与桌面 `.kfield` 输入同口径（title 即本 prompt 的语义标签）：
-            // 既是 a11y 标签，也是探针/测试的稳定锚点（不随 i18n placeholder 文案漂移）。
-            aria-label={title}
-            className={inputClassName}
-            placeholder={placeholder}
-            type="text"
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            onFocus={(e) => e.target.select()}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") onConfirm(value);
-            }}
-          />
-          <button
-            className={`mt-2 flex min-h-[48px] w-full items-center justify-center rounded-xl text-sm font-semibold transition active:bg-on-surface/5 ${shellSurfaceClasses.workspace} ${confirmToneText}`}
-            onClick={() => onConfirm(value)}
-            type="button"
-          >
-            {confirmLabel}
-          </button>
-          <button
-            className={`flex min-h-[48px] w-full items-center justify-center rounded-xl text-sm font-semibold transition active:bg-on-surface/5 ${shellSurfaceClasses.workspace} text-on-surface-muted`}
-            onClick={onCancel}
-            type="button"
-          >
-            {cancelLabel}
-          </button>
-        </div>
-      </MobileSheet>
-    );
-  }
-
-  // 桌面 = glisse Dialog（原生 top layer + 玻璃材质）+ 项目 `.kfield` 字段；
-  // 移动端仍是 MobileSheet + raw input（键盘推挤与升起动画的既有处理不动）。
-  // 字段不用 glisse Input：其圆角由 size/2 派生（40 高 → 20 胶囊），无法对齐项目
-  // input 档 14（design_spec §7.7/§7.8）；`.kfield` 与 RenameDialog 同源。
+  // 一端一问一答 = glisse Dialog（iOS 居中 Alert 语义，双端同款，不再分流底部 sheet）。
+  // 字段不用 glisse Input：其圆角由 size/2 派生（40 高 → 20 胶囊），无法对齐项目 input
+  // 档 14（design_spec §7.7/§7.8）；`.kfield` 与 RenameDialog 同源。
   return (
     <GlisseDialog
       actions={
@@ -164,22 +124,27 @@ function PromptDialog({
       }
       onOpenChange={(next) => !next && onCancel()}
       open={open}
+      ref={dialogRef}
       title={title}
     >
-      <div className="kfield text-left">
-        <input
-          aria-label={title}
-          autoComplete="off"
-          autoFocus
-          onChange={(e) => setValue(e.target.value)}
-          onFocus={(e) => e.target.select()}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") onConfirm(value);
-          }}
-          placeholder={placeholder}
-          type="text"
-          value={value}
-        />
+      <div className={glisseDialogBodyClassName}>
+        <div className="kfield text-left">
+          <input
+            // aria-label 与 title 同口径：既是 a11y 标签，也是探针/测试的稳定锚点
+            // （不随 i18n placeholder 文案漂移）。
+            aria-label={title}
+            autoComplete="off"
+            autoFocus={!isMobile}
+            onChange={(e) => setValue(e.target.value)}
+            onFocus={(e) => e.target.select()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") onConfirm(value);
+            }}
+            placeholder={placeholder}
+            type="text"
+            value={value}
+          />
+        </div>
       </div>
     </GlisseDialog>
   );

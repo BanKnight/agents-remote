@@ -72,7 +72,9 @@ async function run() {
     //（2026-12-08）。
     const overlayCount = () =>
       page
-        .locator('dialog.lg-dialog[open], [role="dialog"], [role="alertdialog"], .msheet')
+        .locator(
+          'dialog.lg-dialog[open], [role="dialog"], [role="alertdialog"], dialog.lg-sheet[open] .lg-sheet-panel',
+        )
         .count();
     const back = () => page.getByRole("button", { name: "Back" }).click();
     /** 推入页内点选项行（选中即提交返回）。 */

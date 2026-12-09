@@ -181,8 +181,11 @@ async function setupTerminalMocks(page) {
 }
 
 (async () => {
+  // 浮层材质类名跟随演进：`bg-menu` 是旧 DropdownMenu/Popover 的实底名，2026-12-10
+  // f09bf7eb（「浮层玻璃」）起换 glisse `--lg-glass` + `rounded-menu`（圆角 token）。
+  // CSS 硬闸只验「utility 真落盘」——探针业务断言另在 Part 内以 computed 实测。
   const css = await verifyCssFlushed({
-    expectClasses: ["hfade", "bg-menu"],
+    expectClasses: ["hfade", "rounded-menu"],
     origin: ORIGIN,
     rejectOnUnused: false,
     allowEmptyClasses: false,
@@ -330,7 +333,7 @@ async function setupTerminalMocks(page) {
 
       // P-M1 移动端同款一键直达：点 + 直接弹系统文件面板（iOS 本就强制系统分支面板，
       // 这正是 2026-10-25 收敛的直接理由）。原附件 MobileSheet 已删——item 45px / sheet
-      // 10px 侧距断言随对象退役；MobileSheet 基座规格由 m8-gaps P4（.msheet 在场）等
+      // 10px 侧距断言随对象退役；MobileSheet 基座规格由 m8-gaps P4（.lg-sheet-panel 在场）等
       // 其它菜单路径覆盖，2026-11-06 记档。
       const [mChooser] = await Promise.all([
         page.waitForEvent("filechooser", { timeout: 6000 }),

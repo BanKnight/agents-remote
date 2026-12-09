@@ -162,7 +162,9 @@ export function QuickKeysEditor({
   }, [listNode]);
 
   const startReorder = (e: ReactPointerEvent<HTMLSpanElement>, index: number) => {
-    // 拖行手柄 ≠ sheet 收起手势：掐断冒泡，MobileSheet Content 的 startDrag 不建 pending。
+    // 拖行手柄 ≠ sheet 收起手势：glisse Sheet 的 pointerdown 监听挂在面板上的原生层
+    // （React 委托更晚，stopPropagation 拦不住），靠 `data-lg-no-drag` 标记让它跳过
+    // （glisse 的 down 会对该选择器 closest 短路）。
     e.stopPropagation();
     if (gestureRef.current || ordered.length < 2) return;
     // 行距实测（换位位移单位）：前两行 rect.top 差；单行兜底行高。
@@ -293,6 +295,7 @@ export function QuickKeysEditor({
               <span
                 aria-hidden="true"
                 className="flex size-9 shrink-0 cursor-grab touch-none items-center justify-center text-ink-2 active:cursor-grabbing"
+                data-lg-no-drag=""
                 onPointerDown={(e) => startReorder(e, i)}
               >
                 <PhosphorIcon className="size-4" name="dots-six-vertical" />
@@ -389,7 +392,7 @@ export function QuickKeysEditor({
       />
     );
 
-  // 容器（.msheet / 桌面卡片）自带水平内距，中和 .sect/.sgroup 单源 16px margin 防双重
+  // 容器（glisse sheet 的 .lg-sheet-body / 桌面卡片）自带水平内距，中和 .sect/.sgroup 单源 16px margin 防双重
   // 边距（settings 批「36px 错位」教训）；kfoot 无 margin 随容器内距对齐卡片。
   const body = (
     <div className="[&_.sect]:mx-0 [&_.sgroup]:mx-0">
@@ -408,7 +411,7 @@ export function QuickKeysEditor({
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent>
-        <div className="flex max-h-[85vh] flex-col overflow-hidden rounded-2xl border border-sep bg-elevated p-5 shadow-2xl shadow-black/40">
+        <div className="flex max-h-[85vh] flex-col overflow-hidden rounded-dialog border border-sep bg-elevated p-5 shadow-2xl shadow-black/40">
           <DialogTitle className="shrink-0 text-title font-semibold text-ink-1">
             {t("session.quickKeysCustomize")}
           </DialogTitle>

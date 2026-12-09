@@ -579,7 +579,9 @@ test("MCP Apps card: in-flow height clamp + fullscreen enlarge", async ({ page }
   //    (z-50,后挂载)必须经 portal DOM 序可见地压在全屏层上。走取消路径收尾。
   await fsFrame.locator("#ask-input").fill("全屏内追问");
   await fsFrame.locator("#ask-send").click();
-  const confirmDialog = page.getByRole("dialog").filter({ hasText: "发送到会话" });
+  // 按可访问名定位:确认闸是 glisse Dialog(aria-labelledby → 名「发送到会话」),
+  // 同屏还有全屏 Radix dialog-content(名 Wiki),裸 getByRole("dialog") 会 strict violation。
+  const confirmDialog = page.getByRole("dialog", { name: "发送到会话" });
   await expect(confirmDialog).toBeVisible({ timeout: 10_000 });
   await confirmDialog.getByRole("button", { name: "取消" }).click();
   await expect(confirmDialog).not.toBeVisible();

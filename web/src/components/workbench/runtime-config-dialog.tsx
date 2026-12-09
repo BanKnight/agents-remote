@@ -189,7 +189,7 @@ export function RuntimeConfigDialog({
 
   if (variant === "sheet") {
     // sheet 形态走 MobileSheet 单源（§6.12n：悬浮卡片 + 滑入滑出 + 下拉收起，与实例信息
-    // sheet 同一容器）；标题由 shd 承担。
+    // sheet 同一容器）；标题由 glisse Sheet 的 `.lg-sheet-bar` 承担。
     return (
       <MobileSheet onOpenChange={(o) => !o && requestClose()} open={open} title={title}>
         {listBody}
@@ -201,7 +201,7 @@ export function RuntimeConfigDialog({
     <Dialog onOpenChange={(o) => !o && requestClose()} open={open}>
       <DialogContent>
         <div
-          className={`rounded-2xl p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
+          className={`rounded-dialog p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
         >
           <h2 className="text-title font-semibold text-ink-1">{title}</h2>
           {listBody}

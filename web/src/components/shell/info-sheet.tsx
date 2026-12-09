@@ -54,7 +54,7 @@ const STATUS_TEXT_TONE_CLASS: Record<ShellTone, string> = {
  * 调用方 `const { open, holder } = useInstanceInfoSheet()`，`open(title, fields, variant?, status?)`
  * 触发，`{holder}` 渲染到组件树。形态由 variant 决定——`sheet`（默认）= 移动端底部滑出
  *（手指可达 + safe-area 单点消费）；`modal` = 桌面端居中卡片。
- * 结构对齐 03k-sheet-instance-info：grab → shd h2（17px/600）→ 状态行（12px/600 success）→
+ * 结构：标题由 glisse Sheet 的 `.lg-sheet-bar`（17/600 居中）承担；正文 → 状态行（12px/600 success）→
  * sep-row 分隔 → krow 行族（行间 border-top）。backdrop 点击 / Esc 关闭。
  * （v1.6：footer slot 退役——03k .acts 动作行随 v6.3 动作上收 ⋯ 菜单消失，信息面板 = 纯
  * 展示，不再有调用方可装配的 footer 区。）
@@ -175,7 +175,7 @@ function InfoSheetDialog({
       <Dialog onOpenChange={(o) => !o && requestClose()} open={open}>
         <DialogContent>
           <div
-            className={`rounded-2xl p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
+            className={`rounded-dialog p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
           >
             {/* modal 无 shd，标题留在卡片内（sheet 形态由 MobileSheet shd 承担） */}
             <h2 className="text-title font-semibold text-ink-1">{title}</h2>
@@ -191,7 +191,7 @@ function InfoSheetDialog({
     // 同一容器）；受控开合 = pending 持有期。
     <MobileSheet onOpenChange={(o) => !o && requestClose()} open={open} title={title}>
       {body}
-      {/* 底部留白（原型 .sheet padding-bottom:12px，safe-area 消费于 .msheet bottom） */}
+      {/* 底部留白（glisse `.lg-sheet-body` 自带 20px 下内距 + safe-area 由面板 bottom 消费） */}
       <div className="h-1" aria-hidden="true" />
     </MobileSheet>
   );

@@ -66,6 +66,15 @@ export const shellSurfaceClasses = {
 };
 
 /**
+ * glisse `Dialog` 自定义 children 与上方 title/description 的间距。
+ * glisse 的 `.lg-dialog-card` 是 flex column：title 自带 `margin: 0 4px`、description
+ * `margin: 8px 4px 0`、actions `margin-top: 16px`，但**自定义 children 没有任何包裹或
+ * 间距**——直接塞 `.kfield` 会紧贴标题（2026-12-08「标题和输入框贴着」的真实根因）。
+ * 统一包一层 `mt-2`（8px，与 description 下边距同档）：所有自定 body 的 Dialog 都用它。
+ */
+export const glisseDialogBodyClassName = "mt-2";
+
+/**
  * 侧栏组头动作按钮（20×20 无底图标钮，HIG desktop 控件最小档，对齐 `.clps` 先例
  * frontend-notes §31）：桌面对话列表组头「历史 / 新建」与历史视图返回箭头共用。
  * 不用 glisse Button——其最小 28px 玻璃胶囊在 20px 组头行必然溢出（design_spec §4.9）。

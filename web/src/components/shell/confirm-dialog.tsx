@@ -1,10 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import { Button, Dialog as GlisseDialog } from "glisse";
 
-import { useIsMobile } from "@/lib/use-is-mobile";
-
-import { shellSurfaceClasses } from "./shell-primitives";
-import { MobileSheet, SHEET_UNMOUNT_DELAY_MS } from "./mobile-sheet";
+import { SHEET_UNMOUNT_DELAY_MS } from "./mobile-sheet";
 
 type ConfirmTone = "danger" | "accent" | "default";
 
@@ -42,8 +39,8 @@ export function useConfirm() {
     resolveRef.current = null;
     setOpen(false);
     const seq = seqRef.current;
-    // 延迟清 pending：移动分支的 MobileSheet 卸载会截断退场动画（SHEET_UNMOUNT_DELAY_MS）；
-    // 桌面分支 glisse Dialog 走原生 <dialog>，关闭由 open 属性驱动，同样等它收起再卸载。
+    // 延迟清 pending：glisse Dialog 走原生 <dialog>，关闭是 rAF 弹簧退场（SHEET_UNMOUNT_DELAY_MS
+    // 覆盖两端），等它收起再卸载。
     setTimeout(() => {
       setPending((p) => (p?.seq === seq ? null : p));
     }, SHEET_UNMOUNT_DELAY_MS);
@@ -78,42 +75,9 @@ function ConfirmDialog({
   title,
   tone,
 }: ConfirmConfig & { onCancel: () => void; onConfirm: () => void; open: boolean }) {
-  const isMobile = useIsMobile();
-
-  if (isMobile) {
-    // iOS action sheet：shd 标题（§6.12n 对齐 03 原型）+ 消息 + 竖排全宽按钮。
-    // 销毁用红字（action sheet destructive 标准），与桌面实色红块平台差异刻意保留。
-    const confirmToneText =
-      tone === "danger"
-        ? "text-error"
-        : tone === "accent"
-          ? "text-primary"
-          : "text-on-surface-soft";
-    return (
-      <MobileSheet onOpenChange={(next) => !next && onCancel()} open={open} title={title}>
-        <div className="flex flex-col gap-2">
-          <p className="mt-2 text-center text-sm leading-6 text-on-surface-muted">{message}</p>
-          <button
-            className={`mt-2 flex min-h-[48px] w-full items-center justify-center rounded-xl text-sm font-semibold transition active:bg-on-surface/5 ${shellSurfaceClasses.workspace} ${confirmToneText}`}
-            onClick={onConfirm}
-            type="button"
-          >
-            {confirmLabel}
-          </button>
-          <button
-            className={`flex min-h-[48px] w-full items-center justify-center rounded-xl text-sm font-semibold text-on-surface-muted transition active:bg-on-surface/5 ${shellSurfaceClasses.workspace}`}
-            onClick={onCancel}
-            type="button"
-          >
-            {cancelLabel}
-          </button>
-        </div>
-      </MobileSheet>
-    );
-  }
-
-  // 桌面 = glisse Dialog（真原生 dialog top layer + 玻璃材质，一问一答的 alert 语义）。
-  // 移动端仍走 MobileSheet（iOS action sheet），待 Phase 4 与 glisse Sheet 做 A/B 后再定。
+  // 双端同款 = glisse Dialog（原生 top layer + 玻璃材质，一问一答的 alert 语义）。
+  // 2026-12-08 浮层对齐批：移动端的底部 action sheet 分支删除——「除非承载复杂内容，
+  // 否则不用 sheet」，确认框是最纯粹的「一问一答」（HIG alerts：iOS 的确认也是居中）。
   // 破坏性确认不可被动关闭（HIG alerts：Esc / 点遮罩不消弹，必须显式选一个按钮）——
   // glisse `dismissible={false}` 同时给出 `role="alertdialog"`；普通确认保留默认（可 Esc 取消）。
   return (

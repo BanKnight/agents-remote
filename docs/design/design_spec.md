@@ -230,9 +230,9 @@ L3 深层详情（移动端顶部返回式；桌面 = 右栏对应分段）
 | 行右键 / 长按 | `ActionMenu` 坐标分支 | `ContextMenu` | Phase 2 试点迁移（`project-row-actions` 先行） |
 | 纯「⋯」触发菜单 | `ActionMenu` | `Menu` | 仅无 checkmark / keepOpen / 受控的场景 |
 | 富选择器（model / mode / thinking） | `OptionMenu` | `Select` | **保留**：glisse Select 无副标题/角色色/描述 |
-| 一问一答 / 带输入弹窗 | `ui/dialog` + `ActionButton` | `Dialog` | Phase 1 已迁：confirm / prompt 迁桌面（移动保持 MobileSheet action sheet 形制）；rename 双端同款居中 Alert，两端都走 glisse `Dialog` |
+| 一问一答 / 带输入弹窗 | `ui/dialog` + `ActionButton` | `Dialog` | **已全量：双端同款居中 Alert**（confirm / prompt / rename / 删除确认 / 回滚 / 新建文件、目录 / 自动重试编辑，2026-12-08 浮层对齐批删除全部移动 sheet 分支） |
 | 表单 / 面板弹窗 | `ui/dialog` | `Modal` | 后续按族迁移桌面 |
-| 底部 sheet | `MobileSheet` | `Sheet` | Phase 4 试点 A/B（自研手势物理是硬约束） |
+| 底部 sheet | `MobileSheet`（基座） | `Sheet` | **已全量替换**（2026-12-08）：`MobileSheet` 导出名/props 不变，内部换成 glisse `Sheet`（原生 `<dialog>` top layer + 玻璃 + 自带拖拽），自研手势物理退役；14 个文件 18 处消费点不动 |
 | 动作按钮 | `ActionButton` / `actionButtonClasses` | `Button` | Phase 3 分批；行内热区/密集图标按钮不迁 |
 | 满宽等分分段 | 自研 `.segc` / `SegmentedControl` | `SegmentedControl` | **保留**：glisse 段宽固定，不支持满宽等分 |
 | 侧栏导航 | 自研 `nav.side` | `Sidebar` | **保留**：结构 / 密度 / 滚动深度定制 |
@@ -243,9 +243,11 @@ L3 深层详情（移动端顶部返回式；桌面 = 右栏对应分段）
 
 **禁项**：不覆写 glisse 组件的几何/材质（frontend-notes §38 / §42）；不在自研浮层里再包一层玻璃（双玻璃浑浊）。
 
+**选型口诀（2026-12-08 浮层对齐批定案）**：**简单一问一答 → `Dialog`，禁止用 sheet**（确认 / 单行输入 / 破坏性确认：iOS alert 语义居中）；**复杂内容 → `Sheet`**（多字段表单、长列表、菜单/选择列表）；表单/面板型桌面弹窗待迁 `Modal`。判定口径是内容复杂度，不是设备——双端同形。
+
 **glisse `Button` 档位映射（对话框试点定案）**：`accent`（主操作）= `variant="filled"` + `tint="var(--primary)"`——主蓝走 app token，不吃 glisse 自带 `--lg-fill` #0088ff，全站只有一个主蓝；`default`（中性确认）= 不传 `tint`/`variant`（玻璃默认档，等价旧 `ActionButton tone="default"`）；`danger` = 只传 `destructive`，**不叠 tint**（`[data-destructive]:not([data-tint])` 才会吃到 glisse 危险红，叠 tint 会变成「玻璃底 + 红字」）。取消档 = `Button` 默认玻璃档。
 
-## 5. 浮层清单（容器规则：手机=sheet，桌面=Popover/Sheet/Alert，见 05d）
+## 5. 浮层清单（容器规则：简单一问一答 = 居中 Dialog（双端同款，不用 sheet）；复杂内容 = 手机 sheet / 桌面 Popover 或 Sheet；见 05d）
 
 ### 5.0 形态总则：两族浮层（先分族，再选型）
 
@@ -260,7 +262,7 @@ L3 深层详情（移动端顶部返回式；桌面 = 右栏对应分段）
 - push 全屏（全局文件 03q 家族、03r/03t 等 L3）：四边**零距贴边**，‹ 返回退出（工作台文件预览不走 push——容器矩阵 §4.5）。
 - Alert 为特例：居中小卡强模态，仅用于破坏性 / 不可逆确认（删除 / 关闭）。
 
-**选型一句话：动作弹菜单（族A），干活弹 sheet（族B），确认弹 Alert。**
+**选型一句话：动作弹菜单（族A），复杂内容弹 sheet（族B），简单一问一答弹 Alert（glisse `Dialog`，双端同款居中，**不用 sheet**）。**
 
 **关闭不回焦（两族通用，2026-10-14）**：浮层关闭后焦点**不程序化返还**触发件——Radix 关闭回焦默认在 WebKit 上触发浏览器默认蓝环包住触发件（▾ 标题行整行出环实证），触屏无键盘焦点诉求、落 body 零感知。实现 = 浮层基座统一 `onCloseAutoFocus` preventDefault（frontend-notes §33）；桌面浮层保留回焦（键盘 a11y 正确行为，无视觉 bug）。
 
@@ -407,19 +409,20 @@ iOS 26 基线 =「everything's rounder and more spacious」+ Apple **concentric*
 | `thumb`（=数字档 sm） | 10 | 分段滑块 / 小控件 / 行内高亮 | 8 |
 | `segmented`（md） | 12 | 分段容器 | 10 |
 | `input`（lg） | 14 | 输入 / 搜索 / 表单字段 / 菜单内行 | 12 |
-| `menu` | 18 | 锚定浮层 / 上下文菜单 / popover | 14 |
+| `menu` | 20 | 锚定浮层 / 上下文菜单 / popover（2026-12-08 取 glisse 菜单卡 20，原 18） | 14 |
 | `card`（xl） | 20 | 卡片 / 列表组 / 气泡 | 16 |
-| `sheet`（2xl） | 28 | sheet / modal / dialog | 20 |
+| `dialog` | 26 | 居中对话框卡片（桌面 `DialogContent` 表面 / glisse `Dialog`，2026-12-08 新增） | — |
+| `sheet`（2xl） | 36 | 底部 sheet（2026-12-08 取 glisse `--lg-sheet-radius` 36；全宽形态 28）；modal 沿用 28 | 20 |
 | `pill` | 999 | 按钮 / 徽章 / chips / 分段胶囊 | 999 |
 
-- **数字档已重映射**：`rounded-sm/md/lg/xl/2xl` → 10/12/14/20/28，既有调用点自动获得新值；新代码按角色用语义类 `rounded-card / rounded-input / rounded-menu / rounded-sheet / rounded-segmented / rounded-thumb / rounded-pill`。
+- **数字档已重映射**：`rounded-sm/md/lg/xl/2xl` → 10/12/14/20/28，既有调用点自动获得新值；新代码按角色用语义类 `rounded-card / rounded-input / rounded-menu / rounded-dialog / rounded-sheet / rounded-segmented / rounded-thumb / rounded-pill`。
 - **同心规则**：卡片 20 内放输入/行高亮 = 14；弹层 28 内放卡片 = 20。禁止「外层 20、内层也是 20」的平行圆角。
 - **连续圆角**：`corner-shape: superellipse(2)` 仅 Chromium 139+（Safari / iOS 26 未实现）→ 只做 `@supports` 渐进增强，Safari 靠更圆的值档承担观感；不引 JS squircle。
 - **列表容器 / 行卡无外边框**（2026-12-03）：iOS grouped list 的容器靠「填充色 + 圆角」与页面底区分，不加 1px 外描边——`.sgroup`（设置组）、`.pcard`（插件卡）、`.gfcard`（全局文件组）、`.mcard`/`.scard`/`.acard`、移动项目行卡一律无边，行与行之间用 inset hairline（`--sep-row` 1px，两端让出内容内边距）分隔。**保留边框的**：浮层（sheet / dialog / popover / `.spop`）、表单盒（`.kfield` / `.awarn`）、需要在同色底上靠边线界定范围的独立卡。判定口诀：**「一列行」去边靠分隔线，「一个盒」留边靠轮廓**。
 - **搜索框圆角 = `radius.input` 14**（属输入档，不是旧写死的 10）：卡片 20 内的 concentric 内层档；几何 36/14/17（移动）、32/14/13（桌面），材质为平铺 `--fill-search`、无描边无投影（frontend-notes §42）。
 - **地址栏 `.crumb` = `radius.input` 14**（2026-12-03 真机反馈①）：与同排搜索框同档（地址行 34/13/14），此前 tile 10 与搜索框并排出现两种圆角档；文件页、工作台检视面板、移动工作台同一 FileCrumb 单源，一处生效。
 - **分段控件容器 = `radius.segmented` 12 / 滑块 = `radius.thumb` 10**（2026-12-03 归位）：`.seg4`（含 `.mini`）/`.segc`/`.tabseg`/`.stabseg` 容器此前误用 tile 10，与本节档位表不符；12−内缩 2–3 = 同心。
-- **glisse 浮层**（sheet 自带半径 36 / dialog 26）：已接入 = 桌面 `confirm` / `prompt` / `rename` 三处 `Dialog`（`rename` 双端，2026-12-08 glisse 优先第一批）。**圆角与遮罩暂保留 glisse 原生档**（卡片 26、遮罩 `rgb(0 0 0 / .2)`），与项目档（sheet/modal/dialog 28、遮罩浅 .4 / 深 .45）的差异**待用户确认后再定是否覆写**——覆写方式 = `index.css` unlayered 区声明 `--lg-dialog-radius` / `--lg-scrim`（frontend-notes §38 层叠规则，glisse 侧是 `var(--x, fallback)` 兜底消费）。glisse `Sheet` 尚无消费点（移动浮层走 Radix `MobileSheet`）。
+- **glisse 浮层几何（2026-12-08 浮层对齐批，全部取 glisse 值）**：dialog 26 / menu 20 / sheet 36（全宽 28）/ 遮罩 `rgb(0 0 0 / 0.2)`（浅深同值）。落地 = tokens.json `radius.dialog` 新增、`radius.menu` 18→20、`radius.sheet` 28→36、`color.scrim` 0.40/0.45→0.20/0.20；`index.css` 物化 `--radius-dialog` + `.rounded-dialog`（14 处桌面 `DialogContent` 表面换档）；`MobileSheet` 基座内部换 glisse `Sheet`（原生 `<dialog>` top layer，`.lg-sheet-panel` 自带 36）。**glisse `Dialog` 自身的两个默认值暂不覆写**（卡片 26、遮罩 `.2` 与项目新档已一致，无需 `--lg-dialog-radius` / `--lg-scrim` 声明；若真机仍见差异再补，frontend-notes §46）。
 - **行间分隔线只走内容区，两端都不贴边**（2026-12-04 立规、2026-12-05 用户补正）：行首图标列**不参与分隔**——有图标行线从文字列起（16 行内边距 + 29 图标 + 12 间距 = 57），无图标行线更长（从 16 起）；**右端止于内容尾缘**（与内容右内边距对齐，不触卡缘——Apple 分割线不碰右边缘）。实现单源 = `.sgroup .setrow` 的 `--row-lead` + `:has(> .sicon)`（设置 / 插件 / 预设编辑器通用；混合图标组逐行自算；`::before` 右端 16）；项目页两类行的分隔 div 右侧不再用负 margin 吃掉卡内距；`/files` 根层卡行与子目录树行同口径（`.gfrow`/`.gfile` 分隔线左 41/57、右 0/16；文件树 page 档把通栏 `border-top` 换成 `::before` 57/16）。
 - **间距节奏**（tokens.space）：段间距 24（`sectionGap`）、段标题上 24（`sectionTitleTop`）、标题→首行 8（`sectionTitleBottom`）、行高 ≥44（`rowPaddingY` 11）、卡片内距 16（`cardPadding`）、卡间距 12（`cardGap`）。
 

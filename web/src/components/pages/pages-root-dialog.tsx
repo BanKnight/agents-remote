@@ -171,7 +171,7 @@ export function PagesRootDialog({
     <Dialog onOpenChange={(o) => !o && requestClose()} open={open}>
       <DialogContent>
         <div
-          className={`rounded-2xl p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
+          className={`rounded-dialog p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
         >
           <h2 className="text-title font-semibold text-on-surface">{title}</h2>
           <div className="mt-3">{formBody}</div>

@@ -268,26 +268,37 @@ ok(
 // ── Part 3: npm 条目审计 sheet → payload → 成功转 ✓ ─────────────────────────
 console.log("Part 3: npm 条目审计 sheet（env password 行 + payload）");
 await npmCard.locator("button.btn2").click();
-await page.waitForSelector(".msheet", { timeout: 5000 });
-const sheetText = (await page.locator(".msheet").textContent()) ?? "";
+await page.waitForSelector("dialog.lg-sheet[open] .lg-sheet-panel", { timeout: 5000 });
+const sheetText = (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel").textContent()) ?? "";
 ok(sheetText.includes("npm-server") && sheetText.includes("v1.2.0"), "sheet 条目行（名 + v 章）");
 ok(sheetText.includes("npx -y npm-server-pkg"), "目标只读行（npx 命令）");
 ok(
-  (await page.locator('.msheet input[type="password"]').count()) === 1,
+  (await page.locator('dialog.lg-sheet[open] .lg-sheet-panel input[type="password"]').count()) ===
+    1,
   "必填 env isSecret → password 行恰 1",
 );
 ok(
-  (await page.locator('.msheet input[aria-label="环境变量 API_TOKEN"]').count()) === 1,
+  (await page
+    .locator('dialog.lg-sheet[open] .lg-sheet-panel input[aria-label="环境变量 API_TOKEN"]')
+    .count()) === 1,
   "env 行 aria-label「环境变量 API_TOKEN」",
 );
 // 无记忆项目 → 本项目段 disabled；主钮未完整时 disabled。
-const segBtns = page.locator(".msheet .stabseg button");
+const segBtns = page.locator("dialog.lg-sheet[open] .lg-sheet-panel .stabseg button");
 ok((await segBtns.count()) === 2, "作用域 stabseg = 2 段");
 ok((await segBtns.nth(1).isDisabled()) === true, "无记忆项目 → 本项目段 disabled");
-ok((await page.locator(".msheet .kbtns .p").isDisabled()) === true, "必填未填 → 主钮 disabled");
-await page.locator('.msheet input[aria-label="环境变量 API_TOKEN"]').fill("tok-123");
-ok((await page.locator(".msheet .kbtns .p").isDisabled()) === false, "必填齐全 → 主钮可提交");
-await page.locator(".msheet .kbtns .p").click();
+ok(
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .kbtns .p").isDisabled()) === true,
+  "必填未填 → 主钮 disabled",
+);
+await page
+  .locator('dialog.lg-sheet[open] .lg-sheet-panel input[aria-label="环境变量 API_TOKEN"]')
+  .fill("tok-123");
+ok(
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .kbtns .p").isDisabled()) === false,
+  "必填齐全 → 主钮可提交",
+);
+await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .kbtns .p").click();
 await page.waitForTimeout(800);
 ok(mcpAddPosts.length === 1, `POST /api/mcp/add 恰 1 次（实际 ${mcpAddPosts.length}）`);
 if (mcpAddPosts.length === 1) {
@@ -300,7 +311,10 @@ if (mcpAddPosts.length === 1) {
   ok(JSON.stringify(body.env) === '{"API_TOKEN":"tok-123"}', "payload env 只并入实填键");
   ok(body.headers === undefined, "stdio 条目不带 headers");
 }
-ok((await page.locator(".msheet").count()) === 0, "成功后 sheet 关闭");
+ok(
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel").count()) === 0,
+  "成功后 sheet 关闭",
+);
 await page.waitForTimeout(600);
 ok((await npmCard.locator(".installed").count()) === 1, "invalidate 后卡转 ✓ 已装");
 
@@ -308,18 +322,23 @@ ok((await npmCard.locator(".installed").count()) === 1, "invalidate 后卡转 �
 console.log("Part 4: remote 条目审计 sheet（http + headers）");
 const remoteCard = page.locator(".mcard", { hasText: "remote-server" });
 await remoteCard.locator("button.btn2").click();
-await page.waitForSelector(".msheet", { timeout: 5000 });
-const remoteSheet = (await page.locator(".msheet").textContent()) ?? "";
+await page.waitForSelector("dialog.lg-sheet[open] .lg-sheet-panel", { timeout: 5000 });
+const remoteSheet =
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel").textContent()) ?? "";
 ok(
   remoteSheet.includes("http") && remoteSheet.includes("https://mcp.example.com/mcp"),
   "只读行：传输 + URL",
 );
 ok(
-  (await page.locator('.msheet input[aria-label="请求头 Authorization"]').count()) === 1,
+  (await page
+    .locator('dialog.lg-sheet[open] .lg-sheet-panel input[aria-label="请求头 Authorization"]')
+    .count()) === 1,
   "headers 行 aria-label「请求头 Authorization」",
 );
-await page.locator('.msheet input[aria-label="请求头 Authorization"]').fill("Bearer sk-xyz");
-await page.locator(".msheet .kbtns .p").click();
+await page
+  .locator('dialog.lg-sheet[open] .lg-sheet-panel input[aria-label="请求头 Authorization"]')
+  .fill("Bearer sk-xyz");
+await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .kbtns .p").click();
 await page.waitForTimeout(800);
 ok(mcpAddPosts.length === 2, `POST 累计 2 次（实际 ${mcpAddPosts.length}）`);
 if (mcpAddPosts.length === 2) {
@@ -336,7 +355,10 @@ if (mcpAddPosts.length === 2) {
   );
   ok(body.command === undefined && body.env === undefined, "remote 条目无 stdio 字段");
 }
-ok((await page.locator(".msheet").count()) === 0, "成功后 sheet 关闭");
+ok(
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel").count()) === 0,
+  "成功后 sheet 关闭",
+);
 
 // ── Part 5: registry 不可达 → 错误行不崩 → 恢复 ─────────────────────────────
 console.log("Part 5: registry 不可达错误态");

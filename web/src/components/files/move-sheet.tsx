@@ -187,7 +187,7 @@ export function MoveSheet({
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent className="max-w-sm sm:max-w-sm">
         <div
-          className={`rounded-2xl p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
+          className={`rounded-dialog p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
         >
           <DialogTitle className="text-title font-semibold text-on-surface">
             {t("files.moveTitle", { name: entryName })}

@@ -1,13 +1,15 @@
 // 键位编辑面板探针（2026-10-11 真机反馈⑤「内容 + 顺序编排」+ 两域分离 v2）：覆盖单测
 // 测不到的浏览器行为（DOM 几何硬数据，禁截图）。断言：
 //   Part 1（移动 390×844 zh）：⚙ 开 MobileSheet 键盘 tab → 8 行（switch + grip）→ 行点按
-//     toggle 显隐（hidden 落盘 + track 变灰 + sheet 不关）→ grip 拖拽排序（grip
-//     stopPropagation 防 sheet 被拖走）→ order 落盘 + 关面板后 .qkey 条渲染序 = 新序
+//     toggle 显隐（hidden 落盘 + track 变灰 + sheet 不关）→ grip 拖拽排序（grip 带
+//     data-lg-no-drag，glisse 面板的原生 pointerdown 不接管）→ order 落盘 + 关面板后
+//     .qkey 条渲染序 = 新序
 //     → 双 tab（SegmentedControl）+「可用按键」启用 Tab 预置键 → 条上出现 + 点按发 \t
 //     （mock WS input 帧断言）→ 命令 tab 新建（含分组）→ tap 行 = 执行（script+\n 帧 +
 //     面板关）→ 长按菜单四项 → 仅插入（script 无 \n 帧）→ 存量自定义键迁移（旧 custom
-//     localStorage → commands 默认组渲染 + custom atom 清空）→ 根内滚长列表下滑手势分档
-//     （中段下滑 = 列表回滚不接管 sheet；回顶后下滑接管收起——page.mouse 真实指针序列）。
+//     localStorage → commands 默认组渲染 + custom atom 清空）→ glisse Sheet 集成行为：
+//     长列表在 .lg-sheet-body 内滚（滚轮 scrollTop 增长、面板不位移）+ handle 拖拽越过
+//     收起阈值能关面板。
 //   Part 2（桌面 1280×900 en）：⚙ 开 Dialog → ⚙ 形态（28×28 无衬底）→ 拖拽行跟手中段
 //     断言（transform = dy）+ 落位 + order 落盘 + 重开面板序保持 → Commands tab 同构
 //     新建 + 右键菜单 Run → script+\n 帧。
@@ -144,7 +146,7 @@ const rowLabels = (page) =>
     // ⚙ 入口 + sheet 分流（⚙ 在展开态控制行——先展开输入抽屉）
     await page.getByRole("button", { name: "展开输入" }).click();
     await page.getByRole("button", { name: "键位自定义" }).click();
-    await page.waitForSelector(".msheet", { timeout: 5000 });
+    await page.waitForSelector("dialog.lg-sheet[open] .lg-sheet-panel", { timeout: 5000 });
     await page.waitForTimeout(500); // sheet enter 弹簧 + 余量（frontend-notes §18）
     ok((await rowLabels(page)).length === 8, "M1 sheet 开 + 8 行（shift+esc+ctrl+c/d+四向）");
 
@@ -177,9 +179,28 @@ const rowLabels = (page) =>
     const trackBefore = await trackBgOf(page);
     const rowBtn = page.locator("ul li button", { hasText: "Ctrl+C" }).first();
     await rowBtn.click();
-    await page.waitForTimeout(200);
+    // track 换色有 transition，且实测落定时刻抖动（150ms–500ms，CSS 落盘/调度差异）——
+    // 轮询到变色再断言，不做固定 sleep（frontend-notes §18 同族：等终态不等猜测）。
+    await page
+      .waitForFunction(
+        (prev) => {
+          const li = [...document.querySelectorAll("ul.select-none li")].find((n) =>
+            n.textContent.includes("Ctrl+C"),
+          );
+          const bg = getComputedStyle(
+            li.querySelector('button[role="switch"] > span[aria-hidden]'),
+          ).backgroundColor;
+          return bg !== prev;
+        },
+        trackBefore,
+        { timeout: 3000 },
+      )
+      .catch(() => {});
     const trackAfter = await trackBgOf(page);
     const hiddenState = await page.evaluate(() => ({
+      cls: [...document.querySelectorAll("ul.select-none li")]
+        .find((n) => n.textContent.includes("Ctrl+C"))
+        ?.querySelector('button[role="switch"] > span[aria-hidden]')?.className,
       ls: JSON.parse(localStorage.getItem("workbench.terminalQuickKeysHidden") ?? "[]"),
       qkeys: [...document.querySelectorAll(".qkey")].map((el) => el.textContent.trim()),
     }));
@@ -198,7 +219,20 @@ const rowLabels = (page) =>
       return lis[1].getBoundingClientRect().top - lis[0].getBoundingClientRect().top;
     });
     const grip0 = page.locator("ul.select-none li").nth(0).locator("span.touch-none").first();
+    // 上一步 toggle 的点击会给行按钮抢焦点，浏览器把该行滚进可视区（首行被顶出
+    // .lg-sheet-body 裁剪区 → grip boundingBox y<0，mouse.down 落不到手柄）。拖前先滚回首行。
+    await grip0.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(120);
     const gb = await grip0.boundingBox();
+    // glisse 面板的 inline transform 由弹簧每帧写（静止态 = translateY(0px)，不会是 "none"）——
+    // 「sheet 不动」的判据取拖前 y 基线 + 无 data-dragging。
+    const panelBeforeDrag = await page.evaluate(() => {
+      const p = document.querySelector("dialog.lg-sheet[open] .lg-sheet-panel");
+      return {
+        y: Number.parseFloat(getComputedStyle(p).transform.split(",").pop() ?? "0"),
+        dragging: p.hasAttribute("data-dragging"),
+      };
+    });
     await page.mouse.move(gb.x + gb.width / 2, gb.y + gb.height / 2);
     await page.mouse.down();
     await page.mouse.move(gb.x + gb.width / 2, gb.y + gb.height / 2 + unit * 2.2, { steps: 10 });
@@ -206,7 +240,14 @@ const rowLabels = (page) =>
       const li = document.querySelector("ul.select-none li");
       return {
         transform: getComputedStyle(li).transform,
-        sheetY: getComputedStyle(document.querySelector(".msheet")).transform,
+        sheetY: Number.parseFloat(
+          getComputedStyle(document.querySelector("dialog.lg-sheet[open] .lg-sheet-panel"))
+            .transform.split(",")
+            .pop() ?? "0",
+        ),
+        sheetDragging: document
+          .querySelector("dialog.lg-sheet[open] .lg-sheet-panel")
+          ?.hasAttribute("data-dragging"),
       };
     });
     const m5Expected = unit * 2.2;
@@ -215,7 +256,10 @@ const rowLabels = (page) =>
       Math.abs(m5Actual - m5Expected) < 1,
       `M5 拖拽行跟手（transform=${midDrag.transform}，期望≈${m5Expected.toFixed(1)}）`,
     );
-    ok(midDrag.sheetY === "none", "M6 拖 grip 期间 sheet 不动（stopPropagation 生效）");
+    ok(
+      !midDrag.sheetDragging && Math.abs(midDrag.sheetY - panelBeforeDrag.y) < 1.5,
+      `M6 拖 grip 期间 sheet 不动（y=${panelBeforeDrag.y}→${midDrag.sheetY}，data-dragging=${midDrag.sheetDragging}）`,
+    );
     await page.mouse.up();
     await page.waitForTimeout(250);
     const after = await rowLabels(page);
@@ -230,7 +274,10 @@ const rowLabels = (page) =>
       orderLs[0] === "escape" && orderLs[1] === "interrupt" && orderLs[2] === "shifttab",
       `M8 order 落盘（${JSON.stringify(orderLs.slice(0, 3))}…）`,
     );
-    ok((await page.locator(".msheet").count()) === 1, "M9 拖完 sheet 仍开（未被拖走）");
+    ok(
+      (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel").count()) === 1,
+      "M9 拖完 sheet 仍开（未被拖走）",
+    );
 
     // 关面板 → .qkey 条渲染序 = 新序（单一管道终验）
     await page.keyboard.press("Escape");
@@ -246,13 +293,13 @@ const rowLabels = (page) =>
 
     // ===== 双 tab + 预置键启用（两域分离 v2）：M10 已关面板，重开后继续 =====
     await page.getByRole("button", { name: "键位自定义" }).click();
-    await page.waitForSelector(".msheet", { timeout: 5000 });
+    await page.waitForSelector("dialog.lg-sheet[open] .lg-sheet-panel", { timeout: 5000 });
     await page.waitForTimeout(500); // sheet enter 弹簧 + 余量
 
     // 双 tab SegmentedControl：键盘默认激活 + 命令 tab 存在
     const tabs = await page.evaluate(
       () =>
-        [...document.querySelectorAll(".msheet button")].filter(
+        [...document.querySelectorAll("dialog.lg-sheet[open] .lg-sheet-panel button")].filter(
           (b) => b.textContent === "键盘" || b.textContent === "命令",
         ).length,
     );
@@ -261,10 +308,10 @@ const rowLabels = (page) =>
     // 键盘 tab「可用按键」分区（语义分组 v2）：3 张分组卡（div.sect 标题 + ul.sgroup）
     // 合计 24 预置键全默认停用（主列表 ul 带 select-none，排除）
     const avail = await page.evaluate(() => {
-      const groups = [...document.querySelectorAll(".msheet div.sect")].filter((n) =>
-        n.textContent.startsWith("可用按键"),
-      ).length;
-      const rows = [...document.querySelectorAll(".msheet ul.sgroup")]
+      const groups = [
+        ...document.querySelectorAll("dialog.lg-sheet[open] .lg-sheet-panel div.sect"),
+      ].filter((n) => n.textContent.startsWith("可用按键")).length;
+      const rows = [...document.querySelectorAll("dialog.lg-sheet[open] .lg-sheet-panel ul.sgroup")]
         .filter((u) => !u.classList.contains("select-none"))
         .reduce((n, u) => n + u.querySelectorAll("li").length, 0);
       return { groups, rows };
@@ -276,7 +323,9 @@ const rowLabels = (page) =>
 
     // 启用 Tab 预置键 → 主列表 9 行（尾补）+ enabled 落盘 + 条上出现
     await page
-      .locator(".msheet ul.sgroup:not(.select-none) button", { hasText: /^Tab/ })
+      .locator("dialog.lg-sheet[open] .lg-sheet-panel ul.sgroup:not(.select-none) button", {
+        hasText: /^Tab/,
+      })
       .first()
       .click();
     await page.waitForTimeout(200);
@@ -306,12 +355,14 @@ const rowLabels = (page) =>
 
     // ===== 命令 tab（命令域 CRUD + 双发送行为）=====
     await page.getByRole("button", { name: "键位自定义" }).click();
-    await page.waitForSelector(".msheet", { timeout: 5000 });
+    await page.waitForSelector("dialog.lg-sheet[open] .lg-sheet-panel", { timeout: 5000 });
     await page.waitForTimeout(500); // sheet enter 弹簧 + 余量
     await page.getByRole("tab", { name: "命令", exact: true }).click();
     await page.waitForTimeout(200);
     const emptyState = await page.evaluate(() =>
-      [...document.querySelectorAll(".msheet p")].some((n) => n.textContent.includes("暂无命令")),
+      [...document.querySelectorAll("dialog.lg-sheet[open] .lg-sheet-panel p")].some((n) =>
+        n.textContent.includes("暂无命令"),
+      ),
     );
     ok(emptyState, "M16 命令 tab 切换 + 空态文案");
 
@@ -325,12 +376,16 @@ const rowLabels = (page) =>
     await page.waitForTimeout(200);
     const cmdRendered = await page.evaluate(() => {
       // 分组标题 = div.sect（语义分组换代后）；p 兜底空态文案
-      const ps = [...document.querySelectorAll(".msheet p, .msheet div.sect")].map(
-        (n) => n.textContent,
-      );
-      const rows = [...document.querySelectorAll(".msheet ul li button > span:first-child")].map(
-        (n) => n.textContent.trim(),
-      );
+      const ps = [
+        ...document.querySelectorAll(
+          "dialog.lg-sheet[open] .lg-sheet-panel p, dialog.lg-sheet[open] .lg-sheet-panel div.sect",
+        ),
+      ].map((n) => n.textContent);
+      const rows = [
+        ...document.querySelectorAll(
+          "dialog.lg-sheet[open] .lg-sheet-panel ul li button > span:first-child",
+        ),
+      ].map((n) => n.textContent.trim());
       return { groupTitle: ps.includes("部署"), row: rows.some((r) => r.includes("部署检查")) };
     });
     ok(
@@ -340,24 +395,37 @@ const rowLabels = (page) =>
 
     // tap 行 = 执行：input 帧 = script + \n + 面板关闭（用户要看终端输出）
     sentFrames.length = 0;
-    await page.locator(".msheet ul li button", { hasText: "部署检查" }).first().click();
-    await page.waitForSelector(".msheet", { state: "detached", timeout: 5000 }).catch(() => {});
+    await page
+      .locator("dialog.lg-sheet[open] .lg-sheet-panel ul li button", { hasText: "部署检查" })
+      .first()
+      .click();
+    await page
+      .waitForSelector("dialog.lg-sheet[open] .lg-sheet-panel", {
+        state: "detached",
+        timeout: 5000,
+      })
+      .catch(() => {});
     await page.waitForTimeout(200);
     const runFrames = inputDataOf(sentFrames);
-    const sheetsAfterRun = await page.locator(".msheet").count();
+    const sheetsAfterRun = await page.locator("dialog.lg-sheet[open] .lg-sheet-panel").count();
     ok(
       runFrames.length === 1 && runFrames[0] === "systemctl status app\n",
       `M18 tap 命令行 → 帧 = script+\\n（${JSON.stringify(runFrames)}）`,
     );
-    ok(sheetsAfterRun === 0, `M18b 执行后面板关闭（.msheet 残留=${sheetsAfterRun}）`);
+    ok(
+      sheetsAfterRun === 0,
+      `M18b 执行后面板关闭（dialog.lg-sheet[open] .lg-sheet-panel 残留=${sheetsAfterRun}）`,
+    );
 
     // 长按（触屏 500ms 阈值 + 合成 pointerType:touch pointerdown）→ 菜单四项
     await page.getByRole("button", { name: "键位自定义" }).click();
-    await page.waitForSelector(".msheet", { timeout: 5000 });
+    await page.waitForSelector("dialog.lg-sheet[open] .lg-sheet-panel", { timeout: 5000 });
     await page.waitForTimeout(500);
     await page.getByRole("tab", { name: "命令", exact: true }).click();
     await page.waitForTimeout(200);
-    const cmdRow = page.locator(".msheet ul li button", { hasText: "部署检查" }).first();
+    const cmdRow = page
+      .locator("dialog.lg-sheet[open] .lg-sheet-panel ul li button", { hasText: "部署检查" })
+      .first();
     await cmdRow.dispatchEvent("pointerdown", {
       pointerType: "touch",
       clientX: 190,
@@ -384,103 +452,113 @@ const rowLabels = (page) =>
       });
     await page.waitForTimeout(600);
     const insertFrames = inputDataOf(sentFrames);
-    const sheetsLeft = await page.locator(".msheet").count();
+    const sheetsLeft = await page.locator("dialog.lg-sheet[open] .lg-sheet-panel").count();
     ok(
       insertFrames.length === 1 && insertFrames[0] === "systemctl status app",
       `M20 仅插入 → 帧 = script 无 \\n（${JSON.stringify(insertFrames)}）`,
     );
-    ok(sheetsLeft === 0, `M21 仅插入后主面板同关（.msheet 残留=${sheetsLeft}）`);
+    ok(
+      sheetsLeft === 0,
+      `M21 仅插入后主面板同关（dialog.lg-sheet[open] .lg-sheet-panel 残留=${sheetsLeft}）`,
+    );
 
-    // ===== 起手面分档 ③：sheet 根自身内滚的长列表下滑手势（2026-10-11 真机反馈）=====
-    // ⚙ 面板 8+24 行远超 sheet 高 → 滚动容器是 `.msheet` 根自身（hasScrollableContent 只扫
-    // 后代判 false）→ 中段下滑曾把浮层拖下去关掉。修复后：滚离顶部时下滑 = 列表回滚
-    //（sheet 不接管），滚回顶部（无可滚量）才归 sheet 下拉收起。输入用真实鼠标指针
-    //（CDP 合成 touch 在此环境的 hit-test/原生滚动不可靠——touchstart 命中行手柄、不触发
-    // 原生滚动，勿走），起点在 sheet 左缘 6px 内边距条（无按钮面，target = 根）。
-    console.log("Part 1 M22: 根内滚长列表下滑 = 列表回滚，不接管 sheet");
+    // ===== 滚动 + 拖拽收起（2026-12-08 基座换 glisse Sheet 后的集成断言）=====
+    // 自研「起手面分档 / hasScrollableContent / 根自身内滚」随基座整体退役：glisse 的滚动
+    // 容器是 `.lg-sheet-body`（停在最高 snap 时 overflow-y:auto），panel 本身不滚；拖拽
+    // 接管走 glisse 自带规则（触摸时收集祖先滚动容器、内容未回顶则放弃接管）。
+    // 断言改为：长列表确实在 `.lg-sheet-body` 内滚 + 滚轮滚动有效 + 拖拽越过阈值能收起。
+    console.log("Part 1 M22: 长列表在 .lg-sheet-body 内滚 + 面板拖拽收起");
     await page.getByRole("button", { name: "键位自定义" }).click();
-    await page.waitForSelector(".msheet", { timeout: 5000 });
-    await page.waitForTimeout(500); // sheet enter 弹簧 + 余量（frontend-notes §18）
-    const rootGeom = await page.evaluate(() => {
-      const root = document.querySelector(".msheet");
+    await page.waitForSelector("dialog.lg-sheet[open] .lg-sheet-body", { timeout: 5000 });
+    await page.waitForTimeout(500); // 升起弹簧 + 余量（§18）
+    const bodyGeom = await page.evaluate(() => {
+      const panel = document.querySelector("dialog.lg-sheet[open] .lg-sheet-panel");
+      const body = panel.querySelector(".lg-sheet-body");
       return {
-        overflowY: getComputedStyle(root).overflowY,
-        scrollHeight: root.scrollHeight,
-        clientHeight: root.clientHeight,
-        // 与生产谓词 hasScrollableContent 同条件（溢出 + overflow-y auto/scroll）——
-        // 无差别查 scrollHeight 会把 visible 溢出的非滚容器后代误计入，将来假挂。
-        descendantOverflow: [...root.querySelectorAll("*")].filter((n) => {
-          if (n.scrollHeight <= n.clientHeight + 1) return false;
-          const oy = getComputedStyle(n).overflowY;
-          return oy === "auto" || oy === "scroll";
-        }).length,
+        panelOverflow: getComputedStyle(panel).overflowY,
+        panelScrollable: panel.scrollHeight > panel.clientHeight + 4,
+        bodyOverflow: getComputedStyle(body).overflowY,
+        bodyScrollable: body.scrollHeight > body.clientHeight + 100,
       };
     });
     ok(
-      rootGeom.overflowY === "auto" &&
-        rootGeom.scrollHeight > rootGeom.clientHeight + 100 &&
-        rootGeom.descendantOverflow === 0,
-      `M22a 滚动容器 = .msheet 根自身（${rootGeom.scrollHeight} > ${rootGeom.clientHeight}，后代无可滚容器）`,
+      bodyGeom.bodyOverflow === "auto" && bodyGeom.bodyScrollable,
+      `M22a 长列表滚动容器 = .lg-sheet-body（overflow-y=${bodyGeom.bodyOverflow}，可滚=${bodyGeom.bodyScrollable}）`,
     );
-    // 内容区起手点：sheet 左缘 6px 内边距条（button 面从 20px 起，此条上 target = 根）。
-    const startX = await page.evaluate(() => {
-      const r = document.querySelector(".msheet").getBoundingClientRect();
-      return Math.round(r.left + 6);
+    ok(
+      bodyGeom.panelOverflow === "visible" || !bodyGeom.panelScrollable,
+      `M22a2 面板根自身不承担滚动（panel overflow-y=${bodyGeom.panelOverflow}，可滚=${bodyGeom.panelScrollable}）`,
+    );
+    // 原生滚动通道：指针悬列表上滚轮，scrollTop 变化、面板不位移。
+    const bodyRect = await page.evaluate(() => {
+      const r = document
+        .querySelector("dialog.lg-sheet[open] .lg-sheet-body")
+        .getBoundingClientRect();
+      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
     });
-    /** 鼠标下滑手势：down → 6 步拖 dy → 逐帧采 sheet inline → 移开指针再 up（防 click）。 */
-    const mouseDragDown = async (y0, dy) => {
-      await page.mouse.move(startX, y0);
-      await page.mouse.down();
-      const frames = [];
-      for (let i = 1; i <= 6; i++) {
-        await page.mouse.move(startX, y0 + (dy * i) / 6, { steps: 1 });
-        await page.waitForTimeout(40);
-        frames.push(await page.evaluate(() => document.querySelector(".msheet").style.transform));
+    // 升起弹簧在 open 后仍会微调（y 从 13px 收到 0），等它静止再取基线——
+    // 否则「滚动不推动面板」的差值会把弹簧尾段误算成滚动位移。
+    const panelY = () =>
+      page.evaluate(
+        () =>
+          Number.parseFloat(
+            document
+              .querySelector("dialog.lg-sheet[open] .lg-sheet-panel")
+              .style.transform.slice(11) || "0",
+          ) || 0,
+      );
+    let panelYBefore = await panelY();
+    for (let i = 0; i < 20; i++) {
+      await page.waitForTimeout(100);
+      const next = await panelY();
+      if (Math.abs(next - panelYBefore) < 0.3) {
+        panelYBefore = next;
+        break;
       }
-      await page.mouse.move(startX, 10);
-      await page.mouse.up();
-      return frames;
-    };
-    await page.evaluate(() => {
-      document.querySelector(".msheet").scrollTop = 220;
+      panelYBefore = next;
+    }
+    await page.mouse.move(bodyRect.x, bodyRect.y);
+    await page.mouse.wheel(0, 200);
+    // 合成滚轮的默认滚动是异步落到滚动容器的（实测本机可达数百 ms）——等终态，不睡固定值。
+    await page
+      .waitForFunction(
+        () => (document.querySelector("dialog.lg-sheet[open] .lg-sheet-body")?.scrollTop ?? 0) > 0,
+        null,
+        { timeout: 3000 },
+      )
+      .catch(() => {});
+    const wheeled = await page.evaluate(() => {
+      const body = document.querySelector("dialog.lg-sheet[open] .lg-sheet-body");
+      const panel = document.querySelector("dialog.lg-sheet[open] .lg-sheet-panel");
+      const t = panel.style.transform;
+      return {
+        scrollTop: body.scrollTop,
+        m42: t.startsWith("translateY") ? Number.parseFloat(t.slice(11)) : 0,
+        open: !!document.querySelector("dialog.lg-sheet[open]"),
+      };
     });
-    await page.waitForTimeout(150);
-    const startY = await page.evaluate(() => {
-      const r = document.querySelector(".msheet").getBoundingClientRect();
-      return Math.round(r.top + r.height / 2);
+    ok(wheeled.scrollTop > 0, `M22b 滚轮滚动列表（scrollTop → ${wheeled.scrollTop}）`);
+    ok(
+      Math.abs(wheeled.m42 - panelYBefore) < 1.5 && wheeled.open,
+      `M22c 滚动不推动面板（y=${panelYBefore}→${wheeled.m42}、sheet 仍开）`,
+    );
+    // 打点处拖拽：从 handle 条起拖越过收起阈值 → 关闭（glisse CLOSE 0.25 × closed 距离）。
+    const handleBox = await page.locator("dialog.lg-sheet[open] .lg-sheet-handle").boundingBox();
+    const panelBox = await page.locator("dialog.lg-sheet[open] .lg-sheet-panel").boundingBox();
+    const hx = handleBox.x + handleBox.width / 2;
+    const hy = handleBox.y + handleBox.height / 2;
+    const dragBy = Math.round(panelBox.height * 0.62);
+    await page.mouse.move(hx, hy);
+    await page.mouse.down();
+    for (let i = 1; i <= 6; i++) {
+      await page.mouse.move(hx, hy + (dragBy * i) / 6);
+      await page.waitForTimeout(40);
+    }
+    await page.mouse.up();
+    await page.waitForFunction(() => !document.querySelector("dialog.lg-sheet[open]"), null, {
+      timeout: 3000,
     });
-    const midFrames = await mouseDragDown(startY, 90);
-    ok(
-      midFrames.every((f) => f === ""),
-      `M22b 已滚离顶部下滑 → sheet 不接管（逐帧 inline ${JSON.stringify(midFrames)}）`,
-    );
-    // 原生滚动通道未被劫持：指针悬列表上滚轮回滚，scrollTop 减小、sheet 不动。
-    await page.mouse.move(startX + 100, startY);
-    await page.mouse.wheel(0, -150);
-    await page.waitForTimeout(150);
-    const wheelScroll = await page.evaluate(() => document.querySelector(".msheet").scrollTop);
-    ok(wheelScroll < 220, `M22c 滚轮回滚列表（scrollTop 220 → ${wheelScroll}，滚到 0 亦通过）`);
-    // 滚回顶部：无可滚量 → 下滑交还 sheet 下拉收起（原「不可滚整面可拖」档保留）。
-    await page.evaluate(() => {
-      document.querySelector(".msheet").scrollTop = 0;
-    });
-    await page.waitForTimeout(150);
-    // 拖距按实时 dismiss 阈值导出（预置假设漂移防假挂，同 1b7 教训）：6 步 ×40ms 匀速拖的
-    // 松手投影 ≈ dy × 2.25（位移 + 窗口速度 × 300ms），dy = 0.4 × 阈值 → 投影 0.9 × 阈值，
-    // 接管成立且慢速松手回弹（M22e 面板保持开）留 10% 余量。
-    const topDragY = Math.round(Math.max(64, rootGeom.clientHeight * 0.25) * 0.4);
-    const topFrames = await mouseDragDown(startY, topDragY);
-    ok(
-      topFrames.some((f) => f !== ""),
-      `M22d 已回顶部下滑 → sheet 接管（inline 逐帧 ${JSON.stringify(topFrames)}）`,
-    );
-    await page.waitForTimeout(400); // 慢速松手回弹，面板保持开
-    ok(
-      (await page.locator('.msheet[data-state="open"]').count()) === 1,
-      "M22e 接管后慢速松手回弹、面板保持开",
-    );
-    await page.keyboard.press("Escape");
-    await page.locator(".msheet").waitFor({ state: "detached", timeout: 3000 });
+    ok(true, "M22d 拖拽越过收起阈值 → sheet 关闭");
 
     // ===== 存量自定义键一次性迁移（两域分离 v2）=====
     const ctxM = await browser.newContext({
@@ -524,18 +602,22 @@ const rowLabels = (page) =>
     // 迁移条目在命令 tab「默认分组」分区可见（渲染层终验）
     await pageM.getByRole("button", { name: "展开输入" }).click();
     await pageM.getByRole("button", { name: "键位自定义" }).click();
-    await pageM.waitForSelector(".msheet", { timeout: 5000 });
+    await pageM.waitForSelector("dialog.lg-sheet[open] .lg-sheet-panel", { timeout: 5000 });
     await pageM.waitForTimeout(500);
     await pageM.getByRole("tab", { name: "命令", exact: true }).click();
     await pageM.waitForTimeout(200);
     const migratedRendered = await pageM.evaluate(() => {
       // 分组标题 = div.sect（语义分组换代后）；p 兜底空态文案
-      const ps = [...document.querySelectorAll(".msheet p, .msheet div.sect")].map(
-        (n) => n.textContent,
-      );
-      const rows = [...document.querySelectorAll(".msheet ul li button > span:first-child")].map(
-        (n) => n.textContent.trim(),
-      );
+      const ps = [
+        ...document.querySelectorAll(
+          "dialog.lg-sheet[open] .lg-sheet-panel p, dialog.lg-sheet[open] .lg-sheet-panel div.sect",
+        ),
+      ].map((n) => n.textContent);
+      const rows = [
+        ...document.querySelectorAll(
+          "dialog.lg-sheet[open] .lg-sheet-panel ul li button > span:first-child",
+        ),
+      ].map((n) => n.textContent.trim());
       return { def: ps.includes("默认分组"), row: rows.some((r) => r.includes("旧键")) };
     });
     ok(migratedRendered.def && migratedRendered.row, "TM3 迁移条目命令 tab「默认分组」分区渲染");
@@ -562,7 +644,7 @@ const rowLabels = (page) =>
       await page.goto(`${ORIGIN}/projects/proj1/session/terminal_qke-1`);
       await page.waitForSelector(".qkey", { timeout: 10000 });
 
-      // Dialog 分流（桌面 = 居中卡，无 .msheet；桌面 terminal 输入抽屉同默认收起——先展开）
+      // Dialog 分流（桌面 = 居中卡，无 .lg-sheet-panel；桌面 terminal 输入抽屉同默认收起——先展开）
       await page.getByRole("button", { name: "Expand input" }).click();
       // ⚙ 恒显形态（第三轮反馈③：.iicn.gear 例外类——桌面 28×28 无衬底，不被
       //   min-width:1024 的 .iicn{display:none} 吞掉；本轮探针曾实抓 display:none 回归）
@@ -578,7 +660,10 @@ const rowLabels = (page) =>
       );
       await page.getByRole("button", { name: "Customize keys" }).click();
       await page.waitForSelector('div[data-slot="dialog-content"]', { timeout: 5000 });
-      ok((await page.locator(".msheet").count()) === 0, "D1 桌面分流 = Dialog（.msheet 不在场）");
+      ok(
+        (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel").count()) === 0,
+        "D1 桌面分流 = Dialog（dialog.lg-sheet[open] .lg-sheet-panel 不在场）",
+      );
       ok((await rowLabels(page)).length === 8, "D2 Dialog 内 8 行");
 
       // D2b 桌面卡片内滚（max-h-[85vh] 修复回归）：键盘 tab 32 行内容远超视口——

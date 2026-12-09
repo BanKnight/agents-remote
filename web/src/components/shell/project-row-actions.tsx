@@ -5,12 +5,10 @@ import { deleteProject, getProject, renameProject } from "@/api/client";
 import { clearProjectReplayCache } from "@/lib/claude-replay-cache";
 import { clearProjectCodexReplayCache } from "@/lib/codex-replay-cache";
 import { removeCachedAgentDetailsForProject } from "@/lib/cached-agent-detail";
-import { useIsMobile } from "@/lib/use-is-mobile";
 import { useT } from "../../i18n";
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { ShellIcon } from "./icons";
-import { MobileSheet } from "./mobile-sheet";
 import { shellSurfaceClasses } from "./shell-primitives";
 
 /**
@@ -155,7 +153,7 @@ export function ProjectRenameImpactDialog({
           （同 rename-dialog/confirm-dialog 族），否则透明卡浅深两态都不成立。 */}
       <DialogContent className="max-w-xs sm:max-w-xs">
         <div
-          className={`rounded-2xl p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
+          className={`rounded-dialog p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
         >
           <DialogTitle className="text-title font-bold text-on-surface">
             {t("projects.renameTitle", { name: projectName })}
@@ -273,7 +271,6 @@ export function ProjectDeleteDialog({
   runningCount: number;
 }) {
   const { t } = useT();
-  const isMobile = useIsMobile();
   const closeButton = (
     <button
       aria-label={t("projects.deleteCloseAria")}
@@ -284,32 +281,15 @@ export function ProjectDeleteDialog({
       <ShellIcon className="size-4" name="close" />
     </button>
   );
-  if (isMobile) {
-    return (
-      <MobileSheet
-        ariaLabel={t("projects.deleteTitle", { name: projectName })}
-        headerExtra={closeButton}
-        onOpenChange={(o) => !o && onConfirm(undefined)}
-        open={open}
-        title={t("projects.deleteTitle", { name: projectName })}
-      >
-        {/* 不加内层水平 padding：.msheet 自带 20px 侧距（原型 .sheet padding 0 20px）。 */}
-        <div className="pb-2">
-          <ProjectDeleteContent
-            instanceCount={instanceCount}
-            onConfirm={onConfirm}
-            projectPath={projectPath}
-            runningCount={runningCount}
-          />
-        </div>
-      </MobileSheet>
-    );
-  }
+  // 双端同款居中 Dialog（2026-12-08 浮层对齐批：移动端 sheet 分支删除——破坏性确认属
+  // 「一问一答」，按规范不用 sheet；退出路径 = 右上 ✕ / scrim / Esc，三端一致）。
+  // 移动档必须显式回到基座的 `calc(100%-2rem)`：`max-w-sm`(384px) 在 390 视口只剩 3px 缝
+  // （桌面专属档位直接搬到手机上会贴边）。桌面仍收窄到 24rem（默认 sm:max-w-lg 太宽）。
   return (
     <Dialog onOpenChange={(o) => !o && onConfirm(undefined)} open={open}>
-      <DialogContent className="max-w-sm sm:max-w-sm">
+      <DialogContent className="max-w-[calc(100%-2rem)] sm:max-w-sm">
         <div
-          className={`rounded-2xl p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
+          className={`rounded-dialog p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
         >
           <div className="mb-3 flex items-center justify-between">
             <DialogTitle className="text-title font-bold text-on-surface">

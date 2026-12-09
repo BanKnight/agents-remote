@@ -408,34 +408,49 @@ await page.locator('[data-nav-bar] button[aria-label="返回"]').click();
 await page.waitForTimeout(400);
 
 // ── Part 3: 退出登录（确认 Alert + API 调用） ───────────────────────────────
-// 本探针 = 移动视口（390×844）：useConfirm 移动端走 MobileSheet（iOS action sheet——
-// §6.12n 分流后 Dialog 的 data-slot 结构仅桌面存在），断言锚 .msheet 结构。
+// 2026-12-08 浮层对齐批起 useConfirm 双端同款 = glisse Dialog（原生 <dialog class="lg-dialog">，
+// 默认不写 role、关闭只移除 open 属性——frontend-notes §45；danger 档 dismissible={false}
+// 才得到 role="alertdialog"）。
 console.log("Part 3: 退出登录（useConfirm Alert → POST /api/auth/logout）");
 await page.locator(".logout").click();
-await page.waitForSelector(".msheet", { timeout: 5000 });
+await page.waitForSelector("dialog.lg-dialog[open]", { timeout: 5000 });
 ok(
-  (await page.locator(".msheet .shd h2").textContent())?.includes("退出登录") === true,
+  (await page.locator("dialog.lg-dialog[open] .lg-dialog-title").textContent())?.includes(
+    "退出登录",
+  ) === true,
   "退出确认 Alert 标题",
 );
-const confirmBtn = page.locator(".msheet button", { hasText: "退出登录" }).first();
 ok(
-  (await confirmBtn.getAttribute("class"))?.includes("text-error") === true,
-  "Alert 确认钮红字（destructive）",
+  (await page.locator("dialog.lg-dialog[open]").getAttribute("role")) === "alertdialog",
+  "破坏性确认 = role=alertdialog（dismissible={false}）",
+);
+// glisse Button 在按钮内部还渲染一个装饰性 `<button inert aria-hidden>`（玻璃折射层），
+// CSS `button` 选择器会双命中、textContent 也翻倍（"取消取消"）——一律 getByRole 定位
+// （inert/aria-hidden 不进可访问性树）。语义注入 = `data-destructive`；非 filled 档 =
+// 86% 红底 + 白字（不是红字，与旧 ActionButton 的「红字玻璃钮」不同）。
+const confirmBtn = page.locator("dialog.lg-dialog[open]").getByRole("button", { name: "退出登录" });
+const confirmStyle = await confirmBtn.evaluate((n) => ({
+  destructive: n.hasAttribute("data-destructive"),
+  bg: getComputedStyle(n).backgroundColor,
+}));
+ok(
+  confirmStyle.destructive && confirmStyle.bg.startsWith("color(srgb 1 0.2196"),
+  `Alert 确认钮 = destructive 红底（实测 ${confirmStyle.bg}）`,
 );
 ok(
-  (await page.locator(".msheet").textContent())?.includes("服务端数据") === true,
+  (await page.locator("dialog.lg-dialog[open]").textContent())?.includes("服务端数据") === true,
   "Alert 文案说明「服务端数据不受影响」",
 );
 // 取消：不登出。
-await page.locator(".msheet button", { hasText: "取消" }).click();
+await page.locator("dialog.lg-dialog[open]").getByRole("button", { name: "取消" }).click();
 await page.waitForTimeout(700);
 ok(logoutPosts === 0, "取消后未调 logout API");
 ok(page.url().endsWith("/settings"), "取消后仍在设置页");
 // 失败路径（security review P2）：登出 API 500 → 行内错误提示 + 不清 auth_ok + 留在应用。
 logoutShouldFail = true;
 await page.locator(".logout").click();
-await page.waitForSelector(".msheet", { timeout: 5000 });
-await page.locator(".msheet button", { hasText: "退出登录" }).first().click();
+await page.waitForSelector("dialog.lg-dialog[open]", { timeout: 5000 });
+await page.locator("dialog.lg-dialog[open]").getByRole("button", { name: "退出登录" }).click();
 await page.waitForTimeout(1200);
 ok((await page.getByText("退出登录失败").count()) === 1, "登出失败: 行内错误提示可见");
 ok(
@@ -447,8 +462,8 @@ logoutShouldFail = false;
 
 // 确认：调 API + 回登录帧。
 await page.locator(".logout").click();
-await page.waitForSelector(".msheet", { timeout: 5000 });
-await page.locator(".msheet button", { hasText: "退出登录" }).first().click();
+await page.waitForSelector("dialog.lg-dialog[open]", { timeout: 5000 });
+await page.locator("dialog.lg-dialog[open]").getByRole("button", { name: "退出登录" }).click();
 await page.waitForTimeout(1200);
 ok(logoutPosts === 2, `POST /api/auth/logout 失败+成功共 2 次（实际 ${logoutPosts}）`);
 ok((await page.locator('input[type="password"]').count()) === 1, "登出后回登录帧（密码框可见）");

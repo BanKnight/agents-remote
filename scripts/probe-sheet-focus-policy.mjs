@@ -60,8 +60,11 @@ async function assertSheetNoFocus(page, inputLocator, label) {
       ).newPage();
       await login(page);
       await page.goto(`${WEB_ORIGIN}/projects/test`);
-      await page.waitForSelector(".nv-t button", { timeout: 10000 });
-      await page.locator(".nv-t button").first().click();
+      // 行 1 实例切换触发器 2026-12-02 起 = 标题胶囊（aria-label「<标题> · 切换实例」；
+      // 原 `.nv-t` 容器已随 MobileNavBar 单源退役）。
+      const switchTrigger = page.locator('button[aria-label*="切换实例"]').first();
+      await switchTrigger.waitFor({ timeout: 10000 });
+      await switchTrigger.click();
       await assertSheetNoFocus(
         page,
         page.getByRole("menuitem", { name: /新建实例/ }),
@@ -73,7 +76,8 @@ async function assertSheetNoFocus(page, inputLocator, label) {
       await page.getByRole("menuitem", { name: /新建实例/ }).waitFor({ state: "detached" });
       const aClosed = await page.evaluate(() => ({
         tag: document.activeElement?.tagName ?? "null",
-        isTrigger: document.activeElement === document.querySelector(".nv-t button"),
+        isTrigger:
+          document.activeElement === document.querySelector('button[aria-label*="切换实例"]'),
       }));
       check(
         `A 实例切换菜单: 关闭不回焦 trigger（activeElement=${aClosed.tag}）`,

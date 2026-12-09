@@ -185,7 +185,7 @@
   --c-danger: #ff453a; /* 错误/删除/中断 */
   --c-danger-text: #ff453a; /* 深底错误文字（深色档不降亮） */
   --c-pin: #bf5af2; /* 置顶/Agent 引用/思考标记 */
-  --scrim: rgb(0 0 0 / 0.45); /* 浮层底压暗 */
+  --scrim: rgb(0 0 0 / 0.2); /* 浮层底压暗（取 glisse --lg-scrim 值，2026-12-08 对齐批） */
 
   /* 置顶会话色板（tokens.json color.session1-8，v1.6 置顶条 .pdot 用——颜色由 sessionId
      哈希分配，diverge 于 spec §8 的持久化分配：用户拍板 hash 零持久化方案） */
@@ -344,7 +344,7 @@ html[data-theme="light"] {
   --c-danger: #ff3b30;
   --c-danger-text: #d70015; /* 浅底错误文字对比度修正（tokens.json dangerText） */
   --c-pin: #af52de;
-  --scrim: rgb(0 0 0 / 0.4);
+  --scrim: rgb(0 0 0 / 0.2); /* glisse --lg-scrim（浅深同值） */
 
   /* 置顶会话色板浅色档（tokens.json color.session1-8 $value） */
   --c-session-1: #d6453d;
@@ -745,9 +745,10 @@ body {
   --color-permission: var(--permission);
   --color-permission-soft: var(--permission-soft);
 
-  /* Radius — v2 语义档（tokens.json radius，2026-12-02 iOS 26 全站 +2~+8 更圆）。
+  /* Radius — v2 语义档（tokens.json radius，2026-12-02 iOS 26 全站 +2~+8 更圆；
+     2026-12-08 浮层对齐批：sheet 28→36、menu 18→20、新增 dialog 26，全部取 glisse 值）。
      数字档重映射（既有 ~380 处 raw rounded-* 自动获得新值，无需逐点改）：
-     sm=thumb 10 / md=segmented 12 / lg=input 14 / xl=card 20 / 2xl=sheet 28。
+     sm=thumb 10 / md=segmented 12 / lg=input 14 / xl=card 20 / 2xl=28。
      语义别名供新代码按角色选择（concentric：内层 = 外层 − 内边距）。*/
   --radius-sm: 10px;
   --radius-md: 12px;
@@ -756,8 +757,9 @@ body {
   --radius-2xl: 28px;
   --radius-card: 20px;
   --radius-input: 14px;
-  --radius-menu: 18px;
-  --radius-sheet: 28px;
+  --radius-menu: 20px; /* glisse 菜单卡 20 */
+  --radius-sheet: 36px; /* glisse Sheet 36（全宽形态 28） */
+  --radius-dialog: 26px; /* glisse Dialog 26 */
   --radius-segmented: 12px;
   --radius-thumb: 10px;
   --radius-pill: 999px;
@@ -787,6 +789,7 @@ body {
   .rounded-card,
   .rounded-menu,
   .rounded-sheet,
+  .rounded-dialog,
   .rounded-xl,
   .rounded-2xl {
     corner-shape: superellipse(2);

@@ -1,13 +1,15 @@
 import { useT } from "../../i18n";
 import { usePinnedSessions } from "../../hooks/pinned-sessions";
-import type { SessionPanelRef } from "../../routes/workbench-model";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { ShellIcon } from "../shell/icons";
 import { PROJECT_ROW_TRIGGER_RING, rowMenuButtonClasses } from "../shell/project-row-actions";
-import { useInstanceRowActions } from "./instance-actions";
+import type { useInstanceRowActions } from "./instance-actions";
 
 /** 菜单项图标契约尺寸（原型 .ctx .row icon 17px；同 ProjectRowMenu / ⋯ 菜单档）。 */
 const ROW_ICON_CLASS = "size-[17px] shrink-0";
+
+/** `useInstanceRowActions.build` 的产物类型（调用方持有 hook，菜单只消费动作表）。 */
+export type InstanceRowActions = ReturnType<ReturnType<typeof useInstanceRowActions>["build"]>;
 
 export { PROJECT_ROW_TRIGGER_RING };
 
@@ -16,33 +18,34 @@ export { PROJECT_ROW_TRIGGER_RING };
  * 族A 锚定浮卡（同 `ProjectRowMenu` 形态：fixed size-0 坐标锚 + sideOffset 6 + 176px），
  * 动作集 = ⋯ 菜单动作单源 `useInstanceRowActions`：置顶 ✓（keepOpen 即点即改）/ 重命名…
  * （预填当前名）/ 关闭会话（红）。触发行 dashed ring 高亮由调用方挂行 class
- * （PROJECT_ROW_TRIGGER_RING 同常量）。调用方**单实例**渲染本组件（锚定行元数据作 props），
- * renameHolder 恒渲染——重命名对话框在菜单关闭后才打开，不能随菜单卸载。
+ * （PROJECT_ROW_TRIGGER_RING 同常量）。
+ *
+ * **actions 由调用方常驻持有、作为 prop 传入**（不在此调 hook）：菜单随 anchor 清空而卸载，
+ * 而「重命名」的 `usePromptDialog` 状态挂在 `useInstanceRowActions` 上——放在本组件内会随
+ * 菜单卸载一起丢失（点「重命名」先 onClose 清 anchor，对话框永远打不开）。调用方须在最外层
+ * 渲染 `renameHolder`，同移动端 `mobile-workbench` 的 holders 提升口径。
  */
 export function SessionRowMenu({
+  actions: a,
   anchor,
   onClose,
-  closeInstance,
-  panelRef,
-  sessionType,
   displayName,
+  sessionId,
   settled = false,
 }: {
-  /** 触发点视口坐标（长按/右键）；null = 关闭（仅 renameHolder 继续挂着）。 */
+  actions: InstanceRowActions;
+  /** 触发点视口坐标（长按/右键）；null = 关闭。 */
   anchor: { x: number; y: number } | null;
   onClose: () => void;
-  closeInstance: (sessionId: string, type: "agent" | "terminal") => void;
-  panelRef: SessionPanelRef;
-  sessionType: "agent" | "terminal";
   displayName: string;
+  /** 置顶 ✓ 态读 pinned 集合；sessionId 即行键。 */
+  sessionId: string;
   /** 已了结（settledAt 成立）→ 动作行显示「恢复关注」。 */
   settled?: boolean;
 }) {
   const { t } = useT();
   const { pinned: pinnedSet } = usePinnedSessions();
-  const { renameHolder, build } = useInstanceRowActions(closeInstance);
-  const a = build(panelRef, sessionType, settled);
-  const pinnedNow = pinnedSet.has(panelRef.sessionId);
+  const pinnedNow = pinnedSet.has(sessionId);
   return (
     <>
       {anchor ? (
@@ -109,7 +112,6 @@ export function SessionRowMenu({
           </PopoverContent>
         </Popover>
       ) : null}
-      {renameHolder}
     </>
   );
 }

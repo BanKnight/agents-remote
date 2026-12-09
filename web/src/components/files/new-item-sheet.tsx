@@ -1,22 +1,22 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { Button, Dialog as GlisseDialog } from "glisse";
 
 import { createFile, createFolder } from "../../api/client";
-import { useIsMobile } from "../../lib/use-is-mobile";
 import { useT } from "../../i18n";
 import { gitDiffListQueryKey } from "../git/git-diff-viewer";
-import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
-import { MobileSheet } from "../shell/mobile-sheet";
-import { shellSurfaceClasses } from "../shell/shell-primitives";
+import { useMobileDialogFocus } from "../shell/dialog-focus";
+import { glisseDialogBodyClassName } from "../shell/shell-primitives";
 
 /**
- * 03y 新建 sheet 单源（v1.4 批4）：文件 | 文件夹 segc 二选一 + 名称 kfield + 位置只读
- * .skrow + 取消/创建 kbtns；创建的是空文件/空文件夹（内容交给 Agent，03y 编号④）。
+ * 03y 新建条目单源（v1.4 批4）：文件 | 文件夹 segc 二选一 + 名称 kfield + 位置只读
+ * .skrow；创建的是空文件/空文件夹（内容交给 Agent，03y 编号④）。
  *
- * 多端同容器：移动 = MobileSheet 半屏（03y 原型形态），桌面 = 居中 Dialog（04c 形制），
- * 内容同一段。重名即时行内校验（对比 siblingNames，创建钮禁用）+ 服务端 409 兜底
- *（PROJECT_FILE_TARGET_EXISTS 是本链路唯一 409，api/src/index.ts 错误映射单点）行内红字。
- * 成功失效 files 列表 + git diff（新文件即未跟踪条目）。
+ * 双端同款 = glisse Dialog（2026-12-08 浮层对齐批：移动端不再是底部 sheet——这一屏是
+ * 一问一答的短表单，按「除非承载复杂内容，否则不用 sheet」收成居中对话框，形状与
+ * confirm/prompt/rename 一致）。重名即时行内校验（对比 siblingNames，创建钮禁用）+ 服务端
+ * 409 兜底（PROJECT_FILE_TARGET_EXISTS 是本链路唯一 409，api/src/index.ts 错误映射单点）
+ * 行内红字。成功失效 files 列表 + git diff（新文件即未跟踪条目）。
  */
 export function NewItemSheet({
   open,
@@ -35,7 +35,7 @@ export function NewItemSheet({
 }) {
   const { t } = useT();
   const queryClient = useQueryClient();
-  const isMobile = useIsMobile();
+  const dialogRef = useMobileDialogFocus(open);
   const [kind, setKind] = useState<"file" | "folder">("file");
   const [name, setName] = useState("");
   const [serverConflict, setServerConflict] = useState(false);
@@ -77,7 +77,7 @@ export function NewItemSheet({
 
   const body = (
     <div className="flex flex-col">
-      <div aria-label={t("files.newItemType")} className="segc mx-4 mt-3.5" role="tablist">
+      <div aria-label={t("files.newItemType")} className="segc" role="tablist">
         <span
           aria-selected={kind === "file"}
           className={`cursor-pointer ${kind === "file" ? "on" : ""}`}
@@ -103,8 +103,6 @@ export function NewItemSheet({
         {t("files.newItemName")}
       </label>
       <div className="kfield mono">
-        {/* 不 autoFocus（MobileSheet 基座统一拦 initial focus）：键盘与 sheet 升起动画
-            同时唤起打架，聚焦交用户点击输入框的主动行为（2026-10-04 用户拍板）。 */}
         <input
           aria-label={t("files.newItemName")}
           autoComplete="off"
@@ -129,36 +127,25 @@ export function NewItemSheet({
           {parentPath.length > 0 ? parentPath : t("files.projectRoot")}
         </span>
       </div>
-      <div className="kbtns">
-        <button className="c" onClick={() => onOpenChange(false)} type="button">
-          {t("cancel")}
-        </button>
-        <button className="p solid" disabled={!canCreate} onClick={submit} type="button">
-          {t("files.create")}
-        </button>
-      </div>
     </div>
   );
 
-  if (isMobile) {
-    return (
-      <MobileSheet onOpenChange={onOpenChange} open={open} title={t("files.newItemTitle")}>
-        {body}
-      </MobileSheet>
-    );
-  }
   return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent className="max-w-sm sm:max-w-sm">
-        <div
-          className={`rounded-2xl p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
-        >
-          <DialogTitle className="text-title font-semibold text-on-surface">
-            {t("files.newItemTitle")}
-          </DialogTitle>
-          {body}
-        </div>
-      </DialogContent>
-    </Dialog>
+    <GlisseDialog
+      actions={
+        <>
+          <Button onClick={() => onOpenChange(false)}>{t("cancel")}</Button>
+          <Button disabled={!canCreate} onClick={submit} tint="var(--primary)" variant="filled">
+            {t("files.create")}
+          </Button>
+        </>
+      }
+      onOpenChange={onOpenChange}
+      open={open}
+      ref={dialogRef}
+      title={t("files.newItemTitle")}
+    >
+      <div className={glisseDialogBodyClassName}>{body}</div>
+    </GlisseDialog>
   );
 }

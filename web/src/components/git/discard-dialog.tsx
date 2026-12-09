@@ -56,7 +56,7 @@ export function DiscardDialog({
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent className="max-w-xs sm:max-w-xs">
         <div
-          className={`rounded-2xl p-5 text-center shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
+          className={`rounded-dialog p-5 text-center shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
         >
           <DialogTitle className="text-title font-bold text-on-surface">
             {t("git.discardTitle")}

@@ -84,6 +84,7 @@ function DialogContent({
 
 /**
  * 移动底部 sheet 形态统一走 `MobileSheet` 组件（§6.12n 单源收敛，原 mobileSheetClasses
- * 串已删）。此处保留注释锚点：底部 sheet = MobileSheet（`.msheet` 悬浮卡片形态）。
+ * 串已删）。此处保留注释锚点：底部 sheet = `MobileSheet`（2026-12-08 起由其内部 glisse
+ * `Sheet` 渲染 `dialog.lg-sheet` + `.lg-sheet-panel`）。
  */
 export { Dialog, DialogTrigger, DialogClose, DialogTitle, DialogDescription, DialogContent };

@@ -199,7 +199,7 @@ type ProjectSetupPanelProps = {
   clonePending: boolean;
   cloneStage: ProjectCloneStage | null;
   cloneUrl: string;
-  /** 移动 sheet 形态（08）：隐藏标题区（.shd 承载标题）+ 去 Card 壳 + 单列表单。 */
+  /** 移动 sheet 形态（08）：隐藏标题区（标题由 glisse Sheet 的 `.lg-sheet-bar` 承担）+ 去 Card 壳 + 单列表单。 */
   compact?: boolean;
   createError: Error | null;
   inputId: string;
@@ -216,7 +216,8 @@ type ProjectSetupPanelProps = {
 /**
  * 创建/采用项目表单（设计文档 §3）。从 HomeRoute 抽出，桌面 Dialog 与移动 MobileSheet
  * （08）共用。表单 = 标题 + 说明 + folder input + 创建按钮 + hint + 错误；compact（移动
- * sheet 形态）隐藏标题区（sheet 的 .shd 承载标题）并去 Card 壳（避免与 .msheet 双层底/圆角）。
+ * sheet 形态）隐藏标题区（标题由 glisse Sheet 的 `.lg-sheet-bar` 承担）并去 Card 壳（避免与
+ * `.lg-sheet-panel` 双层底/圆角）。
  */
 export function ProjectSetupPanel({
   adoptables,

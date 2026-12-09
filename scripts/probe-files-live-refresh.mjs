@@ -38,6 +38,17 @@ const ENTRIES = [
   { name: "app.ts", type: "file", path: "app.ts", size: 32, mtimeMs: now - 3600e3 },
 ];
 
+/** 行定位（2026-12-05 列表单源：行 = `.setrow` + `.tt` 标题，原 .gfrow/.frow/.p 已退役）。 */
+const rowOf = (page, name) =>
+  page
+    .locator(".setrow")
+    .filter({ has: page.locator(".tt", { hasText: name }) })
+    .first();
+
+/** 文件 push 页的玻璃胶囊返回：MobileNavBar 行首按钮（aria-label = 父目录名 /「服务器根」，
+ *  label 随路径变，故按位置取首个按钮；行内其余钮都在右侧动作组）。 */
+const navBack = (page) => page.locator("header[data-nav-bar] button").first();
+
 function setup(page) {
   // 保存内容回填 preview（Part 3 完成后 refetch 拉回编辑后内容，避免旧内容触发文档 replace）。
   const state = { updatedMd: null };
@@ -115,10 +126,13 @@ try {
   await page.getByLabel("访问密码").fill(await readAppPassword());
   await page.getByRole("button", { name: "登录" }).click();
   await page.waitForTimeout(700);
-  await page.getByRole("navigation").getByText("文件", { exact: true }).click();
-  await page.locator(".gfrow button", { hasText: "proj1" }).waitFor({ timeout: 8000 });
-  await page.locator(".gfrow button", { hasText: "proj1" }).click();
-  await page.locator(".frow .p", { hasText: "README.md" }).waitFor({ timeout: 8000 });
+  // glisse TabBar 的标签是多层同文本结构（.lg-tab-label 等），且页面上同时存在桌面/移动
+  // 两套 nav 实例——按可见链接的 href 定位（唯一稳定锚，同 probe-files-global-back 取法）。
+  await page.locator('nav a[href="/files"]:visible').first().click();
+  // 2026-12-05 列表单源：根层项目行与文件行统一 `.setrow`（原 .gfrow / .frow 已退役）。
+  await rowOf(page, "proj1").waitFor({ timeout: 8000 });
+  await rowOf(page, "proj1").click();
+  await rowOf(page, "README.md").waitFor({ timeout: 8000 });
 
   console.log("== Part 1：files 列表 10s 轮询 ==");
   check("挂载后初始拉取 1 次", filesCalls === 1, `calls=${filesCalls}`);
@@ -130,8 +144,10 @@ try {
   // push 预览容器锚点：全部编辑器断言 scope 到容器内（全文档 querySelector 会被导航
   // 退出后的残留 DOM 满足，假挂/假绿都可能）。
   const pane = page.locator('[data-role="file-preview-pane"]');
-  await page.locator(".frow .p", { hasText: "README.md" }).click();
-  const srcBtn = page.getByRole("button", { name: "源码", exact: true });
+  await rowOf(page, "README.md").click();
+  // 渲染/源码分段 2026-12-02 换 glisse SegmentedControl（role=radiogroup，段 = radio 而非
+  // button；同文本在轨道/thumb 多层渲染 → 必须按可访问名取 radio）。
+  const srcBtn = page.getByRole("radio", { name: "源码", exact: true });
   await srcBtn.waitFor({ timeout: 8000 });
   await srcBtn.click();
   await pane.locator(".cm-editor").waitFor({ timeout: 10000 });
@@ -142,8 +158,8 @@ try {
   );
   check("md 源码态自动折行（cm-lineWrapping 在场）", mdWrap);
 
-  await page.locator(".nav .back").click();
-  const tsRow = page.locator(".frow .p", { hasText: "app.ts" });
+  await navBack(page).click();
+  const tsRow = rowOf(page, "app.ts");
   await tsRow.waitFor({ timeout: 8000 });
   await tsRow.click();
   await pane.locator(".cm-editor").waitFor({ timeout: 10000 });
@@ -155,18 +171,18 @@ try {
   check("ts 源码态不折行（横向滚动）", !tsWrap);
 
   console.log("== Part 3：完成后留源码态（反馈②原路返回） ==");
-  await page.locator(".nav .back").click();
-  const mdRow = page.locator(".frow .p", { hasText: "README.md" });
+  await navBack(page).click();
+  const mdRow = rowOf(page, "README.md");
   await mdRow.waitFor({ timeout: 8000 });
   await mdRow.click();
-  await page.getByRole("button", { name: "源码", exact: true }).waitFor({ timeout: 8000 });
-  await page.getByRole("button", { name: "源码", exact: true }).click();
+  await page.getByRole("radio", { name: "源码", exact: true }).waitFor({ timeout: 8000 });
+  await page.getByRole("radio", { name: "源码", exact: true }).click();
   await page.locator(".cm-editor").waitFor({ timeout: 10000 });
   // 移动 L3 无「编辑」按钮：编辑入口 = tapToEdit（源码态点正文任意处，mobile-l3 §tapToEdit）。
   // 「完成/放弃」= nav 模式（/files push 语境 editingActions="nav"）渲染在容器 nav 栏，
   // 不在 pane 内（meta 模式才在 .emeta）→ scope .nav 定位，避开确认 sheet 同名钮双匹配。
   await pane.locator(".cm-content").click();
-  const doneBtn = page.locator(".nav").getByRole("button", { name: "完成", exact: true });
+  const doneBtn = page.getByRole("button", { name: "完成", exact: true });
   await doneBtn.waitFor({ timeout: 8000 });
   // 滚到中部再输入：完成 → editSession++ 重建实例（清 undo 栈），断言滚动位还原不跳顶
   //（2026-10-12 review P2：留源码态后跳顶从「闪帧即切走」变成用户停在原地可见）。
@@ -210,14 +226,16 @@ try {
 
   console.log("== Part 4：放弃后留源码态 ==");
   await pane.locator(".cm-content").click();
-  const discardBtn = page.locator(".nav").getByRole("button", { name: "放弃", exact: true });
+  const discardBtn = page.getByRole("button", { name: "放弃", exact: true });
   await discardBtn.waitFor({ timeout: 8000 });
   // 先输入制造 dirty（无 dirty 的放弃直接退出、不弹确认 sheet——行为本身正确）。
   await page.keyboard.type("再编辑 ");
   await page.waitForTimeout(300);
   await discardBtn.click();
-  // 确认 sheet（MobileSheet .msheet 内「放弃」confirm；编辑态钮已 pane scope，不与 sheet 同名钮双匹配）。
-  const sheetConfirm = page.locator(".msheet button", { hasText: "放弃" });
+  // 放弃确认已从底部 sheet 迁 glisse Dialog（2026-12-08 浮层对齐批：一问一答不用 sheet）——
+  // 定位 `dialog.lg-dialog[open]`（原生 <dialog> 无 role，frontend-notes §45），按钮按可访问名。
+  const confirmDialog = page.locator("dialog.lg-dialog[open]");
+  const sheetConfirm = confirmDialog.getByRole("button", { name: "放弃", exact: true });
   await sheetConfirm.waitFor({ timeout: 8000 });
   await sheetConfirm.click();
   await discardBtn.waitFor({ state: "detached", timeout: 8000 });

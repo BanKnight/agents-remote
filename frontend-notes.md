@@ -486,12 +486,45 @@
 
 **来源**：2026-12-08 glisse 优先第一批（`probe-settings-pi-dialog.mjs` 81/81、`probe-checkpoint.mjs` 17/17 修复）；`glisse/dist/index.js` Dialog 渲染函数。
 
-## 46. glisse Dialog 的两个默认值（radius 26 / scrim .2）与项目浮层不一致——覆写路径已确认，暂未启用
+## 46. 浮层几何统一取 glisse 值：dialog 26 / menu 20 / sheet 36 / scrim .2
 
-**现象**：三处桌面对话框（`confirm` / `prompt` / `rename`）迁 glisse `Dialog` 后，圆角与遮罩比同页其余浮层浅——卡片 26px（项目 sheet / modal / dialog = 28）、遮罩 `rgb(0 0 0 / .2)`（项目浅 .4 / 深 .45）。功能断言全绿，只有肉眼能看出「和别的浮层不是一套」。
+**现象**：桌面三处 glisse `Dialog`（confirm / prompt / rename）与同页其余浮层观感不一套——卡片 26px、遮罩 `.2`；项目侧 sheet / modal / dialog 28、遮罩浅 .4 / 深 .45，菜单 18。
 
-**机制**：glisse 侧是 `border-radius: var(--lg-dialog-radius, 26px)` 与 `background: var(--lg-scrim, rgb(0 0 0 / 0.2))`——**兜底消费，glisse 自身不声明这两个变量**，所以项目在祖先上声明即被 card / scrim 继承。样式表 unlayered，规则必须进 `index.css` unlayered 区（§38 层叠规则）。
+**机制**：glisse 侧 `border-radius: var(--lg-dialog-radius, 26px)`、`background: var(--lg-scrim, rgb(0 0 0 / 0.2))`、`.lg-sheet-panel` 半径 36（`[data-full-width]` 28）、菜单卡 20——**都是 `var(--x, fallback)` 兜底消费，glisse 自身不声明这些变量**，项目在祖先声明即继承；样式表 unlayered，覆写必须进 `index.css` unlayered 区（§38）。反向思路更好：**项目自己的档位直接对齐 glisse 数值**，两侧天然一致，不必覆写三方默认。
 
-**标准做法（当前 = 不覆写，保留 glisse 默认）**：用户 2026-12-08 明确要求两个默认值先保留、看过真机再决定。若后续决定对齐：`index.css` unlayered 声明 `.lg-dialog { --lg-dialog-radius: var(--radius-sheet); --lg-scrim: var(--scrim); }`，并补 computed 硬断言（card `borderRadius === "28px"`、scrim `backgroundColor === "rgba(0, 0, 0, 0.4)"`——只断「dialog 打开」会放过这两个默认值）；`--lg-scrim-over`（页面上已有另一个 dialog 时的 .36）项目单层场景用不到；glisse `Sheet` 未接入，不预写 `--lg-sheet-radius`。
+**标准做法（2026-12-08 浮层对齐批，用户拍板「全部按 glisse 取值」）**：tokens.json `color.scrim` 0.40/0.45 → **0.20/0.20**（浅深同值）、`radius.sheet` 28 → **36**、`radius.menu` 18 → **20**、新增 `radius.dialog` **26**；`index.css` 物化 `--radius-dialog` + `.rounded-dialog`，桌面 `DialogContent` 表面 14 处 `rounded-2xl` → `rounded-dialog`；`lib/utils.ts` 的 twMerge rounded 组同步加 `"dialog"`（§37 同族）。**glisse `Dialog` 自身无需覆写**（26 / .2 与项目新档一致）；`--lg-scrim-over`（已有浮层时的 .36）项目单层场景用不到。若真机仍见差异，覆写 = `.lg-dialog { --lg-dialog-radius: var(--radius-dialog); --lg-scrim: var(--scrim) }` + computed 硬断言（只断「dialog 打开」会放过这两个值）。
 
-**来源**：2026-12-08 glisse 优先第一批 design review；`glisse/dist/styles.css` L1938 / L2167；与 §38 / §42 同族「三方控件默认值必须显式覆写」——但本条**是否覆写属用户决策**，不是默认必须。
+**来源**：2026-12-08 浮层对齐批（用户第 5 点「其他浮层的圆角和遮罩，向 glisse 对齐」）；`glisse/dist/styles.css`；与 §38 / §42 同族「三方控件默认值要么覆写、要么让项目档位与之同值」。
+
+## 47. glisse Dialog 的自定义 children 没有间距（标题↔内容贴着，必须统一 body 包裹）
+
+**现象**：桌面「新建会话 / 恢复会话」输入弹窗里标题与输入框紧贴（用户 2026-12-08 反馈「不符合规范，其他的框也有类似问题」）；rename 同病。
+
+**机制**：glisse `.lg-dialog-card` 是 flex column，只给**自己的三个槽位**设了间距——`title` margin `0 4px`、`description` margin `8px 4px 0`、`actions` margin-top 16；**自定义 children 原样插入，没有任何包裹与间距**。所以把 `.kfield` 直接当 children 传进去就贴在标题下沿。这不是样式 bug，是 glisse 对 children 不做排版约定。
+
+**标准做法**：`shell-primitives.tsx` 导出 `glisseDialogBodyClassName = "mt-2"`（8px，与 description 下边距同档），**所有** glisse `Dialog` 的业务 children 都包一层 `<div className={glisseDialogBodyClassName}>`（prompt / rename / new-item 已用；新增消费点默认照做）。判定：Dialog 打开后量 `input.top - title.bottom`，≥8px 才算合规（探针 N4 的硬断言口径）。`confirm-dialog` 只有 description 无 children，不涉及。
+
+**来源**：2026-12-08 浮层对齐批（用户第 1 点）；探针 `probe-desktop-tri-column-firstline` N4（实测 16px）。
+
+## 48. glisse Sheet 接入的四个实测差异（拖拽物理 / 滚动容器 / 聚焦 / 手势尾巴 click）
+
+**现象**：`MobileSheet` 基座由 Radix + 自研手势物理换成 glisse `Sheet` 后，24 处消费点不改代码，但行为语义有四处变化，排查时会误以为是回归。
+
+**机制与做法**：
+- **拖拽物理**：glisse 用 `createSpring(0, 380, 39)` rAF 弹簧 + 原生 `<dialog>` top layer；任意处起拖、内容滚动容器回到顶部后接力、flick 收起、越界软边界全部自带。自研的 velocity window / 橡皮筋 / `touchmove` preventDefault 已退役（§21–§25 只剩历史价值）。
+- **滚动容器**：`.lg-sheet-body` 静止态（`data-top`）自带 `overflow-y: auto` + 原生惯性，且自带 16/20/20 内距。消费方**不要再套固定 `max-height` 的滚动容器**，也不要再补容器级水平 padding——否则出现双层滚动或双倍内距。
+- **打开聚焦**：glisse 走 `showModal()`，浏览器按「对话框聚焦步骤」聚焦首个可聚焦元素 → 移动端会跟着弹软键盘。基座在打开后一帧把焦点从内容里摘掉、聚焦 dialog 本体（§14 的 ref-callback 就绪信号）。关闭时原生 `dialog.close()` 会把焦点还给打开前元素 → 基座在退场后 blur 带 `aria-haspopup="dialog"` 的 trigger，避免 WebKit 蓝环（§33）。
+- **打开手势的尾巴 click**：触屏长按菜单时 pointerdown 发生在 sheet 打开之前，松手浏览器仍按手指坐标补发 click——落点可能是 scrim（刚升起就关）或面板（误点菜单项）。glisse 的 scrim **只挂裸 click**，没有 Radix DismissableLayer 那层「pointerdown 早于挂载则不算 outside」判断。基座 capture 阶段拦下「打开后没出现过新 pointerdown」的 click。
+- **卸载时机**：关闭是约 260–300ms 的 rAF 弹簧，`SHEET_UNMOUNT_DELAY_MS = 360` 保留——消费方提前卸载会截断滑出动画（§9）。
+
+**来源**：2026-12-08 浮层对齐批；`web/src/components/shell/mobile-sheet.tsx` 注释；探针 `.lg-sheet-panel` 定位改口径。
+
+## 49. Radix 浮层退场期仍吞 Escape（紧随的 Esc 到不了原生 dialog）
+
+**现象**：探针点「重命名」菜单项 → 等 glisse Dialog 出现 → 按 Escape，Dialog 不关；随后点击被 `.lg-dialog-scrim` 拦截，整段超时。手工操作看不出来（人手间隔长）。
+
+**机制**：Radix 菜单关闭时内容还会播退场动画，**退场期间 `DismissableLayer` 仍挂 document keydown capture** 并 `preventDefault` 掉 Escape——glisse `Dialog` 是原生 `<dialog>`，靠 `cancel` 事件关闭，事件被吞就收不到。同理，Dialog 退场弹簧（约 1.9s）期间 scrim 仍在 top layer，`elementFromPoint` 仍命中它。
+
+**标准做法**：探针 / e2e 在「点完菜单项 → 与下一个浮层交互」之间显式等菜单真正卸载（`waitForFunction(() => document.querySelectorAll("[role='menu']").length === 0)`），再按 Esc；关闭断言用 `waitForFunction(() => !document.querySelector("dialog.lg-dialog[open]"))`（§45：关闭只移除 `open`，元素常驻）。该等待模式同 `probe-projects-home-row-menu` A3。
+
+**来源**：2026-12-08 浮层对齐批 N 段探针排障（trace 实证 esc+2.5s 仍 `open:true, hit=DIV.lg-dialog-scrim`）。

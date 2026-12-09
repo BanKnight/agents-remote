@@ -495,25 +495,32 @@ console.log("Part 4: 08 采用已有目录（.segc 三段 + 差集候选 + 逐�
 await page.goto(`${ORIGIN}/projects`);
 await page.waitForTimeout(1500);
 await page.getByRole("button", { name: "创建或采用项目" }).click();
-await page.waitForSelector(".msheet", { timeout: 5000 });
+await page.waitForSelector("dialog.lg-sheet[open] .lg-sheet-panel", { timeout: 5000 });
 ok(
-  (await page.locator(".msheet .segc").count()) === 1,
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .segc").count()) === 1,
   "08 sheet 含 .segc 三段（新建 / 采用 / 克隆）",
 );
-ok((await page.locator(".msheet .segc button").count()) === 3, ".segc = 3 段（新建/采用/克隆）");
 ok(
-  (await page.locator(".msheet .segc button.on").textContent())?.includes("新建目录") === true,
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .segc button").count()) === 3,
+  ".segc = 3 段（新建/采用/克隆）",
+);
+ok(
+  (
+    await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .segc button.on").textContent()
+  )?.includes("新建目录") === true,
   "默认段 = 新建目录",
 );
-await page.locator(".msheet .segc button", { hasText: "采用已有目录" }).click();
+await page
+  .locator("dialog.lg-sheet[open] .lg-sheet-panel .segc button", { hasText: "采用已有目录" })
+  .click();
 await page.waitForTimeout(600);
-const adoptBoxes = page.locator('.msheet input[type="checkbox"]');
+const adoptBoxes = page.locator('dialog.lg-sheet[open] .lg-sheet-panel input[type="checkbox"]');
 ok(
   (await adoptBoxes.count()) === 2,
   `候选 = 2（root 目录 − 已纳管差集；实际 ${await adoptBoxes.count()}）`,
 );
 const adoptLabels = await page
-  .locator(".msheet label")
+  .locator("dialog.lg-sheet[open] .lg-sheet-panel label")
   .filter({ has: page.locator('input[type="checkbox"]') })
   .allTextContents();
 ok(
@@ -525,20 +532,28 @@ ok(
 await adoptBoxes.nth(0).check();
 await adoptBoxes.nth(1).check();
 await page.waitForTimeout(200);
-const adoptBtn = page.locator(".msheet button", { hasText: "采用" }).last();
+const adoptBtn = page
+  .locator("dialog.lg-sheet[open] .lg-sheet-panel button", { hasText: "采用" })
+  .last();
 ok(
   (await adoptBtn.textContent())?.includes("2") === true,
   `采用按钮带计数（${(await adoptBtn.textContent())?.trim()}）`,
 );
 await adoptBtn.click();
 // 逐个 POST（串行 await）+ invalidate refetch 后受控关闭 ~200ms 动画才卸载——等 detached。
-await page.waitForSelector(".msheet", { state: "detached", timeout: 5000 });
+await page.waitForSelector("dialog.lg-sheet[open] .lg-sheet-panel", {
+  state: "detached",
+  timeout: 5000,
+});
 ok(createdProjects.length === 2, `逐个纳管 POST 次数 = 2（实际 ${createdProjects.length}）`);
 ok(
   createdProjects.includes("candidate-a") && createdProjects.includes("candidate-b"),
   `纳管路径 = 勾选目录（${createdProjects.join(",")}）`,
 );
-ok((await page.locator(".msheet").count()) === 0, "采用完成后 sheet 关闭");
+ok(
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel").count()) === 0,
+  "采用完成后 sheet 关闭",
+);
 
 // ── Part 5: 03d 自动重试 pending 条 ──────────────────────────────────────────
 console.log("Part 5: 03d .count 自动重试 pending 条（取消/立即重试）");

@@ -2,7 +2,7 @@
 
 > 来源：原 CLAUDE.md「前端实现约定」节迁移（2026-09-19 harness 改造）；2026-09-20 UI v2 重构起标尺切换为设计包三件套（见 `docs/design/redesign-v2.md`）。
 
-- **glisse 优先**：新控件优先用 glisse 对应组件（Button / Menu / ContextMenu / Dialog / Modal / Sheet / Select / SegmentedControl / TabBar / ScrollArea 等），统一 Liquid Glass 材质与 Apple 几何；自研仅在 glisse 能力缺口或本项目深度定制处保留，例外清单见 `docs/design/design_spec.md §4.10`（如行原语、满宽分段、富选择器、MobileSheet 手势物理）。不覆写 glisse 几何/材质（frontend-notes §38/§42）。
+- **glisse 优先**：新控件优先用 glisse 对应组件（Button / Menu / ContextMenu / Dialog / Modal / Sheet / Select / SegmentedControl / TabBar / ScrollArea 等），统一 Liquid Glass 材质与 Apple 几何；自研仅在 glisse 能力缺口或本项目深度定制处保留，例外清单见 `docs/design/design_spec.md §4.10`（如行原语、满宽分段、富选择器）。**浮层选型按内容复杂度，不按设备**：简单一问一答（确认 / 单行输入 / 破坏性确认）→ 双端 glisse `Dialog`，**禁止用 sheet**；复杂内容（多字段表单 / 长列表 / 菜单与选择列表）→ glisse `Sheet`（`MobileSheet` 基座即其薄封装）。**浮层几何取 glisse 值**（dialog 26 / menu 20 / sheet 36、全宽 28 / scrim .2，见 tokens.json `radius`、`color.scrim`），不覆写 glisse 默认；glisse `Dialog` 的业务 children 一律包 `glisseDialogBodyClassName`（frontend-notes §47）。其余不覆写 glisse 几何/材质（frontend-notes §38/§42）。
 - 执行 React 前端实现（含原型/UI 对齐类改动）时，必须先加载 `vercel-react-best-practices` skill，并把它作为组件编写、重构和代码评审约束。
 - UI 改动的唯一对齐标尺 = **v1.5 设计包三件套**：`docs/design/design_spec.md`（规格+铁律+验收清单）、`docs/design/tokens.json`（唯一数值源）、`docs/design/assets/components.css`（共享组件单源，直接沿用类名与结构）；116 页原型 HTML（`docs/design/*.html`，全语义命名，旧号新名对照见 spec §10.2）是像素级视觉标准。重构决策与里程碑状态见 `docs/design/redesign-v2.md`；v1 体系已归档 `docs/design-v1/`（仅历史参考）。
 - **双主题（浅色/深色）是硬约束**：语义 token 两态一致（`$value`=浅、`$extensions["mode.dark"]`=深），每个组件浅深两态都要成立；主题切换走 `data-theme` 机制。

@@ -1,7 +1,7 @@
 // M5-b 审批中心探针（v2 M5：02 .ap-row 入口① / 11 审批中心 sheet / tray 标题入口② 由
 // e2e 会话页覆盖不到「仅实时流」分支，此处 mock REST + approvals-stream WS 验证 UI 链）。
 //
-//   Part 1 入口①：/projects → .ap-row「N 项待审批」→ 点击 → .msheet「审批中心」+ .cnt +
+//   Part 1 入口①：/projects → .ap-row「N 项待审批」→ 点击 → .lg-sheet-panel「审批中心」+ .cnt +
 //     .acard×3。
 //   Part 2 卡片：hot 红（git push）/ 普通 cmd / 断线置灰 .acard.off / pj chip。
 //   Part 3 单卡应答：拒绝 → POST /api/approvals/respond（decision=deny）→ mock 广播注销 →
@@ -173,51 +173,74 @@ await page.waitForSelector(".ap-row", { timeout: 10000 });
 const apText = await page.locator(".ap-row .tx").textContent();
 ok(apText?.includes("3 项待审批") === true, `ap-row 文案含「3 项待审批」（${apText?.trim()}）`);
 await page.locator(".ap-row").click();
-await page.waitForSelector(".msheet", { timeout: 5000 });
+await page.waitForSelector("dialog.lg-sheet[open] .lg-sheet-panel", { timeout: 5000 });
 ok(
-  (await page.locator(".msheet .shd h2").textContent())?.includes("审批中心") === true,
+  (await page.locator(".lg-sheet-title").textContent())?.includes("审批中心") === true,
   "sheet 标题「审批中心」",
 );
 ok(
-  (await page.locator(".msheet .cnt").textContent())?.includes("3 待审批") === true,
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .cnt").textContent())?.includes(
+    "3 待审批",
+  ) === true,
   ".cnt 计数「3 待审批」",
 );
-ok((await page.locator(".msheet .acard").count()) === 3, "acard = 3");
-ok(await page.locator(".msheet .all").isVisible(), ".all「全部允许」可见");
+ok((await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .acard").count()) === 3, "acard = 3");
+ok(
+  await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .all").isVisible(),
+  ".all「全部允许」可见",
+);
 
 console.log("Part 2: 卡片内容（hot / 普通 / 置灰 / pj chip）");
-const hotCount = await page.locator(".msheet .acard .cmd.hot").count();
+const hotCount = await page
+  .locator("dialog.lg-sheet[open] .lg-sheet-panel .acard .cmd.hot")
+  .count();
 ok(hotCount === 2, `cmd.hot = 2（git push 卡 + Write 卡恒红，实际 ${hotCount}）`);
 ok(
-  (await page.locator(".msheet .acard .cmd.hot").first().textContent())?.includes("git push") ===
-    true,
+  (
+    await page
+      .locator("dialog.lg-sheet[open] .lg-sheet-panel .acard .cmd.hot")
+      .first()
+      .textContent()
+  )?.includes("git push") === true,
   "hot 卡含 git push",
 );
-ok((await page.locator(".msheet .acard.off").count()) === 1, "置灰卡 .acard.off = 1（断线冻结）");
-ok((await page.locator(".msheet .acard .pj").count()) === 3, "pj 项目 chip = 3");
+ok(
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .acard.off").count()) === 1,
+  "置灰卡 .acard.off = 1（断线冻结）",
+);
+ok(
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .acard .pj").count()) === 3,
+  "pj 项目 chip = 3",
+);
 
 console.log("Part 3: 单卡应答（拒绝 req-a）");
-await page.locator(".msheet .acard").first().locator(".btn.ghost").click();
+await page
+  .locator("dialog.lg-sheet[open] .lg-sheet-panel .acard")
+  .first()
+  .locator(".btn.ghost")
+  .click();
 await page.waitForTimeout(400);
 ok(respondCalls.length === 1, "POST /api/approvals/respond ×1");
 ok(respondCalls[0]?.decision === "deny", `decision=deny（${respondCalls[0]?.decision}）`);
 ok(respondCalls[0]?.controlRequestId === "req-a", "controlRequestId=req-a");
 // mock 广播注销 → WS 全量快照 → UI 3→2（REST refetch 同源，不回滚）。
-const acardAfterDeny = await page.locator(".msheet .acard").count();
+const acardAfterDeny = await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .acard").count();
 ok(acardAfterDeny === 2, `拒绝后广播 → acard = 2（实际 ${acardAfterDeny}）`);
 ok(
-  (await page.locator(".msheet .cnt").textContent())?.includes("2 待审批") === true,
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .cnt").textContent())?.includes(
+    "2 待审批",
+  ) === true,
   "cnt 同步「2 待审批」",
 );
 
 console.log("Part 4: 全部允许（二次确认）");
-const allText1 = await page.locator(".msheet .all").textContent();
+const allText1 = await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .all").textContent();
 ok(allText1?.includes("全部允许") === true, `首点前文案「全部允许」（${allText1?.trim()}）`);
-await page.locator(".msheet .all").click();
+await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .all").click();
 await page.waitForTimeout(200);
-const allText2 = await page.locator(".msheet .all").textContent();
+const allText2 = await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .all").textContent();
 ok(allText2?.includes("确认允许 2 项") === true, `首点后文案切确认（${allText2?.trim()}）`);
-await page.locator(".msheet .all").click();
+await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .all").click();
 await page.waitForTimeout(600);
 ok(respondCalls.length === 3, `再点后 POST 共 3（1 deny + 2 allow，实际 ${respondCalls.length}）`);
 ok(
@@ -230,7 +253,10 @@ ok(
 );
 // 全部应答完 → mock 广播空快照 → 空态。
 await page.waitForTimeout(300);
-ok((await page.locator(".msheet .acard").count()) === 0, "全部应答后 → acard = 0（空态）");
+ok(
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .acard").count()) === 0,
+  "全部应答后 → acard = 0（空态）",
+);
 
 console.log("Part 5: WS 推送全量快照");
 // login("/") 与 Part 1 goto("/projects") 两次整页导航各重建一次 WS，取最新连接（[0] 是死连接）。
@@ -240,17 +266,19 @@ ok(socket !== undefined, "approvals-stream WS 已订阅");
 const oneCard = [{ ...APPROVALS[0], controlRequestId: "req-next" }];
 socket.send(JSON.stringify({ type: "approvals", approvals: oneCard }));
 await page.waitForTimeout(400);
-const acardAfterPush = await page.locator(".msheet .acard").count();
+const acardAfterPush = await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .acard").count();
 ok(acardAfterPush === 1, `WS 推 1 卡 → acard = 1（实际 ${acardAfterPush}）`);
 ok(
-  (await page.locator(".msheet .cnt").textContent())?.includes("1 待审批") === true,
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .cnt").textContent())?.includes(
+    "1 待审批",
+  ) === true,
   "cnt 随 WS 推帧重现「1 待审批」",
 );
 if (acardAfterPush !== 1) {
   const pageState = await page.evaluate(() => {
-    const msheet = document.querySelector(".msheet");
+    const msheet = document.querySelector("dialog.lg-sheet[open] .lg-sheet-panel");
     return {
-      acards: document.querySelectorAll(".msheet .acard").length,
+      acards: document.querySelectorAll("dialog.lg-sheet[open] .lg-sheet-panel .acard").length,
       apRow: !!document.querySelector(".ap-row"),
       sheetHtmlHead: msheet ? msheet.innerHTML.slice(0, 300) : null,
     };
@@ -260,12 +288,20 @@ if (acardAfterPush !== 1) {
 // 推空快照 → 空态 + cnt 消失。
 socket.send(JSON.stringify({ type: "approvals", approvals: [] }));
 await page.waitForTimeout(400);
-ok((await page.locator(".msheet .acard").count()) === 0, "WS 推空 → acard = 0");
 ok(
-  (await page.locator(".msheet .hfoot").textContent())?.includes("暂无待审批") === true,
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .acard").count()) === 0,
+  "WS 推空 → acard = 0",
+);
+ok(
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .hfoot").textContent())?.includes(
+    "暂无待审批",
+  ) === true,
   "空态文案「暂无待审批」",
 );
-ok((await page.locator(".msheet .cnt").count()) === 0, "cnt 随 0 待审批隐藏");
+ok(
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .cnt").count()) === 0,
+  "cnt 随 0 待审批隐藏",
+);
 
 console.log("Part 6: 03b 会话页托盘两态（胶囊 → 两段确认转发 → 展开完整托盘）");
 // 会话详情 mock（托盘挂载在会话页 composer 区，数据源 = chatStream 的 control_request，

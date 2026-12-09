@@ -5,7 +5,7 @@
 //     实例」+ 实例行状态/✓ + 钉底 ＋新建/⟲恢复历史）+ 点实例行切换导航；03l sheet 退役。
 //   Part 2 03n 会话历史 sheet：nav ⋯ →「会话历史」→ filters 三态（全部 on）+ hrow 列表 +
 //     「已结束」过滤空态。
-//   Part 3 03j 新建实例 sheet：▾ 菜单钉底「＋ 新建实例…」→ .msheet + srow/tile 36×36 +
+//   Part 3 03j 新建实例 sheet：▾ 菜单钉底「＋ 新建实例…」→ .lg-sheet-panel + srow/tile 36×36 +
 //     Claude 行点击 → 命名 prompt 弹窗（row2 ＋ 已退役）。
 //   Part 4 ⋯ 菜单动作区（置顶/重命名/关闭 destructive）+ 实例信息 = 纯信息面板（.acts
 //     footer 随 v1.6 动作上收退役）。
@@ -43,6 +43,22 @@ function ok(cond, msg) {
     failCount++;
     console.error(`  ✗ ${msg}`);
   }
+}
+
+/**
+ * 等 Radix 浮层的退场层彻底卸载再按 Esc。
+ * 背景（frontend-notes §49）：DropdownMenu 关闭后 DismissableLayer 仍在退场动画期注册
+ * capture 阶段 keydown，会 preventDefault Escape——原生 <dialog> 的 cancel 便不触发。
+ * 人工操作窗口极短，探针连续点击会踩中。
+ */
+async function settleRadixOverlays(p) {
+  await p
+    .waitForFunction(
+      () => document.querySelectorAll("[data-slot=dropdown-menu-content]").length === 0,
+      undefined,
+      { timeout: 3000 },
+    )
+    .catch(() => {});
 }
 
 const AGENTS = {
@@ -247,10 +263,13 @@ ok(
   (await page.locator("[data-nav-bar] .dot.run").count()) === 1,
   "聚焦会话状态点 = 运行中（.dot.run）",
 );
-// 点标题 → DropdownMenu 浮卡（族A 锚定型，非 .msheet）。
+// 点标题 → DropdownMenu 浮卡（族A 锚定型，非 .lg-sheet-panel）。
 await page.locator("[data-nav-bar] h1 button").click();
 await page.getByRole("menuitem").first().waitFor({ timeout: 5000 });
-ok((await page.locator(".msheet").count()) === 0, "▾ 开浮卡非 sheet（03l sheet 已退役）");
+ok(
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel").count()) === 0,
+  "▾ 开浮卡非 sheet（03l sheet 已退役）",
+);
 // 组头「切换实例」+ 实例行（§4.8 统一行形：图标 + 名 + 状态点 + 时间，状态文字退出）。
 const grpText = await page.evaluate(() => {
   const menu = [...document.querySelectorAll('[role="menu"]')].at(-1);
@@ -313,61 +332,84 @@ const historyItem = page.getByRole("menuitem", { name: "会话历史" });
 ok(await historyItem.isVisible(), "⋯ 菜单含「会话历史」项");
 await historyItem.click();
 // 菜单 sheet 的 exit 动画未结束时会话历史 sheet 已打开（双 sheet 共存窗口）——
-// 等待条件收窄到目标 sheet 标题，防 .msheet .shd h2 命中残留菜单。
-await page.waitForSelector('.msheet .shd h2:has-text("会话历史")', { timeout: 5000 });
+// 等待条件收窄到目标 sheet 标题，防 .lg-sheet-title 命中残留菜单。
+await page.waitForSelector('.lg-sheet-title:has-text("会话历史")', { timeout: 5000 });
 ok(
   await page
-    .locator('.msheet .shd h2:has-text("会话历史")')
+    .locator('.lg-sheet-title:has-text("会话历史")')
     .textContent()
     .then((v) => v?.includes("会话历史")),
   "标题「会话历史」",
 );
 ok(
-  (await page.locator(".msheet .shd .aside").textContent())?.includes(projectName) === true,
+  (await page.locator(".lg-sheet-action").textContent())?.includes(projectName) === true,
   "shd aside = 项目名",
 );
 // 搜索框（03n 编号③）：placeholder + 受控 input。
 ok(
-  (await page.locator('.msheet input[placeholder="搜索历史会话"]').count()) === 1,
+  (await page
+    .locator('dialog.lg-sheet[open] .lg-sheet-panel input[placeholder="搜索历史会话"]')
+    .count()) === 1,
   "搜索框在（placeholder 搜索历史会话）",
 );
 // 移动浮层不再提供进行中/已结束筛选段（2026-10-19 拍板：直接展示全部）。
-ok((await page.locator(".msheet .segc").count()) === 0, "移动历史浮层无 .segc 筛选段");
+ok(
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .segc").count()) === 0,
+  "移动历史浮层无 .segc 筛选段",
+);
 // 分组组头：「最近」置顶 + 五档时间组（mock 前 7 条被剥入最近组，其余 5 条全为更早）。
-const ghTexts = await page.locator(".msheet .gh").allTextContents();
+const ghTexts = await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .gh").allTextContents();
 ok(
   JSON.stringify(ghTexts) === JSON.stringify(["最近", "今天", "昨天", "7 天内", "30 天内", "更早"]),
   `组头 = 最近 + 原有五档（got ${JSON.stringify(ghTexts)}）`,
 );
 ok(
-  (await page.locator(".msheet .gh").first().locator("xpath=..").locator(".hrow").count()) === 7,
+  (await page
+    .locator("dialog.lg-sheet[open] .lg-sheet-panel .gh")
+    .first()
+    .locator("xpath=..")
+    .locator(".hrow")
+    .count()) === 7,
   "「最近」组 = 最近 7 条（RECENT_GROUP_SIZE）",
 );
 ok(
-  (await page.locator(".msheet .hrow").count()) === 19,
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .hrow").count()) === 19,
   "hrow = 19（首页 12 条 + 最近组附加 7 条）",
 );
 // 游标三态（首页）：hasNextPage = 哨兵在场、「没有更多」不在。
 ok((await page.locator("[data-history-tail]").count()) === 1, "游标哨兵在场（hasNextPage）");
 ok(
-  (await page.locator(".msheet", { hasText: "没有更多" }).count()) === 0,
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel", { hasText: "没有更多" }).count()) ===
+    0,
   "「没有更多」不在（还有下一页）",
 );
 // P1 守卫：活跃态（running）行点击 = 聚焦既有实例，不得 resume（否则新建重复实例）。
 resumePosts = [];
-await page.locator(".msheet .hrow").first().click();
-await page.waitForTimeout(400);
+await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .hrow").first().click();
+// 关 sheet 走 glisse root.close() → dialog 摘 [open]；用 waitForFunction 等终态而非固定 sleep。
+await page
+  .waitForFunction(() => !document.querySelector("dialog.lg-sheet[open]"), null, { timeout: 3000 })
+  .catch(() => {});
 ok(resumePosts.length === 0, `running 行点击不 resume（POST数 ${resumePosts.length}）`);
-ok((await page.locator(".msheet").count()) === 0, "running 行点击关 sheet（聚焦既有实例路径）");
+ok(
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel").count()) === 0,
+  "running 行点击关 sheet（聚焦既有实例路径）",
+);
 // 重开（移动恒展示全部，无筛选态需复位）。
 await page.locator('[data-nav-bar] button[aria-label="更多操作"]').click();
 await page.waitForTimeout(300);
 await page.getByRole("menuitem", { name: "会话历史" }).click();
-await page.waitForSelector('.msheet .shd h2:has-text("会话历史")', { timeout: 5000 });
+await page.waitForSelector('.lg-sheet-title:has-text("会话历史")', { timeout: 5000 });
 // P2-5 状态层级：running 行 r1 字重 600、无 end 变体；closed 行 400。§4.8：dot 一律显示。
 // 「最近」组与时间组各含一份（附加展示），断言取首次出现。
-const runningRow = page.locator(".msheet .hrow").filter({ hasText: "Probe Agent A" }).first();
-const closedRow = page.locator(".msheet .hrow").filter({ hasText: "Probe Agent B" }).first();
+const runningRow = page
+  .locator("dialog.lg-sheet[open] .lg-sheet-panel .hrow")
+  .filter({ hasText: "Probe Agent A" })
+  .first();
+const closedRow = page
+  .locator("dialog.lg-sheet[open] .lg-sheet-panel .hrow")
+  .filter({ hasText: "Probe Agent B" })
+  .first();
 ok(
   (await runningRow.getAttribute("class"))?.includes("end") === false,
   "running 行无 end/idle 变体",
@@ -387,12 +429,13 @@ ok(closedWeight === "400", `closed 行 r1 字重 400（实测 ${closedWeight}，
 ok((await runningRow.locator(".r1 .dot").count()) === 1, "running 行有 dot");
 ok((await closedRow.locator(".r1 .dot").count()) === 1, "closed 行有 dot（§4.8 一律显示）");
 // 游标分页：滚动到底自动追加（03n 编号④；mock 页大小 12，第二页 5 条）。
+// 滚动容器 = glisse `.lg-sheet-body`（面板根不承担滚动，panel.scrollTop 恒 0）。
 await page.evaluate(() => {
-  const el = document.querySelector(".msheet");
+  const el = document.querySelector("dialog.lg-sheet[open] .lg-sheet-body");
   if (el) el.scrollTop = el.scrollHeight;
 });
 await page.waitForFunction(
-  () => document.querySelectorAll(".msheet .hrow").length === 24,
+  () => document.querySelectorAll("dialog.lg-sheet[open] .lg-sheet-panel .hrow").length === 24,
   undefined,
   { timeout: 5000 },
 );
@@ -402,16 +445,19 @@ ok(
   "追加请求带 cursor=12（游标续拉）",
 );
 ok(
-  (await page.locator(".msheet", { hasText: "没有更多" }).count()) === 1,
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel", { hasText: "没有更多" }).count()) ===
+    1,
   "「没有更多」出现在列表尾（nextCursor=null）",
 );
 // 左滑删除（03n 编号⑥）：closed 行横滑露出垫底删除钮 → 二次确认（先取消 → 再确认）。
-const swipeRow = page.locator(".msheet .hrow.swipe").filter({ hasText: "Probe Old 3" });
+const swipeRow = page
+  .locator("dialog.lg-sheet[open] .lg-sheet-panel .hrow.swipe")
+  .filter({ hasText: "Probe Old 3" });
 const swipeState = () =>
   page.evaluate(() => {
-    const row = [...document.querySelectorAll(".msheet .hrow.swipe")].find((n) =>
-      n.textContent?.includes("Probe Old 3"),
-    );
+    const row = [
+      ...document.querySelectorAll("dialog.lg-sheet[open] .lg-sheet-panel .hrow.swipe"),
+    ].find((n) => n.textContent?.includes("Probe Old 3"));
     if (!row) return null;
     const del = row.querySelector(".del");
     const body = row.querySelector(".hbody");
@@ -426,9 +472,9 @@ ok(sw?.covered === true, "rest 态删除钮被行体遮盖（elementFromPoint = 
 // rest 态行体须盖满容器全高（含上下 padding 带）：否则绝对定位 .del 的 tint-red 从
 // padding 带露出，表现为列表右端的暗红条（2026-10-19 真机反馈的根因断言）。
 const restGeometry = await page.evaluate(() => {
-  const row = [...document.querySelectorAll(".msheet .hrow.swipe")].find((n) =>
-    n.textContent?.includes("Probe Old 3"),
-  );
+  const row = [
+    ...document.querySelectorAll("dialog.lg-sheet[open] .lg-sheet-panel .hrow.swipe"),
+  ].find((n) => n.textContent?.includes("Probe Old 3"));
   if (!row) return null;
   const del = row.querySelector(".del");
   const body = row.querySelector(".hbody");
@@ -458,7 +504,9 @@ sw = await swipeState();
 ok(sw?.transform === "translateX(-64px)", `左滑过半吸附常开（transform ${sw?.transform}）`);
 ok(sw?.covered === false, "删除钮露出可点（reveal）");
 await swipeRow.locator(".del").click();
-const confirmBox = page.getByRole("dialog", { name: "删除历史会话" });
+// 危险确认 = glisse Dialog + dismissible={false} → role="alertdialog"（不是 "dialog"，
+// 且原生 <dialog> 默认没有 role 属性）——按类名 + [open] 定位（frontend-notes §45）。
+const confirmBox = page.locator("dialog.lg-dialog[open]", { hasText: "删除历史会话" });
 await confirmBox.waitFor({ timeout: 5000 });
 ok(
   (await confirmBox.textContent())?.includes("Probe Old 3") === true,
@@ -481,7 +529,7 @@ await swipeRow.locator(".del").click();
 await confirmBox.getByRole("button", { name: "删除", exact: true }).click();
 await page.waitForFunction(
   () =>
-    ![...document.querySelectorAll(".msheet .hrow")].some((n) =>
+    ![...document.querySelectorAll("dialog.lg-sheet[open] .lg-sheet-panel .hrow")].some((n) =>
       n.textContent?.includes("Probe Old 3"),
     ),
   undefined,
@@ -493,12 +541,22 @@ ok(
   `DELETE /agent-history/c1aude-old-3（${JSON.stringify(deletePosts)}）`,
 );
 ok(deletePosts[0]?.url.includes("provider=claude") === true, "DELETE 带 provider=claude");
-ok((await page.locator(".msheet .hrow").count()) === 23, "删除后 hrow = 23（16 时间行 + 最近 7）");
+ok(
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .hrow").count()) === 23,
+  "删除后 hrow = 23（16 时间行 + 最近 7）",
+);
+// 确认框（glisse Dialog = 原生 modal <dialog>，[open] 期间整页 inert）关闭后再操作：
+// 不等它关，后续输入/点击会被 inert 吞掉（实测 fill 后 value 仍为空）。
+await page
+  .waitForFunction(() => !document.querySelector("dialog.lg-dialog[open]"), null, { timeout: 3000 })
+  .catch(() => {});
 // 搜索（03n 编号③）：服务端按名过滤（hook 300ms debounce → queryKey 变化重拉）。
-const searchBox = page.locator('.msheet input[placeholder="搜索历史会话"]');
+const searchBox = page.locator(
+  'dialog.lg-sheet[open] .lg-sheet-panel input[placeholder="搜索历史会话"]',
+);
 await searchBox.fill("Probe Week 2");
 await page.waitForFunction(
-  () => document.querySelectorAll(".msheet .hrow").length === 2,
+  () => document.querySelectorAll("dialog.lg-sheet[open] .lg-sheet-panel .hrow").length === 2,
   undefined,
   { timeout: 5000 },
 );
@@ -509,7 +567,7 @@ ok(
 );
 await searchBox.fill("");
 await page.waitForFunction(
-  () => document.querySelectorAll(".msheet .hrow").length === 23,
+  () => document.querySelectorAll("dialog.lg-sheet[open] .lg-sheet-panel .hrow").length === 23,
   undefined,
   { timeout: 5000 },
 );
@@ -525,22 +583,28 @@ const failHistory = (r) =>
 const historyPattern = new RegExp(`/api/projects/${projectName}/agent-history(?:\\?.*)?$`);
 await page.route(historyPattern, failHistory);
 await searchBox.fill("zzz-none");
-await page.locator(".msheet").getByText("加载失败 · 点按重试").waitFor({ timeout: 10000 });
+await page
+  .locator("dialog.lg-sheet[open] .lg-sheet-panel")
+  .getByText("加载失败 · 点按重试")
+  .waitFor({ timeout: 10000 });
 ok(true, "失败态 = 「加载失败 · 点按重试」");
 await page.unroute(historyPattern, failHistory);
-await page.locator(".msheet").getByText("加载失败 · 点按重试").click();
-await page.waitForFunction(
-  () => document.querySelectorAll(".msheet .hrow").length === 0,
-  undefined,
-  { timeout: 5000 },
-);
+await page
+  .locator("dialog.lg-sheet[open] .lg-sheet-panel")
+  .getByText("加载失败 · 点按重试")
+  .click();
+// 等空态文案落定——不能等 hrow === 0：失败态下 hrow 也是 0，条件立真（假绿/假红）。
+await page
+  .locator("dialog.lg-sheet[open] .lg-sheet-panel")
+  .getByText("暂无会话")
+  .waitFor({ timeout: 5000 });
 ok(
-  (await page.locator(".msheet", { hasText: "暂无会话" }).count()) === 1,
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel").getByText("暂无会话").count()) >= 1,
   "重试成功后空态（zzz-none 无匹配）",
 );
 await searchBox.fill("");
 await page.waitForFunction(
-  () => document.querySelectorAll(".msheet .hrow").length === 23,
+  () => document.querySelectorAll("dialog.lg-sheet[open] .lg-sheet-panel .hrow").length === 23,
   undefined,
   { timeout: 5000 },
 );
@@ -551,7 +615,9 @@ await closedRow.click();
 // prompt-dialog 受控化后不再带 data-prompt-input（桌面 glisse Input / 移动 raw input
 // 共用同一份 value）；两端 input 均带 aria-label={title}（结构锚点，不随 placeholder
 // 文案 / i18n 漂移）。本轮 = closed 行 resume → title 是「恢复会话」。
-const promptInput = page.locator('.msheet input[aria-label="恢复会话"]');
+// 2026-12-08 浮层统一批：简单一问一答（输入会话名）双端统一 glisse Dialog（居中），
+// 不再走底部 sheet——input 在 dialog.lg-dialog[open] 内（frontend-notes §45 定位法）。
+const promptInput = page.locator('dialog.lg-dialog[open] input[aria-label="恢复会话"]');
 await promptInput.waitFor({ timeout: 5000 });
 ok((await promptInput.inputValue()) === "Probe Agent B", "closed 行 prompt 预填 title");
 // 输入框 Enter = 确认（prompt-dialog onKeyDown；避开底部 sheet 进出动画期的 click 稳定性）。
@@ -563,50 +629,63 @@ ok(resumePosts[0]?.claudeSessionId === "c1aude-uuid-b", "resume 带 claudeSessio
 await page.locator('[data-nav-bar] button[aria-label="更多操作"]').click();
 await page.waitForTimeout(300);
 await page.getByRole("menuitem", { name: "会话历史" }).click();
-// 等目标 sheet 标题而非任意 .msheet（菜单 sheet exit 动画期双 sheet 共存窗口）。
-await page.waitForSelector('.msheet .shd h2:has-text("会话历史")', { timeout: 5000 });
+// 等目标 sheet 标题而非任意 .lg-sheet-panel（菜单 sheet exit 动画期双 sheet 共存窗口）。
+await page.waitForSelector('.lg-sheet-title:has-text("会话历史")', { timeout: 5000 });
 // hfoot。
-ok(await page.locator(".msheet .hfoot").isVisible(), "hfoot 可见");
-// 关闭 sheet（Esc）。
+ok(await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .hfoot").isVisible(), "hfoot 可见");
+// 关闭 sheet（Esc）。先等 Radix 退场层卸载（见 settleRadixOverlays 注释）。
+await settleRadixOverlays(page);
 await page.keyboard.press("Escape");
-await page.waitForTimeout(400);
-ok((await page.locator(".msheet").count()) === 0, "Esc 关闭 03n");
+await page.waitForTimeout(1200);
+ok((await page.locator("dialog.lg-sheet[open] .lg-sheet-panel").count()) === 0, "Esc 关闭 03n");
 
 // ── Part 3: 03j 新建实例 sheet ──────────────────────────────────────────────
 console.log("Part 3: 03j 新建实例 sheet（▾ 菜单钉底「＋ 新建实例…」，row2 ＋ 已退役）");
 await page.locator("[data-nav-bar] h1 button").click();
 await page.getByRole("menuitem", { name: /新建实例/ }).click();
-await page.waitForSelector(".msheet", { timeout: 5000 });
-ok(await page.locator(".msheet").isVisible(), "03j .msheet 可见");
+await page.waitForSelector("dialog.lg-sheet[open] .lg-sheet-panel", { timeout: 5000 });
 ok(
-  (await page.locator(".msheet .shd h2").textContent())?.includes("新建实例") === true,
+  await page.locator("dialog.lg-sheet[open] .lg-sheet-panel").isVisible(),
+  "03j dialog.lg-sheet[open] .lg-sheet-panel 可见",
+);
+ok(
+  (await page.locator(".lg-sheet-title").textContent())?.includes("新建实例") === true,
   "标题「新建实例」",
 );
 ok(
-  (await page.locator(".msheet .srow").count()) === 4,
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .srow").count()) === 4,
   "srow = 4（Claude/Codex/OMP/终端——Codex 批次 2 起一等 provider）",
 );
-ok((await page.locator(".msheet .slabel").count()) === 2, "slabel 分组 = 2（AGENT/TERMINAL）");
-const tileBox = await page.locator(".msheet .tile").first().boundingBox();
+ok(
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .slabel").count()) === 2,
+  "slabel 分组 = 2（AGENT/TERMINAL）",
+);
+const tileBox = await page
+  .locator("dialog.lg-sheet[open] .lg-sheet-panel .tile")
+  .first()
+  .boundingBox();
 ok(
   tileBox?.width === 36 && tileBox?.height === 36,
   `tile 36×36（${tileBox?.width}×${tileBox?.height}）`,
 );
 ok(
-  (await page.locator(".msheet .srow").first().textContent())?.includes("Claude") === true,
+  (
+    await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .srow").first().textContent()
+  )?.includes("Claude") === true,
   "首行 = Claude",
 );
-// Claude 行点击 → sheet 关 + 命名 prompt 弹窗。prompt 自身也是 .msheet（§6.12n 迁移后），
-// 关闭断言收窄到 03j 标题（prompt 在场时 .msheet count 恒 >0，宽断言必挂）。
-await page.locator(".msheet .srow").first().click();
+// Claude 行点击 → sheet 关 + 命名 prompt 弹窗。prompt 自身也是 .lg-sheet-panel（§6.12n 迁移后），
+// 关闭断言收窄到 03j 标题（prompt 在场时 .lg-sheet-panel count 恒 >0，宽断言必挂）。
+await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .srow").first().click();
 await page.waitForTimeout(600);
 ok(
-  (await page.locator('.msheet .shd h2:has-text("新建实例")').count()) === 0,
+  (await page.locator('.lg-sheet-title:has-text("新建实例")').count()) === 0,
   "点 Claude 行后 sheet 关闭",
 );
+// 浮层统一批：命名 prompt = glisse Dialog（原生 <dialog>，默认不写 role——frontend-notes §45）。
 ok(
-  await page.locator('[role="alertdialog"], [role="dialog"]').last().isVisible(),
-  "命名 prompt 弹窗可见",
+  await page.locator("dialog.lg-dialog[open]").last().isVisible(),
+  "命名 prompt 弹窗可见（glisse Dialog）",
 );
 // 取消 prompt。
 await page.getByRole("button", { name: "取消" }).click();
@@ -637,106 +716,131 @@ ok(
 );
 // 实例信息 = 纯信息面板（.acts footer 随动作上收退役）。
 await page.getByRole("menuitem", { name: "实例信息" }).click();
-await page.waitForSelector('.msheet .shd h2:has-text("实例信息")', { timeout: 5000 });
+await page.waitForSelector('.lg-sheet-title:has-text("实例信息")', { timeout: 5000 });
 ok(true, "⋯ → 实例信息 → info sheet 打开");
 ok(
   (await page.getByRole("dialog", { name: "实例信息" }).locator(".acts").count()) === 0,
   "实例信息为纯信息面板（.acts 动作行已退役）",
 );
 // sheet 关闭（Esc）→ 无残留。
+await settleRadixOverlays(page);
 await page.keyboard.press("Escape");
 await page.waitForTimeout(400);
-ok((await page.locator(".msheet").count()) === 0, "Esc 关闭实例信息 sheet");
+ok(
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel").count()) === 0,
+  "Esc 关闭实例信息 sheet",
+);
 
-// ── Part 5: 下拉收起手势（touch 拖拽跟手 + dismiss 从松手位置滑出，不回弹） ────
-// 覆盖用户反馈回归两轮：①拖拽期跟手（CDP touch 序列逐步断言 transform = 位移）；
-// ②dismiss 分支曾清 inline transform → sheet 瞬跳回原位再播 exit 动画（「回弹后再
-// 消失」）——修复后 exit keyframes 无 from、起点 = 当前 inline 位置，松手后 rect.top
-// 保持在拖拽位置附近并继续增大（滑出），最终卸载且重开无 inline 残留。
-console.log("Part 5: 下拉收起（touch 拖拽跟手 + >96px 松手 → 从松手位置滑出不回弹）");
-// v1.5 批1：▾ 开 DropdownMenu 浮卡（非 sheet）——手势测的通用 .msheet 改走 ⋯ › 会话历史。
+// ── Part 5: 下拉收起手势（glisse Sheet 集成行为） ──────────────────────────
+// 自研手势物理（velocity handoff / 弹簧回弹 / 96px 固定阈值）随基座退役，改断 glisse 集成行为：
+//   ① 拖拽跟手：位移 = 指针位移 − SLOP(4px)（glisse 起步死区，dist/sheet 源码常量）；
+//   ② 超过「closed 距离 × 25%」松手 → 收起；拖距按运行时几何自适应（frontend-notes §29：
+//      探针不得写死几何假设，UI 内容增删会漂移）；
+//   ③ 关闭期 sheet 从松手位置继续滑出（不回弹到原位）。
+console.log("Part 5: 下拉收起（拖拽跟手 + 过阈值松手滑出 + 关后无残留）");
 await page.locator('button[aria-label="更多操作"]').click();
 await page.getByRole("menuitem", { name: "会话历史" }).click();
-await page.waitForSelector('.msheet .shd h2:has-text("会话历史")', { timeout: 5000 });
-await page.waitForTimeout(300); // 等 enter 动画（slide-in-from-bottom-4 200ms）播完再取基准。
-const baseTop = await page
-  .locator(".msheet")
-  .first()
-  .evaluate((el) => el.getBoundingClientRect().top);
-const shd = page.locator(".msheet .shd").first();
+await page.waitForSelector('.lg-sheet-title:has-text("会话历史")', { timeout: 5000 });
+await page.waitForTimeout(400); // 等升起弹簧静止再取基准。
+const base = await page.evaluate(() => {
+  const p = document.querySelector("dialog.lg-sheet[open] .lg-sheet-panel");
+  return { top: p.getBoundingClientRect().top, height: p.getBoundingClientRect().height };
+});
+// glisse dismiss 阈值 = closed 距离 × CLOSE(0.25)；closed ≈ 视口高 − 面板 top + 48（含屏外余量）。
+const closedSpan = await page.evaluate(() => {
+  const p = document.querySelector("dialog.lg-sheet[open] .lg-sheet-panel");
+  return window.innerHeight - p.getBoundingClientRect().top + 48;
+});
+const dragPx = Math.ceil(closedSpan * 0.35); // 35% > 25% 阈值，留余量。
+const STEP = 40;
+const steps = Math.ceil(dragPx / STEP);
+const shd = page.locator("dialog.lg-sheet[open] .lg-sheet-bar").first();
 const sb = await shd.boundingBox();
 const cx = sb.x + sb.width / 2;
 const cy = sb.y + sb.height / 2;
-// touch 序列驱动（贴近真机输入形态；CDP touch 派生 pointer events，Part 4 同款）。
 await cdp.send("Input.dispatchTouchEvent", {
   type: "touchStart",
   touchPoints: [{ x: cx, y: cy, force: 1 }],
 });
 for (let i = 1; i <= 3; i++) {
-  // 分步拖拽，每步断言跟手（transform = 累计位移）——守护「拖不动/不跟手」回归
-  //（WebKit 滚动手势 pointercancel 打断在 Chromium touch 模拟下不复现，真机项保留手动清单）。
   await cdp.send("Input.dispatchTouchEvent", {
     type: "touchMove",
-    touchPoints: [{ x: cx, y: cy + i * 20, force: 1 }],
+    touchPoints: [{ x: cx, y: cy + i * STEP, force: 1 }],
   });
   const tf = await page
-    .locator(".msheet")
+    .locator("dialog.lg-sheet[open] .lg-sheet-panel")
     .first()
-    .evaluate((el) => el.style.transform)
-    .catch(() => "gone");
-  ok(tf === `translateY(${i * 20}px)`, `touch 拖拽跟手（+${i * 20}px → transform "${tf}"）`);
+    .evaluate((el) => Number.parseFloat(getComputedStyle(el).transform.split(",").pop() ?? "0"))
+    .catch(() => Number.NaN);
+  // glisse SLOP = 4px：指针先走 4px 才接管，接管点起算位移。
+  ok(
+    Math.abs(tf - (i * STEP - 4)) < 2,
+    `拖拽跟手（指针 +${i * STEP}px → translateY ${tf.toFixed(1)}，期望 ≈${i * STEP - 4}）`,
+  );
 }
-for (let i = 4; i <= 7; i++) {
-  // 拖到累计 140px（> DISMISS_DISTANCE_PX=96）。
+for (let i = 4; i <= steps; i++) {
   await cdp.send("Input.dispatchTouchEvent", {
     type: "touchMove",
-    touchPoints: [{ x: cx, y: cy + i * 20, force: 1 }],
+    touchPoints: [{ x: cx, y: cy + i * STEP, force: 1 }],
   });
 }
 await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-// 松手后立刻采样：sheet 仍在且 top 保持在拖拽位置附近（bug 版此处已跳回 ≈ baseTop）。
-// isConnected 守卫：exit 动画播完卸载的瞬间 evaluate 可能拿到 detached handle，
-// getBoundingClientRect() 返回全 0 而非抛错——按已卸载（null）处理。
 const t0 = await page
-  .locator(".msheet")
+  .locator("dialog.lg-sheet[open] .lg-sheet-panel")
   .first()
   .evaluate((el) => (el.isConnected ? el.getBoundingClientRect().top : null))
   .catch(() => null);
-ok(t0 !== null, "松手后 sheet 仍在（exit 动画期未卸载）");
+ok(t0 !== null, "松手后 sheet 仍在（退场动画期未卸载）");
 ok(
-  t0 !== null && t0 >= baseTop + 100,
-  `松手后不回弹（top ${Math.round(t0 ?? -1)} ≥ 原位+100，原位 ${Math.round(baseTop)}）`,
+  t0 !== null && t0 >= base.top + dragPx * 0.7,
+  `松手不回弹（top ${Math.round(t0 ?? -1)} ≥ 原位 ${Math.round(base.top)} + 拖距 ${dragPx}×0.7）`,
 );
-await page.waitForTimeout(120);
-const t1 = await page
-  .locator(".msheet")
-  .first()
-  .evaluate((el) => (el.isConnected ? el.getBoundingClientRect().top : null))
-  .catch(() => null);
+// 关后：消费方 onOpenChange(false) 落定 → 无 [open] sheet（useAhead 残留不算）。
+await page
+  .waitForFunction(
+    () => document.querySelectorAll("dialog.lg-sheet[open]").length === 0,
+    undefined,
+    { timeout: 3000 },
+  )
+  .catch(() => {});
 ok(
-  t1 === null || t1 > (t0 ?? 0) + 20,
-  `松手后继续滑出（+120ms top ${t1 === null ? "已卸载" : Math.round(t1)} > ${Math.round(t0 ?? -1)}+20）`,
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel").count()) === 0,
+  "拖拽 dismiss 后 sheet 关闭（消费方 onOpenChange(false) 落定）",
 );
-await page.waitForTimeout(500);
-ok((await page.locator(".msheet").count()) === 0, "拖拽 dismiss 后 sheet 卸载（消费方关闭完成）");
-// 重开无 inline 残留：Radix Portal 重挂载为全新 DOM，top 回原位、无 inline transform。
+// 重开无残留：重新挂载为全新面板，top 回原位、位移归零。
+// （glisse 面板 inline transform 由弹簧每帧写，静止态是 translateY(0px) 而非空串——
+//  判据是「位移 ≈ 0」，不是「inline 为空」。frontend-notes §48。）
 await page.locator('button[aria-label="更多操作"]').click();
 await page.getByRole("menuitem", { name: "会话历史" }).click();
-await page.waitForSelector('.msheet .shd h2:has-text("会话历史")', { timeout: 5000 });
-await page.waitForTimeout(300);
+await page.waitForSelector('.lg-sheet-title:has-text("会话历史")', { timeout: 5000 });
+// 等升起弹簧收敛（20×100ms 轮询，位移 < 0.5px 即静止；固定 sleep 会读到中段，§18 同族）。
+await page
+  .waitForFunction(
+    () => {
+      const p = document.querySelector("dialog.lg-sheet[open] .lg-sheet-panel");
+      if (!p) return false;
+      return (
+        Math.abs(Number.parseFloat(getComputedStyle(p).transform.split(",").pop() ?? "0")) < 0.5
+      );
+    },
+    undefined,
+    { timeout: 3000 },
+  )
+  .catch(() => {});
 const reopen = await page
-  .locator(".msheet")
+  .locator("dialog.lg-sheet[open] .lg-sheet-panel")
   .first()
   .evaluate((el) => ({
     top: el.getBoundingClientRect().top,
-    inlineTransform: el.style.transform,
+    offset: Number.parseFloat(getComputedStyle(el).transform.split(",").pop() ?? "0"),
   }));
 ok(
-  Math.abs(reopen.top - baseTop) < 5 && reopen.inlineTransform === "",
-  `重开回原位无残留（top 偏差 ${Math.round(reopen.top - baseTop)}px < 5，inline transform "${reopen.inlineTransform}"）`,
+  Math.abs(reopen.top - base.top) < 5 && Math.abs(reopen.offset) < 1.5,
+  `重开回原位无残留（top 偏差 ${Math.round(reopen.top - base.top)}px，位移 ${reopen.offset.toFixed(2)}px）`,
 );
+await settleRadixOverlays(page);
 await page.keyboard.press("Escape");
-await page.waitForTimeout(400);
+await page.waitForTimeout(600);
 
 // ── Part 6: 03h 空态卡「从历史恢复」入口 ────────────────────────────────────
 // 独立 context + 空 mock（agent-sessions=[] 触发空态条件「无实例无聚焦」；agent-history=[]
@@ -821,13 +925,19 @@ ok(
 );
 // 点次按钮 → 03n 历史浮层打开（空数据 = 诚实空提示，不闪加载后落空）。
 await emptyPage.getByRole("button", { name: "从历史恢复" }).click();
-await emptyPage.waitForSelector('.msheet .shd h2:has-text("会话历史")', { timeout: 5000 });
+await emptyPage.waitForSelector('.lg-sheet-title:has-text("会话历史")', { timeout: 5000 });
 ok(true, "点「从历史恢复」→ 03n 历史浮层打开");
-await emptyPage.waitForSelector('.msheet p:has-text("暂无会话")', { timeout: 5000 });
+await emptyPage.waitForSelector('dialog.lg-sheet[open] .lg-sheet-panel p:has-text("暂无会话")', {
+  timeout: 5000,
+});
 ok(true, "空历史显示「暂无会话」诚实空提示（无骨架误导）");
+await settleRadixOverlays(emptyPage);
 await emptyPage.keyboard.press("Escape");
 await emptyPage.waitForTimeout(400);
-ok((await emptyPage.locator(".msheet").count()) === 0, "Esc 关闭历史浮层");
+ok(
+  (await emptyPage.locator("dialog.lg-sheet[open] .lg-sheet-panel").count()) === 0,
+  "Esc 关闭历史浮层",
+);
 await emptyCtx.close();
 
 console.log(`\n结果: ${passCount} pass / ${failCount} fail`);

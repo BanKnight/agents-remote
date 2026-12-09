@@ -2,7 +2,7 @@
 // 断言：
 //   A 问题① 置顶真正置顶——/projects 活动卡首行 = 被置顶会话（rank 序让位于置顶）+ 紫标可见。
 //   B 问题③ 聚焦态 nav 右上两图标——info 在、独立「关闭」✕ 不在；⋯ 菜单含「关闭会话…」。
-//   C 问题⑤ info sheet 对齐 03k——grab 40×5 / h2 17px-600 / 状态行 12px-600 含● / krow 行分隔 /
+//   C 问题⑤ info sheet 对齐 03k——grab 36×5（glisse `.lg-sheet-handle`）/ h2 17px-600 / 状态行 12px-600 含● / krow 行分隔 /
 //     .acts 三动作 14px-600（重命名/置顶/关闭会话…）。
 //   D 问题⑦⑧ 插件页——h1 30px-800 / 搜索框 38px r12 / segc 32px / d2 overflow-wrap:anywhere /
 //     长命令 fixture 下 document 无横向溢出。
@@ -12,7 +12,7 @@
 //     G1 file 预览 back → ?tab=files + crumb 在父目录层（03q back 语义）
 //     G2 git 预览 back = 「Git 检视」→ 点后 ?tab=git（03r back 语义）
 //     G3 历史 sheet 打开先见加载骨架（[role=status]）再见数据行
-//     G4 sheet 下拉 ≥96px 收起关闭；慢速小位移回弹不关闭
+//     G4 sheet 下拉越过 glisse 收起阈值（行程比 CLOSE 0.25 × closed 距离）即关闭；慢速小位移回弹不关闭
 // 密码由脚本自读（readAppPassword），不进 agent 上下文。用法：bun scripts/probe-m10-feedback-fixes.mjs
 import { chromium } from "@playwright/test";
 import { readAppPassword } from "./lib/deploy-config.mjs";
@@ -418,14 +418,15 @@ async function run() {
     console.log("C. info sheet 几何（03k）");
     await infoItem.click();
     await page.waitForTimeout(600);
-    const sheet = page.locator("[role=dialog]").last();
+    const sheet = page.locator("dialog.lg-sheet[open]");
     record(await sheet.isVisible().catch(() => false), "sheet 挂载");
     const geo = await page.evaluate(() => {
-      const dialog = [...document.querySelectorAll("[role=dialog]")].pop();
+      // 2026-12-08 基座换 glisse Sheet：容器 = 原生 dialog.lg-sheet[open]（无 role 属性，
+      // frontend-notes §45），抓手 = .lg-sheet-handle（36×5），标题 = .lg-sheet-title。
+      const dialog = document.querySelector("dialog.lg-sheet[open]");
       if (!dialog) return null;
-      const grab = dialog.querySelector("div[aria-hidden=true]");
-      const h2 = dialog.querySelector("h2");
-      // §6.12n 迁 MobileSheet 后：h2 在 shd 内，status 状态行按内容（含●）定位。
+      const grab = dialog.querySelector(".lg-sheet-handle");
+      const h2 = dialog.querySelector(".lg-sheet-title");
       const statusLine = [...dialog.querySelectorAll("p")].find((p) =>
         p.textContent?.includes("●"),
       );
@@ -454,8 +455,8 @@ async function run() {
     });
     if (record(geo !== null, "sheet 几何可读")) {
       record(
-        geo.grab && Math.abs(geo.grab.w - 40) < 2 && Math.abs(geo.grab.h - 5) < 2,
-        `grab 40×5（got ${geo.grab?.w}×${geo.grab?.h}）`,
+        geo.grab && Math.abs(geo.grab.w - 36) < 2 && Math.abs(geo.grab.h - 5) < 2,
+        `grab 36×5（glisse handle；got ${geo.grab?.w}×${geo.grab?.h}）`,
       );
       record(
         geo.h2?.fontSize === "17px" && geo.h2?.fontWeight === "600",
@@ -495,7 +496,7 @@ async function run() {
       );
       // 第八轮批次 2b：三设置行可点下钻（role=button + › chevron affordance，03k:65-67）。
       const chev = await page.evaluate(() => {
-        const dialog = [...document.querySelectorAll("[role=dialog]")].pop();
+        const dialog = [...document.querySelectorAll("dialog.lg-sheet[open]")].pop();
         const rows = [...(dialog?.querySelectorAll("dl > div[role=button]") ?? [])];
         return rows.map((r) => ({
           label: r.querySelector("dt")?.textContent ?? "",
@@ -511,10 +512,10 @@ async function run() {
         `模型/权限/effort 三行 role=button + chevron（got ${JSON.stringify(chev)}）`,
       );
       // 点模型行 → RuntimeConfigDialog 叠出（Radix 嵌套第二层 dialog，h2=字段名 + 选项行）。
-      await page.locator("[role=dialog] dl > div[role=button]").first().click();
+      await page.locator("dialog.lg-sheet[open] dl > div[role=button]").first().click();
       await page.waitForTimeout(400);
       const cfg = await page.evaluate(() => {
-        const dialogs = [...document.querySelectorAll("[role=dialog]")];
+        const dialogs = [...document.querySelectorAll("dialog.lg-sheet[open]")];
         const top = dialogs[dialogs.length - 1];
         if (!top) return null;
         return {
@@ -535,10 +536,14 @@ async function run() {
         `选项行 Opus 带 check 选中态（got ${JSON.stringify(cfg?.opts)}）`,
       );
       // 点选即收起（切换无 spinner 状态机，值由 detail 刷新回填）→ 回到 info sheet 层。
-      await page.locator("[role=dialog]").last().getByRole("button", { name: "Opus" }).click();
+      await page
+        .locator("dialog.lg-sheet[open]")
+        .last()
+        .getByRole("button", { name: "Opus" })
+        .click();
       await page.waitForTimeout(400);
       const after = await page.evaluate(
-        () => [...document.querySelectorAll("[role=dialog]")].length,
+        () => [...document.querySelectorAll("dialog.lg-sheet[open]")].length,
       );
       record(after === 1, `点选后选择面收起（dialog 层数 ${after}）`);
     }
@@ -803,7 +808,7 @@ async function run() {
     record(histRows >= 1, `历史行渲染（got ${histRows}）`);
 
     // G4 问题③：sheet 下拉收起（grab 条热区拖 120px ≥ 阈值 → 关闭）+ 慢速小位移回弹不关。
-    const grab = page.locator("[role=dialog] .grab").last();
+    const grab = page.locator("dialog.lg-sheet[open] .lg-sheet-handle").last();
     const gb = await grab.boundingBox();
     if (record(gb !== null, "grab 条可定位")) {
       const cx = gb.x + gb.width / 2;
@@ -813,13 +818,13 @@ async function run() {
       await page.mouse.move(cx, cy + 120, { steps: 8 });
       await page.mouse.up();
       await page.waitForTimeout(500);
-      record((await page.locator("[role=dialog]").count()) === 0, "下拉 120px 收起关闭");
+      record((await page.locator("dialog.lg-sheet[open]").count()) === 0, "下拉 120px 收起关闭");
       // 回弹：重开 sheet（mock history 已缓存，直出行），慢速拖 40px（v≈0.11px/ms < 阈值）。
       await page.getByRole("button", { name: "更多操作" }).click();
       await page.waitForTimeout(300);
       await page.getByRole("menuitem", { name: "会话历史" }).click();
       await page.waitForTimeout(500);
-      const gb2 = await page.locator("[role=dialog] .grab").last().boundingBox();
+      const gb2 = await page.locator("dialog.lg-sheet[open] .lg-sheet-handle").last().boundingBox();
       if (record(gb2 !== null, "重开 sheet grab 可定位")) {
         const cx2 = gb2.x + gb2.width / 2;
         const cy2 = gb2.y + gb2.height / 2;
@@ -831,7 +836,7 @@ async function run() {
         }
         await page.mouse.up();
         await page.waitForTimeout(500);
-        record((await page.locator("[role=dialog]").count()) > 0, "慢速 40px 回弹不关闭");
+        record((await page.locator("dialog.lg-sheet[open]").count()) > 0, "慢速 40px 回弹不关闭");
       }
     }
 

@@ -12,7 +12,17 @@ const twMerge = extendTailwindMerge({
       // rounded-* 不同组、不互相覆盖（frontend-notes §11 家族）。
       rounded: [
         {
-          rounded: ["card", "input", "menu", "sheet", "segmented", "thumb", "pill", "glyph"],
+          rounded: [
+            "card",
+            "input",
+            "menu",
+            "sheet",
+            "dialog",
+            "segmented",
+            "thumb",
+            "pill",
+            "glyph",
+          ],
         },
       ],
       "font-size": [

@@ -252,11 +252,12 @@ async function assertEnter(page, selector, wantDuration, label) {
     await d.keyboard.press("Escape");
     await desktop.close();
 
-    // ── Part 3：移动 MobileSheet（会话页「切换」）——enter 已换 motion rAF 弹簧
-    // （时长读 token --spring-sheet-duration，CSS enter 类串删除）。断言 = 放慢变量
-    // 后页内 rAF 采样 m42 序列：起点在屏底附近、逐帧递减（升起真实发生）、收敛到 0
-    // 且 inline 清空（finished 交还）。拖拽状态机类不验证（真机复验清单项）。
-    console.log("Part 3: MobileSheet motion 弹簧全程升起（拖拽路径未触碰）");
+    // ── Part 3：移动 MobileSheet —— 2026-12-08 浮层对齐批起基座 = glisse `Sheet`。
+    // 自研 motion 弹簧与 `--spring-sheet-duration` token 随基座退役（glisse 弹簧常量
+    // 380/39 内部固定）；本 Part 改断 glisse 集成行为：页内 rAF 采样 m42 序列证明升起
+    // 真实发生且收敛到 0，静止态 inline 恒为 `translateY(0px)`（glisse 每次 paint 都写，
+    // 不是空串——frontend-notes §45 同族）。拖拽收起由 probe-v2-m5-sheets Part 5 覆盖。
+    console.log("Part 3: MobileSheet glisse 升起 + 收敛（拖拽路径未触碰）");
     const mob = await browser.newContext({
       viewport: { width: 390, height: 844 },
       deviceScaleFactor: 3,
@@ -269,20 +270,18 @@ async function assertEnter(page, selector, wantDuration, label) {
     await login(m);
     await m.goto(`${WEB_ORIGIN}/projects/${PROJECT}/session/${AGENT.id}`);
     // 2026-12-01 移动导航换代：`.nav` 原语退役（MobileNavBar 单源），实例切换菜单也从
-    // MobileSheet 变为锚定 DropdownMenu（不再是 .msheet 样本）。改从行 1 右端「更多操作」
+    // MobileSheet 变为锚定 DropdownMenu（不再是 .lg-sheet-panel 样本）。改从行 1 右端「更多操作」
     // →「会话历史」进 MobileSessionHistorySheet（仍是 MobileSheet）作弹簧样本。
     await m.waitForSelector('button[aria-label="更多操作"]', { timeout: 10000 });
-    await m.evaluate(() =>
-      document.documentElement.style.setProperty("--spring-sheet-duration", "1600ms"),
-    );
-    // 采样器在 click 前挂起：sheet 未开时继续 rAF 等待（上限兜底），首样本必为弹簧
-    // 起点（844）——挂晚了首样本会落在弹簧已走过大半的中段（CDP 往返负载下 m42 可低
-    // 至 <700），起点断言变成时序彩票。
+    // 采样器在 click 前挂起：sheet 未开时继续 rAF 等待（上限兜底）。glisse 的升起弹簧
+    // 时长固定（createSpring(0, 380, 39)），CDP 往返 + 菜单点击链常让首样本落在中段——
+    // 所以只断「首帧有可见位移」而非「首帧 ≈ 整屏高」（写死 844 是过期假设，§29）。
+
     await m.evaluate(() => {
       window.__rise = [];
       let waited = 0;
       const tick = () => {
-        const el = document.querySelector(".msheet");
+        const el = document.querySelector("dialog.lg-sheet[open] .lg-sheet-panel");
         if (!el) {
           if (waited++ > 300) return; // ~5s 未开即弃（waitFor 会先超时）
           requestAnimationFrame(tick);
@@ -298,7 +297,7 @@ async function assertEnter(page, selector, wantDuration, label) {
     });
     await m.locator('button[aria-label="更多操作"]').click();
     await m.getByRole("menuitem", { name: "会话历史" }).click();
-    await m.locator('.msheet[data-state="open"]').waitFor({ timeout: 8000 });
+    await m.locator("dialog.lg-sheet[open] .lg-sheet-panel").waitFor({ timeout: 8000 });
     await m
       .waitForFunction(() => (window.__rise?.length ?? 0) > 5 && window.__rise.at(-1) === 0, null, {
         timeout: 5000,
@@ -306,8 +305,8 @@ async function assertEnter(page, selector, wantDuration, label) {
       .catch(() => {});
     const rise = await m.evaluate(() => window.__rise ?? []);
     ok(
-      rise.length > 10 && rise[0] > 700,
-      `mobile-sheet: 起点在屏底附近（首帧 m42=${(rise[0] ?? 0).toFixed(0)}，${rise.length} 帧）`,
+      rise.length > 10 && rise[0] > 20,
+      `mobile-sheet: 首帧有可见升起位移（首帧 m42=${(rise[0] ?? 0).toFixed(0)}，${rise.length} 帧）`,
     );
     ok(
       rise.some((v, i) => i > 0 && v < rise[i - 1]),
@@ -317,13 +316,17 @@ async function assertEnter(page, selector, wantDuration, label) {
       Math.min(...rise, 1e9) < 5,
       `mobile-sheet: 收敛到原位（min m42=${Math.min(...rise, 1e9).toFixed(1)}）`,
     );
-    const riseInline = await m
-      .locator('.msheet[data-state="open"]')
-      .evaluate((node) => node.style.transform)
-      .catch(() => "(已卸载)");
-    ok(riseInline === "", `mobile-sheet: 收敛后 inline 清空（实测 "${riseInline}"）`);
-    await m.evaluate(() =>
-      document.documentElement.style.removeProperty("--spring-sheet-duration"),
+    // 静止态 inline 恒为 translateY(0px)（glisse 每次 paint 都写，不是自研版的「清空交还」）。
+    const settledInline = await m
+      .locator("dialog.lg-sheet[open] .lg-sheet-panel")
+      .evaluate((node) => ({
+        inline: node.style.transform,
+        m42: new DOMMatrixReadOnly(getComputedStyle(node).transform).m42,
+      }))
+      .catch(() => ({ inline: "(已卸载)", m42: Number.NaN }));
+    ok(
+      /translateY\(\s*0px\s*\)/.test(settledInline.inline) && Math.abs(settledInline.m42) < 0.5,
+      `mobile-sheet: 静止态 inline = translateY(0px) 且位移归零（实测 "${settledInline.inline}" / m42=${settledInline.m42.toFixed(2)}）`,
     );
     await mob.close();
   } finally {

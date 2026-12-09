@@ -765,32 +765,8 @@
     padding: 0 20px 12px;
     z-index: 11;
   }
-  .grab {
-    width: 40px;
-    height: 5px;
-    border-radius: var(--radius-pill);
-    background: var(--ink-3);
-    margin: 12px auto 10px;
-  }
-  .shd {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-  .shd h2 {
-    font-size: 17px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    font-weight: 600;
-    color: var(--ink-1);
-  }
-  .shd .aside {
-    margin-left: auto;
-    font-size: 12px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    color: var(--ink-2);
-  }
+  /* .grab / .shd 已随自研移动 sheet 退役（2026-12-08 浮层对齐批：容器基座换 glisse
+     Sheet，抓手`.lg-sheet-handle`、标题栏`.lg-sheet-bar` 由 glisse 提供）。 */
 
   /* ---- 桌面共享（Mac/iPad = 同一 UI 的响应式；页面只留列宽与页私布局） ---- */
   .sidewin {
@@ -2127,25 +2103,10 @@
   }
 }
 
-/* ---- M5 浮层族（03j/03k/03l/03n/08/11 行级原语入单源；容器真实 app 用 .msheet
-    fixed 定位版 + Radix Dialog，上方 .sheet 为 stage 演示坐标版）——与上方段落同层
-    @layer components（reviewer P2-3：unlayered 样式会反超 utilities，静默失效隐患）---- */
+/* ---- M5 浮层族（03j/03k/03l/03n/08/11 行级原语入单源；容器真实 app = glisse `Sheet`
+    （`dialog.lg-sheet` + `.lg-sheet-panel`），上方 .sheet 为 stage 演示坐标版）——与上方段落
+    同层 @layer components（reviewer P2-3：unlayered 样式会反超 utilities，静默失效隐患）---- */
 @layer components {
-  .msheet {
-    position: fixed;
-    left: 10px;
-    right: 10px;
-    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
-    z-index: 50;
-    /* 76dvh → 变量：PWA 态 --app-viewport-height = vh 基线（frontend-notes §1 dvh 双倍坑）。 */
-    max-height: calc(var(--app-viewport-height, 100dvh) * 0.76);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    background: var(--bg-elevated);
-    border: 1px solid var(--sep);
-    border-radius: var(--radius-sheet);
-    padding: 0 20px 12px;
-  }
   /* 03j 新建实例 */
   .slabel {
     font-size: 11px;
