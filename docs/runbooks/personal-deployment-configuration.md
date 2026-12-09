@@ -25,6 +25,9 @@
    - `web_port`
    - `web_api_base_url`
    - `mcp_port`（可选，默认 `43013`；MCP hub 绑 `127.0.0.1`，仅本机 agent 用，不暴露于 tunnel）
+   - `public_origin`（可选；公网部署域名，如 `https://agents.example.com`。pages 的 MCP 工具
+     用它拼对外绝对链接。未配置时从 tunnel 请求头学习——经公网域名打开一次 web 即学到；
+     多域名或反代改写 Host 时显式配置可固定）
 4. 确认 `projects_root` 是绝对路径。
 5. 确认配置文件仅当前用户可读写。
 6. 重新启动 `api`。
@@ -43,6 +46,7 @@
 - `WEB_PORT`
 - `MCP_PORT`
 - `WEB_API_BASE_URL`
+- `PUBLIC_ORIGIN`（裸 origin：`scheme://host[:port]`，不允许路径 / 查询 / 凭据）
 - `AGENTS_REMOTE_RUN_DIR`
 
 环境变量只覆盖当前进程，不要求修改 `~/.agents-remote/config.yaml`。

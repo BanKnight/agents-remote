@@ -869,7 +869,8 @@ export async function putProjectGenUiState(
  * rewrite 到 /api/projects/{name}/pages{urlPath}（见 web/vite.config.ts）。浏览器直访新标签页:
  * HttpOnly cookie Path=/ 自动携带——public 根免登录,token 根凭已登录态 cookie 放行。
  * urlPath 须含前导 "/"（根传 "/"）；根返回带尾斜杠 `/p/{name}/`（触发 index.html 默认页 +
- * 相对路径资源正确解析）。
+ * 相对路径资源正确解析）。MCP 侧 `pagesLinks`（api/src/mcp-hub-server.ts）的绝对 URL 必须
+ * 与这里逐字同语义——改一处必须同步另一处。
  */
 export function pagesServeUrl(projectName: string, urlPath: string): string {
   const path = urlPath.startsWith("/") ? urlPath : `/${urlPath}`;

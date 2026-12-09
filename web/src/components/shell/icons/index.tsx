@@ -29,6 +29,7 @@ export const TO_PHOSPHOR = {
   clock: { name: "clock", weight: "regular" },
   close: { name: "x", weight: "regular" },
   "doc-text": { name: "file-text", weight: "regular" }, // 插件菜单「查看详情」
+  "doc.on.doc": { name: "copy", weight: "regular" }, // pages 根行「复制链接」
   download: { name: "download-simple", weight: "regular" },
   edit: { name: "pencil-simple", weight: "regular" },
   ellipsis: { name: "dots-three", weight: "regular" }, // 行菜单

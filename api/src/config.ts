@@ -13,6 +13,8 @@ export type DeployConfig = {
   mcpPort?: number;
   webApiBaseUrl?: string;
   tokenTtlHours?: number;
+  /** 公网部署 origin（pages 绝对链接用）；未配置时运行时从 tunnel 请求头学习。 */
+  publicOrigin?: string;
 };
 
 export type ResolvedConfig = {
@@ -23,6 +25,8 @@ export type ResolvedConfig = {
   mcpPort: number;
   webApiBaseUrl: string;
   tokenTtlHours: number;
+  /** 已归一化的公网 origin；未配置为 undefined（运行时回落学习值）。 */
+  publicOrigin?: string;
   configPath: string;
 };
 
@@ -46,6 +50,9 @@ api_port: 3001
 web_port: 3000
 # MCP hub port (internal, bound to 127.0.0.1). Optional; defaults to 43013.
 # mcp_port: 43013
+# Public deployment origin (used for absolute pages links). Optional; when absent it
+# is learned from the tunnel's Host / X-Forwarded-Proto headers.
+# public_origin: https://example.com
 web_api_base_url: /api
 token_ttl_hours: 720
 `;
@@ -175,6 +182,7 @@ const parseConfigYaml = (content: string, configPath: string): DeployConfig => {
     mcpPort: optionalPort(values.mcp_port, "mcp_port", configPath),
     webApiBaseUrl: optionalString(values.web_api_base_url, "web_api_base_url", configPath),
     tokenTtlHours: optionalTokenTtlHours(values.token_ttl_hours, configPath),
+    publicOrigin: optionalString(values.public_origin, "public_origin", configPath),
   };
 };
 
@@ -189,6 +197,7 @@ const stringifyConfigYaml = (config: DeployConfig): string => {
   if (config.mcpPort !== undefined) entries.mcp_port = config.mcpPort;
   if (config.webApiBaseUrl !== undefined) entries.web_api_base_url = config.webApiBaseUrl;
   if (config.tokenTtlHours !== undefined) entries.token_ttl_hours = config.tokenTtlHours;
+  if (config.publicOrigin !== undefined) entries.public_origin = config.publicOrigin;
   return stringifyYaml(entries);
 };
 
@@ -217,6 +226,7 @@ const applyEnvOverrides = (
   tokenTtlHours: env.TOKEN_TTL_HOURS
     ? parseTokenTtlHours(env.TOKEN_TTL_HOURS)
     : config.tokenTtlHours,
+  publicOrigin: env.PUBLIC_ORIGIN ?? config.publicOrigin,
 });
 
 const validateConfig = (config: DeployConfig, configPath: string): ResolvedConfig => {
@@ -270,6 +280,8 @@ const validateConfig = (config: DeployConfig, configPath: string): ResolvedConfi
     mcpPort: config.mcpPort ?? DEFAULT_MCP_PORT,
     webApiBaseUrl,
     tokenTtlHours: config.tokenTtlHours ?? 720,
+    // 与 yaml / env 两条来源共用同一归一化（env 覆盖在 parse 之后，必须在这里做）。
+    publicOrigin: optionalPublicOrigin(config.publicOrigin, "public_origin", configPath),
     configPath,
   };
 };
@@ -301,6 +313,7 @@ const parseConfigToml = (content: string, configPath: string): DeployConfig => {
     mcpPort: optionalPort(values.mcp_port, "mcp_port", configPath),
     webApiBaseUrl: optionalString(values.web_api_base_url, "web_api_base_url", configPath),
     tokenTtlHours: optionalTokenTtlHours(values.token_ttl_hours, configPath),
+    publicOrigin: optionalString(values.public_origin, "public_origin", configPath),
   };
 };
 
@@ -330,6 +343,47 @@ const optionalString = (value: string | number | undefined, field: string, confi
 
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : undefined;
+};
+
+/**
+ * public_origin 归一化（yaml 与 env 共用）：只接受裸 origin——绝对 http(s)、无 path
+ * （"/" 除外）/ query / hash / 用户名密码；返回 URL.origin（去尾斜杠、小写主机、省略
+ * 默认端口）。它是拼页面对外绝对链接的域名来源，路径类写法一律视为配置错误。
+ */
+const optionalPublicOrigin = (
+  value: string | undefined,
+  field: string,
+  configPath: string,
+): string | undefined => {
+  if (value === undefined) {
+    return undefined;
+  }
+
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new StartupError(
+      "CONFIG_INVALID",
+      `${field} must be an absolute http(s) URL in ${configPath}: ${value}`,
+    );
+  }
+
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new StartupError(
+      "CONFIG_INVALID",
+      `${field} must use http or https in ${configPath}: ${value}`,
+    );
+  }
+
+  if (url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
+    throw new StartupError(
+      "CONFIG_INVALID",
+      `${field} must be a bare origin (scheme://host[:port]) in ${configPath}: ${value}`,
+    );
+  }
+
+  return url.origin;
 };
 
 const optionalPort = (value: string | number | undefined, field: string, configPath: string) => {

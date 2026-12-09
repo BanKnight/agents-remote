@@ -4,6 +4,7 @@ import type { PagesRoot } from "@agents-remote/shared";
 import { useT } from "../../i18n";
 import { pagesServeUrl } from "../../api/client";
 import { PAGES_QUERY_SCOPE, usePagesConfig, useUpdatePagesConfig } from "../../hooks/pages";
+import { useCopyFeedback } from "../../hooks/use-copy-feedback";
 import { isMobileStandaloneDisplay } from "../../lib/display-mode";
 import { ActionButton, ListGroup, ListRow, ListRowSkeleton } from "../shell/shell-primitives";
 import { ShellIcon } from "../shell/icons";
@@ -41,6 +42,8 @@ export function PagesPanel({ createRequest, projectName }: PagesPanelProps) {
   const [editing, setEditing] = useState<EditingRoot | null>(null);
   // 预览层在位的 serve URL（存串不存 PagesRoot 对象——编辑后对象过期即脏引用）。
   const [previewing, setPreviewing] = useState<string | null>(null);
+  // 复制绝对链接（行上 URL 是相对 serve 路径，外发需要当前访问 origin 拼绝对地址）。
+  const { copied, copy } = useCopyFeedback();
 
   const roots: PagesRoot[] = config.data?.config.roots ?? [];
 
@@ -139,71 +142,87 @@ export function PagesPanel({ createRequest, projectName }: PagesPanelProps) {
           </div>
         ) : (
           <ListGroup ariaLabel={t("pages.panelAria")}>
-            {roots.map((root) => (
-              <ListRow
-                href={pagesServeUrl(projectName, root.urlPath)}
-                onClick={(e) => {
-                  // 修饰键组合交浏览器原生（新标签语义，href 仍保留）——不守卫 =
-                  // Cmd+click 被 preventDefault 拦下，原生新标签回归被打破。中键走
-                  // auxclick 天然不触发 onClick。行内编辑/删除按钮不受影响：actions
-                  // 容器已 stopPropagation（ListRow 内建）。
-                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                  // 预览层只在「移动安装的 PWA」打开（2026-11-10 用户拍板两段式：「pwa 才
-                  // 是内嵌 iframe 方案，其他平台跳转浏览器更合理」→ 同日追加「桌面端跳出
-                  // 浏览器更合适」）：iOS/Android WebKit standalone 同源链接开不了新窗口
-                  // （平台硬限制）才需要 app 内预览层；桌面 Chrome/Edge PWA 的 _blank 正常
-                  // 开浏览器新标签，放行原生跳转。判定 = isMobileStandaloneDisplay
-                  // （standalone + 触屏 primary pointer，display-mode.ts 单源）。
-                  if (!isMobileStandaloneDisplay()) return;
-                  e.preventDefault();
-                  setPreviewing(pagesServeUrl(projectName, root.urlPath));
-                }}
-                actions={
-                  <>
-                    <button
-                      aria-label={t("pages.edit")}
-                      className="flex h-7 w-7 items-center justify-center rounded-md text-on-surface-soft transition hover:bg-primary/10 hover:text-primary touch:h-11 touch:w-11"
-                      onClick={() => beginEdit({ mode: "edit", root })}
-                      type="button"
-                    >
-                      <ShellIcon className="h-4 w-4" name="edit" />
-                    </button>
-                    <button
-                      aria-label={t("pages.delete")}
-                      className="flex h-7 w-7 items-center justify-center rounded-md text-on-surface-soft transition hover:bg-error/10 hover:text-error touch:h-11 touch:w-11"
-                      onClick={() => void deleteRoot(root)}
-                      type="button"
-                    >
-                      <ShellIcon className="h-4 w-4" name="trash" />
-                    </button>
-                  </>
-                }
-                icon={<IconTile color="gray" icon="pages-nav" />}
-                key={root.urlPath}
-                subtitle={<span className="font-mono">→ {root.fsDir}</span>}
-                title={
-                  // URL 与徽章同一行：URL 可截断（title 保留全文），徽章 shrink-0 不被
-                  // `.tt` 的 nowrap/overflow 裁掉——`:has` 结构不变，仅内层 flex 化。
-                  <span className="flex min-w-0 items-center gap-1.5">
-                    {/* 主标题 = 完整访问 URL（§6.17 二轮收敛）：urlPath 已内含在 URL 里，
+            {roots.map((root) => {
+              const href = pagesServeUrl(projectName, root.urlPath);
+              const absoluteUrl = `${window.location.origin}${href}`;
+              return (
+                <ListRow
+                  href={href}
+                  onClick={(e) => {
+                    // 修饰键组合交浏览器原生（新标签语义，href 仍保留）——不守卫 =
+                    // Cmd+click 被 preventDefault 拦下，原生新标签回归被打破。中键走
+                    // auxclick 天然不触发 onClick。行内编辑/删除按钮不受影响：actions
+                    // 容器已 stopPropagation（ListRow 内建）。
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                    // 预览层只在「移动安装的 PWA」打开（2026-11-10 用户拍板两段式：「pwa 才
+                    // 是内嵌 iframe 方案，其他平台跳转浏览器更合理」→ 同日追加「桌面端跳出
+                    // 浏览器更合适」）：iOS/Android WebKit standalone 同源链接开不了新窗口
+                    // （平台硬限制）才需要 app 内预览层；桌面 Chrome/Edge PWA 的 _blank 正常
+                    // 开浏览器新标签，放行原生跳转。判定 = isMobileStandaloneDisplay
+                    // （standalone + 触屏 primary pointer，display-mode.ts 单源）。
+                    if (!isMobileStandaloneDisplay()) return;
+                    e.preventDefault();
+                    setPreviewing(href);
+                  }}
+                  actions={
+                    <>
+                      {/* 复制绝对链接（AI 需要公网域名时由用户一键取走；行上展示的是相对
+                          serve 路径，外发必须拼当前访问 origin——与 wiki 复制链接同源先例）。 */}
+                      <button
+                        aria-label={
+                          copied === absoluteUrl ? t("pages.copied") : t("pages.copyLink")
+                        }
+                        className="flex h-7 w-7 items-center justify-center rounded-md text-on-surface-soft transition hover:bg-primary/10 hover:text-primary touch:h-11 touch:w-11"
+                        onClick={() => copy(absoluteUrl)}
+                        type="button"
+                      >
+                        <ShellIcon
+                          className="h-4 w-4"
+                          name={copied === absoluteUrl ? "check" : "doc.on.doc"}
+                        />
+                      </button>
+                      <button
+                        aria-label={t("pages.edit")}
+                        className="flex h-7 w-7 items-center justify-center rounded-md text-on-surface-soft transition hover:bg-primary/10 hover:text-primary touch:h-11 touch:w-11"
+                        onClick={() => beginEdit({ mode: "edit", root })}
+                        type="button"
+                      >
+                        <ShellIcon className="h-4 w-4" name="edit" />
+                      </button>
+                      <button
+                        aria-label={t("pages.delete")}
+                        className="flex h-7 w-7 items-center justify-center rounded-md text-on-surface-soft transition hover:bg-error/10 hover:text-error touch:h-11 touch:w-11"
+                        onClick={() => void deleteRoot(root)}
+                        type="button"
+                      >
+                        <ShellIcon className="h-4 w-4" name="trash" />
+                      </button>
+                    </>
+                  }
+                  icon={<IconTile color="gray" icon="pages-nav" />}
+                  key={root.urlPath}
+                  subtitle={<span className="font-mono">→ {root.fsDir}</span>}
+                  title={
+                    // URL 与徽章同一行：URL 可截断（title 保留全文），徽章 shrink-0 不被
+                    // `.tt` 的 nowrap/overflow 裁掉——`:has` 结构不变，仅内层 flex 化。
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      {/* 主标题 = 完整访问 URL（§6.17 二轮收敛）：urlPath 已内含在 URL 里，
                         单独成字与 subtitle 的 URL 重复（用户真机反馈「有内容重复」）。 */}
-                    <span
-                      className="min-w-0 truncate font-mono"
-                      title={pagesServeUrl(projectName, root.urlPath)}
-                    >
-                      {pagesServeUrl(projectName, root.urlPath)}
-                    </span>
-                    {/* auth 徽章紧跟主标题（§6.17）：meta 行尾位在宽行里只剩小徽章、
+                      <span className="min-w-0 truncate font-mono" title={href}>
+                        {href}
+                      </span>
+                      {/* auth 徽章紧跟主标题（§6.17）：meta 行尾位在宽行里只剩小徽章、
                         中间大片空白；收回 title 行内收紧。 */}
-                    <span
-                      className={`shrink-0 rounded-full bg-on-surface/5 px-2 py-0.5 text-micro font-semibold ${root.auth === "token" ? "text-warning" : "text-on-surface-muted"}`}
-                    >
-                      {root.auth === "token" ? t("pages.authToken") : t("pages.authPublic")}
+                      <span
+                        className={`shrink-0 rounded-full bg-on-surface/5 px-2 py-0.5 text-micro font-semibold ${root.auth === "token" ? "text-warning" : "text-on-surface-muted"}`}
+                      >
+                        {root.auth === "token" ? t("pages.authToken") : t("pages.authPublic")}
+                      </span>
                     </span>
-                  </span>
-                }
-              />
-            ))}
+                  }
+                />
+              );
+            })}
           </ListGroup>
         )}
       </div>

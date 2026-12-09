@@ -1239,6 +1239,8 @@ export const zh: Record<TranslationKey, string> = {
   "pages.addRoot": "添加根",
   "pages.edit": "编辑",
   "pages.delete": "删除",
+  "pages.copyLink": "复制链接",
+  "pages.copied": "已复制",
   "pages.dialogTitleAdd": "添加页面根",
   "pages.dialogTitleEdit": "编辑页面根",
   "pages.urlPath": "URL 路径",

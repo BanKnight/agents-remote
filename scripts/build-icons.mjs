@@ -89,6 +89,7 @@ const ICONS = [
   { name: "clock", weight: "regular" },
   { name: "clock-counter-clockwise", weight: "regular" }, // 会话历史（⋯ 菜单导航行 / ShellIcon）
   { name: "clock-counter-clockwise", weight: "fill" }, // Git 面板操作行 IconTile（历史）
+  { name: "copy", weight: "regular" }, // pages 根行「复制链接」
   { name: "dots-six-vertical", weight: "regular" }, // 键位编辑面板行拖拽手柄
   { name: "dots-three", weight: "regular" }, // ShellIcon ellipsis（行菜单）
   { name: "download-simple", weight: "regular" },

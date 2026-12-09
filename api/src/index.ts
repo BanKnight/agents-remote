@@ -126,6 +126,7 @@ import {
 import { McpAdminApprovalService } from "./mcp-admin-approval";
 import { McpCapabilitiesStore } from "./mcp-capabilities-store";
 import { canUpgradeWebSocket } from "./ws-auth";
+import { getLearnedPublicOrigin, recordPublicOrigin } from "./public-origin";
 
 type UpgradeServer = {
   upgrade(request: Request, options?: { data?: WebSocketData }): boolean;
@@ -3073,6 +3074,9 @@ export const startApi = async () => {
     canvasService: projectCanvasService,
     // pages 两工具(pages_list/pages_set_roots)数据源。无状态 service,与 HTTP 面实例并存。
     pagesService: projectPagesService,
+    // pages 绝对链接的域名来源：显式 public_origin 优先，未配置时用从 tunnel 请求头
+    // 学到的 origin（per-request 求值，配置/学习值随时生效）。
+    getPublicOrigin: () => config.publicOrigin ?? getLearnedPublicOrigin(),
     // admin capability(跨项目观察/管理 + 外部 MCP server 管理)依赖。captureRuntime 供
     // terminal 会话读快照;approvalService 承载管理面审批闸;sendToAgent 是 session_send
     // 的执行通道;projectsRoot/home 供 mcp_* 工具解析 project scope 与停用区路径。
@@ -3095,44 +3099,50 @@ export const startApi = async () => {
   // 静态 web 产物目录（WEB_DIST_DIR）：未配置/目录不存在 → undefined = 关闭静态面
   //（dev 形态由 vite preview 承载 web，零影响）。
   const webDistDir = await resolveWebDistDir();
+  const fetchHandler = createFetchHandler(auth, {
+    staticWeb: webDistDir ? createStaticWebHandler(webDistDir) : undefined,
+    approvalCenter,
+    sessionShellHub,
+    agentTui,
+    claudeRuntime,
+    codexRuntime,
+    claudeStreamController,
+    sessionCheckpoints: {
+      checkpoints: checkpointService,
+      claudeRuntime,
+      claudeStream: claudeStreamController,
+      turnCheckpointer,
+    } satisfies SessionCheckpointsDeps,
+    acpStreamController,
+    codexStreamController,
+    piStreamController,
+    projectFilesService,
+    projectPagesService,
+    projectGenUiService,
+    projectCanvasService,
+    projectWikiService,
+    projectGitDiffService,
+    projectGitWriteService,
+    projectService,
+    projectCloneService,
+    projectsRoot: config.projectsRoot,
+    sessionRegistry,
+    chatSessionRegistry,
+    settingsStore,
+    stateStore,
+    pushKeys,
+    pushSubscriptions,
+    mcpCapabilitiesStore,
+  });
   const server = Bun.serve<WebSocketData>({
     port: config.apiPort,
     idleTimeout: SKILL_REQUEST_IDLE_TIMEOUT_SECONDS,
-    fetch: createFetchHandler(auth, {
-      staticWeb: webDistDir ? createStaticWebHandler(webDistDir) : undefined,
-      approvalCenter,
-      sessionShellHub,
-      agentTui,
-      claudeRuntime,
-      codexRuntime,
-      claudeStreamController,
-      sessionCheckpoints: {
-        checkpoints: checkpointService,
-        claudeRuntime,
-        claudeStream: claudeStreamController,
-        turnCheckpointer,
-      } satisfies SessionCheckpointsDeps,
-      acpStreamController,
-      codexStreamController,
-      piStreamController,
-      projectFilesService,
-      projectPagesService,
-      projectGenUiService,
-      projectCanvasService,
-      projectWikiService,
-      projectGitDiffService,
-      projectGitWriteService,
-      projectService,
-      projectCloneService,
-      projectsRoot: config.projectsRoot,
-      sessionRegistry,
-      chatSessionRegistry,
-      settingsStore,
-      stateStore,
-      pushKeys,
-      pushSubscriptions,
-      mcpCapabilitiesStore,
-    }),
+    // pages 域名供给：任何经公网反代的请求先学习 origin（本机直连无 X-Forwarded-Proto，
+    // 不会污染）；createFetchHandler 保持纯函数，单测不受模块状态影响。
+    fetch: (request, upgradeServer) => {
+      recordPublicOrigin(request);
+      return fetchHandler(request, upgradeServer);
+    },
     websocket: {
       // Bun 默认 16MB 超限即断连(1009)。附件 base64 走单条上行帧:8 张 × 单图 5MB
       // ≈ 40MB 最坏(web COMPOSER_MAX_ATTACHMENTS 注释有推导),48MB = 40MB + JSON

@@ -69,25 +69,8 @@ import { CommitSheet } from "../git/commit-sheet";
 import { DiscardDialog } from "../git/discard-dialog";
 import { PushDialog } from "../git/push-dialog";
 import { workbenchWikiRefsAtom } from "../../routes/workbench-model";
+import { useCopyFeedback } from "../../hooks/use-copy-feedback";
 import { useViewedGitBranch } from "./use-viewed-git-branch";
-
-/** 复制反馈自动清除时长（05e/03w 定值）。 */
-const COPY_FEEDBACK_MS = 2000;
-
-/**
- * 复制路径反馈单源（05e Git 变更行 / 03w 文件行同款：写入剪贴板 + 行下 cap 短暂显
- * 「已复制」）。copiedPath 存本次剪贴板串作反馈标识（渲染只判非 null；自动清除比对同串
- * 即清——旧计时器不取消，重复复制同串会被旧计时提前清掉；跨不同路径复制互不干扰）。
- */
-function useCopyFeedback() {
-  const [copiedPath, setCopiedPath] = useState<string | null>(null);
-  const copyPath = (text: string) => {
-    void navigator.clipboard.writeText(text);
-    setCopiedPath(text);
-    window.setTimeout(() => setCopiedPath((p) => (p === text ? null : p)), COPY_FEEDBACK_MS);
-  };
-  return { copiedPath, copyPath };
-}
 
 /**
  * 项目三工具的双端共享面板（多端同构，2026-09-24 第十二轮复验批次 2 泛化：代码同一份，
@@ -454,7 +437,7 @@ export function GitToolPanel({
   const [commitOpen, setCommitOpen] = useState(false);
   const [discardTarget, setDiscardTarget] = useState<GitDiffFileSummary | null>(null);
   // 05e 复制路径反馈（03w 同款：cap 短暂显示「已复制」）。
-  const { copiedPath, copyPath } = useCopyFeedback();
+  const { copied, copy } = useCopyFeedback();
   // 05e 改动行菜单（02c 单一菜单容器模式：find(pointFor) 命中才挂，行外挂 → scrim 冒泡
   // 不经行；触屏长按 = 同一菜单入口，useLongPressActions）。
   const ctx = useRowContextMenu();
@@ -469,7 +452,7 @@ export function GitToolPanel({
     {
       label: t("files.menuCopyPath"),
       icon: <ShellIcon name="edit" />,
-      onSelect: () => copyPath(`${projectName}/${file.path}`),
+      onSelect: () => copy(`${projectName}/${file.path}`),
     },
     {
       // 03m3 放弃更改入口（行菜单红项）。Dialog 由 holder 条件渲染。
@@ -663,7 +646,7 @@ export function GitToolPanel({
               />
             ) : null;
           })()}
-          {copiedPath ? <div className="cap mt-2 px-4">{t("files.copied")}</div> : null}
+          {copied ? <div className="cap mt-2 px-4">{t("files.copied")}</div> : null}
           {files.length > 0 ? (
             // glisse 主按钮：filled = primary action（glisse 规范）；w-full 必须由外层
             // 承担左右边距（.lg-button 的 width 不扣 margin）。桌面面板拖宽后按钮跟着
@@ -887,7 +870,7 @@ export function FilesToolPanel({
     return map;
   }, [diff.data]);
   // 03w 复制路径反馈（sheet 关闭后行下 cap 短暂显示「已复制」）。
-  const { copiedPath, copyPath } = useCopyFeedback();
+  const { copied, copy } = useCopyFeedback();
   // 03x 搜索态（query 提升在 mobile-workbench header chip，非空 → 面板渲染结果列表）。
   // keepPreviousData（§6.12o review 修复）：逐键换 query key 时保持上一份结果不闪。
   const trimmedQuery = searchQuery.trim();
@@ -953,7 +936,7 @@ export function FilesToolPanel({
     {
       label: t("files.menuCopyPath"),
       icon: <ShellIcon name="edit" />,
-      onSelect: () => copyPath(`${projectName}/${entry.path}`),
+      onSelect: () => copy(`${projectName}/${entry.path}`),
     },
     ...(dirty.has(entry.path)
       ? [
@@ -1134,7 +1117,7 @@ export function FilesToolPanel({
           e.target.value = "";
         }}
       />
-      {copiedPath ? (
+      {copied ? (
         <div className="cap mt-2 px-[var(--row-inset)]">{t("files.copied")}</div>
       ) : (
         <>

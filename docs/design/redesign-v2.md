@@ -2781,3 +2781,21 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 | 栏内预览（FilesToolTab） | `setPreviewPath(newRel)` | `stack.begin` |
 
 **验证**：`probe-files-download-crumb.mjs` **ALL PASS 15 断言**——第 6 段推入态 ⋯ 菜单含 下载/重命名/移动到…/删除 四项 + 预览菜单下载命中 raw URL；第 7 段**交互式重命名**（⋯ → 重命名 → glisse Dialog 填 `file2.ts` → 确认）断言 rename 请求 `file1.ts → file2.ts` 且**推入预览 URL 跟随新路径**（覆盖 onRenamed 跟随通道）。下载等待改事件驱动（`waitForRequest`，不靠固定 sleep）。门禁全绿：typecheck / lint 0 warning / format / `ar-verify-css` / `ar-verify-tokens` 0 违例 / 全量单测 api 1529 + shared 18 + web 1119 全 0 fail。
+
+### §6.46 pages 公网域名供给：AI 拼绝对链接不再缺域名（2026-12-09）
+
+**用户反馈（原文）**：「我们的 pages 功能，有一个缺陷，ai 需要拼接链接的时候，需要查询出部署所在的域名，而目前我们没有提供，因此请补充。」**用户裁决**：域名来源配置优先、「实在不行，就从 host 学习」；UI 增加复制按钮（「选1，但是可以在ui增加一个复制按钮」）。
+
+**核查结论**：仓库无任何公网域名 / `public_origin` 配置。用户印象中「设置里有域名」实为运行时 `window.location.origin` 的展示（登录页「服务器地址」、pages 预览地址栏、wiki 复制链接），不是服务端配置。而 `pages_list` 只返回相对 `servePrefix: "/p/<project>"`，agent 无法拼出可外发的绝对 URL。MCP hub 走 loopback（Host=127.0.0.1），拿不到域名；域名只出现在经 Cloudflare Tunnel 到达 api 的请求头（`X-Forwarded-Proto` + `Host`）里。
+
+**方案**：
+1. **显式配置** `public_origin`（yaml）/ `PUBLIC_ORIGIN`（env）：`validateConfig` 内归一化（只接受裸 http(s) origin，path/query/hash/凭据一律 CONFIG_INVALID；返回 `new URL(raw).origin` 去尾斜杠小写化）。两条来源共用同一归一化点（env 覆盖发生在 parse 之后）。
+2. **运行时学习**（`api/src/public-origin.ts`）：`recordPublicOrigin` 只在带 `X-Forwarded-Proto`（反代证据）时学习，host 取 `X-Forwarded-Host ?? Host` 首段，拒绝 loopback（localhost / 127.* / ::1 / 0.0.0.0）与非法 host；模块级缓存、**不持久化**（域名变更自愈；重启后首个公网请求前为 null，配置可固定）。`startApi` 的 `Bun.serve` fetch 入口先 `recordPublicOrigin(req)` 再交既有纯函数 handler（测试不受全局状态影响）。
+3. **优先级**：`config.publicOrigin ?? getLearnedPublicOrigin()`，经 `StartMcpHubServerOptions.getPublicOrigin` 注入，透传 `buildRequestServer` → `registerPagesTools`。
+4. **MCP 输出**：`pagesLinks(project, roots, origin)` 产出 `publicOrigin` / `publicBaseUrl` / `urls[{ urlPath, url }]`，`pages_list` 与 `pages_set_roots` 都附带；origin 未知 → 三字段全 null、`note` 引导「经公网域名打开一次 web UI（触发学习）或配置 `public_origin` 后重试，不要编造域名」。绝对 URL 语义与 web `pagesServeUrl`（`web/src/api/client.ts`）逐字对齐（根 `/` 带尾斜杠触发 index.html，嵌套根原样追加），两处注释互相指向防漂移。
+5. **指南**：`PAGES_GUIDE` 新增 “Absolute links” 段（字段语义 / 用 `urls[].url` / 根尾斜杠 / null 时两种解法）。
+6. **UI 复制按钮**：Pages 面板行 actions 首位（2×28 → 3×28），复制 `window.location.origin + pagesServeUrl(...)`（与 wiki 复制链接同源先例，不新增 API 端点）；图标切 check、`aria-label` 切「已复制」、2s 恢复。`useCopyFeedback` 从 `project-tool-panels.tsx` 内部抽为共享 `web/src/hooks/use-copy-feedback.ts`（Git 变更行 / 文件行 / pages 行三处共用）。图标管线：`build-icons.mjs` 白名单加 `copy`(regular) + `TO_PHOSPHOR` 加 `doc.on.doc` 映射（SF 名契约不变）。
+
+**风险与边界（已记档）**：多域名 / 反代改写 Host → 学习值后写覆盖可能抖动，用 `public_origin` 固定；直连或无反代头（如 Tailscale 直连）不学习，靠配置兜底；学习值不持久化 → 重启后首个公网请求前为 null（note 已引导）；UI 复制用「当前访问 origin」，若显式配置了不同域名，以 MCP 的 `publicOrigin` 为准。
+
+**验证**：单测——`config.test.ts` 新增 public_origin（归一化 / env 覆盖 / 缺省 undefined / 5 类非法值拒绝）；新 `public-origin.test.ts` 5 用例（学习 / XFH 优先与首段 / 无代理头忽略 / 非 http 与 loopback 拒绝 / 后写覆盖）；`mcp-hub-server.test.ts` pages 段新增「origin 已知 → publicOrigin/publicBaseUrl/urls（根尾斜杠、嵌套根）」与「`pages_set_roots` 同字段」两条。探针 `probe-pages-anchor-row.mjs` 14/14——新增 2z 段按 `aria-label` 定位复制按钮，读 `navigator.clipboard.readText()` 断言等于 `http://127.0.0.1:43012/p/agents-remote/` 且 `aria-label` 切「已复制」。门禁全绿（format / lint 0 warning / typecheck / 单测 / `ar-verify-css` / `ar-verify-tokens` 0 违例）。学习链路手工验证（交用户）：经公网域名打开一次 web 后，让 Agent 调 `pages_list`，返回真实域名与可点绝对链接。

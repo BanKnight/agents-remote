@@ -1277,6 +1277,8 @@ export const en = {
   "pages.addRoot": "Add root",
   "pages.edit": "Edit",
   "pages.delete": "Delete",
+  "pages.copyLink": "Copy link",
+  "pages.copied": "Copied",
   "pages.dialogTitleAdd": "Add pages root",
   "pages.dialogTitleEdit": "Edit pages root",
   "pages.urlPath": "URL path",

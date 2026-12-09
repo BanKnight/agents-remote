@@ -33,6 +33,7 @@ try {
   const context = await browser.newContext({
     viewport: { width: 1440, height: 900 },
     locale: "zh-CN",
+    permissions: ["clipboard-read", "clipboard-write"],
   });
   const page = await context.newPage();
   await page.addInitScript(() => localStorage.setItem("workbenchRightCollapsed", "false"));
@@ -113,10 +114,28 @@ try {
   await page.keyboard.press("Escape");
   await page.waitForSelector('[role="dialog"]', { state: "detached", timeout: 8000 });
 
-  // 3) 行内编辑按钮点击 → 不导航、dialog 在场（actions preventDefault 防线）。
+  // 2z) 复制链接按钮（首位 action）：写剪贴板的是「当前 origin + 相对 serve 路径」的
+  //     绝对 URL（AI 需要公网域名时的取用通道）；点击后 aria-label 切「已复制」防误触
+  //     反馈，且不触发导航/预览。按 aria-label 定位（行内三个按钮，禁位置猜测）。
   const row = page.locator('[aria-label="页面静态根"] a').first();
   await row.hover();
-  await row.locator("button").first().click();
+  const copyButton = row.getByRole("button", { name: "复制链接" });
+  await copyButton.click();
+  const clipboardText = await page.evaluate(() => navigator.clipboard.readText());
+  const copiedLabel = await row.getByRole("button", { name: "已复制" }).count();
+  record(
+    "copy button writes absolute page URL and flips label",
+    clipboardText === `${WEB_ORIGIN}/p/agents-remote/` && copiedLabel === 1,
+    `clipboard=${clipboardText} copiedBtn=${copiedLabel}`,
+  );
+  await page.waitForFunction(
+    () =>
+      document.querySelector('[aria-label="页面静态根"] a button[aria-label="复制链接"]') != null,
+    { timeout: 6000 },
+  );
+
+  // 3) 行内编辑按钮点击 → 不导航、dialog 在场（actions preventDefault 防线）。
+  await row.getByRole("button", { name: "编辑" }).click();
   await page.waitForTimeout(400);
   const dialogOpen = await page.evaluate(() => document.querySelector("[role='dialog']") != null);
   const stillOnProject = page.url().includes("/projects/agents-remote");

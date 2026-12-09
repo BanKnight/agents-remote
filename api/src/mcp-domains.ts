@@ -71,8 +71,17 @@ const PAGES_GUIDE = `# pages
 Static site publishing for this project. Pages roots map URL path prefixes to directories inside the project, served at \`/p/<project><urlPath>\`. Two tool-level operations:
 
 ## Tools
-- \`pages_list\` — read the current roots config: \`{ urlPath, fsDir, auth }\` per root plus the serve path prefix.
-- \`pages_set_roots\` — replace the whole roots config (array of \`{ urlPath, fsDir, auth }\`). \`auth\` is \`public\` (anyone with the site URL) or \`token\` (requires auth). **Every call requires user approval** — changing what gets published is an outward-facing operation.
+- \`pages_list\` — read the current roots config: \`{ urlPath, fsDir, auth }\` per root, the relative serve path prefix (\`servePrefix\`), and — when the deployment's public origin is known — \`publicOrigin\`, \`publicBaseUrl\` and \`urls\` (see below).
+- \`pages_set_roots\` — replace the whole roots config (array of \`{ urlPath, fsDir, auth }\`). \`auth\` is \`public\` (anyone with the site URL) or \`token\` (requires auth). **Every call requires user approval** — changing what gets published is an outward-facing operation. The response includes the same link fields as \`pages_list\`.
+
+## Absolute links
+Public pages are served under \`/p/<project><urlPath>\`. To give the user a clickable link, use the absolute URL from \`urls[].url\` (one entry per configured root) or build one as \`publicOrigin + servePrefix + path\`:
+
+- \`publicOrigin\` — the deployment's public origin (e.g. \`https://example.com\`), from the \`public_origin\` config or learned from traffic through the public domain.
+- \`publicBaseUrl\` — \`publicOrigin\` + \`/p/<project>\` (no trailing slash).
+- \`urls\` — \`{ urlPath, url }\` per root. **The root \`/\` ends with a trailing slash** (\`.../p/<project>/\`) so \`index.html\` resolves; nested roots are appended as-is.
+
+When \`publicOrigin\` / \`urls\` are \`null\`, the public domain is unknown: ask the user to open the web UI once through the public domain (that request teaches the server the origin), or set \`public_origin\` in \`~/.agents-remote/config.yaml\`; then call \`pages_list\` again. Do not invent a domain.
 
 ## Defaults
 - No config file: one default root \`site/\` → \`/\` (\`public\`) is in effect.

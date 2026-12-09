@@ -90,6 +90,9 @@ export type StartMcpHubServerOptions = {
   canvasService?: ProjectCanvasService;
   // pages 两工具（静态站点发布配置）的数据源。可选:不注入则不注册 pages 工具。
   pagesService?: ProjectPagesService;
+  // pages 绝对链接的公网 origin 来源（显式配置优先，未配置时由 api 从 tunnel 请求头
+  // 学习）。可选:缺省恒 null（工具输出 origin/absolute URLs 为 null，相对前缀照常）。
+  getPublicOrigin?: () => string | null;
   // skills 全局 scope 的 home 定位(~/.claude/skills),测试注入临时目录;缺省 homedir()。
   home?: string;
   // admin capability（跨项目观察/管理）依赖。可选:不注入则 admin 开了也不注册工具
@@ -538,6 +541,37 @@ const pagesErrorResponse = (error: unknown) => {
 };
 
 /**
+ * pages 对外链接（absolute URL 语义与 web `pagesServeUrl`（web/src/api/client.ts）逐字
+ * 对齐：根 "/" 带尾斜杠触发 index.html，嵌套根原样追加——两处任一方改动必须同步）。
+ * publicOrigin 未知（config 未配且尚未学到）→ 三个字段全 null，相对 servePrefix 照常。
+ */
+const pagesLinks = (
+  project: string,
+  roots: readonly { urlPath: string }[],
+  publicOrigin: string | null,
+): {
+  publicOrigin: string | null;
+  publicBaseUrl: string | null;
+  urls: { urlPath: string; url: string }[] | null;
+} => {
+  if (!publicOrigin) {
+    return { publicOrigin: null, publicBaseUrl: null, urls: null };
+  }
+  const publicBaseUrl = `${publicOrigin}/p/${encodeURIComponent(project)}`;
+  return {
+    publicOrigin,
+    publicBaseUrl,
+    urls: roots.map((root) => {
+      const path = root.urlPath.startsWith("/") ? root.urlPath : `/${root.urlPath}`;
+      return {
+        urlPath: root.urlPath,
+        url: path === "/" ? `${publicBaseUrl}/` : `${publicBaseUrl}${path}`,
+      };
+    }),
+  };
+};
+
+/**
  * 注册 pages 能力域两工具（list/set_roots，恒注册 + 运行时门控）。pages_set_roots
  * 每次变更都会改变「哪些项目目录被公开到 serve 面」= 外发操作 → 与 admin 管理面同档
  * 走审批（列入 MCP_ADMIN_MANAGE_TOOLS，审批卡恒红）；pages_list 只读免审批。
@@ -546,6 +580,7 @@ const registerPagesTools = (
   server: McpServer,
   project: string,
   pagesService: ProjectPagesService,
+  getPublicOrigin: () => string | null,
   capabilitiesStore: McpCapabilitiesStore,
   adminDeps: McpAdminDeps | undefined,
   originSessionId: string | undefined,
@@ -556,7 +591,7 @@ const registerPagesTools = (
     "pages_list",
     {
       description:
-        "Read the project's static-site roots config (urlPath → fsDir mappings with auth) plus the serve path prefix. No approval needed.",
+        "Read the project's static-site roots config (urlPath → fsDir mappings with auth) plus the serve path prefix and — when the deployment's public origin is known — the absolute per-root URLs (urls[].url). No approval needed.",
     },
     async () => {
       if (!(await isEnabled())) return capabilityDisabledResponse("pages");
@@ -569,7 +604,8 @@ const registerPagesTools = (
               text: JSON.stringify({
                 config,
                 servePrefix: `/p/${encodeURIComponent(project)}`,
-                note: "When no config file exists the default root site/ → / (public) is in effect; an explicit empty roots array turns publishing off. The serve face follows this config regardless of the capability switch.",
+                ...pagesLinks(project, config.roots, getPublicOrigin()),
+                note: 'Absolute page links are in urls[].url (a root at "/" ends with a trailing slash so index.html resolves). publicOrigin comes from the public_origin config or is learned from traffic through the public domain; when it is null the public domain is unknown — ask the user to open the web UI once via the public domain (or set public_origin in ~/.agents-remote/config.yaml), then call pages_list again. When no config file exists the default root site/ → / (public) is in effect; an explicit empty roots array turns publishing off. The serve face follows this config regardless of the capability switch.',
               }),
             },
           ],
@@ -623,7 +659,8 @@ const registerPagesTools = (
               type: "text" as const,
               text: JSON.stringify({
                 config,
-                note: "Roots updated; the serve face reflects this immediately.",
+                ...pagesLinks(project, config.roots, getPublicOrigin()),
+                note: "Roots updated; the serve face reflects this immediately. Absolute page links are in urls[].url (null when the public origin is unknown — see pages_list).",
               }),
             },
           ],
@@ -1139,6 +1176,7 @@ const buildRequestServer = (
   filesService: ProjectFilesService | undefined,
   canvasService: ProjectCanvasService | undefined,
   pagesService: ProjectPagesService | undefined,
+  getPublicOrigin: () => string | null,
   capabilities: Partial<Record<McpCapability, boolean>>,
   capabilitiesStore: McpCapabilitiesStore,
   projectsRoot: string,
@@ -1180,6 +1218,7 @@ const buildRequestServer = (
       server,
       project,
       pagesService,
+      getPublicOrigin,
       capabilitiesStore,
       adminDeps,
       originSessionId,
@@ -1228,6 +1267,7 @@ export const startMcpHubServer = (options: StartMcpHubServerOptions): McpHubServ
     filesService,
     canvasService,
     pagesService,
+    getPublicOrigin = () => null,
     home = homedir(),
     adminDeps,
     capabilitiesStore,
@@ -1289,6 +1329,7 @@ export const startMcpHubServer = (options: StartMcpHubServerOptions): McpHubServ
           filesService,
           canvasService,
           pagesService,
+          getPublicOrigin,
           capabilities,
           capabilitiesStore,
           projectsRoot,

@@ -117,6 +117,47 @@ test("loadConfig lets environment override config values", async () => {
   expect(config.webPort).toBe(4000);
 });
 
+test("public_origin is optional, normalized, and env-overridable", async () => {
+  const dir = await makeTempDir();
+  const configPath = join(dir, "config.yaml");
+  await writeFile(configPath, `${YAML_BASE}\npublic_origin: https://Example.COM:443/`, {
+    mode: 0o600,
+  });
+
+  // 尾斜杠 / 大小写 / 默认端口由 URL.origin 归一化；未配置时为 undefined。
+  const fromConfig = await loadConfig({ configPath, env: {} });
+  expect(fromConfig.publicOrigin).toBe("https://example.com");
+
+  const fromEnv = await loadConfig({
+    configPath,
+    env: { PUBLIC_ORIGIN: "http://127.0.0.1:8080" },
+  });
+  expect(fromEnv.publicOrigin).toBe("http://127.0.0.1:8080");
+
+  const absentPath = join(dir, "no-origin.yaml");
+  await writeFile(absentPath, YAML_BASE, { mode: 0o600 });
+  const absent = await loadConfig({ configPath: absentPath, env: {} });
+  expect(absent.publicOrigin).toBeUndefined();
+});
+
+test("public_origin rejects values that are not a bare http(s) origin", async () => {
+  const dir = await makeTempDir();
+  const cases = [
+    "example.com",
+    "ftp://example.com",
+    "https://example.com/pages",
+    "https://example.com?x=1",
+    "https://user:pass@example.com",
+  ];
+  for (const value of cases) {
+    const configPath = join(dir, `${cases.indexOf(value)}.yaml`);
+    await writeFile(configPath, `${YAML_BASE}\npublic_origin: "${value}"`, { mode: 0o600 });
+    await expect(loadConfig({ configPath, env: {} })).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+    });
+  }
+});
+
 test("loadConfig creates a safe template and stops when config is missing", async () => {
   const dir = await makeTempDir();
   const configPath = join(dir, "missing", "config.yaml");

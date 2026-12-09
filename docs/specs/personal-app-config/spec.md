@@ -123,6 +123,25 @@
 - **WHEN** 第一轮运行态数据边界被评审
 - **THEN** 运行态目录只用于当前运行实例、session metadata、socket/lock 等运行态信息，不用于长期配置、历史或项目数据
 
+### Requirement: Optional public origin for outward absolute links
+
+系统 SHALL 接受可选的公网部署 origin 配置（`public_origin` / `PUBLIC_ORIGIN`），用于对外绝对链接（如 pages 页面链接）；未配置时由系统在运行时从经反代的公网请求学习，且显式配置优先。
+
+#### Scenario: Public origin is configured
+
+- **WHEN** `public_origin` / `PUBLIC_ORIGIN` 提供裸 `http(s)` origin（无路径、查询、片段或凭据）
+- **THEN** 系统以归一化后的 origin（去尾斜杠、小写主机、省略默认端口）供对外绝对链接使用
+
+#### Scenario: Public origin is malformed
+
+- **WHEN** `public_origin` / `PUBLIC_ORIGIN` 不是绝对 `http(s)` origin，或带有路径 / 查询 / 片段 / 凭据
+- **THEN** `api` 启动失败并报 `CONFIG_INVALID`，错误信息不含敏感内容
+
+#### Scenario: Public origin is absent
+
+- **WHEN** 未配置 `public_origin` 且已有经公网反代（携带转发协议头）的请求到达
+- **THEN** 系统学习并缓存该请求的对外 origin（不持久化，重启后由后续公网请求恢复；本机直连或 loopback 地址不参与）
+
 ## Notes
 
 - `PROJECTS_ROOT` 的目录遍历、project 安全解析和越界防护属于后续 project 能力，但其根路径输入必须在本 capability 中先校验为绝对路径。

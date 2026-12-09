@@ -1335,10 +1335,12 @@ describe("MCP hub pages capability", () => {
   let baseUrl: string;
   let capabilitiesStore: McpCapabilitiesStore;
   let decision: "allow" | "deny";
+  let publicOrigin: string | null;
   const approvalRequests: { toolName: string; input: unknown }[] = [];
 
   beforeEach(async () => {
     decision = "allow";
+    publicOrigin = null;
     approvalRequests.length = 0;
     projectsRoot = await mkdtemp(join(tmpdir(), "ar-mcp-pages-"));
     home = await mkdtemp(join(tmpdir(), "ar-mcp-pages-home-"));
@@ -1352,6 +1354,7 @@ describe("MCP hub pages capability", () => {
       projectsRoot,
       wikiService: new ProjectWikiService(projectsRoot),
       pagesService: new ProjectPagesService(projectsRoot),
+      getPublicOrigin: () => publicOrigin,
       home,
       capabilitiesStore,
       adminDeps: {
@@ -1419,9 +1422,58 @@ describe("MCP hub pages capability", () => {
     const payload = JSON.parse((await parseSseResult(res)).result?.content?.[0]?.text ?? "{}") as {
       config?: { roots?: { urlPath: string; fsDir: string; auth: string }[] };
       servePrefix?: string;
+      publicOrigin?: string | null;
+      publicBaseUrl?: string | null;
+      urls?: { urlPath: string; url: string }[] | null;
     };
     expect(payload.config?.roots).toEqual([{ urlPath: "/", fsDir: "site", auth: "public" }]);
     expect(payload.servePrefix).toBe("/p/test");
+    // 公网 origin 未知（未注入 getter 值）→ 绝对链接字段为 null，相对前缀照常。
+    expect(payload.publicOrigin).toBeNull();
+    expect(payload.publicBaseUrl).toBeNull();
+    expect(payload.urls).toBeNull();
+  });
+
+  it("pages_list returns absolute per-root URLs when the public origin is known", async () => {
+    await capabilitiesStore.set("test", "pages", true);
+    publicOrigin = "https://agents.example.com";
+    await mkdir(join(projectsRoot, "test", ".agents-remote"), { recursive: true });
+    await writeFile(
+      configPath(),
+      JSON.stringify({
+        schemaVersion: 1,
+        roots: [
+          { urlPath: "/", fsDir: "site", auth: "public" },
+          { urlPath: "/docs", fsDir: "docs", auth: "public" },
+        ],
+      }),
+    );
+    const res = await callPages(99, "pages_list");
+    const payload = JSON.parse((await parseSseResult(res)).result?.content?.[0]?.text ?? "{}") as {
+      publicOrigin?: string | null;
+      publicBaseUrl?: string | null;
+      urls?: { urlPath: string; url: string }[] | null;
+    };
+    expect(payload.publicOrigin).toBe("https://agents.example.com");
+    expect(payload.publicBaseUrl).toBe("https://agents.example.com/p/test");
+    // 根 / 带尾斜杠（触发 index.html），嵌套根原样追加——与 web pagesServeUrl 同语义。
+    expect(payload.urls).toEqual([
+      { urlPath: "/", url: "https://agents.example.com/p/test/" },
+      { urlPath: "/docs", url: "https://agents.example.com/p/test/docs" },
+    ]);
+  });
+
+  it("pages_set_roots response carries the same link fields", async () => {
+    await capabilitiesStore.set("test", "pages", true);
+    publicOrigin = "http://127.0.0.1:9999";
+    const roots = [{ urlPath: "/", fsDir: "public", auth: "public" as const }];
+    const res = await callPages(100, "pages_set_roots", { roots });
+    const payload = JSON.parse((await parseSseResult(res)).result?.content?.[0]?.text ?? "{}") as {
+      publicBaseUrl?: string | null;
+      urls?: { urlPath: string; url: string }[] | null;
+    };
+    expect(payload.publicBaseUrl).toBe("http://127.0.0.1:9999/p/test");
+    expect(payload.urls).toEqual([{ urlPath: "/", url: "http://127.0.0.1:9999/p/test/" }]);
   });
 
   it("pages_set_roots allow → approval card then config really written", async () => {
