@@ -348,7 +348,10 @@ export async function renameFile(
   return fetchJson(projectFileRenamePath(projectName), "api.projectFileRenameFailed", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ path, name, ...(targetDir ? { targetDir } : {}) }),
+    // targetDir 显式给出即透传（含空串 = 项目根）——空串曾被省略后服务端退化为纯重命名
+    // → 「移动到根」静默撞 TARGET_EXISTS（code review P1，2026-12-09）；undefined 才表示
+    // 「目标目录缺省 = 原父目录」。
+    body: JSON.stringify({ path, name, ...(targetDir !== undefined ? { targetDir } : {}) }),
   });
 }
 

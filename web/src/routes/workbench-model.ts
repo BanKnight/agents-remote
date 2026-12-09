@@ -1769,6 +1769,22 @@ export function removeTabFromLeaf(
   return { root: newRoot, activeGroupId, maximized };
 }
 
+/**
+ * 从**所有** leaf 移除同一 tabId（file tab 重命名跟随专用，2026-12-09）：分屏复制
+ * （splitLeafWithActiveTab）允许同一 ref 双挂多个 leaf，路径派生 id 在重命名后全量失效——
+ * 只关活动 leaf 会留下其它窗格的死 tab（file tab 不参与 stale prune）。其余语义同
+ * removeTabFromLeaf（leaf 清空子树提升、active/maximized 回退）。
+ */
+export function removeTabEverywhere(layout: WorkbenchLayoutV3, tabId: string): WorkbenchLayoutV3 {
+  if (!layout.root) return layout;
+  const hosts = collectLeaves(layout.root).filter((leaf) =>
+    leaf.tabs.some((t) => tabIdOf(t) === tabId),
+  );
+  let next = layout;
+  for (const leaf of hosts) next = removeTabFromLeaf(next, leaf.id, tabId);
+  return next;
+}
+
 /** 删除整个 leaf（kill prune stale 清理 / 测试用）。子树提升 + active/maximized 回退。 */
 export function removeLeaf(layout: WorkbenchLayoutV3, leafId: string): WorkbenchLayoutV3 {
   if (!layout.root || !containsId(layout.root, leafId)) return layout;

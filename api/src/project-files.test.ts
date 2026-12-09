@@ -651,6 +651,20 @@ test("renameFile with targetDir moves a file across directories", async () => {
   });
 });
 
+test("renameFile with empty targetDir moves a file to the project root", async () => {
+  await mkdir(join(root, "demo", "sub"));
+  await writeFile(join(root, "demo", "sub", "deep.txt"), "payload");
+  const service = new ProjectFilesService(root);
+
+  await expect(service.renameFile("demo", "sub/deep.txt", "deep.txt", "")).resolves.toMatchObject({
+    entry: {
+      name: "deep.txt",
+      path: "deep.txt",
+      type: "file",
+    },
+  });
+});
+
 test("renameFile with targetDir rejects missing or non-directory target", async () => {
   await writeFile(join(root, "demo", "file.txt"), "x");
   const service = new ProjectFilesService(root);

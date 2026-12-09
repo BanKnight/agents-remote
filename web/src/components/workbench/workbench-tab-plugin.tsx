@@ -167,6 +167,10 @@ export function FilesToolTab({
           // v6.5 pencil 退役后「查看 diff」入口唯一载体（code review v6.5：此容器预览态
           // 曾只返回条无菜单——能力凭空消失，对齐其余四容器「diff 收 ⋯」语义）。
           <FilePreviewNavMenu
+            // 管理动作跟随/退出（2026-12-09 文件批第二轮）：栏内预览目标 = previewPath
+            // state，重命名后直接换目标（栈不变）；删除 = 弹栈回列表。
+            onDeleted={stack.begin}
+            onRenamed={(newRelPath) => setPreviewPath(newRelPath)}
             onViewDiff={() => {
               stack.push(() => setDiffTarget({ path: previewPath!, scope: "worktree" }));
             }}

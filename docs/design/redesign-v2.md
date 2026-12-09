@@ -2756,3 +2756,28 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 **消费点**：文件树行菜单（file-browser.tsx `menuItemsFor` + project-tool-panels.tsx，`fileProjectName` gate 限项目内）、图片查看器（image-viewer.tsx，「另存为」钮改「下载」）、移动 L3 文件预览菜单（mobile-l3.tsx，删手写 `document.createElement("a")`）；i18n key `files.menuSaveAs` → `files.menuDownload`。宽窄屏「坏的那种不同」在本批 ②③ 修复后待真机复核，用户未再补充具体点。
 
 **验证**：新探针 `probe-files-download-crumb.mjs` ALL PASS（根层/二层骨架内距 == 真行 20px、crumb ratio 0.139、文件行菜单含「下载」且点击命中 `/api/projects/proj1/files/raw/file1.ts`、目录行菜单无「下载」）；单测 `download-file.test.ts` 7/7（编码 2 + 双路径/取消/兜底 5）；e2e file-browser 2/2；门禁全绿。排障记录：首跑 5 断言全挂 = **旧 dist**（i18n key 与 crumb CSS 都未进产物）——respawn-pane 重启后即过，再次印证「探针假挂先疑旧构建」；探针自身骨架断言原写法「同帧同时采样骨架+真行」在加载窗口结构性不可能（真行未到），改为两段分别采样再比较。
+
+### §6.45 预览 ⋯ 菜单补齐：下载全类型 + 管理动作（2026-12-09）
+
+**用户反馈（原文）**：「文件的右上角菜单远比在文件树中的右键菜单内容更少，这似乎不合理」。**裁决**：「下载 + 管理动作」——① 下载自仅 image 扩到全部类型；② 预览菜单补 重命名 / 移动到… / 删除（与文件树行菜单同能力）。
+
+**实现**：`mobile-l3.tsx` 新增 `useFileManageActions` hook（prompt-dialog rename/move + confirm delete + `renameFile`/`deleteFile` API + React Query invalidate），`FilePreviewNavMenu` 加 `onRenamed?/onDeleted?`（回调渲染，不传则无管理项）；7 处容器消费点各接「跟随/退出」通道：
+
+**审查后加固（code/design review 消化）**：
+- **invalidate 收窄**：谓词限定 `["projects", name, files | workbench-files | file-nav]`（原 `["projects", name]` 前缀会把会话/终端/git 等在挂查询全部 refetch）。
+- **新路径单源**：rename/move 均以服务端归一结果 `res.entry.path` 驱动跟随（本地拼装会在尾斜杠等输入下漂移）。
+- **「移动到根」语义**：client `targetDir !== undefined` 才省略 body 字段（空串照传）；服务端 `targetDir` 空串经 resolver 解析为项目根（原「空串 = 纯重命名」静默撞 `TARGET_EXISTS`）。`project-files.test.ts` 新增空目标目录用例。
+- **分屏死 tab**：file tab 可被分屏复制到多个 leaf（`splitLeafWithActiveTab` 同 ref 双挂），单 leaf `removeTabFromLeaf` 会留指向旧路径的死 tab——新增纯函数 `removeTabEverywhere`（workbench-model），桌面中栏 `onRenamed` 走它，经 `WorkbenchRoute → InstanceArea → WorkspaceTree → GroupShell → GroupHeader` 穿透。
+- **推入态跟随用 `replace`**：同一视图换身份不入栈（旧路径条目返回即 404）。
+- **菜单序**：删除（destructive）恒压轴，在「在工作台打开」之后。
+
+| 容器 | 跟随（onRenamed） | 退出（onDeleted） |
+| --- | --- | --- |
+| 桌面中栏 file tab | `removeTabEverywhere` 关旧 tab + `onOpenFile` 开新路径（tabId=`file_${path}` 身份派生的直接后果） | `onCloseTab` |
+| 桌面推入态（FilesPushPreview） | `onOpenFile`（= pushToFilePreview 换推入目标） | `onBack` |
+| 移动 MobileFileFocus | navigate `/files/file/$` splat 换新路径（replace 不堆栈） | back |
+| 移动面板 file tab | `closePanelTab` + `openPanelFileTab`（panelFileTab id 同路径派生） | `closePanelTab` |
+| 移动 transient 预览 | `removeTabFromLeaf` + `navigateWorkbench` 新 focusId | `closeTransientFocus` |
+| 栏内预览（FilesToolTab） | `setPreviewPath(newRel)` | `stack.begin` |
+
+**验证**：`probe-files-download-crumb.mjs` **ALL PASS 15 断言**——第 6 段推入态 ⋯ 菜单含 下载/重命名/移动到…/删除 四项 + 预览菜单下载命中 raw URL；第 7 段**交互式重命名**（⋯ → 重命名 → glisse Dialog 填 `file2.ts` → 确认）断言 rename 请求 `file1.ts → file2.ts` 且**推入预览 URL 跟随新路径**（覆盖 onRenamed 跟随通道）。下载等待改事件驱动（`waitForRequest`，不靠固定 sleep）。门禁全绿：typecheck / lint 0 warning / format / `ar-verify-css` / `ar-verify-tokens` 0 违例 / 全量单测 api 1529 + shared 18 + web 1119 全 0 fail。

@@ -71,14 +71,22 @@ export function FileTabPreview({ panelRef }: { panelRef: FilePanelRef }) {
 export function FileTabStripActions({
   onOpenDiff,
   panelRef,
+  onRenamed,
+  onDeleted,
 }: {
   /** 开中栏 git diff tab（WorkbenchRoute.onOpenGitFile 透传）；不传时 ⋯ 无查看 diff 项。 */
   onOpenDiff?: (projectName: string, scope: GitDiffScope, path: string) => void;
   panelRef: FilePanelRef;
+  /** 管理动作跟随（2026-12-09 文件批第二轮）：重命名/移动成功后的新项目相对路径。 */
+  onRenamed?: (newPath: string) => void;
+  /** 管理动作退出：删除成功后容器关闭本 tab。 */
+  onDeleted?: () => void;
 }) {
   const { projectName, relativePath, data } = useFileTabPreviewTarget(panelRef);
   return (
     <FilePreviewNavMenu
+      onDeleted={onDeleted}
+      onRenamed={onRenamed}
       onViewDiff={
         data?.type === "text" && onOpenDiff
           ? () => onOpenDiff(projectName, "worktree", relativePath)

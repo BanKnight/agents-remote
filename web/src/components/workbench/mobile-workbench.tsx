@@ -365,6 +365,16 @@ function MobileFileFocus({ path }: { path: string }) {
             // 只留 ⋯（原型 files-global-preview ③），与同批顶行动作同形制（玻璃组内 32×32）。
             <NavActionGroup>
               <FilePreviewNavMenu
+                onDeleted={back}
+                onRenamed={(newRelPath) =>
+                  // 跟随新路径（2026-12-09 文件批第二轮）：/files/file/$ splat 换新全路径，
+                  // replace 不堆历史栈（旧路径页 back 会 404，无意义）。
+                  void navigate({
+                    params: { _splat: `${fp}/${newRelPath}` },
+                    replace: true,
+                    to: "/files/file/$",
+                  })
+                }
                 path={relPath}
                 projectName={fp}
                 queryScope="file-nav"
@@ -1129,6 +1139,14 @@ function MobileProjectWorkbench({
           {/* v1.6：pencil 退役，「编辑」= 点正文任意处进入（FilePreviewPane 内）——同屏单 ⋯
           （原型 workspace-preview ②）。 */}
           <FilePreviewNavMenu
+            // 管理动作跟随/退出（2026-12-09 文件批第二轮）：面板 file tab 身份由路径派生
+            //（panelFileTab id = file:proj/rel），重命名后关旧 tab 开新路径 tab（同桌面中栏
+            // 组合）；删除 = 关本 tab。
+            onDeleted={() => closePanelTab(activeFileTab.id)}
+            onRenamed={(newRelPath) => {
+              closePanelTab(activeFileTab.id);
+              openPanelFileTab(newRelPath);
+            }}
             onViewDiff={() => openPanelDiff({ path: relPath, scope: "worktree", from: "file" })}
             path={relPath}
             projectName={scope.key}
@@ -1386,6 +1404,18 @@ function MobileProjectWorkbench({
           // v1.6：pencil 退役（点正文进入，MobileL3FilePreview 内）；查看 diff 收本 ⋯ 菜单。
           <NavActionGroup>
             <FilePreviewNavMenu
+              // 管理动作跟随/退出（2026-12-09 文件批第二轮）：transient focus 身份 = URL
+              // focusId（file_全路径 派生），重命名后摘旧 tab + 导航到新 focusId（URL 驱动的
+              // focus effect 会在 leaf 开新 tab）；删除走 closeTransientFocus（摘 tab + 返回
+              // 工具层，cwd 同步父目录）。
+              onDeleted={closeTransientFocus}
+              onRenamed={(newRelPath) => {
+                const leafId = stripItems.find((s) => s.tabId === effectiveFocusId)?.leafId;
+                if (leafId && effectiveFocusId) {
+                  updateLayout((prev) => removeTabFromLeaf(prev, leafId, effectiveFocusId));
+                }
+                void navigateWorkbench(scope, `file_${fp}/${newRelPath}`, {});
+              }}
               onViewDiff={() => onOpenGitFile(fp, "worktree", relPath)}
               path={relPath}
               projectName={fp}

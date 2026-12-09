@@ -62,6 +62,7 @@ import {
   parseSkillTabId,
   type PluginView,
   removeTabFromLeaf,
+  removeTabEverywhere,
   resizeSplitChildren,
   setActiveTabInLeaf,
   stickyWorkbenchSearch,
@@ -543,11 +544,14 @@ function WorkbenchContent({
   // 工作台。桌面 mainPage 专属；移动列表点文件仍走无 search navigate（leftMode=auto，移动 push
   // 页按 focusId 直渲）。
   const pushToFilePreview = useCallback(
-    (projectName: string, path: string) => {
+    (projectName: string, path: string, opts?: { replace?: boolean }) => {
       void navigate({
         to: "/files/file/$",
         params: { _splat: `${projectName}/${path}` },
         search: stickyWorkbenchSearch({ leftMode: "files", rightTab, mode, view: "preview" }),
+        // rename 跟随（code review P2-4 / design review P1）：同一视图换身份，不入栈——
+        // 旧路径条目返回即 404（与 MobileFileFocus 的 replace 语义一致）。
+        replace: opts?.replace,
       });
     },
     [navigate, rightTab, mode],
@@ -720,6 +724,16 @@ function WorkbenchContent({
       tabFromUrl,
       leftMode,
     ],
+  );
+  // 重命名跟随（2026-12-09 文件批第二轮）：file tab 身份 = path（tabIdOf = file_${path}），
+  // 改名后旧 tabId 必须整体消失。同一 file tab 可被分屏复制到多个 leaf（splitLeafWithActiveTab
+  // 同 ref 双挂），onCloseTab 只删一个 leaf 会留指向旧路径的死 tab——这里从所有 leaf 移除。
+  // focus/URL 由调用方随后的 onOpenFile 接管（同一同步流程内，旧 focusId 无渲染窗口）。
+  const onRemoveTabEverywhere = useCallback(
+    (tabId: string) => {
+      update((prev) => removeTabEverywhere(prev, tabId));
+    },
+    [update],
   );
   // 关实例 = close session API + 从中栏删 tab（与 onCloseTab 对称：onCloseTab 删 tab 不关
   // session；closeInstance 两者都做，修复「关实例后 tab 残留成空白」）。onAfterClose 在用户
@@ -1092,6 +1106,7 @@ function WorkbenchContent({
       onDrop={onDrop}
       onOpenFile={onOpenFile}
       onOpenGitDiff={onOpenGitFile}
+      onRemoveTabEverywhere={onRemoveTabEverywhere}
       onResizeSplit={onResizeSplit}
       onSelectTab={onSelectTab}
       onSetDragPointer={onSetDragPointer}
@@ -1141,8 +1156,9 @@ function FilesPushPreview({
 }: {
   focusId: string;
   onBack: () => void;
-  /** 相对 .md 链接目标打开（MarkdownLinkContext value；装配点 = pushToFilePreview）。 */
-  onOpenFile: (projectName: string, path: string) => void;
+  /** 相对 .md 链接目标打开（MarkdownLinkContext value；装配点 = pushToFilePreview）。
+   *  opts.replace 供 rename 跟随用（同一视图换身份不入栈）。 */
+  onOpenFile: (projectName: string, path: string, opts?: { replace?: boolean }) => void;
   onOpenInWorkbench: (projectName: string, path: string) => void;
 }) {
   const { t } = useT();
@@ -1169,7 +1185,9 @@ function FilesPushPreview({
         {/* v1.6：pencil 退役，「编辑」= 点正文任意处进入（FilePreviewPane 内）——mhead 右端
         只留 ⋯（原型 mac-files-global-preview ②）。 */}
         <FilePreviewNavMenu
+          onDeleted={onBack}
           onOpenInWorkbench={() => onOpenInWorkbench(projectName, relativePath)}
+          onRenamed={(newRelPath) => onOpenFile(projectName, newRelPath, { replace: true })}
           path={relativePath}
           projectName={projectName}
           queryScope={FILE_NAV_QUERY_SCOPE}

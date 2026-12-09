@@ -46,6 +46,7 @@ import {
   instanceNameMemoAtom,
   mergeProjectsWithCandidates,
   rankGlobalInstances,
+  splitFilePath,
   tabIdOf,
   useIsDesktopViewport,
   useWorkbenchNavigate,
@@ -266,6 +267,9 @@ type InstanceAreaProps = {
   /** 批 13 反馈⑤ review P1：md 相对链接打开（透传 WorkspaceTree → PanelRouter file 分支，
    *  MarkdownLinkContext per-panel value）。 */
   onOpenFile?: (projectName: string, path: string) => void;
+  /** file tab 重命名跟随：把旧 tabId 从**所有 leaf** 移除（分屏复制会多处挂同一 tab，
+   *  单 leaf 移除留死 tab）。WorkbenchRoute removeTabEverywhere 透传。 */
+  onRemoveTabEverywhere?: (tabId: string) => void;
   onResizeSplit: (
     splitId: string,
     leftChildId: string,
@@ -310,6 +314,7 @@ export function InstanceArea({
   closeInstance,
   onOpenGitDiff,
   onOpenFile,
+  onRemoveTabEverywhere,
 }: InstanceAreaProps) {
   const { t } = useT();
 
@@ -357,6 +362,7 @@ export function InstanceArea({
       onCloseLeafTab={onCloseTab}
       onOpenGitDiff={onOpenGitDiff}
       onOpenFile={onOpenFile}
+      onRemoveTabEverywhere={onRemoveTabEverywhere}
       onResizeSplit={onResizeSplit}
       onSelectTab={onSelectTab}
       onSplitLeaf={onSplitLeaf}
@@ -2817,7 +2823,9 @@ function GroupHeader({
   create,
   group,
   onCloseTab,
+  onOpenFile,
   onOpenGitDiff,
+  onRemoveTabEverywhere,
   onSelectTab,
   onSplit,
   onTabContextMenu,
@@ -2898,7 +2906,26 @@ function GroupHeader({
           与 v1.5 原型 tabstrip（[＋][分屏][⋯]）不符；已最大化布局记忆由 storage 读取侧
           归零（workbench-model workbenchLayoutStorage.getItem，防无入口困死）。 */}
       {!editing && activeTab?.kind === "file" ? (
-        <FileTabStripActions onOpenDiff={onOpenGitDiff} panelRef={activeTab} />
+        <FileTabStripActions
+          onDeleted={() => onCloseTab(tabIdOf(activeTab))}
+          onOpenDiff={onOpenGitDiff}
+          onRenamed={
+            // 管理动作跟随（2026-12-09 文件批第二轮）：file tab 身份 = path（tabIdOf =
+            // file_${path}）——rename 后关旧 tab + onOpenFile 开新路径 tab（ensureTabOpenLeaf
+            // 落活动 leaf，即原 leaf）。关旧 tab 走 onRemoveTabEverywhere（分屏复制会同 ref
+            // 多处挂，单 leaf 移除留死 tab）；未传则回退 onCloseTab。onOpenFile 未传（理论上
+            // 不发生）则只渲染下载。
+            onOpenFile
+              ? (newRelPath) => {
+                  const tabId = tabIdOf(activeTab);
+                  if (onRemoveTabEverywhere) onRemoveTabEverywhere(tabId);
+                  else onCloseTab(tabId);
+                  onOpenFile(splitFilePath(activeTab.path).projectName, newRelPath);
+                }
+              : undefined
+          }
+          panelRef={activeTab}
+        />
       ) : null}
       {!editing && activeTab?.kind === "wikiread" ? (
         // wiki 阅读菜单 = WikiReadNavMenu 双端单源(A-5 桌面补齐:此前仅移动面板 wikiread
@@ -2931,8 +2958,13 @@ type GroupHeaderProps = {
   create: CreateSessionApi | null;
   group: WorkbenchGroup;
   onCloseTab: (tabId: string) => void;
+  /** file tab ⋯管理动作跟随（2026-12-09 文件批第二轮）：rename 后关旧 tab + 开新路径 tab。
+   *  undefined 时 file tab ⋯ 无重命名/移动项（下载/复制/删除仍按各自 gate 渲染）。 */
+  onOpenFile?: (projectName: string, path: string) => void;
   /** v1.5 批 4（spec §4.5）：file tab ⋯「查看 diff」= 开中栏 git tab（diff = 中栏标签）。 */
   onOpenGitDiff?: (projectName: string, scope: GitDiffScope, path: string) => void;
+  /** file tab 重命名跟随：从所有 leaf 移除旧 tabId（分屏复制多处挂时单 leaf 移除会留死 tab）。 */
+  onRemoveTabEverywhere?: (tabId: string) => void;
   onSelectTab: (tabId: string) => void;
   /** 分屏按钮（§6.10-3）：在此 group 右侧分屏并新建终端窗格（WorkbenchContent 实现）。 */
   onSplit: () => void;
@@ -3154,6 +3186,8 @@ type WorkspaceTreeHandlers = {
   /** 批 13 反馈⑤ review P1：md 相对链接打开（MarkdownLinkContext per-panel value；透传到
    *  PanelRouter file 分支）。 */
   onOpenFile?: (projectName: string, path: string) => void;
+  /** file tab 重命名跟随：从所有 leaf 移除旧 tabId（GroupHeader onRenamed 消费）。 */
+  onRemoveTabEverywhere?: (tabId: string) => void;
   onResizeSplit: (
     splitId: string,
     leftChildId: string,
@@ -3267,7 +3301,9 @@ export function WorkspaceTree({
           group={g}
           key={g.id}
           onCloseTab={(tabId) => handlers.onCloseLeafTab(g.id, tabId)}
+          onOpenFile={handlers.onOpenFile}
           onOpenGitDiff={handlers.onOpenGitDiff}
+          onRemoveTabEverywhere={handlers.onRemoveTabEverywhere}
           onSelectTab={(tabId) => handlers.onSelectTab(g.id, tabId)}
           onSplit={() => handlers.onSplitLeaf(g.id)}
           onTabContextMenu={(tabId, event) =>
@@ -3340,8 +3376,12 @@ type GroupShellProps = {
   /** flattenLayout 投影出的 group（含 rect / contentRect / isMaximized / tabs）。 */
   group: FlatGroup;
   onCloseTab: (tabId: string) => void;
+  /** file tab ⋯管理动作跟随（GroupHeader 透传，WorkspaceTree handlers.onOpenFile）。 */
+  onOpenFile?: (projectName: string, path: string) => void;
   /** v1.5 批 4：file tab ⋯「查看 diff」= 开中栏 git tab（WorkspaceTree handlers 透传）。 */
   onOpenGitDiff?: (projectName: string, scope: GitDiffScope, path: string) => void;
+  /** file tab 重命名跟随：从所有 leaf 移除旧 tabId（GroupHeader 透传 handlers）。 */
+  onRemoveTabEverywhere?: (tabId: string) => void;
   onSelectTab: (tabId: string) => void;
   /** 分屏按钮（§6.10-3）：在此 group 右侧分屏并新建终端窗格。 */
   onSplit: () => void;
@@ -3365,7 +3405,9 @@ function GroupShell({
   dragRef,
   group,
   onCloseTab,
+  onOpenFile,
   onOpenGitDiff,
+  onRemoveTabEverywhere,
   onSelectTab,
   onSplit,
   onTabContextMenu,
@@ -3389,7 +3431,9 @@ function GroupShell({
         create={create}
         group={group}
         onCloseTab={onCloseTab}
+        onOpenFile={onOpenFile}
         onOpenGitDiff={onOpenGitDiff}
+        onRemoveTabEverywhere={onRemoveTabEverywhere}
         onSelectTab={onSelectTab}
         onSplit={onSplit}
         onTabContextMenu={onTabContextMenu}

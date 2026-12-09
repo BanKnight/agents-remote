@@ -75,7 +75,48 @@ async function setup(page, { delayMs = 0 } = {}) {
     rawHits.push(new URL(r.request().url()).pathname);
     return r.fulfill({ status: 200, contentType: "text/plain", body: "raw-bytes" });
   });
-  return rawHits;
+  // preview 端点（第 6/7 段：预览 ⋯ 菜单）：任意 proj1 文本文件 → text 形态（含 content）。
+  // 通吃路径 = rename 跟随断言需要新路径 file2.ts 也能取到预览（同容器换身份）。
+  await page.route(/\/api\/projects\/[^/]+\/files\/preview/, (r) => {
+    const url = new URL(r.request().url());
+    const m = url.pathname.match(/^\/api\/projects\/([^/]+)\/files\/preview$/);
+    const path = url.searchParams.get("path") ?? "";
+    if (!m || decodeURIComponent(m[1]) !== "proj1" || path === "") {
+      return r.fulfill({ status: 404, body: "{}" });
+    }
+    return r.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        type: "text",
+        projectName: "proj1",
+        path,
+        name: path.split("/").pop(),
+        size: 9,
+        content: "raw-bytes",
+      }),
+    });
+  });
+  // rename 端点（第 7 段：交互式重命名 → 预览跟随新路径）。按请求体 name/targetDir 归一
+  // 新相对路径（语义同服务端：targetDir 缺省 = 原父目录）。
+  const renameHits = [];
+  await page.route(/\/api\/projects\/[^/]+\/files\/rename$/, async (r) => {
+    const body = JSON.parse(r.request().postData() ?? "{}");
+    const oldPath = String(body.path ?? "");
+    const name = String(body.name ?? "");
+    const parent = oldPath.includes("/") ? oldPath.slice(0, oldPath.lastIndexOf("/")) : "";
+    const dir = body.targetDir !== undefined ? String(body.targetDir) : parent;
+    const newPath = dir === "" ? name : `${dir}/${name}`;
+    renameHits.push({ from: oldPath, to: newPath, targetDir: body.targetDir });
+    return r.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        entry: { name, path: newPath, type: "file", hidden: false, size: 9 },
+      }),
+    });
+  });
+  return { rawHits, renameHits };
 }
 
 /** 骨架行（.setrow 内含 skeleton-shimmer）的横向内距。加载窗口内骨架在场、真行不在。 */
@@ -105,7 +146,7 @@ async function main() {
     locale: "zh-CN",
   });
   const page = await ctx.newPage();
-  const rawHits = await setup(page, { delayMs: 500 });
+  const { rawHits, renameHits } = await setup(page, { delayMs: 500 });
   await page.goto(`${WEB_ORIGIN}/`);
   await page.waitForSelector('input[type="password"]', { timeout: 15000 });
   await page.getByLabel("访问密码").fill(await readAppPassword());
@@ -169,6 +210,7 @@ async function main() {
   record(fileItems.includes("下载"), `文件行菜单含「下载」（items=${JSON.stringify(fileItems)}）`);
   // 点击「下载」→ fetch 命中同源 raw URL。
   rawHits.length = 0;
+  const rawReq = page.waitForRequest((req) => req.url().includes("/files/raw/"));
   await page
     .locator("[role='menuitem']:has-text('下载')")
     .first()
@@ -180,7 +222,8 @@ async function main() {
         .first()
         .evaluate((el) => el.dispatchEvent(new MouseEvent("click", { bubbles: true })));
     });
-  await page.waitForTimeout(600);
+  // 事件驱动等真实网络请求（不靠固定 sleep：慢环境假挂、快环境浪费）。
+  await rawReq;
   record(
     rawHits.length === 1 && rawHits[0] === "/api/projects/proj1/files/raw/file1.ts",
     `下载请求命中 raw URL（hits=${JSON.stringify(rawHits)}）`,
@@ -199,6 +242,74 @@ async function main() {
     ),
   );
   record(!dirItems.includes("下载"), `目录行菜单无「下载」（items=${JSON.stringify(dirItems)}）`);
+
+  console.log("\n===== 6. 预览右上角 ⋯ 菜单 = 下载 + 管理动作（2026-12-09 用户裁决） =====");
+  // 收起第 5 段残留的右键菜单，左键点文件行进推入预览态（mainPage 推入，view=preview）。
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.querySelectorAll("[role='menuitem']").length === 0);
+  await page.locator('.sgroup .setrow:has-text("file1.ts")').first().click();
+  // 推入态顶栏 ⋯ 触发钮（FilePreviewNavMenu aria-label）。
+  const trigger = page.getByRole("button", { name: "更多操作" });
+  await trigger.waitFor({ state: "visible", timeout: 8000 });
+  await trigger.click();
+  await page.waitForSelector("[role='menuitem']", { timeout: 6000 });
+  const previewItems = await page.evaluate(() =>
+    Array.from(document.querySelectorAll("[role='menuitem']")).map((el) =>
+      (el.textContent ?? "").trim(),
+    ),
+  );
+  for (const label of ["下载", "重命名", "移动到…", "删除"]) {
+    record(
+      previewItems.includes(label),
+      `预览 ⋯ 菜单含「${label}」（items=${JSON.stringify(previewItems)}）`,
+    );
+  }
+  // 预览菜单「下载」同样命中同源 raw URL（downloadFile 单源）。
+  rawHits.length = 0;
+  const previewRawReq = page.waitForRequest((req) => req.url().includes("/files/raw/"));
+  await page
+    .locator("[role='menuitem']:has-text('下载')")
+    .first()
+    .click()
+    .catch(async () => {
+      await page
+        .locator("[role='menuitem']:has-text('下载')")
+        .first()
+        .evaluate((el) => el.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    });
+  await previewRawReq;
+  record(
+    rawHits.length === 1 && rawHits[0] === "/api/projects/proj1/files/raw/file1.ts",
+    `预览菜单下载命中 raw URL（hits=${JSON.stringify(rawHits)}）`,
+  );
+
+  console.log("\n===== 7. 预览 ⋯ 重命名 → 预览跟随新路径（onRenamed 通道） =====");
+  // 关闭下载后残留态：菜单已随点击关闭；重开 ⋯，点「重命名」→ prompt 对话框（glisse Dialog）。
+  await trigger.click();
+  await page.waitForSelector("[role='menuitem']", { timeout: 6000 });
+  const renameItem = page.locator("[role='menuitem']:has-text('重命名')").first();
+  await renameItem.click().catch(async () => {
+    await renameItem.evaluate((el) => el.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  });
+  // Radix 菜单退场期仍吞 Escape（frontend-notes §49）：先等菜单真正卸载再操作 Dialog。
+  await page.waitForFunction(() => document.querySelectorAll("[role='menuitem']").length === 0);
+  const renameDialog = page.locator("dialog.lg-dialog[open]");
+  await renameDialog.waitFor({ state: "visible", timeout: 8000 });
+  const renameInput = renameDialog.getByLabel("重命名");
+  await renameInput.fill("file2.ts");
+  const renameResponse = page.waitForResponse((resp) => resp.url().includes("/files/rename"));
+  await renameDialog.getByRole("button", { name: "重命名", exact: true }).click();
+  await renameResponse;
+  record(
+    renameHits.length === 1 && renameHits[0].from === "file1.ts" && renameHits[0].to === "file2.ts",
+    `rename 请求语义正确（hits=${JSON.stringify(renameHits)}）`,
+  );
+  // 预览跟随 = URL/预览请求切到新路径（同一推入容器换身份，旧路径不入栈）。
+  await page.waitForFunction(() => window.location.pathname.includes("file2.ts"), null, {
+    timeout: 8000,
+  });
+  const followed = await page.evaluate(() => window.location.pathname.endsWith("/file2.ts"));
+  record(followed, "重命名后推入预览 URL 跟到新路径 file2.ts");
 
   await browser.close();
   console.log(allPass ? "\nALL PASS" : "\nFAIL");

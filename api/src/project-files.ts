@@ -766,10 +766,11 @@ export class ProjectFilesService {
     }
 
     // 目标目录（M4 03w「移动到」= rename 带路径）：提供时过同款 resolver（PROJECTS_ROOT 不逃逸
-    // + realpath 拦越界 symlink）且必须是已存在目录；缺省 = 原父目录（纯重命名）。
+    // + realpath 拦越界 symlink）且必须是已存在目录；**空串 = 项目根**（resolver 对 "" 解析到
+    // 根，UI「移动到根」的显式语义）；undefined = 原父目录（纯重命名）。
     let parent: string;
     let targetDirRelative: string;
-    if (targetDir !== undefined && targetDir.length > 0) {
+    if (targetDir !== undefined) {
       const resolvedDir = await this.resolvePath(projectName, targetDir);
       const dirStat = await this.statPath(resolvedDir.path);
       if (!dirStat.isDirectory()) {

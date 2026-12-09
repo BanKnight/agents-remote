@@ -5,7 +5,7 @@ import type {
 } from "@agents-remote/shared";
 import { undo, redo } from "@codemirror/commands";
 import { EditorView } from "@uiw/react-codemirror";
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSetAtom } from "jotai";
 import {
   forwardRef,
@@ -21,6 +21,7 @@ import {
 } from "react";
 
 import {
+  deleteFile,
   getProjectGitCommitDetail,
   getProjectGitCommitFileDiff,
   getProjectGitFileDiff,
@@ -29,6 +30,7 @@ import {
   listAgentSessions,
   listProjectGitBranches,
   listProjectGitDiff,
+  renameFile,
   sendProjectSessionMessage,
 } from "../../api/client";
 import {
@@ -61,6 +63,7 @@ import {
 } from "./project-tool-panels";
 import { WIKI_QUERY_SCOPE, useWikiIndex, useWikiPage } from "../../hooks/wiki";
 import { downloadFile, rawProjectFileUrl } from "../../lib/download-file";
+import { usePromptDialog } from "../shell/prompt-dialog";
 import { relativeTime } from "./history-list";
 import { ShellIcon } from "../shell/icons";
 import { ProviderIcon } from "../shell/icons/provider-icon";
@@ -921,8 +924,124 @@ export const FilePreviewPane = forwardRef<FilePreviewPaneHandle, FilePreviewPane
 /**
  * v1.5 批3：文件预览 ⋯ 菜单（nav 右端容器级——同屏单 ⋯ 由容器保证）。useFilePreview 与
  * Pane 同 queryKey dedupe（零额外网络）。菜单项按 preview 类型收敛（原型 workspace-preview
- * / files-global-preview ⋯ 规格）：复制内容（text）/ 复制路径（全部）/ 查看 diff（text 且
- * 容器提供 onViewDiff）/ 下载（image；2026-12-09 原「另存为…」改 downloadFile 单源）。
+/**
+ * 预览右上角管理动作单源（2026-12-09 文件批第二轮，用户裁决「下载 + 管理动作」）：
+ * 重命名 / 移动到… / 删除与文件树行菜单同能力（renameFile / deleteFile 同管道）。
+ * 重命名与移动都用 prompt 对话框（「重命名统一成对话框」裁决；文件树的行内输入是
+ * 列表行语境专属）。成功后 invalidate 文件域查询（code review P2-2：曾用
+ * ["projects", name] 前缀，会把会话/终端/git 等在挂查询全部 refetch——收窄为文件域
+ * scope 前缀 files / workbench-files / file-nav，列表与预览都含在内），再回调容器
+ * 导航——跟随/退出通道由各容器自持：onRenamed(newRelativePath) 跟随新路径、
+ * onDeleted 退出预览。管理动作只在容器传了对应回调时渲染。
+ * 失败静默（.catch 空实现）= 与文件树 mutation 同口径的显式取舍：失败语义下文件未动、
+ * 预览仍停在旧路径（状态自洽），但用户无任何反馈（无 toast 通道；重名/非法名的行内
+ * 校验留给 prompt 组件补 validate 能力后统一做）。
+ */
+function useFileManageActions(
+  projectName: string,
+  onRenamed?: (newPath: string) => void,
+  onDeleted?: () => void,
+) {
+  const { t } = useT();
+  const queryClient = useQueryClient();
+  const prompt = usePromptDialog();
+  const { confirm, holder: confirmHolder } = useConfirm();
+
+  const invalidateAndFollow = (newPath?: string) => {
+    void queryClient.invalidateQueries({
+      // 文件域 scope 全集：列表（files / workbench-files）+ 预览（files / file-nav）。
+      predicate: (q) => {
+        const k = q.queryKey;
+        return (
+          k[0] === "projects" &&
+          k[1] === projectName &&
+          (k[2] === "files" || k[2] === "workbench-files" || k[2] === "file-nav")
+        );
+      },
+    });
+    if (newPath !== undefined) onRenamed?.(newPath);
+    else onDeleted?.();
+  };
+
+  const startRename = useCallback(
+    (currentPath: string, currentName: string) => {
+      void prompt
+        .prompt({
+          title: t("files.rename"),
+          initialValue: currentName,
+          confirmLabel: t("files.rename"),
+          cancelLabel: t("cancel"),
+        })
+        .then((name) => {
+          if (name === null) return;
+          const trimmed = name.trim();
+          if (trimmed.length === 0 || trimmed === currentName) return;
+          void renameFile(projectName, currentPath, trimmed)
+            // 新路径以服务端规范化结果为单源（code review P1：本地拼装会在目录带尾斜杠
+            // 等输入下漂移；res.entry.path 已由服务端归一）。
+            .then((res) => invalidateAndFollow(res.entry.path))
+            .catch(() => {});
+        });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [prompt, t, projectName, onRenamed],
+  );
+
+  const startMove = useCallback(
+    (currentPath: string) => {
+      const fileName = currentPath.split("/").pop() ?? currentPath;
+      const currentDir = currentPath.includes("/")
+        ? currentPath.slice(0, currentPath.lastIndexOf("/"))
+        : "";
+      void prompt
+        .prompt({
+          title: t("files.menuMove"),
+          placeholder: t("files.movePrompt"),
+          initialValue: currentDir,
+          confirmLabel: t("files.move"),
+          cancelLabel: t("cancel"),
+        })
+        .then((targetDir) => {
+          if (targetDir === null) return;
+          const trimmed = targetDir.trim();
+          if (trimmed === currentDir) return;
+          void renameFile(projectName, currentPath, fileName, trimmed)
+            // 同上：新路径以服务端规范化结果为单源（空目标目录 = 项目根，尾斜杠归一）。
+            .then((res) => invalidateAndFollow(res.entry.path))
+            .catch(() => {});
+        });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [prompt, t, projectName, onRenamed],
+  );
+
+  const startDelete = useCallback(
+    (currentPath: string) => {
+      void confirm({
+        title: t("files.delete"),
+        message: t("files.deleteConfirm", { name: currentPath.split("/").pop() ?? currentPath }),
+        cancelLabel: t("cancel"),
+        confirmLabel: t("files.delete"),
+        tone: "danger",
+      }).then((ok) => {
+        if (!ok) return;
+        void deleteFile(projectName, currentPath)
+          .then(() => invalidateAndFollow())
+          .catch(() => {});
+      });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [confirm, t, projectName, onDeleted],
+  );
+
+  return { startRename, startMove, startDelete, promptHolder: prompt.holder, confirmHolder };
+}
+
+/**
+ * 文件预览右上角 ⋯ 菜单（双端单源，spec §4.5 / files-global-preview ⋯ 规格）：复制内容
+ * （text）/ 复制路径（全部）/ 查看 diff（text 且容器提供 onViewDiff）/ 下载（全部类型；
+ * 2026-12-09 原「另存为…」改 downloadFile 单源）/ 重命名 + 移动到… + 删除（容器提供
+ * onRenamed / onDeleted 时渲染，文件树行菜单同能力，2026-12-09 用户裁决「下载 + 管理动作」）。
  */
 export function FilePreviewNavMenu({
   projectName,
@@ -930,6 +1049,8 @@ export function FilePreviewNavMenu({
   queryScope,
   onViewDiff,
   onOpenInWorkbench,
+  onRenamed,
+  onDeleted,
   triggerClassName = "ic cursor-pointer",
 }: {
   projectName: string;
@@ -938,12 +1059,17 @@ export function FilePreviewNavMenu({
   onViewDiff?: () => void;
   /** 桌面全局文件推入态专属（10m2 ②）：切工作台并自动打开中栏文件标签；其余容器不传。 */
   onOpenInWorkbench?: () => void;
+  /** 管理动作跟随（useFileManageActions）：重命名/移动成功后的新项目相对路径。 */
+  onRenamed?: (newPath: string) => void;
+  /** 管理动作退出：删除成功后容器关闭预览。 */
+  onDeleted?: () => void;
   /** 触发钮 class（桌面 tabstrip 右端 = 与 tabstrip 结构钮同形制 h-6 w-6；缺省
    * 移动 .ic 形制。⋯ 图标 = ShellIcon 默认 size-4 16px，file/wiki 两消费点同档）。 */
   triggerClassName?: string;
 }) {
   const { t } = useT();
   const { data } = useFilePreview(projectName, path, queryScope);
+  const manage = useFileManageActions(projectName, onRenamed, onDeleted);
   const items: ActionMenuItem[] = [];
   if (data?.type === "text") {
     items.push({
@@ -968,20 +1094,33 @@ export function FilePreviewNavMenu({
       onSelect: onViewDiff,
     });
   }
-  if (data?.type === "image") {
+  items.push({
+    // 下载（2026-12-09 文件功能批）：原「另存为…」= a[download] + dataUrl 在 WebKit
+    // 下恒不生效（data: 非同源）；改 downloadFile 单源（触屏 Web Share / 桌面落盘），
+    // 同源 raw URL（菜单上下文有 projectName + path，比 dataUrl 更省内存）。
+    // 第二轮扩到全部类型（用户裁决「下载 + 管理动作」）——text 文件在预览里也能下载，
+    // 与文件树行菜单对齐。
+    label: t("files.menuDownload"),
+    icon: <ShellIcon className="size-[17px]" name="download" />,
+    onSelect: () => {
+      void downloadFile(path.split("/").pop() ?? path, rawProjectFileUrl(projectName, path));
+    },
+  });
+  // 管理动作（文件树行菜单同能力，useFileManageActions 单源）：重命名/移动。
+  if (onRenamed) {
     items.push({
-      // 下载（2026-12-09 文件功能批）：原「另存为…」= a[download] + dataUrl 在 WebKit
-      // 下恒不生效（data: 非同源）；改 downloadFile 单源（触屏 Web Share / 桌面落盘），
-      // 同源 raw URL（菜单上下文有 projectName + path，比 dataUrl 更省内存）。
-      label: t("files.menuDownload"),
-      icon: <ShellIcon className="size-[17px]" name="download" />,
-      onSelect: () => {
-        void downloadFile(data.name, rawProjectFileUrl(projectName, path));
-      },
+      label: t("files.rename"),
+      icon: <ShellIcon className="size-[17px]" name="edit" />,
+      onSelect: () => manage.startRename(path, path.split("/").pop() ?? path),
+    });
+    items.push({
+      label: t("files.menuMove"),
+      icon: <ShellIcon className="size-[17px]" name="project" />,
+      onSelect: () => manage.startMove(path),
     });
   }
-  // 「在工作台打开」恒最末（spec §4.5 列举序 [复制路径, 另存为…, 在工作台打开]；text 推入态
-  // 无前两者时序不变）。reviewer P2-1：原置于复制路径后，image 推入态顺序错。
+  // 在工作台打开：全局文件推入态专属（spec §4.5）。design review P2：destructive 删除
+  // 恒压轴（与文件树行菜单「删除收尾」及 Apple 菜单惯例一致），本项置于删除之前。
   if (onOpenInWorkbench) {
     items.push({
       label: t("files.menuOpenInWorkbench"),
@@ -989,17 +1128,33 @@ export function FilePreviewNavMenu({
       onSelect: onOpenInWorkbench,
     });
   }
+  if (onDeleted) {
+    items.push({
+      label: t("files.delete"),
+      icon: <ShellIcon className="size-[17px]" name="trash" />,
+      onSelect: () => manage.startDelete(path),
+      variant: "destructive",
+    });
+  }
   return (
-    <ActionMenu
-      align="end"
-      cancelLabel={t("cancel")}
-      items={items}
-      trigger={
-        <button aria-label={t("workbench.moreActions")} className={triggerClassName} type="button">
-          <ShellIcon name="ellipsis" />
-        </button>
-      }
-    />
+    <>
+      {manage.promptHolder}
+      {manage.confirmHolder}
+      <ActionMenu
+        align="end"
+        cancelLabel={t("cancel")}
+        items={items}
+        trigger={
+          <button
+            aria-label={t("workbench.moreActions")}
+            className={triggerClassName}
+            type="button"
+          >
+            <ShellIcon name="ellipsis" />
+          </button>
+        }
+      />
+    </>
   );
 }
 
