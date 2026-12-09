@@ -60,6 +60,7 @@ import {
   hasGitDiffCounts,
 } from "./project-tool-panels";
 import { WIKI_QUERY_SCOPE, useWikiIndex, useWikiPage } from "../../hooks/wiki";
+import { downloadFile, rawProjectFileUrl } from "../../lib/download-file";
 import { relativeTime } from "./history-list";
 import { ShellIcon } from "../shell/icons";
 import { ProviderIcon } from "../shell/icons/provider-icon";
@@ -921,7 +922,7 @@ export const FilePreviewPane = forwardRef<FilePreviewPaneHandle, FilePreviewPane
  * v1.5 批3：文件预览 ⋯ 菜单（nav 右端容器级——同屏单 ⋯ 由容器保证）。useFilePreview 与
  * Pane 同 queryKey dedupe（零额外网络）。菜单项按 preview 类型收敛（原型 workspace-preview
  * / files-global-preview ⋯ 规格）：复制内容（text）/ 复制路径（全部）/ 查看 diff（text 且
- * 容器提供 onViewDiff）/ 另存为…（image，dataUrl 触发下载）。
+ * 容器提供 onViewDiff）/ 下载（image；2026-12-09 原「另存为…」改 downloadFile 单源）。
  */
 export function FilePreviewNavMenu({
   projectName,
@@ -969,13 +970,13 @@ export function FilePreviewNavMenu({
   }
   if (data?.type === "image") {
     items.push({
-      label: t("files.menuSaveAs"),
+      // 下载（2026-12-09 文件功能批）：原「另存为…」= a[download] + dataUrl 在 WebKit
+      // 下恒不生效（data: 非同源）；改 downloadFile 单源（触屏 Web Share / 桌面落盘），
+      // 同源 raw URL（菜单上下文有 projectName + path，比 dataUrl 更省内存）。
+      label: t("files.menuDownload"),
       icon: <ShellIcon className="size-[17px]" name="download" />,
       onSelect: () => {
-        const a = document.createElement("a");
-        a.href = data.dataUrl;
-        a.download = data.name;
-        a.click();
+        void downloadFile(data.name, rawProjectFileUrl(projectName, path));
       },
     });
   }

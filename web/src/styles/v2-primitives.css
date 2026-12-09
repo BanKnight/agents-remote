@@ -1440,13 +1440,15 @@
      L3 元信息行 .meta/.csub/.loadmore；03t 历史页 .cmsg/.by/.dstat；
      03s wiki reader .readbtn/.wmeta/.wlink/.rel。 */
   .crumb {
-    /* 单源 components.css :152 flex:1（撑满行、搜索 chip 落右侧兄弟位）——此前
-       inline-flex 无 flex:1，短路径下胶囊缩在左侧（真机反馈「地址栏样式不对」实锤）。
-       v1.6 升格（components.css :163）：30→34px / 11.5→13px / ink-3→ink-2——
-       与搜索框 sfield 同大小递进（地址行样式合拍）。
+    /* 不撑满行（2026-12-09 文件功能批，原 flex:1 1 auto）：胶囊按内容收宽——桌面
+       /files 整页曾拉满 ~1200px（用户反馈「桌面地址栏长度过长」；桌面原型
+       mac-files-global 头部本无 crumb，此处是同构 diverge 记档项的形态修正）。
+       旧行为里「搜索 chip 落右侧兄弟位」由 .obtn.srch 的 margin-left:auto 承接；
+       FilesPanel 头部行 justify-between 不受影响。v1.6 升格（components.css :163）：
+       30→34px / 11.5→13px / ink-3→ink-2——与搜索框 sfield 同大小递进（地址行样式合拍）。
        2026-12-03 真机反馈①：圆角归位输入档（radius.input 14）——与同排搜索框
        （h36/r14）同档，此前 tile 10 与搜索框并排观感不一致（design_spec §7.8）。 */
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     min-width: 0;
     display: flex;
     align-items: center;
@@ -1536,6 +1538,10 @@
     height: 16px;
   }
   .obtn.srch {
+    /* 落行右缘（2026-12-09 文件功能批）：.crumb 改不撑满后，crumb 行（全局文件移动
+       地址栏 / 03o 工具 chip）靠 margin-left:auto 把搜索钮推到右侧兄弟位——旧行为由
+       crumb flex:1 承担。前邻是 flex-1 兄弟时（插件页 / CollapsibleSearchRow）no-op。 */
+    margin-left: auto;
     background: var(--bg-elevated3);
     border: 1px solid var(--sep);
     color: var(--ink-1);

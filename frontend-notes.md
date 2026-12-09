@@ -528,3 +528,13 @@
 **标准做法**：探针 / e2e 在「点完菜单项 → 与下一个浮层交互」之间显式等菜单真正卸载（`waitForFunction(() => document.querySelectorAll("[role='menu']").length === 0)`），再按 Esc；关闭断言用 `waitForFunction(() => !document.querySelector("dialog.lg-dialog[open]"))`（§45：关闭只移除 `open`，元素常驻）。该等待模式同 `probe-projects-home-row-menu` A3。
 
 **来源**：2026-12-08 浮层对齐批 N 段探针排障（trace 实证 esc+2.5s 仍 `open:true, hit=DIV.lg-dialog-scrim`）。
+
+## 50. `<a download>` 对 data: URL 在 WebKit 失效：同源 raw 端点 + fetch→blob，触屏走 Web Share
+
+**现象**（2026-12-09 真机）：图片查看器「另存为」**总是不行**；standalone PWA 下无任何保存路径。Chromium 探针测不出（data URL download 在 Chromium 生效）。
+
+**机制**：`<a download href={dataUrl}>` 的 download 属性只对**同源**资源生效——WebKit 不视 `data:` URL 为同源，属性被忽略（点击等同导航）；而 standalone PWA 没有标签页概念，「新开标签打开再手动保存」的去处都不存在。桌面 Chromium 有下载管理器兜底，掩盖了该分歧——又一个「Chromium 探针全绿、WebKit 真机坏」家族。
+
+**标准做法**：① **下载语义走同源字节流**：服务端项目级 raw 端点（`/api/projects/:name/files/raw/<path>`，HttpOnly cookie 同源 fetch/a[download] 自动带）+ `downloadFile` 单源双路径（`web/src/lib/download-file.ts`）——触屏（`pointer: coarse` + `canShare({files})` true）→ `navigator.share({ files: [File] })` 弹 iOS 系统分享面板（「存储图像/存储到文件」，AbortError 取消静默）；否则 fetch→blob→`createObjectURL`→`a[download]`（objectURL 用后 10s revoke）；fetch 失败兜底 `a[download]` 直指原 URL（浏览器原生下载器处理同源 URL）。② **URL 编码契约跟服务端切分器走**：raw 路由把 filePath 整段 `decodeURIComponent` 一次 → 客户端必须段逐 `encodeURIComponent`、`/` 保持字面量，否则含 `/` 的编码段被错切分。③ **bun:test 环境坑**（本批实测）：Bun 的 JSDOM **无 `window.matchMedia`**（undefined，调用即 throw→ 误入 catch 兜底分支，`??= () => ({matches:false})` 补桩）；**DOMException 跨 realm instanceof 失败**——`dom.window.DOMException` 与全局类不同 realm，断言/分支用的类必须与实现同源（用全局 `new DOMException(...)`）。
+
+**来源**：2026-12-09 文件功能批（redesign-v2 §6.44）；`download-file.test.ts` 7 断言 + `probe-files-download-crumb.mjs`；WebKit「download attribute 同源限制」规范行为。

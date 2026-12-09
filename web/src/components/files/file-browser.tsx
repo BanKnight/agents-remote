@@ -48,6 +48,7 @@ import { ImageViewer } from "./image-viewer";
 import { FileCrumb } from "./file-crumb";
 import { FileTreeRows } from "./file-tree-rows";
 import { formatBytes } from "@/lib/format";
+import { downloadFile, rawProjectFileUrl } from "@/lib/download-file";
 
 // CodeMirror 体积较大，只在用户打开文本文件 source 预览时按需加载，避免进首屏 chunk。
 const CodeEditor = lazy(() => import("./CodeEditor").then((m) => ({ default: m.CodeEditor })));
@@ -212,6 +213,19 @@ export function FileEntryList({
               icon: <ShellIcon name="file" />,
               onSelect: () => onPreviewFile(entry.path),
             },
+            // 下载（2026-12-09 文件功能批）：仅项目内文件（raw 端点项目级；根层散文件
+            // fileProjectName undefined 不渲染，与用户裁决「仅项目内」一致）。
+            ...(fileProjectName
+              ? [
+                  {
+                    label: t("files.menuDownload"),
+                    icon: <ShellIcon name="download" />,
+                    onSelect: () => {
+                      void downloadFile(entry.name, rawProjectFileUrl(fileProjectName, entry.path));
+                    },
+                  },
+                ]
+              : []),
           ]
         : []),
       {
@@ -244,7 +258,7 @@ export function FileEntryList({
         variant: "destructive",
       },
     ],
-    [t, onDelete, onStartRename, onMove, onUploadClick, onPreviewFile],
+    [t, onDelete, onStartRename, onMove, onUploadClick, onPreviewFile, fileProjectName],
   );
 
   // globalCard 总览卡行（gfrow/gfile 形态）行尾 ⋯ 钮（hover 显隐）：ActionMenu button
@@ -377,16 +391,15 @@ export function FileEntryList({
     );
   }
 
-  // 结构已知（ListRow 网格），用骨架 mirror loaded 网格，padding 由外层承担。
-  // 三态与行同一条横向内距源（--row-inset：page 16 / panel 16 / compact 14）：容器零
-  // 水平 padding，三态各自 px-[var(--row-inset)]——曾用 px-3(12) 与行 16 相差 4px，
-  // 骨架/错误/空态与真行图标不同列（2026-12-05 列表单源）。
+  // 结构已知（ListRow 网格），用骨架 mirror loaded 网格。
+  // 骨架 = 行原语同形（.sgroup.plain + .setrow）：行自带面档 --row-inset（page 16 /
+  // panel 16 / compact 14），与真实 FileTreeRows 同一条内距源——**不包 px 容器**（曾包
+  // px-[var(--row-inset)] 与行内距叠加 = 双重缩进，第二层加载骨架比真行多缩一档且与
+  // 第一层根层骨架不一致；用户 2026-12-09 反馈根因）。根层 globalCard 分支（上方）同款裸用。
   if (isLoading)
     return (
-      <div className="px-[var(--row-inset)]">
-        {/* 行单条（面档）→ lines=1 同形（默认双条 62px 加载完整体塌缩）。 */}
-        <ListRowSkeleton count={5} lines={1} />
-      </div>
+      /* 行单条（面档）→ lines=1 同形（默认双条 62px 加载完整体塌缩）。 */
+      <ListRowSkeleton count={5} lines={1} />
     );
   if (error)
     return (

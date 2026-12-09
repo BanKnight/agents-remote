@@ -34,6 +34,7 @@ import {
   searchWiki,
 } from "../../api/client";
 import { enqueueUploads, UploadQueueCard } from "../files/upload-queue";
+import { downloadFile, rawProjectFileUrl } from "../../lib/download-file";
 import { FileCrumb } from "../files/file-crumb";
 import { FileTreeRows } from "../files/file-tree-rows";
 import { ParentDirRow, ResourceStatePanel } from "../files/file-browser";
@@ -940,6 +941,14 @@ export function FilesToolPanel({
       label: t("files.menuOpenPreview"),
       icon: <ShellIcon name="eye" />,
       onSelect: () => onOpenFile(projectName, entry.path),
+    },
+    {
+      // 下载（2026-12-09 文件功能批，与 FilesPanel 行菜单同款 key/同一条 util 单源）。
+      label: t("files.menuDownload"),
+      icon: <ShellIcon name="download" />,
+      onSelect: () => {
+        void downloadFile(entry.name, rawProjectFileUrl(projectName, entry.path));
+      },
     },
     {
       label: t("files.menuCopyPath"),

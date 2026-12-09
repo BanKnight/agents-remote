@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { downloadFile } from "../../lib/download-file";
 import { useT } from "../../i18n";
 import { ShellIcon } from "../shell/icons";
 
@@ -252,16 +253,18 @@ export function ImageViewer({ src, alt, downloadName, showDownload = true }: Ima
         <ViewerButton aria-label={t("files.imageReset")} onClick={reset}>
           <ShellIcon className="size-4" name="maximize" />
         </ViewerButton>
-        {/* 另存 = a[download]（同源/blob URL 浏览器直接落盘；dataUrl 同样成立）。 */}
+        {/* 下载 = downloadFile 单源（2026-12-09 文件功能批：原 a[download] href=dataUrl
+            在 WebKit 下不生效——data: URL 不视为同源；现触屏走 Web Share 分享面板、
+            桌面 fetch→blob→a[download]。src = dataUrl（预览）或 blob:/raw URL 皆可 fetch）。 */}
         {showDownload ? (
-          <a
+          <ViewerButton
             aria-label={t("files.imageDownload")}
-            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-on-surface-soft transition hover:bg-primary/10 hover:text-primary active:bg-primary/20"
-            download={downloadName ?? suggestDownloadName(src)}
-            href={src}
+            onClick={() => {
+              void downloadFile(downloadName ?? suggestDownloadName(src), src);
+            }}
           >
             <ShellIcon className="size-4" name="download" />
-          </a>
+          </ViewerButton>
         ) : null}
       </div>
     </div>

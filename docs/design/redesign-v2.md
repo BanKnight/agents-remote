@@ -2739,3 +2739,20 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 **风险与回退**：glisse Sheet 的手势/滚动/焦点行为与自研物理不同（自研经多轮真机调优）。回退点 = 基座单文件恢复 + `.msheet` 样式恢复，消费点不受影响。遮罩 0.2 在桌面深色下层级感变弱（用户明确要求按 glisse）。
 
 **验证**：门禁全绿；`probe-desktop-tri-column-firstline` N1–N7 锁第 2 点两条路径（同一 `dialog.lg-dialog[open]`、同标题「重命名会话」、同预填、标题↔输入 16px、行列表内零 input）；`probe-v2-m5-sheets` / `probe-mobile-motion` / `probe-spring-overlays` / `probe-sheet-focus-policy` 等 15 套改为 `dialog.lg-sheet[open] .lg-sheet-panel` 定位与 glisse 集成行为断言（自研弹簧数值断言随物理退役）。
+
+### §6.44 文件功能批：下载单源 / 骨架缩进 / 地址栏限宽（2026-12-09）
+
+**用户反馈（原文）**：①「我发现文件树缺乏下载功能，而图片右上角的另存为，总是不行，我认为另存为似乎理解成下载？」②「全局文件中，第二层的加载态和第一层的不一致，叫缩进都不一样，导致不符合真实情况。桌面端情况下，地址栏长度过长。我发现文件这个功能，会出现宽屏窄屏的细节不同，而且是坏的那种不同，全局文件以及侧边栏文件也会有差异，两两结合，总是有小细节问题」
+
+**用户裁决**：下载入口 = **仅项目内文件**（根层散文件不下载，不加服务端 root raw 端点）；移动端下载 = **Web Share 分享面板**（iOS 原生「存储图像 / 存储到文件」）。
+
+**三个根因**：
+1. **图片「另存为」总不行**：`<a download href={dataUrl}>` —— WebKit 不视 `data:` URL 为同源，`download` 属性失效；standalone PWA 连「新开标签」的去处都没有（frontend-notes §50）。修复 = 同源 raw 端点 + fetch→blob 双路径（`web/src/lib/download-file.ts` 单源）。
+2. **二层骨架缩进不一致**：`.sgroup.plain .setrow` 行原语**自带** `padding-inline: var(--row-inset)`（v2-primitives.css），而 file-browser.tsx 的骨架又外包 `px-[var(--row-inset)]` → 32px 双重内距（第一层 globalCard 分支骨架裸用 = 正确 16px，两层级 visibly 不一致）。
+3. **桌面地址栏过长**：`.crumb { flex: 1 1 auto }`（原为工具面板「搜索钮落右侧」所加）让地址栏在桌面拉满 ~1200px 整页宽；桌面原型 mac-files-global 头部本无 crumb（同构 diverge 已记档项）。修复 = `flex: 0 1 auto` + `.obtn.srch { margin-left: auto }` 承接搜索钮右缘位（其余两处 obtn.srch 前邻 flex-1 兄弟 = no-op，FilesPanel 头 justify-between 不受影响）。
+
+**下载链（downloadFile 双路径）**：触屏（`pointer: coarse` + `navigator.share`/`canShare` 为 function + `canShare({files})` true）→ `navigator.share({ files: [File] })` 弹 iOS 系统分享面板（AbortError 用户取消静默）；否则 fetch→blob→`URL.createObjectURL`→`a[download]`（10s 后 revoke）；fetch 失败兜底 `a[download]` 直指原 URL。服务端零改动（`GET /api/projects/:name/files/raw/<path>` 已存在；HttpOnly cookie 同源 fetch/a[download] 自动带）。URL 构造 `rawProjectFileUrl`：段逐 `encodeURIComponent`、斜杠保持字面量（服务端 matchProjectFilesRawPath 整段 decodeURIComponent 一次的契约）。
+
+**消费点**：文件树行菜单（file-browser.tsx `menuItemsFor` + project-tool-panels.tsx，`fileProjectName` gate 限项目内）、图片查看器（image-viewer.tsx，「另存为」钮改「下载」）、移动 L3 文件预览菜单（mobile-l3.tsx，删手写 `document.createElement("a")`）；i18n key `files.menuSaveAs` → `files.menuDownload`。宽窄屏「坏的那种不同」在本批 ②③ 修复后待真机复核，用户未再补充具体点。
+
+**验证**：新探针 `probe-files-download-crumb.mjs` ALL PASS（根层/二层骨架内距 == 真行 20px、crumb ratio 0.139、文件行菜单含「下载」且点击命中 `/api/projects/proj1/files/raw/file1.ts`、目录行菜单无「下载」）；单测 `download-file.test.ts` 7/7（编码 2 + 双路径/取消/兜底 5）；e2e file-browser 2/2；门禁全绿。排障记录：首跑 5 断言全挂 = **旧 dist**（i18n key 与 crumb CSS 都未进产物）——respawn-pane 重启后即过，再次印证「探针假挂先疑旧构建」；探针自身骨架断言原写法「同帧同时采样骨架+真行」在加载窗口结构性不可能（真行未到），改为两段分别采样再比较。
