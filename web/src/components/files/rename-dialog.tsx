@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Button, Dialog as GlisseDialog } from "glisse";
+import { type CSSProperties, useState } from "react";
+import { Button, Dialog as GlisseDialog, Input as GlisseInput } from "glisse";
 
 import { useT } from "../../i18n";
 import { useIsMobile } from "@/lib/use-is-mobile";
@@ -73,20 +73,21 @@ export function RenameDialog({
       title={t("files.rename")}
     >
       <div className={glisseDialogBodyClassName}>
-        <div className="kfield mono text-left">
-          <input
-            aria-label={t("files.rename")}
-            autoComplete="off"
-            autoFocus={!isMobile}
-            onChange={(e) => setValue(e.target.value)}
-            onFocus={(e) => e.target.select()}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") submit();
-            }}
-            type="text"
-            value={value}
-          />
-        </div>
+        {/* 2026-12-09 用户裁决：Dialog 内单行输入统一 glisse Input 原生形制（40/20 胶囊 +
+            玻璃），与 prompt 同款。文件名沿用 mono 字号 13（--lg-control-font 变量注入，
+            glisse 的 input font: inherit 吃到）。 */}
+        <GlisseInput
+          aria-label={t("files.rename")}
+          autoFocus={!isMobile}
+          className="font-mono"
+          onFocus={(e) => e.target.select()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") submit();
+          }}
+          onValueChange={setValue}
+          style={{ "--lg-control-font": "var(--text-footnote)" } as CSSProperties}
+          value={value}
+        />
         <div className="mt-1 min-h-4 text-left text-footnote">
           {conflict ? (
             <span className="text-error">{t("files.nameExists")}</span>

@@ -41,7 +41,7 @@ import { useCreateProjectDialog } from "../shell/project-setup";
 import { useConfirm } from "../shell/confirm-dialog";
 import { ActionMenu, useLongPressActions, useRowContextMenu } from "../ui/action-menu";
 import type { ActionMenuItem } from "../ui/action-menu";
-import { MobileAddMcpSheet, mcpTypeLabel } from "./mobile-plugins-detail";
+import { mcpTypeLabel, AddMcpServerDialog } from "./mobile-plugins-detail";
 import { InstallAuditSheet, McpInstallAuditSheet } from "./mobile-plugins-market";
 import { PluginTile } from "./plugin-tile";
 import { MobileProjectSwitchSheet } from "./mobile-sheets";
@@ -645,7 +645,7 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
       </MobileNavScrollArea>
 
       {/* 03l 切换器随 segc 抽取移入 PluginsScopeSegmented（sheet 仅移动形态挂载）。 */}
-      <MobileAddMcpSheet
+      <AddMcpServerDialog
         onOpenChange={setAddMcpOpen}
         open={addMcpOpen}
         projectName={projectName}

@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import type { AddMcpServerRequest, McpServerType } from "@agents-remote/shared";
+import { Button, Modal as GlisseModal } from "glisse";
 
 import { useT } from "../../i18n";
+import { useIsMobile } from "../../lib/use-is-mobile";
 import { DEFAULT_SKILL_AGENT, parseEnvLines } from "../../routes/plugins-shared";
 import { useWorkbenchBack } from "../../routes/workbench-model";
 import { useSwipeBack } from "../../hooks/use-swipe-back";
@@ -401,17 +403,22 @@ export function MobileMcpDetail({ name }: { name: string }) {
 }
 
 /**
- * 14 添加 MCP 服务器 sheet（v2 M6，spec §3.5 编号①）：名称 → 传输类型 stabseg（stdio/sse/http
+ * 14 添加 MCP 服务器（v2 M6，spec §3.5 编号①）：名称 → 传输类型 stabseg（stdio/sse/http
  * 三段，字段随类型切换）→ 命令/参数/环境变量（mono）或 URL → 作用域（只读，随入口 scope）→
  * 取消/添加。
+ *
+ * 容器按设备分流（2026-12-09 用户裁决：桌面底部 sheet「不太对劲，理应是 dialog」）：
+ * 移动端 = glisse Sheet（长表单一屏流程合手）；桌面端 = glisse Modal（表单/面板语义，
+ * footer 承载取消/添加，Modal 的 size 会传导内部控件——本表单字段是自绘 `.kfield` 不受影响）。
+ * 字段本体双端同一份，提交/关闭/busy 守卫逻辑同源。
  *
  * 能力边界（§6.6 摊牌 + M6-b 记档）：原型主钮「添加并连接 ›」的自动连接与工具列举无后端面
  *（spawn 时 --mcp-config 注入，无独立 connect 生命周期）——按钮 = 「添加」，snote 说明真实
  * 生效时机（新会话加载）。安全面：snote 保留桌面 McpConfirmDialog 的信任警告（外部 MCP 可访问
- * 本机资源并执行命令），表单提交即确认（移动 sheet 一屏流程，桌面为常驻表单才需二段确认）。
- * 作用域由 09 入口 scope 决定（§3.5 作用域规则），sheet 内不切换。
+ * 本机资源并执行命令），表单提交即确认（移动 sheet 一屏流程；桌面原为常驻表单才需二段确认，
+ * 本容器按提交即确认对齐）。作用域由 09 入口 scope 决定（§3.5 作用域规则），表单内不切换。
  */
-export function MobileAddMcpSheet({
+export function AddMcpServerDialog({
   open,
   onOpenChange,
   projectName,
@@ -424,6 +431,7 @@ export function MobileAddMcpSheet({
   scope: "project" | "user";
 }) {
   const { t } = useT();
+  const isMobile = useIsMobile();
   const addServer = useAddMcpServer(scope, projectName);
   const [name, setName] = useState("");
   const [type, setType] = useState<McpServerType>("stdio");
@@ -464,119 +472,154 @@ export function MobileAddMcpSheet({
     onOpenChange(false);
   };
 
+  const dismiss = (next: boolean) => {
+    // busy 守卫：pending 中禁关（scrim/Esc/点外），防迟到 settle 的 error 残留到下次打开。
+    if (!next && !addServer.isPending) close();
+  };
+
+  const submit = () => {
+    const draft = buildDraft();
+    if (!draft) return;
+    void addServer
+      .mutateAsync(draft)
+      .then(() => close())
+      .catch(() => {
+        // 失败保留表单（error 文案显示在字段下方），用户可修正后重试。
+      });
+  };
+
+  // 字段本体单源：双端容器共用（移动 sheet 的 body 自带内距，桌面 Modal.Body 自带滚动 +
+  // 内距，都不在这里补容器级 padding）。
+  const fields = (
+    <>
+      <div className="klabel">{t("mcp.name")}</div>
+      <input
+        aria-label={t("mcp.name")}
+        className="kfield cursor-text"
+        onChange={(event) => setName(event.target.value)}
+        value={name}
+      />
+
+      <div className="klabel">{t("mcp.type")}</div>
+      <div className="stabseg">
+        {(["stdio", "sse", "http"] as const).map((ty) => (
+          <button
+            className={`cursor-pointer${type === ty ? " on" : ""}`}
+            key={ty}
+            onClick={() => setType(ty)}
+            type="button"
+          >
+            {mcpTypeLabel({ type: ty }, t)}
+          </button>
+        ))}
+      </div>
+
+      {type === "stdio" ? (
+        <>
+          <div className="klabel">{t("mcp.command")}</div>
+          <input
+            aria-label={t("mcp.command")}
+            className="kfield mono cursor-text"
+            onChange={(event) => setCommand(event.target.value)}
+            value={command}
+          />
+          <div className="klabel">{t("mcp.args")}</div>
+          <input
+            aria-label={t("mcp.args")}
+            className="kfield mono plain cursor-text"
+            onChange={(event) => setArgs(event.target.value)}
+            value={args}
+          />
+          <div className="klabel">{t("mcp.env")}</div>
+          <textarea
+            aria-label={t("mcp.env")}
+            className="kfield mono plain h-auto cursor-text items-start py-2"
+            onChange={(event) => setEnv(event.target.value)}
+            placeholder="KEY=value"
+            rows={2}
+            value={env}
+          />
+        </>
+      ) : (
+        <>
+          <div className="klabel">{t("mcp.url")}</div>
+          <input
+            aria-label={t("mcp.url")}
+            className="kfield mono plain cursor-text"
+            onChange={(event) => setUrl(event.target.value)}
+            value={url}
+          />
+        </>
+      )}
+
+      <div className="skrow">
+        <span>{t("plugins.scopeField")}</span>
+        <span className="v">
+          {scope === "user"
+            ? t("mcp.scopeGlobalValue")
+            : t("mcp.scopeProjectValue", { name: projectName ?? "" })}
+        </span>
+      </div>
+
+      {addServer.error ? (
+        <p className="mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+          {addServer.error.message}
+        </p>
+      ) : null}
+    </>
+  );
+
+  if (isMobile) {
+    return (
+      <MobileSheet onOpenChange={dismiss} open={open} title={t("mcp.addConfirmTitle")}>
+        <div className="pb-2">
+          {fields}
+          <div className="kbtns">
+            <button
+              className="c cursor-pointer"
+              disabled={addServer.isPending}
+              onClick={close}
+              type="button"
+            >
+              {t("cancel")}
+            </button>
+            <button
+              className="p cursor-pointer"
+              disabled={addServer.isPending || !buildDraft()}
+              onClick={submit}
+              type="button"
+            >
+              {addServer.isPending ? t("mcp.adding") : `${t("mcp.add")} ›`}
+            </button>
+          </div>
+          <div className="snote">{t("mcp.addSheetNote")}</div>
+        </div>
+      </MobileSheet>
+    );
+  }
+
   return (
-    <MobileSheet
-      onOpenChange={(next) => {
-        // busy 守卫：pending 中禁关（scrim/Esc），防迟到 settle 的 error 残留到下次打开。
-        if (!next && !addServer.isPending) close();
-      }}
+    <GlisseModal
+      closeButton={false}
+      footer={
+        <>
+          <Button onClick={close}>{t("cancel")}</Button>
+          <Button
+            disabled={addServer.isPending || !buildDraft()}
+            onClick={submit}
+            tint="var(--primary)"
+            variant="filled"
+          >
+            {addServer.isPending ? t("mcp.adding") : `${t("mcp.add")} ›`}
+          </Button>
+        </>
+      }
+      onOpenChange={dismiss}
       open={open}
       title={t("mcp.addConfirmTitle")}
     >
-      <div className="pb-2">
-        <div className="klabel">{t("mcp.name")}</div>
-        <input
-          aria-label={t("mcp.name")}
-          className="kfield cursor-text"
-          onChange={(event) => setName(event.target.value)}
-          value={name}
-        />
-
-        <div className="klabel">{t("mcp.type")}</div>
-        <div className="stabseg">
-          {(["stdio", "sse", "http"] as const).map((ty) => (
-            <button
-              className={`cursor-pointer${type === ty ? " on" : ""}`}
-              key={ty}
-              onClick={() => setType(ty)}
-              type="button"
-            >
-              {mcpTypeLabel({ type: ty }, t)}
-            </button>
-          ))}
-        </div>
-
-        {type === "stdio" ? (
-          <>
-            <div className="klabel">{t("mcp.command")}</div>
-            <input
-              aria-label={t("mcp.command")}
-              className="kfield mono cursor-text"
-              onChange={(event) => setCommand(event.target.value)}
-              value={command}
-            />
-            <div className="klabel">{t("mcp.args")}</div>
-            <input
-              aria-label={t("mcp.args")}
-              className="kfield mono plain cursor-text"
-              onChange={(event) => setArgs(event.target.value)}
-              value={args}
-            />
-            <div className="klabel">{t("mcp.env")}</div>
-            <textarea
-              aria-label={t("mcp.env")}
-              className="kfield mono plain h-auto cursor-text items-start py-2"
-              onChange={(event) => setEnv(event.target.value)}
-              placeholder="KEY=value"
-              rows={2}
-              value={env}
-            />
-          </>
-        ) : (
-          <>
-            <div className="klabel">{t("mcp.url")}</div>
-            <input
-              aria-label={t("mcp.url")}
-              className="kfield mono plain cursor-text"
-              onChange={(event) => setUrl(event.target.value)}
-              value={url}
-            />
-          </>
-        )}
-
-        <div className="skrow">
-          <span>{t("plugins.scopeField")}</span>
-          <span className="v">
-            {scope === "user"
-              ? t("mcp.scopeGlobalValue")
-              : t("mcp.scopeProjectValue", { name: projectName ?? "" })}
-          </span>
-        </div>
-
-        {addServer.error ? (
-          <p className="mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
-            {addServer.error.message}
-          </p>
-        ) : null}
-        <div className="kbtns">
-          <button
-            className="c cursor-pointer"
-            disabled={addServer.isPending}
-            onClick={close}
-            type="button"
-          >
-            {t("cancel")}
-          </button>
-          <button
-            className="p cursor-pointer"
-            disabled={addServer.isPending || !buildDraft()}
-            onClick={() => {
-              const draft = buildDraft();
-              if (!draft) return;
-              void addServer
-                .mutateAsync(draft)
-                .then(() => close())
-                .catch(() => {
-                  // 失败保留 sheet（error 文案显示），用户可修正后重试。
-                });
-            }}
-            type="button"
-          >
-            {addServer.isPending ? t("mcp.adding") : `${t("mcp.add")} ›`}
-          </button>
-        </div>
-        <div className="snote">{t("mcp.addSheetNote")}</div>
-      </div>
-    </MobileSheet>
+      {fields}
+      <div className="snote">{t("mcp.addSheetNote")}</div>
+    </GlisseModal>
   );
 }

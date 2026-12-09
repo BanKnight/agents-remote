@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { Button, Dialog as GlisseDialog } from "glisse";
+import { type CSSProperties, useEffect, useState } from "react";
+import { Button, Dialog as GlisseDialog, Input as GlisseInput } from "glisse";
 
 import { createFile, createFolder } from "../../api/client";
 import { useT } from "../../i18n";
@@ -102,20 +102,20 @@ export function NewItemSheet({
       <label className="klabel" htmlFor="new-item-name">
         {t("files.newItemName")}
       </label>
-      <div className="kfield mono">
-        <input
-          aria-label={t("files.newItemName")}
-          autoComplete="off"
-          id="new-item-name"
-          onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") submit();
-          }}
-          placeholder={kind === "file" ? t("files.newItemName") : t("files.newFolder")}
-          type="text"
-          value={name}
-        />
-      </div>
+      {/* 2026-12-09 用户裁决：Dialog 内单行输入统一 glisse Input（与 prompt/rename 同款）；
+          名称沿用 mono 字号 13（--lg-control-font 变量注入）。 */}
+      <GlisseInput
+        aria-label={t("files.newItemName")}
+        className="font-mono"
+        id="new-item-name"
+        onKeyDown={(e) => {
+          if (e.key === "Enter") submit();
+        }}
+        onValueChange={setName}
+        placeholder={kind === "file" ? t("files.newItemName") : t("files.newFolder")}
+        style={{ "--lg-control-font": "var(--text-footnote)" } as CSSProperties}
+        value={name}
+      />
       {nameConflict || serverConflict ? (
         <div className="mt-1.5 text-footnote text-error" role="alert">
           {t("files.nameExists")}

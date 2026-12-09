@@ -502,7 +502,7 @@
 
 **机制**：glisse `.lg-dialog-card` 是 flex column，只给**自己的三个槽位**设了间距——`title` margin `0 4px`、`description` margin `8px 4px 0`、`actions` margin-top 16；**自定义 children 原样插入，没有任何包裹与间距**。所以把 `.kfield` 直接当 children 传进去就贴在标题下沿。这不是样式 bug，是 glisse 对 children 不做排版约定。
 
-**标准做法**：`shell-primitives.tsx` 导出 `glisseDialogBodyClassName = "mt-2"`（8px，与 description 下边距同档），**所有** glisse `Dialog` 的业务 children 都包一层 `<div className={glisseDialogBodyClassName}>`（prompt / rename / new-item 已用；新增消费点默认照做）。判定：Dialog 打开后量 `input.top - title.bottom`，≥8px 才算合规（探针 N4 的硬断言口径）。`confirm-dialog` 只有 description 无 children，不涉及。
+**标准做法**：`shell-primitives.tsx` 导出 `glisseDialogBodyClassName = "mt-2"`（8px，与 description 下边距同档），**所有** glisse `Dialog` 的业务 children 都包一层 `<div className={glisseDialogBodyClassName}>`（2026-12-09 起三个输入弹窗 prompt / rename / new-item 的字段统一 glisse `Input` 原生形制 40/20——glisse Input 同样直接作 children，仍需 body 包裹；新增消费点默认照做）。判定：Dialog 打开后量 `input.top - title.bottom`，≥8px 才算合规（探针 N4 的硬断言口径）。`confirm-dialog` 只有 description 无 children，不涉及。
 
 **来源**：2026-12-08 浮层对齐批（用户第 1 点）；探针 `probe-desktop-tri-column-firstline` N4（实测 16px）。
 

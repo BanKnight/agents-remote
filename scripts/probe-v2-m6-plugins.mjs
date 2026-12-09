@@ -1319,6 +1319,62 @@ const deepList = await p4
 ok(deepList, "U13b 深链自动检测完成后渲染双项清单");
 await updCtx.close();
 
+// ── Part 10: 桌面添加 MCP = glisse Modal（2026-12-09 用户裁决容器分流）────────
+// 同一 AddMcpServerDialog：移动 = 底部 sheet（Part 4），桌面 = Modal（表单/面板语义）。
+// 断言：dialog.lg-modal[open] 在场 + 字段单源（stabseg/kfield 同 Part 4 口径）+
+// footer 提交 payload。POST 计数取 delta（前面 Part 已消费过 mcpAddPosts）。
+console.log("Part 10: 桌面添加 MCP = glisse Modal（字段单源 + footer 提交）");
+const addModalCtx = await browser.newContext({
+  viewport: { width: 1280, height: 800 },
+  locale: "zh-CN",
+});
+const dpage3 = await addModalCtx.newPage();
+await setupM6Mocks(dpage3);
+await login(dpage3);
+await dpage3.goto(`${ORIGIN}/plugins`);
+await dpage3.waitForSelector(".psect", { timeout: 10000 });
+const mcpAddPostsBefore = mcpAddPosts.length;
+await dpage3
+  .locator(".psect", { hasText: "MCP 服务器" })
+  .locator("button.r", { hasText: "＋ 添加" })
+  .click();
+await dpage3.waitForSelector("dialog.lg-modal[open] .lg-modal-card", { timeout: 5000 });
+ok(
+  (await dpage3.locator("dialog.lg-modal[open] .lg-sheet-title").textContent())?.includes(
+    "添加 MCP",
+  ) === true,
+  "Modal 标题「添加 MCP 服务器」",
+);
+ok(
+  (await dpage3.locator("dialog.lg-modal[open] .lg-modal-footer button").count()) === 2,
+  "footer = 取消 / 添加两钮（无右上角 ✕）",
+);
+ok(
+  (await dpage3.locator("dialog.lg-modal[open] .stabseg button").count()) === 3,
+  "stabseg = 3 段（字段单源）",
+);
+ok(
+  (await dpage3.locator("dialog.lg-modal[open] input.kfield").count()) === 3,
+  "stdio 字段：名称/命令/参数 = 3",
+);
+await dpage3.locator("dialog.lg-modal[open] input.kfield").first().fill("docs-mcp");
+await dpage3.locator('dialog.lg-modal[open] input[aria-label="命令"]').fill("npx");
+await dpage3.locator("dialog.lg-modal[open] .lg-modal-footer button", { hasText: "添加" }).click();
+await dpage3.waitForFunction(
+  () => document.querySelectorAll("dialog.lg-modal[open]").length === 0,
+  null,
+  { timeout: 5000 },
+);
+ok(
+  mcpAddPosts.length - mcpAddPostsBefore === 1,
+  `POST /api/mcp/add 恰 +1（实际 delta ${mcpAddPosts.length - mcpAddPostsBefore}）`,
+);
+if (mcpAddPosts.length - mcpAddPostsBefore === 1) {
+  const body = mcpAddPosts[mcpAddPosts.length - 1];
+  ok(body.name === "docs-mcp" && body.type === "stdio", "桌面 payload name/type 正确");
+}
+await addModalCtx.close();
+
 // ── 汇总 ───────────────────────────────────────────────────────────────────
 console.log(`\n${passCount} pass, ${failCount} fail`);
 await browser.close();

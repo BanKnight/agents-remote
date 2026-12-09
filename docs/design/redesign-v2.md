@@ -2725,7 +2725,7 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 | 简单一问一答 | 双端改居中 glisse `Dialog`，**删除全部移动 sheet 分支**：`confirm`、`prompt`、`rename`（双端）、`new-item`、`AutoRetryEditor`、`checkpoint-rollback`、`project-row-actions` 删除确认、`files/discard` |
 | 保留 Sheet | 菜单 / 选择列表 / 复杂表单 / 长列表：`action-menu`、`option-menu`、`info-sheet`、`project-setup`、`diag-fab`、`move-sheet`、`runtime-config-dialog`、`quick-keys-editor`、`mobile-plugins-market`、`mobile-plugins-detail`（主面板 + 添加 MCP 表单）、`push-dialog`、`commit-sheet`、`pages-root-dialog`、`mobile-sheets` |
 
-**保留 Sheet 的理由（与计划字面分歧，已按规范裁定）**：`MobileAddMcpSheet` 是完整多字段表单（名称 / 传输类型三段 / 命令+参数+env / URL / 作用域 / 安全说明），属「复杂内容」，按用户第 4 点「除非承载复杂内容」**保留 Sheet**，不迁 Dialog。
+**保留 Sheet 的理由（与计划字面分歧，已按规范裁定；2026-12-09 用户裁决后改为按设备分流）**：添加 MCP 表单是完整多字段表单（名称 / 传输类型三段 / 命令+参数+env / URL / 作用域 / 安全说明），属「复杂内容」——**移动端保留 Sheet**（底部一屏流程合手）；**桌面端改 glisse `Modal`**（表单/面板语义，用户真机反馈桌面底部 sheet「不太对劲，理应是 dialog」）。组件更名 `MobileAddMcpSheet` → `AddMcpServerDialog`，字段本体双端单源，提交/关闭/busy 守卫同源。
 
 **glisse Sheet 接入要点**：
 - `trigger` 用 `cloneElement` 注入 `onClick / aria-haspopup="dialog" / aria-expanded`（glisse Sheet 无 trigger prop；holder / 受控调用方不传）。

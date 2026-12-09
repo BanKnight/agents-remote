@@ -490,6 +490,9 @@ try {
   await renameDialog.waitFor({ timeout: 5000 }).catch(() => {});
   const renameInput = renameDialog.locator('input[aria-label="重命名会话"]');
   await renameInput.waitFor({ timeout: 5000 }).catch(() => {});
+  // §18：glisse Dialog 的入场是 scale 弹簧，动画中段卡片 scale<1 会把 8px 间距量成 7.7px
+  //（N4 实锤）——等入场播完再取几何。
+  await page.waitForTimeout(700);
   const renameState = await page.evaluate(() => {
     const dlg = document.querySelector("dialog.lg-dialog[open]");
     const title = dlg?.querySelector(".lg-dialog-title");

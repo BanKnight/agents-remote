@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import { Button, Dialog as GlisseDialog } from "glisse";
+import { Button, Dialog as GlisseDialog, Input as GlisseInput } from "glisse";
 
 import { useIsMobile } from "@/lib/use-is-mobile";
 
@@ -104,8 +104,9 @@ function PromptDialog({
   const dialogRef = useMobileDialogFocus(open);
 
   // 一端一问一答 = glisse Dialog（iOS 居中 Alert 语义，双端同款，不再分流底部 sheet）。
-  // 字段不用 glisse Input：其圆角由 size/2 派生（40 高 → 20 胶囊），无法对齐项目 input
-  // 档 14（design_spec §7.7/§7.8）；`.kfield` 与 RenameDialog 同源。
+  // 字段 = glisse Input（2026-12-09 用户裁决：想看 glisse 原生形制——40 高 / 圆角 size/2
+  // 派生的胶囊 + 玻璃材质；此前 `.kfield` 38/14 是为与 RenameDialog 对齐的过渡档）。
+  // glisse Input 把剩余 props 透传到原生 input，onKeyDown/onFocus/aria-label 照常落。
   return (
     <GlisseDialog
       actions={
@@ -128,23 +129,19 @@ function PromptDialog({
       title={title}
     >
       <div className={glisseDialogBodyClassName}>
-        <div className="kfield text-left">
-          <input
-            // aria-label 与 title 同口径：既是 a11y 标签，也是探针/测试的稳定锚点
-            // （不随 i18n placeholder 文案漂移）。
-            aria-label={title}
-            autoComplete="off"
-            autoFocus={!isMobile}
-            onChange={(e) => setValue(e.target.value)}
-            onFocus={(e) => e.target.select()}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") onConfirm(value);
-            }}
-            placeholder={placeholder}
-            type="text"
-            value={value}
-          />
-        </div>
+        <GlisseInput
+          // aria-label 与 title 同口径：既是 a11y 标签，也是探针/测试的稳定锚点
+          // （不随 i18n placeholder 文案漂移）。
+          aria-label={title}
+          autoFocus={!isMobile}
+          onFocus={(e) => e.target.select()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") onConfirm(value);
+          }}
+          onValueChange={setValue}
+          placeholder={placeholder}
+          value={value}
+        />
       </div>
     </GlisseDialog>
   );

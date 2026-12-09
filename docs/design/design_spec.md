@@ -238,12 +238,12 @@ L3 深层详情（移动端顶部返回式；桌面 = 右栏对应分段）
 | 侧栏导航 | 自研 `nav.side` | `Sidebar` | **保留**：结构 / 密度 / 滚动深度定制 |
 | 行 | `.srow2` | 无 | **保留** |
 | Textarea / Table / Tooltip / Popover / Accordion | 自研 | 无 | **保留**；需要玻璃时放 `Glass` 上 |
-| Dialog 内单行输入 | `.kfield` | `Input` | **保留 `.kfield`**：glisse Input 圆角 = size/2（40 高 → 20 胶囊），对齐不上 input 档 14（§7.7/§7.8）；与 `RenameDialog` 同源 |
+| Dialog 内单行输入 | `.kfield` | `Input` | **全量切换（2026-12-09 用户裁决）**：prompt / rename / new-item 一律 glisse `Input` 原生形制（40 高 / size/2 胶囊 + 玻璃；mono 场景 `font-mono` + `--lg-control-font` 注入 13）。`.kfield` 保留面 = Sheet / Modal 复杂表单（move、MCP 添加、市场源） |
 | 侧栏组头动作 | 原生 20×20 图标按钮 | （`Toolbar` 不适用） | **保留原生**：Toolbar 是窗口级控件，见 §4.9 |
 
 **禁项**：不覆写 glisse 组件的几何/材质（frontend-notes §38 / §42）；不在自研浮层里再包一层玻璃（双玻璃浑浊）。
 
-**选型口诀（2026-12-08 浮层对齐批定案）**：**简单一问一答 → `Dialog`，禁止用 sheet**（确认 / 单行输入 / 破坏性确认：iOS alert 语义居中）；**复杂内容 → `Sheet`**（多字段表单、长列表、菜单/选择列表）；表单/面板型桌面弹窗待迁 `Modal`。判定口径是内容复杂度，不是设备——双端同形。
+**选型口诀（2026-12-08 浮层对齐批定案；2026-12-09 补充桌面表单分流）**：**简单一问一答 → `Dialog`，禁止用 sheet**（确认 / 单行输入 / 破坏性确认：iOS alert 语义居中）；**复杂内容 → `Sheet`**（多字段表单、长列表、菜单/选择列表）；**桌面表单/面板弹窗 → `Modal`**（同一复杂表单按设备分流：移动 Sheet / 桌面 Modal，先例 = 添加 MCP 表单）。判定口径是内容复杂度，不是设备——但容器形态可以按设备分流。
 
 **glisse `Button` 档位映射（对话框试点定案）**：`accent`（主操作）= `variant="filled"` + `tint="var(--primary)"`——主蓝走 app token，不吃 glisse 自带 `--lg-fill` #0088ff，全站只有一个主蓝；`default`（中性确认）= 不传 `tint`/`variant`（玻璃默认档，等价旧 `ActionButton tone="default"`）；`danger` = 只传 `destructive`，**不叠 tint**（`[data-destructive]:not([data-tint])` 才会吃到 glisse 危险红，叠 tint 会变成「玻璃底 + 红字」）。取消档 = `Button` 默认玻璃档。
 
