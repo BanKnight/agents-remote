@@ -2853,10 +2853,11 @@ function GroupHeader({
   const editingTabId = useAtomValue(workbenchFileTabEditingAtom);
   const editing = editingTabId !== null && editingTabId === group.activeTabId;
   return (
-    // tabstrip 单源形制（v2-primitives .tabstrip：高 --workbench-tab-bar-height、浮层玻璃）。
-    // 2026-12-10 真机反馈②：tab 栏与移动导航行同一材质（GlassEdgeMaterial 渐进模糊），
-    // 面板从组顶开始（不再 calc 下推 32px），内容按 --shell-nav-overlay-inset 让位、滚起后
-    // 从玻璃背后穿过。右侧「＋」= 新建实例入口（05d 原型 tabstrip plus 锚点语义），与左栏
+    // tabstrip 单源形制（v2-primitives .tabstrip：高 --workbench-tab-bar-height、玻璃材质）。
+    // 2026-12-10 用户纠正：桌面中栏内容不应滚到 tab 栏位置——tab 栏保持**流内**结构条，
+    // 只把材质换成与移动导航行同一 GlassEdgeMaterial（渐进模糊），面板仍按
+    // WORKBENCH_TAB_BAR_PX 下推、滚动链在 tab 栏下缘截止。
+    // 右侧「＋」= 新建实例入口（05d 原型 tabstrip plus 锚点语义），与左栏
     // CreateSessionBar 共用 createSessionMenuItems（桌面左栏创建入口保留不动）。
     <div className="tabstrip">
       <GlassEdgeMaterial className="[--glass-edge-wash:var(--shell-nav-material-bg)]" />
@@ -3226,16 +3227,33 @@ function pct(n: number): string {
  *  渲染此宽度的透明命中区（交界线两侧各半），把手胶囊居中于命中区 = 压在交界线上。 */
 const SPLIT_SASH_HIT_PX = 10;
 
+/** group tab 栏固定高度 px，对齐 `.tabstrip`（--workbench-tab-bar-height）。
+ *
+ *  桌面 tab 栏是**流内**条（2026-12-10 用户纠正：中栏内容不应滚到 tab 栏位置），面板顶部由
+ *  `rectStyle` 的 insetTopPx 用 CSS calc 下推固定 32px——归一化比例无法精确表达固定 px，矮
+ *  容器下会偏。改 tab 栏高度时须同步此常量与 `--workbench-tab-bar-height`。 */
+const WORKBENCH_TAB_BAR_PX = 32;
+
 /** 归一化 rect → React absolute 定位 style（left/top/width/height 百分比）。
  *
- *  面板从组顶开始（tab 栏是浮层，不再下推面板）——顶部让位由面板内各主体按
- *  --shell-nav-overlay-inset 承担，滚动内容因此能从 tab 栏玻璃背后穿过。 */
-function rectStyle(r: FlatRect): CSSProperties {
+ *  insetTopPx>0 时 top/height 用 `calc(百分比 ± 固定px)`：把元素顶部下推固定像素（避让固定高度的
+ *  tab 栏），height 同步减去该像素保持底部对齐——百分比随容器缩放、固定 px 不随容器变，
+ *  两者相加既精确又无需 ResizeObserver。 */
+function rectStyle(r: FlatRect, insetTopPx = 0): CSSProperties {
+  if (insetTopPx <= 0) {
+    return {
+      height: pct(r.h),
+      left: pct(r.x),
+      position: "absolute",
+      top: pct(r.y),
+      width: pct(r.w),
+    };
+  }
   return {
-    height: pct(r.h),
+    height: `calc(${pct(r.h)} - ${insetTopPx}px)`,
     left: pct(r.x),
     position: "absolute",
-    top: pct(r.y),
+    top: `calc(${pct(r.y)} + ${insetTopPx}px)`,
     width: pct(r.w),
   };
 }
@@ -3328,13 +3346,13 @@ export function WorkspaceTree({
         <div
           className={
             p.visible
-              ? `absolute z-0 flex min-h-0 min-w-0 flex-col border-r border-neutral-line [--shell-nav-overlay-inset:var(--workbench-tab-bar-height)] ${
+              ? `absolute z-0 flex min-h-0 min-w-0 flex-col border-r border-neutral-line ${
                   isDragging ? "pointer-events-none" : ""
                 }`
               : "hidden"
           }
           key={p.renderKey}
-          style={p.visible ? rectStyle(p.rect) : undefined}
+          style={p.visible ? rectStyle(p.rect, WORKBENCH_TAB_BAR_PX) : undefined}
         >
           {/* 面板主体（SessionDetailHeader/ChatHeader 死 UI 已删，2026-09-26 拍板）：
               title/projectName 由 group tab 栏 chip + 中栏 tab 行显示，Files/Git 走中栏顶部 tab，

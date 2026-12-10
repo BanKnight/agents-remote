@@ -32,38 +32,36 @@ export const CheckpointUIContext = createContext<{
   openCheckpoint: (t: CheckpointTarget) => void;
 } | null>(null);
 
-export function CheckpointEntryButton() {
+/**
+ * 消息级 checkpoint 入口（数据 + 动作单源）：当前消息 uuid 命中本轮锚 = 这条用户消息有
+ * 可回滚的 turn 快照，返回菜单/按钮共用的 `{ label, open }`；否则 null。悬停动作条按钮与
+ * 触屏长按菜单都消费本 hook（单一管道，不各写一份匹配逻辑）。
+ */
+export function useCheckpointEntry(): { label: string; open: () => void } | null {
   const ctx = useContext(CheckpointUIContext);
-  // context 缺失时不能提前返回后仍调 hooks：hooks 收进内层组件，条件挂载。
-  if (!ctx) return null;
-  return (
-    <CheckpointEntryButtonInner checkpoints={ctx.checkpoints} openCheckpoint={ctx.openCheckpoint} />
-  );
-}
-
-function CheckpointEntryButtonInner({
-  checkpoints,
-  openCheckpoint,
-}: {
-  checkpoints: SessionCheckpointSummary[];
-  openCheckpoint: (t: CheckpointTarget) => void;
-}) {
   const { t } = useT();
   const message = useAuiState((s) => s.message);
   const custom = message.metadata?.custom as Record<string, unknown> | undefined;
   const uuids = custom?.sourceUuids as string[] | undefined;
-  // 消息 uuid 命中本轮锚 = 这条用户消息有可回滚的 turn 快照（同 query 与浮层共用，无第二管道）。
-  const match = checkpoints.find(
+  const match = ctx?.checkpoints.find(
     (checkpoint) => checkpoint.anchorUuid !== null && uuids?.includes(checkpoint.anchorUuid),
   );
-  if (!match) return null;
-  const label = t("workbench.checkpoint.viewTurnChanges");
+  if (!ctx || !match) return null;
+  return {
+    label: t("workbench.checkpoint.viewTurnChanges"),
+    open: () => ctx.openCheckpoint({ ordinal: match.ordinal, commit: match.commit }),
+  };
+}
+
+export function CheckpointEntryButton() {
+  const entry = useCheckpointEntry();
+  if (!entry) return null;
   return (
     <button
-      aria-label={label}
-      className="inline-flex cursor-pointer items-center justify-center rounded p-1 text-on-surface-muted transition hover:text-on-surface-soft touch:h-10 touch:w-10"
-      onClick={() => openCheckpoint({ ordinal: match.ordinal, commit: match.commit })}
-      title={label}
+      aria-label={entry.label}
+      className="inline-flex cursor-pointer items-center justify-center rounded p-1 text-on-surface-muted transition hover:text-on-surface-soft"
+      onClick={entry.open}
+      title={entry.label}
       type="button"
     >
       {/* undo-2：回滚/回到该点语义；history 已被「会话历史」占用（frontend-notes §15）。 */}

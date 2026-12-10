@@ -1,14 +1,14 @@
-// 探针：验证工作台 group tab 栏 = 浮层玻璃（`.tabstrip`，2026-12-10 二轮）——tab 栏不占流、
-// 面板从组顶开始，tab 完整可见（浮层 z-20 画在面板 z-0 之上）。
+// 探针：验证工作台 group tab 栏在流内、面板从其下缘开始（`.tabstrip`，2026-12-11 轮）。
 //
-// 历史（已退役的「遮挡」问题）：flatten-layout 曾用归一化比例近似 tab 栏高、后改表现层 CSS
-// calc 下推 32px，使 panel.top == GroupHeader.bottom。2026-12-10 用户反馈②把 tab 栏改成与
-// 移动导航行同一个玻璃组件（浮层、内容可穿到其后），面板不再下推——tab 栏与面板本就重叠
-// 32px，正确性改由「面板从组顶开始 + tabstrip absolute + tabstrip 4 层玻璃在上层」保证：
-// 任意容器高度都不需要比例/px 计算，也就没有「矮容器算错」这一失效面。
+// 契约（2026-12-10 二轮曾改为浮层玻璃、内容可穿到其后；2026-12-11 用户纠正「桌面端中栏的
+// tab 不应该可以让内容区滚动到这个位置」——tab 栏是桌面结构条，不是移动端可穿过的导航行）：
+// ① panel.top == group.top + 32（WORKBENCH_TAB_BAR_PX），面板顶部由 rectStyle 下推；
+// ② tabstrip 留在流内（position: relative，非 absolute），高 32；
+// ③ 材质仍是共享 GlassEdgeMaterial（4 层渐进模糊，视觉与移动导航行同族）。
+// 任意容器高度（900 桌面 / 750 iPad 横屏 / 600 极端矮）下 ①② 都要成立——固定 px 由 CSS
+// calc 表达，不依赖归一化比例，无「矮容器算错」失效面。
 //
-// 本探针在真实工作台页面、不同 viewport 高度（900 桌面 / 750 iPad 横屏 / 600 极端矮）下测
-// 上述三项。密码由脚本自读（env → config.yaml → api 进程 environ），不进 agent 上下文、不打印值。
+// 密码由脚本自读（env → config.yaml → api 进程 environ），不进 agent 上下文、不打印值。
 // 用法：node scripts/probe-workbench-tab-overlap.mjs
 import { chromium } from "@playwright/test";
 import { readAppPassword } from "./lib/deploy-config.mjs";
@@ -54,7 +54,7 @@ async function setupMocks(page) {
   await page.routeWebSocket(/claude-stream/, (ws) => ws.connectToServer());
 }
 
-// 测量：面板是否从组顶开始、tabstrip 是否浮层玻璃且在上层。
+// 测量：面板顶是否在 tab 栏下缘、tabstrip 是否流内 + 玻璃层在场。
 async function measureOverlap(page) {
   return await page.evaluate(() => {
     const groupShell = document.querySelector("[data-drop-group]");
@@ -63,16 +63,20 @@ async function measureOverlap(page) {
     }
     const groupHeader = groupShell.querySelector(".tabstrip");
     if (!groupHeader) return { error: "GroupHeader(.tabstrip) 未找到" };
-    // panel = 同 relative 根下的直接子 div，声明 --shell-nav-overlay-inset（Tailwind
-    // arbitrary class，故查 computed 自定义属性而不是 style 属性串）；2026-12-10 起面板
-    // 从组顶开始，rectStyle 输出纯百分比。
+    // panel = 同 relative 根下的直接子 div（absolute + rectStyle 百分比定位）；桌面不再
+    // 声明 --shell-nav-overlay-inset（内容不穿透），改用「与 group 壳同 x/宽、top 高于组顶」
+    // 的面板识别。
     const root = groupShell.parentElement;
+    const gsRect = groupShell.getBoundingClientRect();
     const panels = root
       ? Array.from(root.querySelectorAll(":scope > div")).filter((el) => {
           const st = getComputedStyle(el);
+          const r = el.getBoundingClientRect();
           return (
             st.position === "absolute" &&
-            st.getPropertyValue("--shell-nav-overlay-inset").trim() !== ""
+            !el.hasAttribute("data-drop-group") &&
+            Math.abs(r.left - gsRect.left) < 1 &&
+            Math.abs(r.width - gsRect.width) < 1
           );
         })
       : [];
@@ -141,20 +145,22 @@ async function probeHeight(browser, height) {
         allPass = false;
         continue;
       }
-      // 浮层玻璃契约（2026-12-10 二轮）：
-      // ① 面板从组顶开始（panel.top == group.top，±0.5 亚像素容差）——tab 栏不再下推内容；
-      // ② tabstrip 是绝对浮层且 4 层渐进模糊玻璃在场；
-      // ③ tabstrip z 高于面板 z（tab chips 画在穿过的内容之上，完整可见）。
-      const fromGroupTop = Math.abs(r.panelTop - r.groupTop) <= 0.5;
-      const floating = r.groupHeaderPosition === "absolute" && r.glassLayers === 4;
-      const zAbove = r.groupHeaderZ > r.panelZ;
-      const pass = fromGroupTop && floating && zAbove;
+      // 流内结构条契约（2026-12-11 用户纠正）：
+      // ① 面板顶 = 组顶 + tab 栏高（内容滚动链在 tab 栏下缘截止，不能滚到 tab 栏背后）；
+      // ② tabstrip 留在流内（position: relative），高 32；
+      // ③ 材质仍是 4 层渐进模糊玻璃（视觉与移动导航行同族）。
+      const pushedDown = Math.abs(r.panelTop - (r.groupTop + r.groupHeaderHeight)) <= 0.5;
+      const inFlow = r.groupHeaderPosition !== "absolute" && Math.round(r.groupHeaderHeight) === 32;
+      const glassy = r.glassLayers === 4;
+      const pass = pushedDown && inFlow && glassy;
       console.log(
-        `${pass ? "✓" : "✗"} H=${r.height}: panel.top=${r.panelTop} vs group.top=${r.groupTop}（${fromGroupTop ? "从组顶开始" : "被下推"}）/ tabstrip ${r.groupHeaderPosition}·${r.glassLayers}层 / z ${r.groupHeaderZ}>${r.panelZ}（${zAbove ? "浮层在上" : "层级颠倒"}）`,
+        `${pass ? "✓" : "✗"} H=${r.height}: panel.top=${r.panelTop} vs group.top+bar=${r.groupTop + r.groupHeaderHeight}（${pushedDown ? "在 tab 栏下缘" : "错位"}）/ tabstrip ${r.groupHeaderPosition}·h${r.groupHeaderHeight}（${inFlow ? "流内" : "浮层/高度错"}）/ glass ${r.glassLayers}层`,
       );
       if (!pass) allPass = false;
     }
-    console.log(`\n总计: ${allPass ? "ALL PASS（任意容器高度 tab 栏浮层化正确）" : "有 FAIL"}`);
+    console.log(
+      `\n总计: ${allPass ? "ALL PASS（任意容器高度 tab 栏流内 + 面板下推正确）" : "有 FAIL"}`,
+    );
     process.exit(allPass ? 0 : 1);
   } finally {
     await browser.close();

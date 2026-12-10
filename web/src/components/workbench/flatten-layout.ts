@@ -156,8 +156,9 @@ export function flattenLayout(root: TreeNode | null, maximized: string | null): 
     const isMax = maximized === leaf.id;
     // maximized 时该 leaf 占满根容器（其他 leaf 仍走 walk 但 visible=false 见下）。
     const groupRect = isMax ? { x: 0, y: 0, w: 1, h: 1 } : rect;
-    // contentRect 不含 tab 栏偏移：2026-12-10 起 tab 栏是浮层玻璃（不占流），面板直接从组顶
-    // 开始，正文自己按 --shell-nav-overlay-inset 下让（表现层声明、滚起后穿透）。
+    // contentRect 不含 tab 栏偏移：tab 栏固定 32px 无法用归一化精确表达，交表现层 CSS calc
+    // 下推（rectStyle 的 insetTopPx = WORKBENCH_TAB_BAR_PX）。桌面 tab 栏是流内结构条，内容
+    // 不穿透（2026-12-10 用户纠正：中栏内容不应滚到 tab 栏位置）。
     // y === groupRect.y。满铺（2026-10-12
     // 真机反馈②：原 GROUP_PADDING_RATIO 左右/底内缩是「浮动卡片缝」残留——group 壳自
     // 2026-09-29 拍板平面拼接无边框，内缩成纯边缝无视觉补偿；panel 落点与 group 壳齐平）。

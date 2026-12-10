@@ -142,9 +142,14 @@ async function run() {
     await page.waitForSelector(".pinned .popb", { timeout: 3000 });
     const bubble = await page.locator(".pinned .popb").textContent();
     check("2a 长按 500ms 后气泡在场且含会话名", (bubble ?? "").includes("beta"), bubble ?? "");
+    // §4.8 v1.7 起行尾簇 = 状态圆点 + 相对时间，状态文字已退役（23f3dbda）——断言圆点在
+    // 场且落色，不再找「运行 / idle」文案（旧断言自该批起结构性过期）。
+    const trailDot = page.locator(".pinned .popb .dot");
     check(
-      "2b 气泡含状态文案（运行状态点 + label）",
-      /运行|等待输入|Running|idle/i.test(bubble ?? ""),
+      "2b 气泡含状态圆点（行尾簇 = 状态点 + 时间，状态文字退役）",
+      (await trailDot.count()) === 1 &&
+        (await trailDot.evaluate((el) => getComputedStyle(el).backgroundColor)) !==
+          "rgba(0, 0, 0, 0)",
       bubble ?? "",
     );
     await betaDot.dispatchEvent("pointerup");

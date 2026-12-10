@@ -518,9 +518,10 @@ ok(
 // 自身与后代都禁 .lg-glass（通栏 rim = 可见边框回归，P3-7）。
 await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
 await page.waitForTimeout(120);
-// 材质底色 = glisse --lg-glass × navMaterialFill(0.72) 混合（color-mix → oklab 字符串）。
-// 断言 alpha 落 0.4–0.48 且**低于**胶囊的 0.6：内容能透出来（2026-12-02 三条优化点②
-// 「太糊」修复 = 薄档 toolbar），同时保留 glisse 同源色相。
+// 材质底色 = glisse --lg-glass × navMaterialFill(0.50) 混合（color-mix → oklab 字符串）。
+// 断言 alpha 落 0.28–0.34 且**低于**胶囊的 0.6：内容能透出来（2026-12-02 三条优化点②
+// 「太糊」修复 = 薄档 toolbar；2026-12-10 三轮「屏顶附近也要能透视」再减到 0.50），
+// 同时保留 glisse 同源色相。
 const alphaOf = (bg) => {
   if (!bg) return null;
   // oklab/color() 用斜杠分隔（color-mix 结果）；rgba() 用逗号分隔（glisse 变量直出）。
@@ -532,8 +533,8 @@ const alphaOf = (bg) => {
 s = await navBarState(page);
 const lightAlpha = alphaOf(s.glassWash);
 ok(
-  lightAlpha !== null && lightAlpha >= 0.4 && lightAlpha <= 0.48 && lightAlpha < alphaOf(s.pillBg),
-  `浅色材质 wash = glisse 同源薄档（alpha ${lightAlpha} ∈ [0.4,0.48] 且 < 胶囊 ${alphaOf(s.pillBg)}；wash ${s.glassWash}）`,
+  lightAlpha !== null && lightAlpha >= 0.27 && lightAlpha <= 0.34 && lightAlpha < alphaOf(s.pillBg),
+  `浅色材质 wash = glisse 同源薄档（alpha ${lightAlpha} ∈ [0.27,0.34] 且 < 胶囊 ${alphaOf(s.pillBg)}；wash ${s.glassWash}）`,
 );
 ok(!s.glassHasGlassClass, "材质层（自身与后代）无 .lg-glass（rim 回归防护）");
 // 深色态：data-theme=dark 后材质与胶囊同步切到 glisse 深色值（两态同为一片玻璃）。
@@ -542,8 +543,8 @@ await page.waitForTimeout(120);
 const darkS = await navBarState(page);
 const darkAlpha = alphaOf(darkS.glassWash);
 ok(
-  darkAlpha !== null && darkAlpha >= 0.4 && darkAlpha <= 0.5 && darkAlpha < alphaOf(darkS.pillBg),
-  `深色材质 wash = glisse 深色薄档（alpha ${darkAlpha} ∈ [0.4,0.5] 且 < 胶囊 ${alphaOf(darkS.pillBg)}，theme=${darkS.theme}；wash ${darkS.glassWash}）`,
+  darkAlpha !== null && darkAlpha >= 0.27 && darkAlpha <= 0.35 && darkAlpha < alphaOf(darkS.pillBg),
+  `深色材质 wash = glisse 深色薄档（alpha ${darkAlpha} ∈ [0.27,0.35] 且 < 胶囊 ${alphaOf(darkS.pillBg)}，theme=${darkS.theme}；wash ${darkS.glassWash}）`,
 );
 await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
 await page.waitForTimeout(120);
@@ -679,12 +680,13 @@ ok(
   s.glassBorderW === "0px" && s.glassShadow === "none",
   `材质无边框/无 rim/无投影（border ${s.glassBorderW}, shadow ${s.glassShadow}；2026-12-02 真机反馈回归防护）`,
 );
-// 渐进模糊（2026-12-10 二轮用户纠正）：4 层 backdrop blur 2/4/6/10px，mask 递减
-// （顶部最模糊、下缘完全清晰）——单层 blur 已否证。
+// 渐进模糊（2026-12-10 二轮用户纠正）：4 层 backdrop blur，mask 递减
+// （顶部最模糊、下缘完全清晰）——单层 blur 已否证。三/四轮真机调参后定为 2/3/5/7px
+// （层结束 100/78/56/38%，导航行区保留约 50% 透视）。
 const navBlurs = s.glassEdgeBlurs.map((b) => (b.match(/blur\(([\d.]+)px\)/) ?? [])[1] ?? null);
 ok(
   s.glassEdgeBlurs.length === 4 &&
-    navBlurs.join("/") === "2/4/6/10" &&
+    navBlurs.join("/") === "2/3/5/7" &&
     s.glassEdgeMasks.every((m) => /linear-gradient/.test(m)),
   `导航行 4 层渐进模糊（blur=${navBlurs.join("/")} / mask ${s.glassEdgeMasks[0]}）`,
 );
@@ -846,12 +848,36 @@ const safeAreaGeo = await page.evaluate(() => {
   const hr = header?.getBoundingClientRect();
   const layer = header?.querySelector("[data-nav-material]");
   const lr = layer?.getBoundingClientRect();
+  // 内容上穿（2026-12-10 五轮）：工作台根层从屏顶起——面板层 / 线程滚动器盒顶必须到 0（不再
+  // 被 main 的 safe-area padding 卡在 y=safe 裁剪），滚动内容才能穿进整块顶部玻璃背后被渐进
+  // 模糊；让位改由滚动器自身 padding-top 承担（须含安全区 + 导航行）。
+  const tabWrap = document.querySelector("[data-tab-id]");
+  const twr = tabWrap?.getBoundingClientRect();
+  const scroller = tabWrap?.querySelector('[class*="overflow-y-auto"]');
+  const sr = scroller?.getBoundingClientRect();
+  const scrollerPadTop = scroller ? parseFloat(getComputedStyle(scroller).paddingTop) : null;
   document.documentElement.style.removeProperty("--shell-safe-area-top");
-  return hr && lr ? { headerTop: Math.round(hr.top), layerTop: Math.round(lr.top) } : null;
+  return hr && lr
+    ? {
+        headerTop: Math.round(hr.top),
+        layerTop: Math.round(lr.top),
+        tabWrapTop: twr ? Math.round(twr.top) : null,
+        scrollerTop: sr ? Math.round(sr.top) : null,
+        scrollerPadTop,
+      }
+    : null;
 });
 ok(
   safeAreaGeo?.headerTop === 40 && safeAreaGeo?.layerTop === 0,
   `模拟 safe-area 40px：导航行落安全区下缘（header top ${safeAreaGeo?.headerTop}）、材质层上铺到 0（layer top ${safeAreaGeo?.layerTop}）`,
+);
+ok(
+  safeAreaGeo?.tabWrapTop === 0 && safeAreaGeo?.scrollerTop === 0,
+  `模拟 safe-area 40px：面板层 / 滚动器盒顶到 0（tab ${safeAreaGeo?.tabWrapTop} / scroller ${safeAreaGeo?.scrollerTop}；内容上穿、无 y=safe 硬裁剪）`,
+);
+ok(
+  safeAreaGeo?.scrollerPadTop !== null && safeAreaGeo.scrollerPadTop >= 40 + 52,
+  `模拟 safe-area 40px：滚动器让位含安全区 + 导航行（padding-top ${safeAreaGeo?.scrollerPadTop}px）`,
 );
 ok(
   s?.actionBtnLabels.includes("检视面板") === true &&

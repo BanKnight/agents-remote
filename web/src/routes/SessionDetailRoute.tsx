@@ -487,7 +487,10 @@ export function SessionDetail({ projectName, sessionId, sessionType }: SessionDe
   return (
     <>
       <div
-        className={`flex min-h-0 flex-1 min-w-0 flex-col overflow-hidden gap-0 p-0 ${MOBILE_NAV_OVERLAY_PAD} ${shellSurfaceClasses.runtimeBody}`}
+        /* 面 = 终端本体色（--bg-codeblock，xterm theme 同源）：顶部让位区在浮层导航行 /
+           tab 栏背后必须是终端面，而不是 runtimeBody 的灰调——否则终端顶部出现
+           「黑色内容上接一条灰带」的断层（2026-12-10 真机反馈）。 */
+        className={`flex min-h-0 flex-1 min-w-0 flex-col overflow-hidden gap-0 p-0 ${MOBILE_NAV_OVERLAY_PAD} bg-[var(--bg-codeblock)]`}
       >
         {detail.error || fatalError || isEnded || connectionStatus === "error" ? (
           <div className="flex shrink-0 flex-col gap-2 p-2 sm:p-3">

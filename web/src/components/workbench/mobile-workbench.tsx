@@ -222,14 +222,16 @@ export function MobileWorkbench({
   } as CSSProperties;
 
   // project scope（含聚焦态）统一走 v2 三行头部工作台。
-  // safe-area 顶带在本分支 main 单点消费（与其余分支一致）：导航行 2026-12-10 起是
-  // `absolute` 浮层，绝对定位的包含块是父级 **padding box**——padding-top 不会把它推开，
-  // 若仍把避让放在工作台根容器，刘海机型上导航行会顶到状态栏下（桌面 safe-area=0 测不出）。
-  // 放在 main：根容器从安全区下缘开始，浮层行 top-0 即安全区下缘，材质层再向上延伸进刘海带。
+  // safe-area 顶带**不在 main 消费**（2026-12-10 五轮真机反馈）：若 main 垫 padding，工作台根层
+  // 从安全区下缘才开始，内容层（overflow 裁剪）也卡在 y=safe——导航/胶囊上缘 6px 以上立刻是
+  // 一条硬裁剪线，顶部带无论涂什么面都只是「实心贴片」，与项目页 L1「内容钻进玻璃背后被渐进
+  // 模糊」的 scroll edge effect 不符。现改为：根层从屏顶（y=0）起，导航行浮层按
+  // `--shell-nav-overlay-top`（= safe-area）下移，内容让位并入 `--shell-nav-overlay-inset`；
+  // 面板面自身铺满 0→屏底，滚动内容穿到整块顶部玻璃背后。桌面 safe-area=0 零影响。
   if (scope.kind === "project") {
     return (
       <main
-        className={`relative flex h-[var(--app-viewport-height)] flex-col overflow-hidden pt-[var(--shell-safe-area-top)] text-on-surface ${shellSurfaceClasses.shell}`}
+        className={`relative flex h-[var(--app-viewport-height)] flex-col overflow-hidden text-on-surface ${shellSurfaceClasses.shell}`}
         style={mainStyle}
       >
         <MobileProjectWorkbench
@@ -1286,7 +1288,7 @@ function MobileProjectWorkbench({
   const focusInfo = useInstanceInfoActions(focusPanelRef, focusSessionType, scope.key, "sheet");
   // ⋯ 菜单动作区数据源（v1.6 workspace-more-menu）：置顶态（✓ 标注）+ 自动重试开关
   //（即点即改；空 sessionId gate 在 hook 内，非会话聚焦零请求）。
-  const { pinned: pinnedSet } = usePinnedSessions();
+  const { pinned: pinnedSet, isLoaded: pinnedLoaded } = usePinnedSessions();
   const focusAutoRetry = useAutoRetryToggle(
     scope.key,
     effectiveFocusId ?? "",
@@ -1545,6 +1547,14 @@ function MobileProjectWorkbench({
     backNav(() => void navigate({ to: "/projects" }));
   });
 
+  // 置顶色点行可见性：与 PinnedSessionsBar 内部同源判定（服务端 pin ∩ 活跃实例候选，
+  // 零行时整条不渲染）。浮层让位需要提前知道该行是否占位，故在父级派生（子组件不回报）。
+  const pinnedBarVisible =
+    pinnedLoaded &&
+    focusRef?.kind === "session" &&
+    Boolean(effectiveFocusId) &&
+    globalCandidates.some((candidate) => pinnedSet.has(candidate.ref.sessionId));
+
   return (
     <>
       <div
@@ -1553,10 +1563,18 @@ function MobileProjectWorkbench({
            L3 列表统一 page 档；桌面侧栏 / 面板仍为默认 panel 档。 */
         data-density="page"
         key={scope.key}
-        /* 内容穿透契约（2026-12-10）：导航行浮层形态下，面板滚动器 / 顶部条按此变量让位，
-           内容滚起即穿到导航行背后（--shell-nav-bar-height 单源）。 */
+        /* 内容穿透契约（2026-12-10）：根层从屏顶起（main 不再垫 safe-area），导航行浮层按
+           `--shell-nav-overlay-top` 下移到安全区下缘；面板滚动器 / 顶部条按
+           `--shell-nav-overlay-inset`（已含安全区）让位，滚起即穿到**整块**顶部玻璃背后
+           （安全区带 + 导航行 + 置顶色点行同一材质渐变，项目页 L1 同语义）。置顶色点行同为
+           浮层——可见时让位量叠加其行高。 */
         style={
-          { "--shell-nav-overlay-inset": "var(--shell-nav-bar-height)" } as React.CSSProperties
+          {
+            "--shell-nav-overlay-top": "var(--shell-safe-area-top,0px)",
+            "--shell-nav-overlay-inset": pinnedBarVisible
+              ? "calc(var(--shell-safe-area-top,0px) + var(--shell-nav-bar-height) + var(--shell-pinned-bar-height))"
+              : "calc(var(--shell-safe-area-top,0px) + var(--shell-nav-bar-height))",
+          } as React.CSSProperties
         }
         ref={setSwipeBackNode}
       >
@@ -1690,10 +1708,12 @@ function MobileProjectWorkbench({
           l3={headerL3}
         />
         {/* 置顶会话条（v1.6 变更④）：行1 之下 24px 色点行，仅会话聚焦渲染（file/git 等
-            非实例聚焦不占位）；点 = 一步切换、白环 = 当前、长按 = 名字气泡；宽端不设。 */}
-        {focusRef?.kind === "session" && effectiveFocusId ? (
+            非实例聚焦不占位）；点 = 一步切换、白环 = 当前、长按 = 名字气泡；宽端不设。
+            浮层形态（2026-12-10）：不在流内占位，贴导航行下缘漂浮；内容按
+            --shell-nav-overlay-inset（导航行 + 本行）让位、滚起从背后穿过。 */}
+        {pinnedBarVisible && effectiveFocusId ? (
           <PinnedSessionsBar
-            className={MOBILE_NAV_OVERLAY_GAP}
+            className="absolute inset-x-0 top-[calc(var(--shell-nav-bar-height)+var(--shell-nav-overlay-top,0px))] z-20"
             focusId={effectiveFocusId}
             onSelectInstance={focusInstance}
           />

@@ -506,8 +506,9 @@ async function sideOverviewVisible(page) {
       const after = active ? getComputedStyle(active, "::after") : null;
       const dot = el.querySelector('.tb span[role="img"]');
       const plus = el.querySelector(".tabstrip .plus");
-      // 2026-12-10 二轮：tab 栏 = 浮层玻璃（移动导航行同一 GlassEdgeMaterial），
-      // 无底色、无下边框；面板从组顶开始、正文按 --shell-nav-overlay-inset 下让。
+      // 2026-12-11 轮：tab 栏 = 流内玻璃条（与移动导航行同一 GlassEdgeMaterial 材质，
+      // 但保留 desktop 结构条语义）——position: relative、高 32 占流，面板从其下缘开始
+      // （用户纠正：中栏内容不应滚到 tab 栏位置）；无底色、无下边框。
       const edge = el.querySelector(".glass-edge");
       const layers = edge ? [...edge.querySelectorAll(":scope > i")] : [];
       return {
@@ -530,8 +531,8 @@ async function sideOverviewVisible(page) {
     if (strip) {
       ok(strip.h === 32, `F2 tabstrip 高 32px（实际 ${strip.h}）`);
       ok(
-        strip.position === "absolute" && strip.bg === "rgba(0, 0, 0, 0)",
-        `F3 tabstrip = 浮层透明（position ${strip.position} / bg ${strip.bg}；2026-12-10 二轮玻璃化）`,
+        strip.position === "relative" && strip.bg === "rgba(0, 0, 0, 0)",
+        `F3 tabstrip = 流内透明玻璃条（position ${strip.position} / bg ${strip.bg}；2026-12-11 用户纠正）`,
       );
       ok(
         strip.glassLayers === 4 && strip.glassBlurs.every((b) => b.includes("blur")),

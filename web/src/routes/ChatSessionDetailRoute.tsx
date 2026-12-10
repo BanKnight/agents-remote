@@ -7,7 +7,7 @@ import {
   useAui,
   useAuiState,
 } from "@assistant-ui/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { getChatSession } from "../api/client";
 import { useT } from "../i18n";
 import { useComposerKeyboardAvoidance } from "../lib/use-composer-keyboard-avoidance";
@@ -19,7 +19,7 @@ import {
   useComposerEnterPolicy,
 } from "../lib/composer-enter";
 import { ComposerStopSend } from "../components/ui/composer-actions";
-import { MobileNavBar } from "../components/shell/mobile-nav-bar";
+import { MobileNavBar, useHeaderCollapseIn } from "../components/shell/mobile-nav-bar";
 import { ComposerCard } from "../components/shell/shell-primitives";
 import { usePiSession, type PiAttachment } from "./pi-adapter";
 import { VirtualizedThreadContent } from "./ClaudeSessionDetailRoute";
@@ -98,14 +98,20 @@ export function ChatSessionDetailBody({
   const [swipeBackNode, setSwipeBackNode] = useState<HTMLElement | null>(null);
   useSwipeBack(swipeBackNode, backToList);
 
+  // 导航玻璃浮现（design_spec §7.6 scroll edge effect）：线程滚动器滚过 8px 即出材质。
+  // 委托监听（capture）覆盖 VirtualizedThreadContent 内部滚动器；embedded 时本页不渲染
+  // MobileNavBar，监听空转无害（外层工作台自有同款钩子）。
+  const contentRootRef = useRef<HTMLDivElement | null>(null);
+  const { material: navMaterialVisible } = useHeaderCollapseIn(contentRootRef);
+
   const threadBody = (
     <AssistantRuntimeProvider runtime={runtime}>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" ref={contentRootRef}>
         {streamError ? (
           // pi 流错误条（批 3 接线）：原 error 帧只进 adapter state 零消费，失败静默。
           // 非终态（重连 session_init 会清）→ 细横幅不挡操作；message 为第一手错误信息。
           <div
-            className="shrink-0 border-b border-error/20 bg-error/10 px-4 py-1.5 text-center text-caption text-error"
+            className="mt-[var(--shell-nav-overlay-inset,0px)] shrink-0 border-b border-error/20 bg-error/10 px-4 py-1.5 text-center text-caption text-error"
             role="alert"
           >
             {streamError}
@@ -145,10 +151,27 @@ export function ChatSessionDetailBody({
 
   return (
     <main
-      className="flex h-[var(--app-viewport-height)] flex-col overflow-hidden bg-surface pt-[var(--shell-safe-area-top)] text-on-surface"
+      /* 内容穿透（2026-12-10 六轮真机反馈：聊天型与项目页 L1 同语义——初始让位、滚起内容
+         穿到屏顶玻璃背后）。main 不再垫 safe-area（垫了内容层就裁在 y=safe，顶带成实心
+         贴片）；根层从屏顶起，导航行浮层按 --shell-nav-overlay-top 下移，线程滚动器按
+         --shell-nav-overlay-inset 让位（VirtualizedThreadContent 内消费）。桌面 safe=0
+         时两个变量分别退化为 0px / 导航行高，行为不变。 */
+      className="relative flex h-[var(--app-viewport-height)] flex-col overflow-hidden bg-surface text-on-surface"
       ref={setSwipeBackNode}
+      style={
+        {
+          "--shell-nav-overlay-top": "var(--shell-safe-area-top,0px)",
+          "--shell-nav-overlay-inset":
+            "calc(var(--shell-safe-area-top,0px) + var(--shell-nav-bar-height))",
+        } as CSSProperties
+      }
     >
-      <MobileNavBar back={{ ariaLabel: t("chat.backToList"), onClick: backToList }} title={title} />
+      <MobileNavBar
+        back={{ ariaLabel: t("chat.backToList"), onClick: backToList }}
+        materialVisible={navMaterialVisible}
+        overlay
+        title={title}
+      />
       {threadBody}
     </main>
   );

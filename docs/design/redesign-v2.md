@@ -2854,3 +2854,63 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 **③④ composer 卡与快捷键盘必须用 glisse 玻璃**：`ComposerCard` 改为 glisse `Glass`（`variant="regular"` + `data-glisse-refraction="off"`——大块卡片不跑 SVG 折射、保住滚动的帧率），保留 `COMPOSER_CARD_CLASS` 的布局口径（relative / flex / min-w-0 / rounded-card）与 `focus-within` 边框亮起。快捷键盘 `.qkey` 与展开钮 `.xbtn` 改为 glisse `Button`（`size="md"` 32px、`variant="glass"`）——材质/按压高光全由 `.lg-glass` 提供；项目侧只校几何与字面（`index.css` unlayered 区 `.lg-button.qkey[data-size]`：`--lg-control-pad: 12px` / `radius.tile` 圆角 / mono 12px 500 / line-height-ui；选择器带 `[data-size]` 够 0,3,0 压过 glisse 的 `:is(...)[data-size=md]` 0,2,0）。`.qkey` / `.xbtn` 在 `@layer components` 里只剩布局（`flex: 1 1 auto; min-width: max-content` / `flex: none`）——layer 内规则对 glisse unlayered 样式无资格竞争（frontend-notes §38）。展开钮 icon-only ⇒ glisse 自动 `32×32` 圆钮（原 34×32 tint-blue 退役）。
 
 **验证口径变化**：`probe-mobile-nav-header` 改断 `[data-nav-material]` 内 4 层 `<i>` 的 computed `backdrop-filter`（2/4/6/10px）与 mask，旧「单层 16px blur / 下沿 20px 延伸」断言退役；桌面 `probe-v2-m9-d-desktop-pages` / `probe-workbench-tab-overlap` 改断 tabstrip 为 absolute 浮层 + 透明 + 玻璃层在场、面板 top = 组顶。
+
+### §6.50 置顶条浮层化 + 终端面连续；聊天气泡动作改长按菜单（2026-12-10 三轮，真机反馈）
+
+**用户反馈（2 点）**：① 「项目页顶栏已经很完美，内容区可以在下面滚动；工作台却不符——terminal 会话上面看起来有几个区域（黑 / 灰 / 黑）才到终端内容区，很怪。苹果规范是顶部组件悬浮、可以看到下方内容，日常活动又会避让，不遮挡」；② 「chat 会话里用户气泡有复制等按钮，对气泡内容遮挡了；应该采用长按出菜单的方式，AI 气泡也执行这个标准」。
+
+**① 双层顶部让位 → 置顶条浮层 + 让位区面连续**：定位诊断（真机 + DOM 几何）——移动工作台会话聚焦态有两个叠加缺陷：置顶色点行在**流内**占 24px，内容整体被推下；面板根又按 `--shell-nav-overlay-inset`（= 导航行 52px）再让一次 → 顶部共 76px 的让位带；而 `SessionDetailRoute` 根容器面是 `shellSurfaceClasses.runtimeBody` 的灰调，xterm 面却是 `--bg-codeblock`（浅色 `#f6f6f8` 附近的独立面）→ 让位带（灰）+ 浮层导航（黑玻璃）+ 终端（深色）= 三段分层。修复：置顶条改 `absolute inset-x-0 top-[var(--shell-nav-bar-height)] z-20` 浮层（高度 = `tokens.space.pinnedBarHeight` → `:root --shell-pinned-bar-height`，`.pinned` 同源）；`--shell-nav-overlay-inset` 在置顶条可见时 = `calc(nav + pinned)`（可见性在父级派生，与 PinnedSessionsBar 内部判定同源：已加载 ∩ 会话聚焦 ∩ pin ∩ 活跃候选——子组件不回报）；终端面板根面 = `var(--bg-codeblock)`，让位带与终端同面连续。桌面同源问题（tab 栏 32px 让位带也是灰面）随面板面改色一并消除。**通用规则**：浮层导航背后的让位区必须绘制会话本体面（终端 = `--bg-codeblock`；聊天 = 滚动内容自身面），不能沿用壳层灰调。
+
+**② 聊天气泡动作 = 触屏长按菜单 / 桌面悬停动作条**：`UserChatBubble` / `AssistantChatBubble` 原触屏常显动作条（`touch:opacity-100` + `touch:h-10` 大点击区）直接叠在气泡右上，遮住文本。改为触屏**长按气泡弹菜单**（项目既有单源：`useRowContextMenu` + `useLongPressActions` 500ms / 10px slop + `ActionMenu`，`trigger={<span className="hidden" />}` 不占位）；桌面保留悬停动作条（`hover-capable:group-hover` 渐显 + 静止 `pointer-events-none`）。菜单动作与动作条同源：复制的可用性谓词照抄 assistant-ui `messageHasSettledText`（`useBubbleCopy` 局部实现——包根只导出 `ActionBarPrimitive.Copy` 组件、不导出对应 hook），展开对空消息不提供，检查点入口抽成 `useCheckpointEntry()`（`checkpoint-rollback.tsx`，悬停按钮与菜单共用，不写第二份锚匹配）。气泡挂 `touch:select-none` + `[-webkit-touch-callout:none]` 防 iOS 原生选字抢先；长按后的合成 click 经 `guardClick()` 吞掉（frontend-notes §23 契约）。
+
+**验证口径变化**：一次性诊断脚本实测（移动 = 导航行 y=0 h=52 / 置顶条 absolute y=52 h=24 / 面板 pt=76px 且面 = 终端面 / xterm y=76；桌面 = tabstrip 0–32 / 面板 pt=32 / 同面；chat = 两条气泡动作条 opacity 0 + pointer-events none、双气泡长按菜单均含复制/展开、点复制写入剪贴板）。长按探针用页内 `PointerEvent`（`pointerType:"touch"`）按住 800ms（`pointerup` 会清 500ms 计时器）。
+
+### §6.51 工作台顶部安全区带面 → 根层上穿到屏顶（2026-12-10 四轮起，五轮定案）
+
+**用户反馈**：「工作台的页面，顶部的 safe-area 看起来还是纯黑的，和有胶囊体所在的那块区域格格不入；项目页就很完美，看起来一体化，并且是可以模糊看到底部的」。用户所说的效果在苹果规范里叫 **scroll edge effect / progressive blur**（内容滚到栏下时栏体材质与内容连续、顶带不露底色）——L1 页是 glisse `ScrollArea` 的软边 + 滚动容器上穿实现，工作台是自定义浮层导航，需自己把「面」铺过去。
+
+**根因（DOM 几何实抓，暗色模拟 safe-area=47px）**：`main` 用 `padding-top: var(--shell-safe-area-top)` 单点消费安全区，会话面板从安全区下缘（y=47）才开始绘制——面板 rect 顶 = 47、面 = `rgb(13,13,15)`；而 0–47 只有 `main` 的 `bg-surface/20` 叠页面底（深色 = 纯黑 `#000`）。于是导航行区（47–99）背后是面板面、安全区带（0–47）是页面底，两段色差在胶囊体旁肉眼可见；浅色下 `#f2f2f7` vs `#f6f6f8` 差异小所以不明显，暗色 OLED 上显著。
+
+**四轮修复（已被五轮取代）**：`MobileProjectWorkbench` 根节点首子渲染一条**带面层**——`pointer-events-none absolute inset-x-0 top-[calc(-1*var(--shell-safe-area-top,0px))] h-[var(--shell-safe-area-top,0px)]`，底色 = 聚焦会话面板同款面（terminal → `bg-[var(--bg-codeblock)]`，其余 agent 会话 → `runtimeBody`）。真机反馈直接否证：「还是不对，胶囊体上边缘一点点，紧接着就进入完全不透的区域了」——带面只是「把 0–47 也涂成面板色」，但面板（含其滚动内容）仍被 `main` 的 padding 裁剪在 y=47，胶囊上缘以上没有任何**内容**穿进玻璃背后，观感上是「一条实心贴片 + 一条硬裁剪线」，与 L1 的 scroll edge effect（内容在玻璃下穿过、被渐进模糊）不是同一个东西。
+
+**五轮定案：main 不再消费 safe-area，根层从屏顶起，内容真正上穿**（与 L1 同一语义）：
+
+- `main`（project scope 含聚焦态）去掉 `pt-[var(--shell-safe-area-top)]`，根层从 y=0 起、面板面自身铺满 0→屏底；带面层整块删除（`focusSurfaceClass` 一并退役）。
+- 根节点声明 `--shell-nav-overlay-top: var(--shell-safe-area-top,0px)`（导航行浮层下移量）与 `--shell-nav-overlay-inset = calc(safe + nav [+ pinned])`（内容让位量，safe 项并入）。
+- `MobileNavBar` 浮层态改 `absolute inset-x-0 top-[var(--shell-nav-overlay-top,0px)]`（原先写死 `top-0`，会落进刘海）；材质层仍向上延伸 `-safe` 铺满 0→行底。
+- `PinnedSessionsBar` 浮层 top = `calc(var(--shell-nav-bar-height) + var(--shell-nav-overlay-top,0px))`。
+- 滚动容器（聊天 thread / 面板骨架等）的 `padding-top` 用 `--shell-nav-overlay-inset`——padding 属于滚动内容，滚起即穿到整块顶部玻璃背后，这正是 scroll edge effect 的机制来源。
+- 桌面 safe-area = 0 → `--shell-nav-overlay-top` = 0、inset 退化为 `nav [+ pinned]`，零影响；未声明该变量的消费方 `top-[…,0px]` 兜底 = 原行为。
+
+**通用规则**（已写入 `design_spec.md` §7.6）：全屏穿透页的 safe-area 顶不靠「main 垫 padding + 带内补画同款面」——那只能补**颜色**、补不了**内容上穿**，必然留一条硬裁剪线；正确做法是根层从屏顶起、导航行按 `--shell-nav-overlay-top` 下移、让位并入滚动内容 padding。
+
+**验证（暗色 + 模拟 safe-area=47px，DOM 几何 + 像素采样）**：terminal —— 导航行 `[0,47,390,52]`、材质 `[0,0,390,99]`、置顶条 `[0,99,390,24]`、inset = `calc(47px + 3.25rem + 1.5rem)`、带面元素不存在、0 起的像素恒为面板面；chat —— 滚动器 `[0,0,390,844]`、padding-top = 139px（含 safe）、材质 opacity 1、滚起后在 x=40/195/350 三条纵向采样上 0–56px 是**连续的模糊内容渐变**（无色块断层）。`probe-mobile-nav-header` 改断「内容上穿」：tab 容器 / 滚动器顶 = 0、滚动器 padding-top ≥ nav + safe。
+
+**六轮补正：聊天型全屏会话 `/chat/$id`（2026-12-10，用户拍板「两类都有」）**
+
+- **用户否证了五轮的归因边界**：「我认为很大概率是因为内容区没法滚到物理上边缘的原因，你要重视这一点。而项目页却可以」——问题不止工作台，独立全屏聊天路由同样存在：`main` 垫 safe-area、导航行在流内，线程滚动器盒顶 = safe + 行高，内容永远到不了 y=0，顶带只能是底色。
+- **范围裁决（AskUserQuestion）**：终端型会话 = 保持内容让位（用户选「终端不接受穿透」，内容始终在导航行之下）；聊天型会话 = 与项目页 L1 同语义（初始让位，滚起内容可穿到屏顶玻璃背后）。
+- **落地**（`ChatSessionDetailBody` 非 embedded 分支）：`main` 去 `pt-safe`、声明 `--shell-nav-overlay-top` / `--shell-nav-overlay-inset`（= safe + nav）、`MobileNavBar overlay` + `useHeaderCollapseIn`（线程滚动器滚过 8px 材质浮现）、流错误横幅挂 `mt-[var(--shell-nav-overlay-inset)]`。线程滚动器（`VirtualizedThreadContent`，claude/codex/acp/pi 共用）本就用 `pt-[calc(1rem+var(--shell-nav-overlay-inset))]`，无需改动。
+- **验证（暗色 + 模拟 safe-area=47px）**：`mainPad=0`、导航行 `position:absolute` / top=47、材质 `[0,99]`、滚动器 `[0,0,390,844]` / padding-top=115px、滚回顶材质 opacity 0 / 滚下 300px opacity 1。`e2e/chat-session.spec.ts` 新增移动视口用例（mock pi 流、几何 + 材质断言），与桌面用例同跑全绿。
+- **未纳入**：`/projects?mode=chat` 列表页（`ChatOverview` 非滚动工具行在流内，保持「只让位不穿透」，属 L1 列表形态）；全局深链 `/projects/session/$id`（移动主路径不经过：agent 行 → 项目工作台 `/projects/$key/session/$id`，chat 行 → `/chat/$id`）。
+
+### §6.52 顶栏渐进模糊按「屏顶可透视」调参；桌面 tab 栏回退为流内结构条（2026-12-10 真机反馈）
+
+**用户反馈（2 点）**：① 「很好，已经很接近了，调整一下模糊的渐变参数应该就很像了。在苹果设计中，很接近屏顶时，都能够模糊透视到下一层，而现在的，还有一定距离就已经透视不了」；② （桌面端补一条提醒）「桌面端中栏的 tab，不应该可以让内容区滚动到这个位置」。
+
+**① 材质配方调参（移动导航行 / 桌面 tab 栏共享 `.glass-edge`）**：§6.49 照抄 glisse `ScrollEdges` 原值——4 层 `blur(2/4/6/10px)`、mask 结束 100/92/82/70%、wash 到 90%。实测（16px 横条纹 fixture + 截图条纹边界振幅 retention，on/off 对照）：
+
+| y（屏顶向下） | 原配方 retention | 新配方 retention |
+| --- | --- | --- |
+| 16px（状态栏带） | 0.05 | 0.21 |
+| 32px | 0.05 | 0.36 |
+| 48px（导航行上缘附近） | 0.11 | 0.51 |
+| 64px | 0.36 | 0.69 |
+| 80px | 0.70 | 0.87 |
+| 96px+ | 0.98→1.00 | 0.98→1.00 |
+
+**根因**：wash 压平 + 四层 mask 结束太靠下，两者叠加使导航行上缘就基本糊平。对照实验（仅把 wash 0.72→0.38、模糊层不动）retention 只到 0.08/0.05/0.14——**模糊层占主导**，必须把层结束位置上移。**定案**：`blur(2/3/5/7px)`、mask 结束 `100/78/56/38%`、wash 渐变终点 58%、`component.navMaterialFill` 0.72 → **0.50**（浅色 alpha ≈0.30 / 深色 ≈0.31，仍低于胶囊 0.6，内容透出但标题可读）。屏顶 40px 内仍是强模糊（状态栏带无可读内容），导航行区保留约一半振幅的透视——即苹果的「很近屏顶也能看出下一层」。落点：`v2-primitives.css` `.glass-edge` 四条 nth-child + `::after` 渐变终点、`index.css` `--shell-nav-material-bg`、`tokens.json` `component.navMaterialFill` / `navMaterialBlur`（7px）。单源不变：移动导航行与桌面 tab 栏共用一个组件、一处参数。
+
+**② 桌面 tab 栏回退为流内结构条**：§6.49 曾把 `.tabstrip` 改为 `absolute` 浮层、面板从组顶开始、内容可滚到 tab 栏背后（按「和移动导航行同一个组件」的口径推广）。用户纠正：**桌面中栏 tab 是结构条，内容不应滚到它的位置**——移动端的 scroll edge effect 语义（导航行浮层、内容穿到玻璃背后）不适用于桌面分栏结构。回退：`.tabstrip` `position: relative; flex: none`（高 32 占流，材质仍是 `GlassEdgeMaterial` 同族玻璃）；`rectStyle` 恢复 `insetTopPx = WORKBENCH_TAB_BAR_PX(32)` 用 CSS calc 下推面板顶、height 同步减 32；面板 wrapper 去掉 `[--shell-nav-overlay-inset:var(--workbench-tab-bar-height)]`（桌面不再有穿透让位变量，各主体 `pt-[var(--shell-nav-overlay-inset,0px)]` 在桌面退化为 0）。移动端工作台与 `/chat/$id` 的浮层穿透不受影响（它们的变量由各自根节点声明，与桌面 tab 栏无关）。
+
+**验证**：`probe-workbench-tab-overlap` 契约反转——① panel.top == group.top + 32（±0.5px）；② tabstrip `position: relative`、高 32；③ 4 层渐进模糊仍在场；H=900/750/600 三档全 PASS。`probe-v2-m9-d-desktop-pages` F3 改断 `position: relative`。`probe-mobile-nav-header` 断 4 层 blur = `2/3/5/7`、wash alpha ∈ [0.27,0.35]（83/83 PASS）。应用后实测 retention 与候选一致（y=48：0.51）。

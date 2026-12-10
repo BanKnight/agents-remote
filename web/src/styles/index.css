@@ -42,9 +42,13 @@
      40 胶囊仅 2px、真机胶囊下缘贴边）。单源消费：MobileNavBar 行高、滚动容器 bar 深度 /
      穿透负边距 / 顶部让位、--shell-nav-overlay-inset。 */
   --shell-nav-bar-height: 3.25rem;
+  /* 置顶会话条高度（tokens.json space.pinnedBarHeight）：导航行之下的 24px 色点行。
+     导航行浮层（overlay）态下本行同为浮层，内容让位 --shell-nav-overlay-inset =
+     导航行高 + 本值（见 MobileProjectWorkbench）。.pinned 高度同源消费。 */
+  --shell-pinned-bar-height: 1.5rem;
   /* 桌面工作台 tab 栏高度（tokens.json space.workbenchTabBarHeight）：与 .tabstrip 高度、
-     面板顶部让位 --shell-nav-overlay-inset 同源（2026-12-10 起 tab 栏 = 浮层玻璃，面板从
-     组顶开始、内容按此变量下让，滚起后从玻璃背后穿过）。 */
+     面板顶部下推量（instance-area WORKBENCH_TAB_BAR_PX）同源。桌面 tab 栏是流内结构条
+     （2026-12-11 用户纠正：中栏内容不应滚到 tab 栏位置），滚动链在其下缘截止。 */
   --workbench-tab-bar-height: 32px;
   /* 设置 / 插件行图标方块边长（tokens.json component.settingIconTile）：Apple 设置行
      范式 = 29pt 彩色圆角方块 + 白色实心字形（圆角 = radius.tile 10）。消费点 .sicon。
@@ -57,14 +61,16 @@
   --setting-icon-glyph-ratio: 0.586;
   --setting-icon-glyph-brand-ratio: 0.655;
   /* 顶栏玻璃 wash（tokens.json component.navMaterialFill）：移动导航行与桌面工作台 tab
-     栏共用的渐进模糊材质（.glass-edge，4 层 backdrop blur 2/4/6/10px + wash）的底色。
-     wash = glisse --lg-glass 与透明混合 0.72——2026-12-02 三条优化点②：整片 60% 白把底下
-     内容压成色块（用户「太糊」），按薄档 toolbar 取值（fill ≈ 0.43 / blur 16 由渐进层
-     承担）；混合保 glisse 同源、深浅自动跟随。2026-12-10 真机反馈①：单层 blur 无纵向
-     过渡，改 glisse ScrollEdges 同款多层渐进模糊（顶部最模糊 → 下缘完全清晰）。
+     栏共用的渐进模糊材质（.glass-edge，4 层 backdrop blur 2/3/5/7px + wash）的底色。
+     wash = glisse --lg-glass 与透明混合 0.50——2026-12-02 三条优化点②：整片 60% 白把底下
+     内容压成色块（用户「太糊」），按薄档 toolbar 取值；混合保 glisse 同源、深浅自动跟随。
+     2026-12-10 真机反馈①：单层 blur 无纵向过渡，改 glisse ScrollEdges 同款多层渐进模糊
+     （顶部最模糊 → 下缘完全清晰）；真机反馈②「很接近屏顶时都能模糊透视到下一层」：把
+     各层 mask 结束位置整体上移（100/78/56/38%）并把 wash 减到 0.50——原 glisse 值
+     （92/82/70% + 0.72 wash）在导航行上缘就已糊平，透视只剩 ~11% 条纹振幅。
      消费点：mobile-nav-bar.tsx、instance-area GroupHeader（.tabstrip）。见 redesign-v2
      §6.22 / design_spec §7.6。 */
-  --shell-nav-material-bg: color-mix(in oklab, var(--lg-glass) 72%, transparent);
+  --shell-nav-material-bg: color-mix(in oklab, var(--lg-glass) 50%, transparent);
   /* 浮层玻璃材质（tokens.json component.overlayMaterial*）：锚定/小型浮层（dropdown /
      popover / .spop）与导航条同一片玻璃——bg 引用 glisse --lg-glass，blur 16px 对齐
      glisse regular，saturate 1.5。消费点 ui/dropdown-menu.tsx、ui/popover.tsx、

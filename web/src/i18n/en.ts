@@ -618,6 +618,7 @@ export const en = {
   "claude.ask.expand": "Expand",
   "claude.ask.exitFullscreen": "Exit fullscreen",
   "claude.ask.other": "Other",
+  "claude.message.copy": "Copy",
   "claude.message.expand": "Expand",
   "claude.message.exitFullscreen": "Exit fullscreen",
   "claude.message.roleUser": "User",

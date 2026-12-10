@@ -157,7 +157,9 @@ export function MobileNavBar({
     <header
       className={cn(
         "z-30 flex h-[var(--shell-nav-bar-height)] shrink-0 items-center gap-1 px-3",
-        overlay ? "absolute inset-x-0 top-0" : "relative",
+        /* 浮层态下移 safe-area：工作台根层从屏顶起（内容上穿），行按 `--shell-nav-overlay-top`
+           落在安全区下缘；材质层再向上延伸进安全区带（未声明该变量的消费方 = 0px 原行为）。 */
+        overlay ? "absolute inset-x-0 top-[var(--shell-nav-overlay-top,0px)]" : "relative",
       )}
       data-collapsed={showTitle ? "" : undefined}
       data-nav-bar=""

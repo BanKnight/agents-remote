@@ -1088,16 +1088,16 @@
   .viewport-shrink-active {
     background-color: var(--bg-inspector) !important;
   }
-  /* 工作台 tab 栏 = 浮层玻璃（2026-12-10 真机反馈②「顶栏应该和移动导航行是同一个组件」）：
-     绝对浮层盖在面板之上（面板从组顶开始），玻璃材质与移动导航行同为 .glass-edge 渐进模糊
-     （顶部最模糊、下缘完全清晰）。非玻璃子元素抬 z-index 才画在模糊层之上。内容滚到条后
-     由 panel 的 --shell-nav-overlay-inset 让位、滚起后从玻璃背后穿过。 */
+  /* 工作台 tab 栏 = 玻璃材质但**留在流内**（2026-12-10 用户纠正：桌面中栏内容不应滚到 tab
+     栏位置——tab 栏是结构条，不是移动端那种「内容从导航行背后穿过」的浮层）。玻璃材质与
+     移动导航行同为 .glass-edge 渐进模糊（顶部最模糊、下缘完全清晰），但条高占流、面板顶由
+     rectStyle 下推 32px，面板内容的滚动链在 tab 栏下缘截止。非玻璃子元素抬 z-index 才画在
+     模糊层之上。 */
   .tabstrip {
-    position: absolute;
-    inset-inline: 0;
-    top: 0;
+    position: relative;
     z-index: 20;
     height: var(--workbench-tab-bar-height);
+    flex: none;
     display: flex;
     align-items: center;
     padding: 0 12px;
@@ -1108,11 +1108,14 @@
     z-index: 1;
   }
 
-  /* 渐进模糊玻璃材质（glisse ScrollEdges 的 backdrop 配方逐值对齐，2026-12-10）：4 层
-     backdrop-filter blur 叠放，各层 mask 结束位置递减（100/92/82/70%）——越靠顶部叠加的
-     模糊越强、下沿完全清晰，内容从背后穿过时过渡自然（单层 blur + 硬边或渐隐带都被真机
-     否掉）。::after = 玻璃底色 wash（顶部浓、向下 90% 处透明），色值由消费方给
-     --glass-edge-wash（默认 glisse --lg-glass）。移动导航行与桌面工作台 tab 栏共用。
+  /* 渐进模糊玻璃材质（glisse ScrollEdges 的 backdrop 配方为起点，2026-12-10 按真机反馈
+     调参）：4 层 backdrop-filter blur 叠放，各层 mask 结束位置递减（100/78/56/38%）——
+     越靠顶部叠加的模糊越强、下沿完全清晰，内容从背后穿过时过渡自然（单层 blur + 硬边
+     或渐隐带都被真机否掉）。::after = 玻璃底色 wash（顶部浓、向下 58% 处透明），色值由
+     消费方给 --glass-edge-wash（默认 glisse --lg-glass）。移动导航行与桌面工作台 tab 栏
+     共用。与 glisse 原值（92/82/70%、wash 到 90%）的差异是「透视距离」：原配方在导航
+     行上缘就基本糊平（16px 条纹 only ~11% 振幅残留），用户要求「很接近屏顶时都能模糊
+     透视到下一层」——层结束位置上移后，导航行区仍有约 50% 振幅可见。
      WebKit 侧注意：此为 backdrop 分支（非 glisse 的祖先 SVG filter，不吞触摸惯性）。 */
   .glass-edge {
     --glass-edge-wash: var(--lg-glass);
@@ -1137,22 +1140,22 @@
     mask-image: var(--glass-edge-mask);
   }
   .glass-edge > i:nth-child(2) {
-    --glass-edge-blur: 4px;
-    --glass-edge-end: 92%;
+    --glass-edge-blur: 3px;
+    --glass-edge-end: 78%;
   }
   .glass-edge > i:nth-child(3) {
-    --glass-edge-blur: 6px;
-    --glass-edge-end: 82%;
+    --glass-edge-blur: 5px;
+    --glass-edge-end: 56%;
   }
   .glass-edge > i:nth-child(4) {
-    --glass-edge-blur: 10px;
-    --glass-edge-end: 70%;
+    --glass-edge-blur: 7px;
+    --glass-edge-end: 38%;
   }
   .glass-edge::after {
     content: "";
     position: absolute;
     inset: 0;
-    background: linear-gradient(to bottom, var(--glass-edge-wash), transparent 90%);
+    background: linear-gradient(to bottom, var(--glass-edge-wash), transparent 58%);
   }
   .tabstrip .tb {
     display: flex;
@@ -4655,7 +4658,9 @@
     display: flex;
     align-items: center;
     gap: 14px;
-    height: 24px;
+    /* 高度 = token（tokens.json space.pinnedBarHeight），导航行浮层态的内容让位
+       （--shell-nav-overlay-inset）读同一变量，二者不各自写死。 */
+    height: var(--shell-pinned-bar-height);
     padding: 0 16px;
   }
   .pdot {
