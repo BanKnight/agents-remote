@@ -260,9 +260,11 @@ async function run() {
       "无空态卡与面板同屏（reviewer #1 双渲染修复）",
     );
     ok(!/\/session\//.test(page2.url()), `URL 不写 ?session（实际 ${page2.url()}）`);
+    // 移动顶部导航换代后 `.nav / .nv-t` 原语退役（v2-primitives.css 头注）：行 1 标题
+    // 现 = MobileNavBar 内的实例切换触发器（aria-label =「<标题> · 切换实例」）。
     const titleOn = await page2.evaluate(() => {
-      const title = document.querySelector(".nav .nv-t");
-      return title?.textContent?.includes("Probe Agent B") ?? false;
+      const trigger = document.querySelector('button[aria-label*="切换实例"]');
+      return trigger?.getAttribute("aria-label")?.includes("Probe Agent B") ?? false;
     });
     ok(titleOn, "行1 标题 = 自动聚焦实例名（v1.5 单会话化：标题即当前实例）");
 
@@ -319,7 +321,10 @@ async function run() {
     // 断言跟随 M10 反馈③（1dc5172）：独立 ✕ 删除（nav 右上收敛 ℹ+⋯，082c/03k 原型），
     // file 预览的关闭路径 = nav back ◄（l3 onClick = closeTransientFocus：删 tab + 回文件树
     // 工具态，M10 第三轮 e55da72 back=上一层语义）。原「✕ 存在/点击回 agent 聚焦」断言过时。
-    const backBtn = page5.locator(".nav .back").first();
+    // 同上：`.nav .back` 已退役，返回钮 = MobileNavBar 的玻璃胶囊返回（aria-label =
+    // 父目录相对路径；根文件无父目录 → 项目名，本用例 = 「proj1」，见 mobile-workbench
+    // l3Transient 的 backLabel 推导）。
+    const backBtn = page5.getByRole("button", { name: "proj1" }).first();
     ok((await backBtn.count()) > 0, "file focus 的 nav back ◄ 存在（M10 ③ 后唯一关闭路径）");
     await backBtn.click({ timeout: 5000 });
     await page5.waitForSelector('[data-tab-id="file_proj1/README.md"]', {
@@ -370,7 +375,8 @@ async function run() {
       `回退态 chips 行退役不渲染（实际「${termFallback.chipText}」）`,
     );
     // v1.5 批1：ℹ 钮退役，实例信息入口 = ⋯ 菜单项（terminal 聚焦态同样可达）。
-    await page6.locator('.nav button[aria-label="更多操作"]').click();
+    // 同上：`.nav` 原语已退役，⋯ = MobileNavBar 的 NavActionButton（aria-label「更多操作」）。
+    await page6.getByRole("button", { name: "更多操作" }).first().click();
     ok(
       await page6
         .getByRole("menuitem", { name: "实例信息" })

@@ -448,6 +448,24 @@ html[data-theme="light"] {
   :root {
     --app-viewport-height: calc(100vh + var(--viewport-shrink, 0px));
   }
+  /* iOS 26/27 主屏 PWA 顶部系统模糊（WebKit 301994，至今 REOPENED）：模糊带从屏顶
+     向下延伸到 **safe-area 下沿再往内 ~20px**（真机实测 comment 20：inset 47 时模糊
+     到 67px），把导航行上沿与玻璃胶囊压花。Safari 同页不画，只有主屏安装态有——
+     这是 OS 合成层，页面 CSS 关不掉（backdrop-filter / 去掉 black-translucent 均无效，
+     见 frontend-notes §51）。
+     真机 A/B 结论（2026-12-10）：**「让开」单独即有效、实底 fixed 条不够**——实验 1
+     只留最顶实底条 → 胶囊仍被盖；实验 2 只留本让开 → 正常。故最终方案只做这一件事：
+     本变量在 standalone 下把顶部避让额外加一组模糊带余量，所有
+     pt-[var(--shell-safe-area-top)] 消费点（各全屏页根容器 + MobileNavBar 材质层上延）
+     随之下移，导航行从模糊带下沿起步。
+     iOS WebKit 门控（-webkit-touch-callout 是纯 iOS 能力探针）——Android / 桌面 PWA
+     无此系统层，避让必须为 0，否则白丢 1.25rem。余量取 1.25rem（20px）覆盖实测最深
+     渗入；若某机型更深，改这一处即可。 */
+  @supports (-webkit-touch-callout: none) {
+    :root {
+      --shell-safe-area-top: calc(env(safe-area-inset-top, 0px) + 1.25rem);
+    }
+  }
 }
 
 html,

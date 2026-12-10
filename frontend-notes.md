@@ -538,3 +538,26 @@
 **标准做法**：① **下载语义走同源字节流**：服务端项目级 raw 端点（`/api/projects/:name/files/raw/<path>`，HttpOnly cookie 同源 fetch/a[download] 自动带）+ `downloadFile` 单源双路径（`web/src/lib/download-file.ts`）——触屏（`pointer: coarse` + `canShare({files})` true）→ `navigator.share({ files: [File] })` 弹 iOS 系统分享面板（「存储图像/存储到文件」，AbortError 取消静默）；否则 fetch→blob→`createObjectURL`→`a[download]`（objectURL 用后 10s revoke）；fetch 失败兜底 `a[download]` 直指原 URL（浏览器原生下载器处理同源 URL）。② **URL 编码契约跟服务端切分器走**：raw 路由把 filePath 整段 `decodeURIComponent` 一次 → 客户端必须段逐 `encodeURIComponent`、`/` 保持字面量，否则含 `/` 的编码段被错切分。③ **bun:test 环境坑**（本批实测）：Bun 的 JSDOM **无 `window.matchMedia`**（undefined，调用即 throw→ 误入 catch 兜底分支，`??= () => ({matches:false})` 补桩）；**DOMException 跨 realm instanceof 失败**——`dom.window.DOMException` 与全局类不同 realm，断言/分支用的类必须与实现同源（用全局 `new DOMException(...)`）。
 
 **来源**：2026-12-09 文件功能批（redesign-v2 §6.44）；`download-file.test.ts` 7 断言 + `probe-files-download-crumb.mjs`；WebKit「download attribute 同源限制」规范行为。
+
+## 51. iOS 26/27 已安装 PWA 顶部系统模糊：系统层画在 DOM 之上，页面侧只能「让开」（不可消除）
+
+**现象**（2026-12-10 真机）：iPhone 更新 iOS 后，**主屏已安装 PWA 窄屏**顶部出现一条渐变 / 磨砂覆盖层，压住项目页 / 规划页顶部玻璃胶囊；同一页面 **Safari 网页打开无此现象**；更新前没有。
+
+**机制（Apple 官方口径 + WebKit bug 实录）**：
+- WebKit **bug 301994**（`REGRESSION (iOS 26.1)`，2025-11 报，**至 2026-11 的 iOS 27.2.1 仍 REOPENED**）——真机实测（comment 20，iPhone 13 Pro / iOS 27.2.1，inset 47px）：「模糊带从屏顶向下延伸到 **inset+≈20px**（67px 处），Safari 同页清晰、只有主屏安装态模糊」；`backdrop-filter` 无关，也无 CSS 可关。正是「胶囊体被盖一部分」。
+- WebKit **bug 317153**（Apple 工程师 comment 2，已 RESOLVED FIXED）：「`black-translucent` 状态栏模式**已废弃多版**（语义上无法与暗色模式 / 跨页面样式共存）；**请删除该 key**，状态栏会自动与网页同色。**Home Screen web app 不支持在状态栏下方绘制任意内容**。」
+- 故它**不是页面 CSS 能消除的层**（`backdrop-filter: none` / 改 status-bar meta / 改 `theme-color` 全无效，ojapp 真机实验三方印证）。
+
+**标准做法（本项目 2026-12-10 定案）**：别的框架靠「推开 / 留净空」（opencode 给标题栏加 16px clearance），本项目同走这一条：
+- **让开 = 顶部避让加余量（唯一手段）**：`index.css` 在 `@media (display-mode: standalone)` 内再套 `@supports (-webkit-touch-callout: none)`，把 `--shell-safe-area-top` 改为 `calc(env(safe-area-inset-top, 0px) + 1.25rem)`。所有 `pt-[var(--shell-safe-area-top)]` 消费点（各全屏页根容器 + `MobileNavBar` 材质层上延）随之下移，导航行从模糊带下沿起步、胶囊不再被压。**门控必须双保险**：Android / 桌面 PWA 无此系统层，少了 `@supports` 白丢 1.25rem。余量 20px 取自 comment 20 实测最深渗入；更深机型改这一处。
+
+**真机 A/B 定稿（2026-12-10，两轮）**：曾同时实现「让开 + 最顶 fixed 实底状态栏」双修（后者寄望 iOS 采样到实底而染色，modernwebweekly #80 / Frigate `f17c1d8` 的路子）。
+- 实验 1（只留实底条、撤让开）→ **胶囊仍被盖**：实底条单独无效。
+- 实验 2（只留让开 20px、停用实底条）→ **正常**：让开单独即有效。
+- ⇒ 定稿最简：**只做让开**，`#status-bg` 实底条整块已删除（元素 + 样式 + 探针断言）。
+
+**⚠️ 历史踩坑**：第一版给 `#status-bg` 加 `background-clip: text` 想「不占可见像素」→ 背景不被绘制 → iOS 采样不到实底、开关不触发 → 真机「还是一样」。这条踩坑本身也说明「实底条」这条路不可靠——它是整个双修方案被 A/B 否证的前奏。
+
+**验证边界**：Chromium 模拟不了 `display-mode`（CDP `setEmulatedMedia` 前后 `matchMedia` 恒 false）、Linux 无 WebKit 依赖。探针 `scripts/probe-ios-pwa-top-clearance.mjs` 只锁可自动化的回归面：**非 standalone 下 `--shell-safe-area-top` 解析为 0px 原样（视觉零回归）**、规则挂在 `@media (display-mode: standalone) > @supports (-webkit-touch-callout: none) > :root` 双门控之下、补量 ≥20px、且已无残存 `#status-bg` 元素（防回潮）。真机效果必须交用户。
+
+**来源**：2026-12-10 iOS 顶部模糊批（redesign-v2 §6.47）；WebKit bug **301994**（REOPENED，comment 20 真机量化）与 **317153**（Apple：「删掉 black-translucent」）；opencode #56969（`mobileTopClearance` 让开先例）；ojapp「iOS 27 PWA top blur workaround」（真机：CSS 可绕，status-bar meta 无效）；`background-clip: text` 失效纠偏。**（「最顶 fixed 实底染色」一路——modernwebweekly #80 / Frigate `f17c1d8`——经本项目真机 A/B 否证，仅作历史参考。）**

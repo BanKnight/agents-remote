@@ -93,7 +93,10 @@
     <script>
       (function () {
         // Force-clear stale PWA caches — bump version to trigger full client reset.
-        var CV = "v2";
+        // v3（2026-12-10）：iOS 顶部模糊修复落地，需保证已安装 PWA 丢掉旧 precache
+        // （旧 index.html 会一直被 SW 的 navigateFallback 供给 → 旧 CSS 不更新）；
+        // 提版 = 客户端下次打开旧壳时卸载 SW + 清缓 + reload 一次，直接进新代码。
+        var CV = "v3";
         if (navigator.serviceWorker && !localStorage.getItem("ar-cv-" + CV)) {
           navigator.serviceWorker
             .getRegistrations()

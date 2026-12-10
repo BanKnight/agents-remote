@@ -2799,3 +2799,26 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 **风险与边界（已记档）**：多域名 / 反代改写 Host → 学习值后写覆盖可能抖动，用 `public_origin` 固定；直连或无反代头（如 Tailscale 直连）不学习，靠配置兜底；学习值不持久化 → 重启后首个公网请求前为 null（note 已引导）；UI 复制用「当前访问 origin」，若显式配置了不同域名，以 MCP 的 `publicOrigin` 为准。
 
 **验证**：单测——`config.test.ts` 新增 public_origin（归一化 / env 覆盖 / 空 env 不覆盖 / 缺省 undefined / 5 类非法值拒绝 + 凭据不回显）；新 `public-origin.test.ts` 5 用例（学习 / 只认 Host 不认 XFH / 无代理头忽略 / 非 http 与本机与私网地址拒绝 / 后写覆盖）；shared 新增 `pagesServePath` 用例；`mcp-hub-server.test.ts` pages 段新增「origin 已知 → publicOrigin/publicBaseUrl/urls（根尾斜杠、嵌套根）」与「`pages_set_roots` 同字段」两条。探针 `probe-pages-anchor-row.mjs` 14/14、`probe-tool-panels-apple.mjs` 88/88（P9 改断三个行内按钮；另修一处既有时序竞争：右栏 grid 轨道 280ms 过渡期间取几何会读到中间态列宽 → P15/P16 偶发假 FAIL，改为等行宽两帧稳定）。门禁全绿（format / lint 0 warning / typecheck / 单测 / `ar-verify-css` / `ar-verify-tokens` 0 违例）。学习链路手工验证（交用户）：经公网域名打开一次 web 后，让 Agent 调 `pages_list`，返回真实域名与可点绝对链接。
+
+### §6.47 iOS 26/27 已安装 PWA 顶部系统模糊：页面侧只能「让开」（实底状态栏经真机 A/B 否证）（2026-12-10，真机反馈）
+
+**用户反馈（原文）**：「我更新系统后，发现pwa移动端窄屏情况下，顶部组件上方都有一个渐变黑色的盖着，例如项目页，规划页顶部胶囊体都被盖了一部分。」「注意，更新系统前是没有的，我用的iphone，然后，我又试了在网页中打开，发现也是没这个渐变的」「依然不行，清掉之后再打开也不行，另外不要再怀疑缓存了」。
+
+**核查结论（Apple 官方 + WebKit bug 实录）**：
+- `web/src` 全量搜渐变 / mask / scrim / backdrop 无对应层——不是我们的 CSS。
+- WebKit **bug 301994**（`REGRESSION (iOS 26.1)`，2025-11 报，**至 iOS 27.2.1 仍 REOPENED**）：真机实测（comment 20，iPhone 13 Pro / iOS 27.2.1、inset 47px）**模糊带从屏顶向下延伸到 inset+≈20px（67px 处）**，Safari 同页清晰、只有主屏安装态模糊；`backdrop-filter` 无关。
+- WebKit **bug 317153**（Apple 工程师 comment 2，已 FIXED）：`black-translucent` **已废弃**，「请删除该 key」，「**Home Screen web app 不支持在状态栏下方绘制任意内容**」。
+- 结论：这是 OS 合成层，**页面侧无法消除**（改 meta / `backdrop-filter` / `theme-color` 均无效，ojapp 真机实验三方印证）。唯一可行 = **让内容避开**。
+
+**真机 A/B 定稿（两轮，2026-12-10）**：初版按「让开 + 实底状态栏」双修落地。随后用两轮真机 A/B 分离变量定性：
+- **实验 1**（只留最顶实底 fixed 条、撤让开）→ **胶囊仍被盖**：实底条单独**无效**。
+- **实验 2**（只留让开 20px、停用实底条）→ **正常**：让开单独即**有效**。
+- ⇒ 定稿最简方案：**只做让开**，`#status-bg` 实底条整块（元素 + 样式 + 探针断言）已删除。
+
+**方案（单修）**：`web/src/styles/index.css` 的 `@media (display-mode: standalone)` 内套 `@supports (-webkit-touch-callout: none)`，把 `--shell-safe-area-top` 设为 `calc(env(safe-area-inset-top, 0px) + 1.25rem)`。所有 `pt-[var(--shell-safe-area-top)]` 消费点（各全屏页根容器 + `MobileNavBar` 材质层上延）随之下移，导航行从模糊带下沿起步、玻璃胶囊不再被压。余量 20px 取自实测最深渗入；更深机型改这一处。**双门控必须**：Android / 桌面 PWA 无此系统层，少 `@supports` 白丢 1.25rem。
+
+**⚠️ 历史踩坑（双重意义，留档）**：首版给 `#status-bg` 加 `background-clip: text` 想「不占可见像素」→ 背景**不再绘制** → iOS 采样不到实底 → 真机「还是一样」。修正为真正绘制后，实验 1 仍证明**实底条这条路整体无效**——踩坑是双修方案被否证的前奏。
+
+**验证**：`scripts/probe-ios-pwa-top-clearance.mjs` **4/4**（非 standalone 下 `--shell-safe-area-top` 解析 `0px` 视觉零回归 / 规则挂 `@media (display-mode: standalone) > @supports (-webkit-touch-callout)` 双门控之下 / 补量 ≥20px / 已无残存 `#status-bg` 防回潮）；`probe-mobile-workbench-states.mjs` 22/22（移动顶部布局面零回归）；`ar-verify-css` ✓ text/css、`ar-verify-tokens` 0 违例、format:check ✓。
+
+**Chromium 结构性测不到真机形态**：CDP `setEmulatedMedia` 不认 `display-mode`（前后 `matchMedia` 恒 false）、Linux 缺 WebKit 依赖 → 真机效果交用户验收。平台机制与全部踩坑沉淀 `frontend-notes.md` §51。
