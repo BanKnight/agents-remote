@@ -1,100 +1,105 @@
 # 当前状态（current.md — 滚动更新）
 
-> 最后更新：2026-12-09 19:40（pages 域名供给批后续修正（code review 消化）**已落盘待提交**：
-> H1 学习只认 Host / M1 空 env 不覆盖 / M2 报错不回显凭据 / M4 路径拼接提 shared
-> `pagesServePath` / L1 复制失败不冒充成功 / L2 私网拒绝补全 / L3 行按钮类抽常量 /
-> M3+P15/P16 探针修复。全门禁 + 单测 api 1538 / shared 19 / web 1119 0 fail，
-> 探针 14/14 与 88/88（连跑 4 次稳定）。**
+> 最后更新：2026-12-10 16:05（顶栏渐进模糊共享组件 + 桌面 tab 栏玻璃化 + composer/快捷键盘回 glisse 玻璃，
+> **全门禁 + 探针 + 全量 e2e 绿、待用户批准提交**）
 
 ## 一句话状态
 
-`pages_list` / `pages_set_roots` 现在返回 `publicOrigin` / `publicBaseUrl` / `urls[]`，
-AI 拼外发绝对链接不再缺域名（配置 `public_origin` 优先，未配置时从 Cloudflare Tunnel
-请求头学习）；Pages 面板行加「复制链接」按钮。
+移动导航行与桌面工作台 tab 栏改共用 `GlassEdgeMaterial`（glisse ScrollEdges 同款 4 层 backdrop 渐进模糊，
+顶部最强 → 下缘完全清晰）；composer 卡与终端快捷键盘改回 glisse 玻璃（`Glass` / `Button`）；
+上一批 5 点（行高 52 / 完整穿透 / 地址栏宽度）保持。
 
-## 本 session 焦点（pages 域名供给批）
+## 本 session 焦点（用户二轮 3 点纠正）
 
-1. 配置：`api/src/config.ts` 新增可选 `publicOrigin`（yaml `public_origin` / env
-   `PUBLIC_ORIGIN`）；归一化在 `validateConfig`（只收裸 http(s) origin，path/query/hash/
-   凭据一律 `CONFIG_INVALID`；返回 `new URL(raw).origin`）。模板与 `stringifyConfigYaml`
-   同步。
-2. 学习：新 `api/src/public-origin.ts`——只认带 `X-Forwarded-Proto` 的请求；host **只取
-   `Host`**（不取 `X-Forwarded-Host`，可被客户端伪造 = code review H1）；本机 / 私网 /
-   未指定地址一律不学（localhost 含尾点与 `*.localhost`、IPv4 10/127/169.254/172.16-31/
-   192.168、IPv6 `::1`/`::`/`::ffff:*`/`fe80::`）；模块级缓存不持久化，变化时打一行日志。
-   `api/src/index.ts` 把 `Bun.serve` 的 fetch 包一层：`recordPublicOrigin(req)` 后交既有
-   纯函数 `createFetchHandler`。
-3. 优先级与注入：`config.publicOrigin ?? getLearnedPublicOrigin()` 经
-   `StartMcpHubServerOptions.getPublicOrigin` 透传 `buildRequestServer` → `registerPagesTools`。
-4. MCP 输出：`pagesLinks()` helper（绝对 URL 语义与 web `pagesServeUrl` 逐字对齐，根 `/`
-   带尾斜杠；两处注释互指防漂移）；两工具都附带三字段；note 重写含 null 时的引导。
-5. 指南：`PAGES_GUIDE` 新增 `## Absolute links` 段。
-6. UI：`useCopyFeedback` 抽为 `web/src/hooks/use-copy-feedback.ts`（project-tool-panels
-   两处改用）；Pages 面板行 actions 首位加复制按钮（复制 `window.location.origin +
-   pagesServeUrl`，图标切 check、aria-label 切「已复制」、2s 恢复）；i18n zh/en 加
-   `pages.copyLink` / `pages.copied`；图标管线加 `copy`(regular) + `TO_PHOSPHOR` 映射
-   `"doc.on.doc"`。
-7. 文档：runbook `personal-deployment-configuration.md`（配置 + env 清单）、
-   `design_spec.md` §4.4 Pages 行（2×28 → 3×28）、`redesign-v2.md` §6.46。
+1. 「顶栏没有模糊过渡，苹果的是越靠近顶部越模糊，越靠近下边缘越清晰」→ 单层 blur + 20px mask 渐隐带
+   **否证**，改 4 层递减 mask 的 backdrop 渐进模糊；`edgeFade` prop / `--shell-nav-edge-fade` /
+   `tokens.component.navEdgeFade` 全部退役（`navEdgeFade` 已从 tokens 删除）。
+2. 「工作台的顶栏也要遵守 1，而且应该和 1 是同一个组件」→ `.tabstrip` 从 32px 实底条改**浮层玻璃**
+   （`absolute inset-x-0 top-0 z-20`、透明、无 border），首子 = 同一 `GlassEdgeMaterial`；面板从组顶
+   开始、wrapper 声明 `--shell-nav-overlay-inset: var(--workbench-tab-bar-height)`，正文按变量下让。
+3. 「没看出玻璃材质，只有 glisse 才能提供」→ composer 卡 = `ComposerCard`（glisse `Glass` regular +
+   `data-glisse-refraction="off"`，5 路由单源）；快捷键盘 `.qkey` / 展开钮 `.xbtn` = glisse `Button`
+   （`size="md"` / `variant="glass"`，icon-only 自动 32×32 圆钮）。
 
 ## 关键决策（不可丢）
 
-1. 域名优先级 = **显式配置 > 学习值**；学习值不持久化（域名变更自愈；重启后首个公网请求
-   前为 null，note 已引导）。
-2. 只学带反代证据（`X-Forwarded-Proto`）的请求——本机直连不污染；本机 / 私网一律拒绝。
-   host 取 `Host`（CF 路由依据，不可伪造），不取 `X-Forwarded-Host`。
-3. `createFetchHandler` 保持纯函数，学习在 serve 入口做（单测不受模块状态影响）。
-4. UI 复制用「当前访问 origin + 相对路径」，不新增 API 端点（与 wiki 复制链接先例一致）；
-   显式配置了不同域名时以 MCP 的 `publicOrigin` 为准。
-5. 绝对 URL 语义单源 = shared `pagesServePath`（`packages/shared/src/index.ts`），
-   web `pagesServeUrl` 与 api `pagesLinks` 都调它（code review M4 消除两处手抄）。
+1. **渐进模糊配方 = glisse ScrollEdges 同款**：4 个 `<i>`，`blur 2/4/6/10px`，各层
+   `mask linear-gradient(to bottom, #000 calc(end−40%), transparent end)`，end = 100/92/82/70%，
+   顶层 `::after` wash（`--glass-edge-wash` = `--shell-nav-material-bg`）。配方在
+   `v2-primitives.css` `.glass-edge`，值照抄 glisse（升级需核对）；**只用 backdrop 分支**（WebKit 的
+   祖先 SVG filter 会吞触摸惯性，frontend-notes §39）。共享组件 `shell/glass-edge.tsx`。
+2. **桌面 tab 栏与移动导航行同组件**（用户原话「应该是同一个组件」）；定位元素画在流内内容之上，
+   故 `.tabstrip > :not(.glass-edge){position:relative;z-index:1}`。
+3. **composer / 快捷键盘必须用 glisse 玻璃**（推翻上一批「字段=平铺填充」的类比——composer 是浮在
+   内容上的卡，不是表单字段）。项目侧只校几何/字面，材质交 `.lg-glass`。
+4. glisse 样式表 **unlayered 且 prepend 在 head 首**（源码 `insertStyles`），app CSS 在后 → 同特异性
+   平局 app 胜；但 glisse 的 `:is(...)[data-size=md]` 是 0,2,0，故 `.qkey` 覆写要带 `[data-size]`
+   （0,3,0），见 `index.css` unlayered 区。
+5. 上一批已定的：行高 52 / 完整穿透 / safe-area 只在 main 单点消费 / 地址栏跟随行宽——全部保留。
 
 ## 进度
 
-### 批一（已提交推送 a0a3f95f）
+### 已落盘（29 个文件，**未提交**）
 
-a0a3f95f：配置 / 学习 / MCP 三字段 / PAGES_GUIDE / UI 复制按钮 / 文档 / 单测 / 探针。
+- web：`glass-edge.tsx`（新）、`mobile-nav-bar.tsx`、`shell-primitives.tsx`（`ComposerCard` / `Glass`）、
+  `instance-area.tsx`（GroupHeader 玻璃 + 面板 inset）、`mobile-workbench.tsx`、`mobile-project-header.tsx`、
+  `inspection-panel.tsx`、`mobile-l3.tsx`、`pinned-sessions-bar.tsx`、`flatten-layout.ts`、
+  Claude/Codex/Chat/Acp/`SessionDetailRoute.tsx`（ComposerCard + glisse Button）、`git-diff-viewer.tsx`、
+  `plugins-shared.tsx`、`styles/index.css`、`styles/v2-primitives.css`。
+- docs：`design_spec.md`（§7.6 渐进模糊 + tab 栏玻璃 + composer glisse）、`tokens.json`
+  （删 `navEdgeFade`、改 `navMaterialBlur/Saturate` 描述、新增 `space.workbenchTabBarHeight=32`）、
+  `redesign-v2.md`（§6.48 标旧方案被否证 + 新增 **§6.49** 二轮决策）。
+- 探针：`probe-mobile-nav-header.mjs`（4 层 blur/mask + wash alpha + 浮层几何；Part 5 加 400ms 稳定等待，
+  修既有 flaky）、`probe-v2-m9-d-desktop-pages.mjs`（F3/F4 = 浮层透明 + 4 层玻璃）、
+  `probe-workbench-tab-overlap.mjs`（改写为「面板从组顶 + tabstrip 浮层 z 在上」）、
+  `probe-v15-batch7-skeleton.mjs`（P1-5b/5c glisse 玻璃 + tile 圆角/mono 字面）。
+- 删除一次性诊断脚本 `scripts/_diag-top-bars.mjs`（未入库）。
 
-### 批二（code review 消化，**已落盘、门禁全绿、待用户批准提交**）
+### 验证（全绿）
 
-- H1：`public-origin.ts` 学习改 **Host 优先**（不认 XFH）+ 私网/尾点/IPv4-mapped 全拒；
-  单测改「uses Host, not a client-supplied X-Forwarded-Host」。
-- M1：`config.ts` `applyEnvOverrides` 的空/空白 `PUBLIC_ORIGIN` 不覆盖 yaml；补用例。
-- M2：`optionalPublicOrigin` 报错改 `describeOriginShape`（只描述形态），补「凭据不回显」用例。
-- M4：新增 shared `pagesServePath` + 用例；api `pagesLinks` 与 web `pagesServeUrl` 共用。
-- L1：`useCopyFeedback` 只在 `writeText` 成功后显示「已复制」。
-- L2：私网判定补全（见上）。
-- L3：`pages-panel.tsx` 抽 `ROW_ACTION_CLASS` 常量（三个行按钮共用）。
-- M3/L5+时序：`probe-tool-panels-apple` P9 改断 3 按钮；并把 P15/P16 偶发假 FAIL 的根因
-  定位为「右栏 grid 轨道 280ms 过渡期间取几何」——加「行宽两帧稳定」等待，连跑 4 次稳定。
-  `probe-pages-anchor-row` 2z 段改 `waitFor` 等标签翻转，不再取 count 快照。
-- 文档：runbook 补「学习要求反代注入 `X-Forwarded-Proto`」；redesign-v2 §6.46 同步新语义。
-
-- 验证：typecheck 三包 ✓；format:check 605 ✓；lint 0 warning；单测 api **1538** /
-  shared **19** / web **1119** 全 0 fail（2G cgroup）；`ar-verify-css` ✓（214010 bytes
-  text/css）；`ar-verify-tokens` 0 违例；`probe-pages-anchor-row` 14/14；
-  `probe-tool-panels-apple` 88/88（连跑 4 次）。
-- 学习链路实测（新语义）：`curl -H 'Host: agents.example.com' -H 'X-Forwarded-Proto:
-  https' -H 'X-Forwarded-Host: evil.example.net'` → 学到 `https://agents.example.com`
-  （XFH 被忽略）+ api 日志一行；`Host: 192.168.1.9:43011` 不学；重启后回 null。
+- format:check / lint（0 warning）/ typecheck 三包 ✓
+- 单测（2G cgroup）：api 1538 / shared 19 / web 1119，0 fail
+- `ar-verify-css` ✓（`style-DR2JUtPv.css` 217122B，content-type text/css）
+- `ar-verify-tokens` 0 违例
+- 探针：`probe-mobile-nav-header` 81/0、`probe-v2-m9-d-desktop-pages` 68/0、
+  `probe-workbench-tab-overlap` 3/3、`probe-quick-keys-editor` 44/0、`probe-composer-container` 3/3、
+  `probe-v15-batch7-skeleton` 45 pass / 3 fail（失败 = P2-2/3/6 `.dicon` 桌面侧栏行，**未跟踪文件改动
+  前即过期**：侧栏行形重构后 `.dicon` 只存在于 footnav，与本批无关，待裁决）
+- e2e 全量 **44 passed (6.6m)**
 
 ## 待办
 
-1. **批二提交**：待用户批准后 `git add` 上列文件并 commit（不含 `.claude/skills/gen-ui/`）。
+1. **提交待用户批准**：`git add` 上述 29 文件（含新 `web/src/components/shell/glass-edge.tsx`；不含未跟踪
+   `.claude/skills/gen-ui/`），message 末尾加 `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`。
 2. 真机验收（交用户）：
-   - 经公网域名打开一次 web → 让 Agent 调 `pages_list`，确认返回真实域名 + 可点绝对链接。
-   - Pages 面板行「复制链接」→ 粘贴得到 `https://<域名>/p/<project>/`。
-   - 未配置时重启 api，首个公网请求前 MCP 返回 null（note 引导）。
+   - 移动项目页/会话页：滚内容 → 导航行玻璃**顶部最糊、向下渐清晰、下缘完全透明**（无整段硬边）。
+   - 桌面工作台：tab 栏也是同款渐进玻璃，内容从其后穿过；tab chips 始终可见可点。
+   - terminal 与全部 agent 会话：输入卡是 glisse 玻璃卡；快捷键盘是玻璃键块（32 高、tile 圆角、mono）。
+3. 既有探针过期（与本批无关，待裁决）：`probe-v15-batch7-skeleton` P2-2/3/6（`.dicon` 桌面侧栏行）、
+   `probe-mobile-project-header.mjs`（`.nav h1` 已不存在）、`probe-claude-composer-toolbar`（`.send2` r999 vs r12）。
+
+## 运行服务（2026-12-10 系统重启后已核实）
+
+- 跑在 tmux `ar-dev`：window0 `bun run --filter @agents-remote/api dev`（api 43011；env 带
+  `AGENTS_REMOTE_RUN_DIR=/home/deploy/.local/share/agents-remote/run`）；window1 `scripts/ar-dev-web.sh`
+  （vite preview 43012 + `build --watch`）——正是 runbook 的 dev 形态，**适合当前开发方式**。
+- 无 systemd unit / crontab 自启：重启后需按 `docs/runbooks/dev-services.md` 手动起（`respawn-pane -k`）。
+- 噪音：tmux session `agents-remote-0`（pane `bash[dead]`，非 `ar-*` 命名）——无害，未确认归属前不 kill。
+- cloudflared 是 systemd 服务（remote-managed token），与本批无关。
+
+## 风险 / 说明
+
+- reviewer subagent 本轮仍因 API 错误未产出报告；已自行静态自审 + 探针实抓（glisse 层叠特异性、wash
+  取样口径、probe 既有 flaky 均实锤确认）。
+- `.glass-edge` 的 4 层数值是 glisse 配方的手抄副本（与 `.lg-input.app-search` 同族先例）；glisse 升级时
+  需对照 `dist/styles.css` 2407–2448。
 
 ## 易丢的关键上下文
 
-- web 跑 prod preview（`scripts/ar-dev-web.sh`，43012）；api dev 43011；tmux `ar-dev`
-  （api = window 0 / web = window 1，name 稳定用 name 作 target）。**respawn-pane 有时
-  返回 exit 137（外层 shell 被杀）但 pane 已重启成功**——用 `/api/health` 与
-  `ps -o etime` 复核后再判断。
-- 改 web 包内文件后必跑 `node scripts/ar-verify-css.mjs` + `bun scripts/ar-verify-tokens.mjs`。
-- 门禁 test 用 cgroup 2G、e2e 4G；探针 `bun scripts/X.mjs`；禁截图/vision（DOM 几何）。
-- 探针定位：getByRole/aria-label；glisse Dialog 用 `dialog.lg-dialog[open]`。
-- 提交纪律：`git add <paths> && git commit`；不含未跟踪 `.claude/skills/gen-ui/`。
+- 常驻：web prod preview 43012（`scripts/ar-dev-web.sh`）、api dev 43011，tmux `ar-dev`。
+- 探针用 `bun scripts/X.mjs`；禁截图/vision（DOM 几何）；门禁 test 2G / e2e 4G cgroup。
+- 提交纪律：`git add <paths> && git commit`；禁 `--git-dir` / `git commit <paths>`。
+- glisse 浮层定位 `dialog.lg-dialog[open]`；glisse 样式 unlayered 覆盖必须进 `index.css` unlayered 区。
+- 改 web 包内文件后跑 `ar-verify-css` + `ar-verify-tokens`。
 
-最后更新：2026-12-09 19:45 / 触发原因：批二（code review 消化）全绿待提交，随后交真机验收。
+最后更新：2026-12-10 16:05 / 触发原因：二轮 UI 纠正全绿、待用户批准提交。

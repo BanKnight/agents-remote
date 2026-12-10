@@ -70,9 +70,12 @@ const PINNED_BUBBLE_RIGHT_BASE = 58;
 const PINNED_DOT_PITCH = 24;
 
 export function PinnedSessionsBar({
+  className,
   focusId,
   onSelectInstance,
 }: {
+  /** 附加类（穿透页顶部让位等；空行不渲染时不留边距）。 */
+  className?: string;
   /** 当前聚焦会话 id（白环 .pdot.cur 判定；非会话聚焦时调用方不渲染本组件）。 */
   focusId: string;
   onSelectInstance: (projectName: string, sessionId: string) => void;
@@ -112,7 +115,7 @@ export function PinnedSessionsBar({
   if (rows.length === 0) return null;
   return (
     <div
-      className="pinned shrink-0 select-none [-webkit-touch-callout:none]"
+      className={`pinned shrink-0 select-none [-webkit-touch-callout:none] ${className ?? ""}`}
       role="toolbar"
       aria-label={t("workbench.pinnedSessions")}
     >

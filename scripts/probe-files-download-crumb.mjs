@@ -169,7 +169,7 @@ async function main() {
   );
   record(rootSkelGone, "根层数据到达后骨架退场（防骨架常驻误判）");
 
-  console.log("\n===== 2. 桌面地址栏不撑满 =====");
+  console.log("\n===== 2. 桌面地址栏跟随行宽 =====");
   const crumbGeo = await page.evaluate(() => {
     const crumb = document.querySelector(".crumb");
     if (!crumb) return null;
@@ -179,10 +179,10 @@ async function main() {
     return { crumbW: c.width, rowW: r.width, ratio: c.width / r.width };
   });
   record(
-    crumbGeo && crumbGeo.ratio < 0.5,
+    crumbGeo && crumbGeo.ratio > 0.85,
     `crumb 宽 ${Math.round(crumbGeo?.crumbW ?? -1)}px / 行宽 ${Math.round(
       crumbGeo?.rowW ?? -1,
-    )}px（ratio=${(crumbGeo?.ratio ?? 0).toFixed(3)} < 0.5，不再拉满整页）`,
+    )}px（ratio=${(crumbGeo?.ratio ?? 0).toFixed(3)} > 0.85，跟随行宽、仅让出搜索钮位；2026-12-10 撤销 12-09「按内容收宽」）`,
   );
 
   console.log("\n===== 3. 二层骨架缩进 == 真行（修复核心：曾双重内距 32px） =====");

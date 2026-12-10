@@ -2822,3 +2822,35 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 **验证**：`scripts/probe-ios-pwa-top-clearance.mjs` **4/4**（非 standalone 下 `--shell-safe-area-top` 解析 `0px` 视觉零回归 / 规则挂 `@media (display-mode: standalone) > @supports (-webkit-touch-callout)` 双门控之下 / 补量 ≥20px / 已无残存 `#status-bg` 防回潮）；`probe-mobile-workbench-states.mjs` 22/22（移动顶部布局面零回归）；`ar-verify-css` ✓ text/css、`ar-verify-tokens` 0 违例、format:check ✓。
 
 **Chromium 结构性测不到真机形态**：CDP `setEmulatedMedia` 不认 `display-mode`（前后 `matchMedia` 恒 false）、Linux 缺 WebKit 依赖 → 真机效果交用户验收。平台机制与全部踩坑沉淀 `frontend-notes.md` §51。
+
+### §6.48 顶栏高度/穿透过渡、composer 材质收口、地址栏宽度撤销（2026-12-10，真机反馈）
+
+**用户反馈（5 点原文要点）**：① glisse 是否可更新；② 窄屏项目页内容上滚时顶栏理应「模糊 + 纵向过渡」，且顶栏高度不够、右侧胶囊下缘贴边（其他类似页同）；③ terminal 会话 composer 的快捷键行与输入卡材质/样式不符苹果设计；④ 其他 agent 会话输入框同类问题；⑤ 两处「文件」页地址栏被改成按内容收宽是错误理解——应跟随页面宽度，原问题是溢出。
+
+**①glisse 版本**：npm 最新 = **1.0.2**，`web/package.json` 已是 1.0.2 → **无需改动**。
+
+**②导航行 44 → 52px + 工作台/详情类页面完整穿透**（用户 plan 阶段选定「完整穿透」方案，非轻量渐隐带）：
+- 行高 44 → **52**（40 胶囊 + 上下各 6，原型 `.nav{padding:6px 16px}` 同值）；`tokens.space.navBarHeight` / `navBarCollapseAt` 同步，物化 `:root --shell-nav-bar-height`，`NAV_BAR_COLLAPSE_AT`、`MOBILE_NAV_SCROLLER_BAR/BLEED`、WebKit 回退 `pt` 全由它派生（§44 教训：几何值必须落 token 变量）。
+- 穿透 = 导航行 `overlay`（`absolute inset-x-0 top-0 z-30`，不占流）+ 内容层从行顶开始；根节点声明 `--shell-nav-overlay-inset: var(--shell-nav-bar-height)`，滚动器把变量加进自身 padding（padding 属滚动内容 → 滚起即真穿透）。非滚动条 / 终端网格等不穿透主体挂 `MOBILE_NAV_OVERLAY_PAD` / `MOBILE_NAV_OVERLAY_GAP`（非穿透页变量未声明 = 0px，零影响）。
+- 材质纵向过渡：~~穿透页启用 `edgeFade`（单层 blur + 20px mask 渐隐带）~~ **已被用户否证，见 §6.49**（单层 blur 不是苹果的纵向渐进过渡）。**L1 不叠**：那里继续由 glisse `ScrollArea` 软化（2026-12-02 五轮结论不撤销）。
+- 材质阈值仍 8px、标题阈值随行高 52px；`useHeaderCollapseIn(contentRootRef)` capture 委托覆盖面板内部滚动器。
+- **safe-area 避让必须在 `main`（code review 静态审查抓出，非真机）**：`absolute` 的包含块是父级 **padding box**——父容器 `padding-top` 推不开浮层行（工作台根容器原自带 `pt-safe`，刘海机型上导航行会顶进状态栏，材质层 `-top` 反被挤出屏幕；桌面 safe-area=0 测不出）。修法 = 工作台分支 main 补 `pt-[var(--shell-safe-area-top)]`、根容器去掉，与其余分支统一「safe-area 只在 main 单点消费」；探针新增「模拟 `--shell-safe-area-top: 40px` → header top=40、材质层 top=0」断言锁接线（Chromium 桌面无法真实暴露）。
+
+**③④composer 材质收口（terminal + 全部 agent 会话）**：五处手写同一串样式收口为 `shell-primitives.tsx` 的 `ComposerCard`（消费点：Claude / Codex / Chat / ACP / terminal 五路由）。**材质在二轮反馈后被用户推翻（「没看出玻璃材质，难道不是用的 glisse 组件吗」），见 §6.49**：首版平铺 `bg-elevated` + sep 描边 + `radius.card` 20 的「字段=平铺填充」思路对 composer 不成立——composer 是浮在内容上的卡片，苹果给的是玻璃。
+- ~~快捷键盘 `.qkey` 平铺 bg-elevated2~~ → 二轮改 glisse `Button`（玻璃），见 §6.49。高度 32 / 横滚不变。
+
+**⑤地址栏撤销「按内容收宽」（2026-12-09 决策被用户否证）**：`.crumb` 恢复 `flex: 1 1 auto`（跟随行宽），溢出从**段级收缩**解决——`.crumb button` `flex: 0 1 auto; min-width: 0`（保留 140px + ellipsis）、`.crumb b` `flex: none` 当前段优先完整；`.obtn.srch` 删 `margin-left: auto`（搜索钮由 crumb 撑满推右）。探针 `probe-files-download-crumb` 断言由 `ratio < 0.5` 反转为 `ratio > 0.85`。
+
+**验证**：typecheck 三包 ✓；`probe-mobile-nav-header`（行高 52 / 垫高 52 / 双阈值）、`probe-files-scroll-webkit`（padding-top 52）、`probe-files-download-crumb`（地址栏跟随行宽）、`probe-quick-keys-editor` / `probe-composer-container`（composer 结构不回退）；`ar-verify-css` + `ar-verify-tokens`；format / lint / test 全门禁。真机验收项见 handoff。
+
+### §6.49 顶栏渐进模糊（共享组件）、桌面 tab 栏玻璃化、composer/快捷键盘回 glisse 玻璃（2026-12-10 二轮，真机反馈）
+
+**用户反馈（3 点原文要点）**：① 「顶栏没有模糊过渡，苹果的是越靠近顶部越模糊，越靠近下边缘越清晰，因此过渡非常自然」；② 「工作台的顶栏也要遵守 1 的效果，而目前看起来是完全不透的。实际上我认为顶栏应该和 1 的是同一个组件」；③④ 「没看出玻璃材质，你难道不是用的 glisse 组件吗？只有他才能提供玻璃材质，除非我们用的组件切换过去工作量太大，否则都应该使用」。
+
+**① 渐进模糊 = 4 层 backdrop 递减 mask（移动导航行）**：上一批「单层 blur + 20px 渐隐带」被否证——整段同样糊、只在末端淡出，不是苹果「越靠顶越模糊 → 下缘完全清晰」的纵向梯度。改为 glisse `ScrollEdges` 的同款配方（`glisse/dist/styles.css` 2407–2448）：4 个绝对定位 `<i>`，`backdrop-filter: blur(2/4/6/10px)`，各自 `mask-image: linear-gradient(to bottom, #000 calc(end − 40%), transparent end)`、end = 100/92/82/70%，顶层再叠 wash（`--glass-edge-wash` = `--shell-nav-material-bg`）——叠起来就是连续的纵向梯度。配方落 `web/src/styles/v2-primitives.css` 的 `.glass-edge`（值照抄 glisse，升级需同步核对）；`edgeFade` prop、`--shell-nav-edge-fade`、`tokens.component.navEdgeFade` 全部退役。**只用 backdrop 分支**：WebKit 的祖先 SVG filter 分支会吞触摸惯性（frontend-notes §39）。
+
+**② 桌面工作台 tab 栏 = 同一个玻璃组件**：`.tabstrip` 原 32px 实底（`background: var(--bg-tabstrip)` + border-bottom）、面板从组顶下推 32px。改为浮层玻璃：`.tabstrip` `position: absolute; inset-inline: 0; top: 0; z-index: 20`、透明无描边，首子 = `GlassEdgeMaterial`（移动导航行同一组件，`shell/glass-edge.tsx`）；栏内其余子元素 `position: relative; z-index: 1`（定位元素画在流内内容之上）。面板/内容改为从组顶开始：`rectStyle` 不再插 32px、wrapper 声明 `--shell-nav-overlay-inset: var(--workbench-tab-bar-height)`（`tokens.space.workbenchTabBarHeight` 32，物化 `:root --workbench-tab-bar-height`）——正文与终端网格按变量下让，滚起后从玻璃背后穿过。非滚动主体（HTML 渲染 iframe / 占位态 / 文件预览 / wiki 阅读 / git diff / 插件技能预览 / 会话流顶）各自加 `pt-[var(--shell-nav-overlay-inset,0px)]`；`MOBILE_NAV_OVERLAY_PAD` 从移动 wrapper 移除（主体自管，避免双层）；检视面板覆写 `--shell-nav-overlay-inset: 0px`（其导航行在流内）。
+
+**③④ composer 卡与快捷键盘必须用 glisse 玻璃**：`ComposerCard` 改为 glisse `Glass`（`variant="regular"` + `data-glisse-refraction="off"`——大块卡片不跑 SVG 折射、保住滚动的帧率），保留 `COMPOSER_CARD_CLASS` 的布局口径（relative / flex / min-w-0 / rounded-card）与 `focus-within` 边框亮起。快捷键盘 `.qkey` 与展开钮 `.xbtn` 改为 glisse `Button`（`size="md"` 32px、`variant="glass"`）——材质/按压高光全由 `.lg-glass` 提供；项目侧只校几何与字面（`index.css` unlayered 区 `.lg-button.qkey[data-size]`：`--lg-control-pad: 12px` / `radius.tile` 圆角 / mono 12px 500 / line-height-ui；选择器带 `[data-size]` 够 0,3,0 压过 glisse 的 `:is(...)[data-size=md]` 0,2,0）。`.qkey` / `.xbtn` 在 `@layer components` 里只剩布局（`flex: 1 1 auto; min-width: max-content` / `flex: none`）——layer 内规则对 glisse unlayered 样式无资格竞争（frontend-notes §38）。展开钮 icon-only ⇒ glisse 自动 `32×32` 圆钮（原 34×32 tint-blue 退役）。
+
+**验证口径变化**：`probe-mobile-nav-header` 改断 `[data-nav-material]` 内 4 层 `<i>` 的 computed `backdrop-filter`（2/4/6/10px）与 mask，旧「单层 16px blur / 下沿 20px 延伸」断言退役；桌面 `probe-v2-m9-d-desktop-pages` / `probe-workbench-tab-overlap` 改断 tabstrip 为 absolute 浮层 + 透明 + 玻璃层在场、面板 top = 组顶。

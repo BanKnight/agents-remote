@@ -506,11 +506,17 @@ async function sideOverviewVisible(page) {
       const after = active ? getComputedStyle(active, "::after") : null;
       const dot = el.querySelector('.tb span[role="img"]');
       const plus = el.querySelector(".tabstrip .plus");
+      // 2026-12-10 二轮：tab 栏 = 浮层玻璃（移动导航行同一 GlassEdgeMaterial），
+      // 无底色、无下边框；面板从组顶开始、正文按 --shell-nav-overlay-inset 下让。
+      const edge = el.querySelector(".glass-edge");
+      const layers = edge ? [...edge.querySelectorAll(":scope > i")] : [];
       return {
         h: Math.round(el.getBoundingClientRect().height),
         bg: style.backgroundColor,
-        tabstripToken: rootStyle.getPropertyValue("--bg-tabstrip").trim(),
+        position: style.position,
         borderBottom: style.borderBottomWidth,
+        glassLayers: layers.length,
+        glassBlurs: layers.map((i) => getComputedStyle(i).backdropFilter || ""),
         underlineH: after ? after.height : null,
         underlineBg: after ? after.backgroundColor : null,
         primaryToken: rootStyle.getPropertyValue("--c-primary").trim(),
@@ -524,10 +530,13 @@ async function sideOverviewVisible(page) {
     if (strip) {
       ok(strip.h === 32, `F2 tabstrip 高 32px（实际 ${strip.h}）`);
       ok(
-        strip.bg === `rgb(${hexToRgb(strip.tabstripToken)})`,
-        `F3 tabstrip bg = --bg-tabstrip token（${strip.bg}）`,
+        strip.position === "absolute" && strip.bg === "rgba(0, 0, 0, 0)",
+        `F3 tabstrip = 浮层透明（position ${strip.position} / bg ${strip.bg}；2026-12-10 二轮玻璃化）`,
       );
-      ok(strip.borderBottom === "1px", `F4 border-b 1px（实际 ${strip.borderBottom}）`);
+      ok(
+        strip.glassLayers === 4 && strip.glassBlurs.every((b) => b.includes("blur")),
+        `F4 tabstrip 共用 GlassEdgeMaterial 渐进模糊（layers ${strip.glassLayers}）`,
+      );
       ok(strip.underlineH === "2.5px", `F5 active 下划线 2.5px（实际 ${strip.underlineH}）`);
       ok(
         strip.underlineBg === `rgb(${hexToRgb(strip.primaryToken)})`,

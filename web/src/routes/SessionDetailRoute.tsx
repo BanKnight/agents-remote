@@ -7,6 +7,7 @@ import type {
   TransportStatus,
 } from "@agents-remote/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button } from "glisse";
 import {
   type FormEvent,
   type ReactNode,
@@ -41,7 +42,11 @@ import {
   type QuickCommand,
   type SessionQuickKey,
 } from "./console-model";
-import { shellSurfaceClasses } from "../components/shell/shell-primitives";
+import {
+  ComposerCard,
+  MOBILE_NAV_OVERLAY_PAD,
+  shellSurfaceClasses,
+} from "../components/shell/shell-primitives";
 import { ShellIcon } from "../components/shell/icons";
 import { PhosphorIcon } from "../components/shell/phosphor-icon";
 import { applyQuickKeyOrder, QuickKeysEditor } from "../components/workbench/quick-keys-editor";
@@ -482,7 +487,7 @@ export function SessionDetail({ projectName, sessionId, sessionType }: SessionDe
   return (
     <>
       <div
-        className={`flex min-h-0 flex-1 min-w-0 flex-col overflow-hidden gap-0 p-0 ${shellSurfaceClasses.runtimeBody}`}
+        className={`flex min-h-0 flex-1 min-w-0 flex-col overflow-hidden gap-0 p-0 ${MOBILE_NAV_OVERLAY_PAD} ${shellSurfaceClasses.runtimeBody}`}
       >
         {detail.error || fatalError || isEnded || connectionStatus === "error" ? (
           <div className="flex shrink-0 flex-col gap-2 p-2 sm:p-3">
@@ -1283,25 +1288,28 @@ function SessionInputDrawer({
           <div className="min-w-0 flex-1">
             <QuickKeyBar canSend={canSend} quickKeys={quickKeys} onQuickKey={onQuickKey} />
           </div>
-          <button
-            className="xbtn cursor-pointer"
+          {/* 展开钮 = glisse Button（icon-only 32×32 玻璃圆钮）：材质单源 `.lg-glass`，
+              几何/字面覆写见 index.css unlayered 区 `.lg-button.xbtn[data-size]`。 */}
+          <Button
+            className="xbtn"
             type="button"
+            size="md"
+            variant="glass"
             aria-expanded={!collapsed}
             aria-label={collapsed ? t("session.expandInput") : t("session.collapseInput")}
             title={collapsed ? t("session.expandInput") : t("session.collapseInput")}
+            icon={<ShellIcon className="h-4 w-4" name={collapsed ? "expand" : "shrink"} />}
             onClick={() => onCollapsedChange(!collapsed)}
-          >
-            <ShellIcon className="h-4 w-4" name={collapsed ? "expand" : "shrink"} />
-          </button>
+          />
         </div>
         {!collapsed ? (
           <form className="mt-2" onSubmit={onSubmit}>
             {/* 空隙结构同构 agent composer（卡无 padding，空隙全在 textarea/底行自带
-                padding）——卡高与 agent 逐像素一致。卡形制（圆角 12/描边/浮起衬底/毛玻璃/
-                focus 边框亮起）= ClaudeSessionDetailRoute 卡骨架逐字同款（2026-10-14 用户
-                拍板「除快捷键条外全对齐 agent」，原 code 面描边 + rounded-2xl 退役）；
-                min-w-0 是窄面板防溢出的终端特有约束，保留。 */}
-            <div className="flex min-w-0 flex-col rounded-xl border border-on-surface/10 bg-surface-raised/60 shadow-2xl shadow-black/40 backdrop-blur-xl backdrop-saturate-150 transition focus-within:border-user/50 focus-within:bg-surface-raised/80 lg:bg-surface-raised/80 lg:backdrop-blur-none lg:shadow-none">
+                padding）——卡高与 agent 逐像素一致。卡形制 = 共享 COMPOSER_CARD_CLASS
+                单源（2026-12-10 起平铺 bg-elevated + sep 描边 + radius 20，原浮起衬底+
+                毛玻璃退役，见 components.css `.composer`）；min-w-0 已在常量内（窄面板
+                防溢出的终端特有约束，保留）。 */}
+            <ComposerCard>
               <div className="flex min-w-0 items-start gap-2">
                 <label className="sr-only" htmlFor="session-input">
                   {t("session.sendInput")}
@@ -1357,7 +1365,7 @@ function SessionInputDrawer({
                   <PhosphorIcon name="arrow-up" />
                 </button>
               </div>
-            </div>
+            </ComposerCard>
           </form>
         ) : null}
       </div>
@@ -1383,16 +1391,18 @@ function QuickKeyBar({ canSend, quickKeys, onQuickKey }: QuickKeyBarProps) {
       {...hs.fadeProps}
     >
       {quickKeys.map((quickKey) => (
-        <button
+        <Button
           aria-label={quickKeyAria(quickKey, t)}
-          className="qkey cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+          className="qkey"
           disabled={!canSend}
           key={quickKey.id}
           type="button"
+          size="md"
+          variant="glass"
           onClick={() => onQuickKey(quickKey)}
         >
           {quickKeyLabel(quickKey, t)}
-        </button>
+        </Button>
       ))}
     </div>
   );

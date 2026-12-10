@@ -14,13 +14,16 @@ import {
 
 import { cn } from "../../lib/utils";
 
+import { GlassEdgeMaterial } from "./glass-edge";
 import { ShellIcon } from "./icons";
 
 /**
  * 移动端顶部导航（iOS 26，design_spec §7.6 / redesign-v2 §6.22）。
  *
  * 全部移动端顶部行收敛于此：
- * - 导航行 44px（tokens.space.navBarHeight）；safe-area 顶由最外层 main 单点消费。
+ * - 导航行 52px（tokens.space.navBarHeight；40 胶囊 + 上下各 6px，物化
+ *   --shell-nav-bar-height，2026-12-10 由 44 上调——原行高装 40 胶囊仅 2px 余量）；safe-area
+ *   顶由最外层 main 单点消费。
  * - 返回 = 玻璃胶囊返回（仅 Lucide chevron-left 20px 装进 glisse Glass 40px 胶囊，
  *   前景色 = ink-title（2026-12-02 三条优化点：苹果规范返回只有图标、无文字、非蓝色），
  *   外层热区 ≥44×44）。
@@ -28,30 +31,35 @@ import { ShellIcon } from "./icons";
  * - 动作组 = 1–3 个图标按钮共享一块 glisse Glass 胶囊（按钮 40×40 视觉、伪元素扩到
  *   44×44 热区（HIG 触控目标下限，2026-12-02 真机反馈「胶囊体大小符合苹果标准」），
  *   aria-label 契约）；actions 由调用方装配（<NavActionGroup> 包玻璃组，特殊形态直接传节点）。
- * - 材质 = 默认透明；L1 大标题页滚过阈值后材质浮现（collapsed），无大标题页保持透明。
- *   通栏材质 = 玻璃面与胶囊同一配方（bg 引用 glisse --lg-glass + blur 16px + saturate
- *   1.5，见 index.css --shell-nav-material-*）；不用 glisse Glass 组件本体——其 rim /
- *   edge hairline / 投影在通栏长条上呈可见边框（2026-12-02 真机反馈），只用于胶囊。
+ * - 材质 = 默认透明；滚过阈值后材质浮现。通栏材质 = 共享 `GlassEdgeMaterial`（渐进模糊：
+ *   顶部最模糊、下缘完全清晰，用户 2026-12-10 反馈①；同组件也用于桌面工作台 tab 栏）。
+ *   不用 glisse Glass 组件本体——其 rim / edge hairline / 投影在通栏长条上呈可见边框
+ *   （2026-12-02 真机反馈），只用于胶囊。
+ * - 穿透页（工作台 / 详情，`overlay`）：内容滚到导航行背后，材质层铺满导航行 + safe-area
+ *   顶带；L1 页由滚动容器负边距上穿到达同一层玻璃，不需要额外分支。
  */
 
 /** 大标题收缩阈值 = 导航行高（tokens.space.navBarCollapseAt）；与 token 同步。 */
-export const NAV_BAR_COLLAPSE_AT = 44;
+export const NAV_BAR_COLLAPSE_AT = 52;
 
 /** 材质浮现阈值：内容滚进导航行背后即出现玻璃（iOS 语义；8px 防 1px 抖动/rubber-band）。
- * 与标题阈值（44px，大标题完全越过）分离——0–44px 区间玻璃已浮现但标题仍是大标题。 */
+ * 与标题阈值（52px，大标题完全越过）分离——0–52px 区间玻璃已浮现但标题仍是大标题。 */
 const NAV_BAR_MATERIAL_AT = 8;
 
 /** 滚动收缩态（双阈值）：material = 内容进入导航行背后（玻璃浮现）；title = 大标题
  * 越过导航行（inline 标题淡入 / data-collapsed）。 */
 export type HeaderCollapseState = { material: boolean; title: boolean };
 
-/** 导航栏深度 = 导航行 44px + safe-area 顶带；glisse `ScrollArea` 的 `bar` 深度。 */
-export const MOBILE_NAV_SCROLLER_BAR = "calc(2.75rem + var(--shell-safe-area-top, 0px))";
+/** 导航栏深度 = 导航行（--shell-nav-bar-height）+ safe-area 顶带；glisse `ScrollArea` 的
+ * `bar` 深度。 */
+export const MOBILE_NAV_SCROLLER_BAR =
+  "calc(var(--shell-nav-bar-height, 3.25rem) + var(--shell-safe-area-top, 0px))";
 
 /** L1 页滚动容器上延到屏幕物理顶的负外边距（2026-12-02 三条优化点①）：内容真正从状态栏
  * 与导航行背后的玻璃下穿过；内容起点垫到栏深之下由 ScrollArea 的 `bar` 负责（不再手写 pt）。
  * 仅用于有导航材质的 L1 根态；detail 态不穿透。 */
-export const MOBILE_NAV_SCROLLER_BLEED = "-mt-[calc(2.75rem+var(--shell-safe-area-top,0px))]";
+export const MOBILE_NAV_SCROLLER_BLEED =
+  "-mt-[calc(var(--shell-nav-bar-height,3.25rem)+var(--shell-safe-area-top,0px))]";
 
 type MobileNavScrollAreaProps = ComponentPropsWithoutRef<"div"> & {
   /** 内容是否在导航行/材质之下滚动（L1 根态 true；无导航行的桌面复用态 false = bar 0）。 */
@@ -86,7 +94,8 @@ export const MobileNavScrollArea = forwardRef<HTMLDivElement, MobileNavScrollAre
             // padding-top(--lg-edge-top-size) 承担；原生回退两者手动补齐（同一深度），
             // 内容仍从导航行玻璃背后穿过、起点仍在导航行底。
             underNav && MOBILE_NAV_SCROLLER_BLEED,
-            underNav && "pt-[calc(2.75rem+var(--shell-safe-area-top,0px))]",
+            underNav &&
+              "pt-[calc(var(--shell-nav-bar-height,3.25rem)+var(--shell-safe-area-top,0px))]",
             className,
           )}
           ref={ref}
@@ -120,8 +129,11 @@ type MobileNavBarProps = {
   back?: MobileNavBack;
   /** 中段替代标题的内容（如 tab 横滚区）；与 title 二选一。 */
   children?: ReactNode;
-  /** 玻璃背景浮现（内容滚动进导航行背后即出现，iOS 语义）；无大标题页不传 = 透明。 */
+  /** 玻璃背景浮现（内容滚动进导航行背后即出现，iOS 语义）；无滚动内容页不传 = 透明。 */
   materialVisible?: boolean;
+  /** 浮层形态：导航行脱离文档流（absolute 顶部覆盖）——穿透页让内容滚到行背后。
+   *  默认 false = 行内常驻（L1 大标题页，内容由滚动容器负边距穿透）。 */
+  overlay?: boolean;
   /** 大标题越过导航行后标题淡入；false 时不渲染标题（收缩前）= data-collapsed 缺失。 */
   showTitle?: boolean;
   title?: ReactNode;
@@ -137,29 +149,33 @@ export function MobileNavBar({
   back,
   children,
   materialVisible = false,
+  overlay = false,
   showTitle = true,
   title,
 }: MobileNavBarProps) {
   return (
     <header
-      className="relative z-30 flex h-11 shrink-0 items-center gap-1 px-3"
+      className={cn(
+        "z-30 flex h-[var(--shell-nav-bar-height)] shrink-0 items-center gap-1 px-3",
+        overlay ? "absolute inset-x-0 top-0" : "relative",
+      )}
       data-collapsed={showTitle ? "" : undefined}
       data-nav-bar=""
     >
-      {/* 导航条材质：内容滚进导航行背后即浮现（L1 页滚动容器上延 44px 穿到行背后，
-          iOS 语义；无大标题页滚动区在导航行之下，透明即可）。
-          玻璃面与胶囊同一配方：bg 引用 glisse --lg-glass（root 级变量、深浅随胶囊同源切
-          换），blur/saturate 走 tokens.json component.navMaterial* → :root 变量（blur 16px
-          对齐 glisse regular）。不用 Glass 组件本体——rim + edge hairline + 投影在通栏
-          长条上呈可见边框（2026-12-02 真机反馈「多出一条带边框的长条背景」）；胶囊按钮的
-          rim 是质感来源，仍在用。常驻挂载、opacity 过渡（首缩/往返同路径，无挂载时序分支）。 */}
+      {/* 导航条材质：内容滚进导航行背后即浮现（L1 页滚动容器负边距上穿；工作台/详情页
+          导航行浮层 + 内容上穿）。材质 = 共享 GlassEdgeMaterial 渐进模糊（顶部最模糊、
+          下缘完全清晰），wash 走 glisse --lg-glass 混合（--shell-nav-material-bg，深浅随
+          胶囊同源切换）。常驻挂载、opacity 过渡（首缩/往返同路径，无挂载时序分支）。 */}
       <div
         aria-hidden="true"
-        className={`pointer-events-none absolute inset-x-0 bottom-0 top-[calc(-1*var(--shell-safe-area-top,0px))] bg-[var(--shell-nav-material-bg)] backdrop-blur-[var(--shell-nav-material-blur)] backdrop-saturate-[var(--shell-nav-material-saturate)] transition-opacity duration-200 motion-reduce:transition-none ${
-          materialVisible ? "opacity-100" : "opacity-0"
-        }`}
+        className={cn(
+          "pointer-events-none absolute inset-x-0 top-[calc(-1*var(--shell-safe-area-top,0px))] bottom-0 transition-opacity duration-200 motion-reduce:transition-none",
+          materialVisible ? "opacity-100" : "opacity-0",
+        )}
         data-nav-material=""
-      />
+      >
+        <GlassEdgeMaterial className="[--glass-edge-wash:var(--shell-nav-material-bg)]" />
+      </div>
       <div className="relative flex min-w-0 flex-1 items-center gap-1">
         {back ? <MobileNavBackButton back={back} /> : null}
         {children ?? (

@@ -20,6 +20,7 @@ import {
 } from "../lib/composer-enter";
 import { ComposerStopSend } from "../components/ui/composer-actions";
 import { MobileNavBar } from "../components/shell/mobile-nav-bar";
+import { ComposerCard } from "../components/shell/shell-primitives";
 import { usePiSession, type PiAttachment } from "./pi-adapter";
 import { VirtualizedThreadContent } from "./ClaudeSessionDetailRoute";
 import type { RetryInfo } from "./claude-adapter";
@@ -200,7 +201,7 @@ function ComposerWithInterruptPi({
   };
 
   return (
-    <div className="composer-card relative flex flex-col rounded-xl border border-on-surface/10 bg-surface-raised/60 shadow-2xl shadow-black/40 backdrop-blur-xl backdrop-saturate-150 transition focus-within:border-user/50 focus-within:bg-surface-raised/80 lg:bg-surface-raised/80 lg:backdrop-blur-none lg:shadow-none">
+    <ComposerCard>
       {attachments.length > 0 ? (
         <div className="flex flex-wrap gap-2 px-3 pt-2.5">
           {attachments.map((a) => (
@@ -304,6 +305,6 @@ function ComposerWithInterruptPi({
           showStop={showStop}
         />
       </div>
-    </div>
+    </ComposerCard>
   );
 }

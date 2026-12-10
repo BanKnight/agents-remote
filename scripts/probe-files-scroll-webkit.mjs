@@ -69,9 +69,12 @@ async function setup(page) {
 // 量滚动容器：从首个文件行向上找最近的 overflow-y auto/scroll 元素；并检查其祖先链 filter。
 async function readScroller(page) {
   return await page.evaluate(() => {
+    // 行原语随批次演进（2026-12 起全局文件根层 = grouped `.setrow`；`.frow`/`.gfrow`
+    // 保留兼容旧结构）。
     const row =
+      document.querySelector('[data-mobile-tool="files"] .setrow') ??
+      document.querySelector(".setrow") ??
       document.querySelector(".frow") ??
-      document.querySelector('[data-mobile-tool="files"] .frow') ??
       document.querySelector(".gfrow");
     if (!row) return { error: "no file row" };
     let el = row.parentElement;
@@ -120,7 +123,7 @@ async function loginAndOpen(browser, userAgent) {
   await page.getByRole("button", { name: "登录" }).click();
   await page.waitForTimeout(700);
   await page.goto(`${WEB_ORIGIN}/files`);
-  await page.waitForSelector(".gfrow, .frow", { timeout: 8000 });
+  await page.waitForSelector(".setrow, .gfrow, .frow", { timeout: 8000 });
   await page.waitForTimeout(600);
   return { ctx, page };
 }
@@ -141,8 +144,8 @@ async function run() {
     );
     record(wa.scrollable === true, `容器可滚（${wa.scrollHeight} > ${wa.clientHeight}）`);
     record(
-      wa.paddingTop === "44px",
-      `padding-top = 导航行深 44px（实际 ${wa.paddingTop}，内容起点在行底）`,
+      wa.paddingTop === "52px",
+      `padding-top = 导航行深 52px（实际 ${wa.paddingTop}，内容起点在行底；2026-12-10 由 44 上调）`,
     );
 
     console.log("\n===== B. Chromium UA：glisse ScrollArea 保留 =====");

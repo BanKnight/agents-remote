@@ -206,7 +206,9 @@ export function InspectionPanel({
     <div
       aria-hidden={!open}
       className={cn(
-        "fixed inset-0 z-40 flex flex-col overflow-hidden bg-surface-base pt-[var(--shell-safe-area-top)] transition-[transform,visibility] duration-300 ease-out",
+        // 面板内导航行在文档流中（非浮层），主体不需要再让位——把穿透变量归零，避免
+        // 面板内共享主体（FilePreviewPane / SkillTabPreview 等）叠加导航行高度的 padding。
+        "fixed inset-0 z-40 flex flex-col overflow-hidden bg-surface-base pt-[var(--shell-safe-area-top)] [--shell-nav-overlay-inset:0px] transition-[transform,visibility] duration-300 ease-out",
         open ? "translate-x-0" : "invisible translate-x-full",
       )}
       data-inspection-panel={open ? "open" : "closed"}

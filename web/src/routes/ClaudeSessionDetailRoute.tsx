@@ -58,7 +58,9 @@ import { useOpenRenderTab } from "./workbench-model";
 import {
   chatScrollPaddingClasses,
   ChatSkeleton,
+  ComposerCard,
   isTurnActive,
+  MOBILE_NAV_OVERLAY_GAP,
   shellSurfaceClasses,
 } from "../components/shell/shell-primitives";
 import { ShellIcon } from "../components/shell/icons";
@@ -3600,22 +3602,26 @@ export function VirtualizedThreadContent({
 
   return (
     <div className="relative flex flex-1 min-h-0 flex-col overflow-hidden">
-      {/* 03d 自动重试倒计时条：流上方（编号②位置），不随滚动（sticky 语义——瞬态、一眼可见）。
-        RetryIndicator = CLI 内部 api_retry（只读倒计时）；AutoRetryBanner = 服务端 auto-retry
-        pending 状态机（可取消/立即重试，M8 §6.9 双语义厘清）。v1.5 批1：03b 收敛迷你条退役
-        （spec §4.1-3）——输出流上滚回底职能由既有回底浮球（showScrollButton）承担。 */}
-      <RetryIndicator retryInfo={retryInfo} />
-      <AutoRetryBanner
-        enabled={autoRetryEnabled && !offlineCap}
-        projectName={projectName}
-        sessionId={sessionId}
-      />
-      {/* 03e 子 agent 概览条（spec §4.1:118）：单 agent chip 直跳 / 多 agent 计数条 +
-          展开列表卡，实现与状态都在 claude-subagent-overview 模块（本层只挂载 + 传跳转）。 */}
-      <SubagentOverviewBar onJump={scrollToMessage} />
+      {/* 流顶非滚动条带（重试倒计时 / 自动重试条 / 子 agent 概览）：穿透页导航行浮层下
+          让到行底（empty:hidden = 全部条件为假时不占位、不留边距）。 */}
+      <div className={`shrink-0 empty:hidden ${MOBILE_NAV_OVERLAY_GAP}`}>
+        {/* 03d 自动重试倒计时条：流上方（编号②位置），不随滚动（sticky 语义——瞬态、一眼可见）。
+          RetryIndicator = CLI 内部 api_retry（只读倒计时）；AutoRetryBanner = 服务端 auto-retry
+          pending 状态机（可取消/立即重试，M8 §6.9 双语义厘清）。v1.5 批1：03b 收敛迷你条退役
+          （spec §4.1-3）——输出流上滚回底职能由既有回底浮球（showScrollButton）承担。 */}
+        <RetryIndicator retryInfo={retryInfo} />
+        <AutoRetryBanner
+          enabled={autoRetryEnabled && !offlineCap}
+          projectName={projectName}
+          sessionId={sessionId}
+        />
+        {/* 03e 子 agent 概览条（spec §4.1:118）：单 agent chip 直跳 / 多 agent 计数条 +
+            展开列表卡，实现与状态都在 claude-subagent-overview 模块（本层只挂载 + 传跳转）。 */}
+        <SubagentOverviewBar onJump={scrollToMessage} />
+      </div>
       <div
         ref={scrollerRef}
-        className={`min-h-0 flex-1 overflow-y-auto overflow-x-hidden ${chatScrollPaddingClasses}`}
+        className={`min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-4 pt-[calc(1rem+var(--shell-nav-overlay-inset,0px))] sm:px-5`}
       >
         {/* Skeleton shows while turns===0 (nothing painted yet). loading is
             flipped false by a deferred effect on the render after live_end, so
@@ -3877,7 +3883,7 @@ function ComposerWithInterrupt({
 
   return (
     <>
-      <div className="composer-card relative flex flex-col rounded-xl border border-on-surface/10 bg-surface-raised/60 shadow-2xl shadow-black/40 backdrop-blur-xl backdrop-saturate-150 transition focus-within:border-user/50 focus-within:bg-surface-raised/80 lg:bg-surface-raised/80 lg:backdrop-blur-none lg:shadow-none">
+      <ComposerCard>
         {/* 附件 chip 行（发图批）：图片缩略图 / 文件名+路径，× 移除；任一上传中会暂缓发送。 */}
         {attachmentCount > 0 ? (
           <AttachmentChipRow
@@ -4104,7 +4110,7 @@ function ComposerWithInterrupt({
             </ComposerPrimitive.TriggerPopoverItems>
           </ComposerPrimitive.TriggerPopover>
         ) : null}
-      </div>
+      </ComposerCard>
       {/* 外部工具栏已废弃：工具/按钮收回卡片内部底行（见上方）。曾用 focus + keyboardVisible
           驱动外部工具栏，iOS 26 visualViewport 瞬态误判导致 Send 不稳定，已回退到卡片内部。 */}
     </>

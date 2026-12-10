@@ -230,13 +230,27 @@ function seedTwoAgents(socket) {
     await p1.goto(`${ORIGIN}/projects/proj1/session/terminal_b7-1`);
     await p1.waitForSelector(".qkey", { timeout: 10000 });
 
-    const collapsedGeom = await p1.evaluate(() => ({
-      qkeys: document.querySelectorAll(".qkey").length,
-      textarea: document.querySelectorAll("textarea#session-input").length,
-      xbtn: document.querySelector(".xbtn")?.getBoundingClientRect() ?? null,
-      xbtnExpanded: document.querySelector(".xbtn")?.getAttribute("aria-expanded"),
-      xbtnLabel: document.querySelector(".xbtn")?.getAttribute("aria-label"),
-    }));
+    const collapsedGeom = await p1.evaluate(() => {
+      const q = document.querySelector(".qkey");
+      const qs = q ? getComputedStyle(q) : null;
+      const x = document.querySelector(".xbtn");
+      return {
+        qkeys: document.querySelectorAll(".qkey").length,
+        textarea: document.querySelectorAll("textarea#session-input").length,
+        xbtn: x?.getBoundingClientRect() ?? null,
+        xbtnExpanded: x?.getAttribute("aria-expanded"),
+        xbtnLabel: x?.getAttribute("aria-label"),
+        // 2026-12-10 二轮（用户：「只有 glisse 才能提供玻璃材质」）：快捷键与展开钮
+        // = glisse Button（lg-glass 玻璃材质），项目侧只校键块几何/字面。
+        qkeyGlass: q
+          ? q.classList.contains("lg-glass") && q.classList.contains("lg-button")
+          : false,
+        qkeyRadius: qs?.borderRadius ?? null,
+        qkeyFont: qs?.fontFamily ?? null,
+        qkeyBackdrop: qs?.backdropFilter ?? null,
+        xbtnGlass: x ? x.classList.contains("lg-glass") : false,
+      };
+    });
     ok(collapsedGeom.qkeys >= 8, `P1-1 收起态 .qkey 快捷键条常驻（${collapsedGeom.qkeys} 键 ≥ 8）`);
     ok(
       collapsedGeom.textarea === 0,
@@ -256,7 +270,19 @@ function seedTwoAgents(socket) {
         collapsedGeom.xbtn.width <= 40 &&
         collapsedGeom.xbtn.height >= 28 &&
         collapsedGeom.xbtn.height <= 38,
-      `P1-5 .xbtn 尺寸 ≈ 34×32（实际 ${collapsedGeom.xbtn?.width}×${collapsedGeom.xbtn?.height}）`,
+      `P1-5 .xbtn 尺寸 ≈ 32×32（glisse icon-only；实际 ${collapsedGeom.xbtn?.width}×${collapsedGeom.xbtn?.height}）`,
+    );
+    // 2026-12-10 二轮用户纠正（「只有 glisse 才能提供玻璃材质」）：快捷键与展开钮必须是
+    // glisse Button（lg-glass + backdrop 模糊），键块几何走 tile 圆角 + mono 字面。
+    ok(
+      collapsedGeom.qkeyGlass && collapsedGeom.xbtnGlass,
+      `P1-5b 快捷键/展开钮 = glisse Button 玻璃（qkey ${collapsedGeom.qkeyGlass} / xbtn ${collapsedGeom.xbtnGlass}）`,
+    );
+    ok(
+      collapsedGeom.qkeyRadius === "10px" &&
+        (collapsedGeom.qkeyBackdrop ?? "").includes("blur") &&
+        /mono/i.test(collapsedGeom.qkeyFont ?? ""),
+      `P1-5c .qkey 几何/字面（radius ${collapsedGeom.qkeyRadius} / backdrop ${collapsedGeom.qkeyBackdrop} / font ${collapsedGeom.qkeyFont?.slice(0, 40)}）`,
     );
 
     // 展开：textarea 回归 + ⏎ 提交行 + 快捷键条仍在（常驻上移不消失）。

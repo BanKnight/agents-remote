@@ -776,7 +776,7 @@ export const FilePreviewPane = forwardRef<FilePreviewPaneHandle, FilePreviewPane
     if (data.type === "image") {
       return (
         <div
-          className={`flex min-h-0 flex-1 flex-col ${variant === "desktop" ? "fdesktop" : ""}`}
+          className={`flex min-h-0 flex-1 flex-col pt-[var(--shell-nav-overlay-inset,0px)] ${variant === "desktop" ? "fdesktop" : ""}`}
           data-role="file-preview-pane"
         >
           <div className="fmeta">
@@ -789,7 +789,7 @@ export const FilePreviewPane = forwardRef<FilePreviewPaneHandle, FilePreviewPane
     if (data.type === "unsupported") {
       return (
         <div
-          className={`flex min-h-0 flex-1 flex-col ${variant === "desktop" ? "fdesktop" : ""}`}
+          className={`flex min-h-0 flex-1 flex-col pt-[var(--shell-nav-overlay-inset,0px)] ${variant === "desktop" ? "fdesktop" : ""}`}
           data-role="file-preview-pane"
         >
           <div className="fmeta">
@@ -808,7 +808,7 @@ export const FilePreviewPane = forwardRef<FilePreviewPaneHandle, FilePreviewPane
     if (data.type === "too_large") {
       return (
         <div
-          className={`flex min-h-0 flex-1 flex-col ${variant === "desktop" ? "fdesktop" : ""}`}
+          className={`flex min-h-0 flex-1 flex-col pt-[var(--shell-nav-overlay-inset,0px)] ${variant === "desktop" ? "fdesktop" : ""}`}
           data-role="file-preview-pane"
         >
           <div className="fmeta">
@@ -828,7 +828,7 @@ export const FilePreviewPane = forwardRef<FilePreviewPaneHandle, FilePreviewPane
     // 顶部推出视口）；桌面 --kb-offset 恒 0，无影响。
     return (
       <div
-        className={`flex min-h-0 flex-1 flex-col ${variant === "desktop" ? "fdesktop" : ""} ${editing ? "pb-[var(--kb-offset,0px)]" : variant === "desktop" ? "" : "pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]"} ${editing || isRenderView ? "overflow-hidden" : "overflow-y-auto"}`}
+        className={`flex min-h-0 flex-1 flex-col pt-[var(--shell-nav-overlay-inset,0px)] ${variant === "desktop" ? "fdesktop" : ""} ${editing ? "pb-[var(--kb-offset,0px)]" : variant === "desktop" ? "" : "pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]"} ${editing || isRenderView ? "overflow-hidden" : "overflow-y-auto"}`}
         data-role="file-preview-pane"
         {...(!editing && !isRenderView ? tapToEdit : {})}
       >
@@ -1258,7 +1258,7 @@ export function MobileL3GitDiff({ projectName, path, scope }: MobileL3GitDiffPro
 
   return (
     <div
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]"
+      className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))] pt-[var(--shell-nav-overlay-inset,0px)]"
       data-role="l3-git-diff"
     >
       <div className="meta">
@@ -1728,7 +1728,7 @@ export function L3WikiReader({
 
   if (page.isLoading) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pt-3 pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pt-[calc(0.75rem+var(--shell-nav-overlay-inset,0px))] pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]">
         {/* 详情层（§6.12o 分层）：wiki 阅读器是文档内容块（fmeta + MarkdownString 正文），
             行列表骨架异形——归 LoadingBlock（同栈 file preview / git diff 同款）。 */}
         <LoadingBlock className="min-h-0 flex-1" label={t("wiki.pageLoading")} />
@@ -1736,7 +1736,11 @@ export function L3WikiReader({
     );
   }
   if (page.isError || !page.data) {
-    return <div className="cap mt-4 px-[var(--row-inset)]">{t("wiki.pageMissing")}</div>;
+    return (
+      <div className="cap mt-4 px-[var(--row-inset)] pt-[var(--shell-nav-overlay-inset,0px)]">
+        {t("wiki.pageMissing")}
+      </div>
+    );
   }
   // rel 同组页：首 tag 相同的其他页（index 反查；无 tag 页同组 = 其他无 tag 页）。
   const groupPeers = (index.data?.pages ?? []).filter(
@@ -1745,7 +1749,7 @@ export function L3WikiReader({
 
   return (
     <div
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]"
+      className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))] pt-[var(--shell-nav-overlay-inset,0px)]"
       data-role="l3-wiki-reader"
     >
       <div className="fmeta">

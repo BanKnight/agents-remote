@@ -80,6 +80,7 @@ import {
   updateAutoRetryConfig,
 } from "../../api/client";
 import { useConfirm } from "../shell/confirm-dialog";
+import { GlassEdgeMaterial } from "../shell/glass-edge";
 import { useInstanceInfoSheet, type InfoField } from "../shell/info-sheet";
 import { usePinnedSessions } from "../../hooks/pinned-sessions";
 import { useT } from "../../i18n";
@@ -103,7 +104,6 @@ import type { TranslateFn, TranslationKey } from "../../i18n/types";
 import { sessionStatusLabel } from "../../routes/console-model";
 import {
   actionButtonClasses,
-  chatScrollPaddingClasses,
   ChatSkeleton,
   CollapsibleRows,
   countsAsRunning,
@@ -897,12 +897,14 @@ function HtmlRenderPanel({ id }: { id: string }) {
     );
   }
   return (
-    <iframe
-      className="h-full w-full border-0 bg-white"
-      sandbox=""
-      srcDoc={html}
-      title={t("workbench.renderTab")}
-    />
+    <div className="flex min-h-0 flex-1 flex-col pt-[var(--shell-nav-overlay-inset,0px)]">
+      <iframe
+        className="min-h-0 w-full flex-1 border-0 bg-white"
+        sandbox=""
+        srcDoc={html}
+        title={t("workbench.renderTab")}
+      />
+    </div>
   );
 }
 
@@ -992,7 +994,7 @@ function AgentPanelRouterInner({ panelRef }: { panelRef: SessionPanelRef }) {
       );
     return (
       <div
-        className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${shellSurfaceClasses.runtimeBody} ${chatScrollPaddingClasses}`}
+        className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-3 pb-4 pt-[calc(1rem+var(--shell-nav-overlay-inset,0px))] sm:px-5 ${shellSurfaceClasses.runtimeBody}`}
       >
         <ChatSkeleton />
       </div>
@@ -2644,7 +2646,7 @@ function EmptyInstanceArea({
 
 function PlaceholderPanel({ focusId }: { focusId: string }) {
   return (
-    <div className="flex h-full items-center justify-center p-6">
+    <div className="flex h-full items-center justify-center p-6 pt-[calc(1.5rem+var(--shell-nav-overlay-inset,0px))]">
       <div
         className={`rounded-2xl px-4 py-3 font-mono text-caption text-on-surface-muted ${shellSurfaceClasses.inset}`}
       >
@@ -2851,11 +2853,13 @@ function GroupHeader({
   const editingTabId = useAtomValue(workbenchFileTabEditingAtom);
   const editing = editingTabId !== null && editingTabId === group.activeTabId;
   return (
-    // tabstrip 单源形制（§6.12j，v2-primitives .tabstrip：高 32px + bg-tabstrip + border-b
-    // sep + gap 16px）。高度 32px 须与 WORKBENCH_TAB_BAR_PX 对齐：表现层靠此固定值把面板顶部
-    // calc 下推避让 tab 栏。右侧「＋」= 新建实例入口（05d 原型 tabstrip plus 锚点语义），与
-    // 左栏 CreateSessionBar 共用 createSessionMenuItems（桌面左栏创建入口保留不动）。
+    // tabstrip 单源形制（v2-primitives .tabstrip：高 --workbench-tab-bar-height、浮层玻璃）。
+    // 2026-12-10 真机反馈②：tab 栏与移动导航行同一材质（GlassEdgeMaterial 渐进模糊），
+    // 面板从组顶开始（不再 calc 下推 32px），内容按 --shell-nav-overlay-inset 让位、滚起后
+    // 从玻璃背后穿过。右侧「＋」= 新建实例入口（05d 原型 tabstrip plus 锚点语义），与左栏
+    // CreateSessionBar 共用 createSessionMenuItems（桌面左栏创建入口保留不动）。
     <div className="tabstrip">
+      <GlassEdgeMaterial className="[--glass-edge-wash:var(--shell-nav-material-bg)]" />
       {/* h-full 拉满条高（stretch 链：容器 → DragSourceCard → .tb height:100%），active 的
           ::after 下划线才能贴条底。 */}
       <div
@@ -3218,38 +3222,20 @@ function pct(n: number): string {
   return `${n * 100}%`;
 }
 
-/** group tab 栏（GroupHeader）固定高度 px，与 GroupHeader 的 tabstrip 形制对齐
- *（§6.12j：v2-primitives `.tabstrip` height:32px）。
- *
- *  flatten-layout 的 contentRect 不含 tab 栏偏移（归一化比例无法精确表达固定 px，矮容器下会偏），
- *  改由 `rectStyle` 的 insetTopPx 用 CSS calc 把面板顶部下推固定 32px——无论容器多高都精确对齐
- *  GroupHeader 底，不再"矮容器下 tab 下半被面板遮挡"。改 GroupHeader 高度时必须同步改此常量。 */
-const WORKBENCH_TAB_BAR_PX = 32;
-
 /** sash 命中区宽度 px（2026-10-13 sash 模式）：gap 归零后窗格紧贴，SplitGutter 以交界线为中心
  *  渲染此宽度的透明命中区（交界线两侧各半），把手胶囊居中于命中区 = 压在交界线上。 */
 const SPLIT_SASH_HIT_PX = 10;
 
 /** 归一化 rect → React absolute 定位 style（left/top/width/height 百分比）。
  *
- *  insetTopPx>0 时 top/height 用 `calc(百分比 ± 固定px)`：把元素顶部下推固定像素（避让固定高度的
- *  GroupHeader），height 同步减去该像素保持底部对齐——百分比随容器缩放、固定 px 不随容器变，
- *  两者相加既精确又无需 ResizeObserver。 */
-function rectStyle(r: FlatRect, insetTopPx = 0): CSSProperties {
-  if (insetTopPx <= 0) {
-    return {
-      height: pct(r.h),
-      left: pct(r.x),
-      position: "absolute",
-      top: pct(r.y),
-      width: pct(r.w),
-    };
-  }
+ *  面板从组顶开始（tab 栏是浮层，不再下推面板）——顶部让位由面板内各主体按
+ *  --shell-nav-overlay-inset 承担，滚动内容因此能从 tab 栏玻璃背后穿过。 */
+function rectStyle(r: FlatRect): CSSProperties {
   return {
-    height: `calc(${pct(r.h)} - ${insetTopPx}px)`,
+    height: pct(r.h),
     left: pct(r.x),
     position: "absolute",
-    top: `calc(${pct(r.y)} + ${insetTopPx}px)`,
+    top: pct(r.y),
     width: pct(r.w),
   };
 }
@@ -3342,13 +3328,13 @@ export function WorkspaceTree({
         <div
           className={
             p.visible
-              ? `absolute z-0 flex min-h-0 min-w-0 flex-col border-r border-neutral-line ${
+              ? `absolute z-0 flex min-h-0 min-w-0 flex-col border-r border-neutral-line [--shell-nav-overlay-inset:var(--workbench-tab-bar-height)] ${
                   isDragging ? "pointer-events-none" : ""
                 }`
               : "hidden"
           }
           key={p.renderKey}
-          style={p.visible ? rectStyle(p.rect, WORKBENCH_TAB_BAR_PX) : undefined}
+          style={p.visible ? rectStyle(p.rect) : undefined}
         >
           {/* 面板主体（SessionDetailHeader/ChatHeader 死 UI 已删，2026-09-26 拍板）：
               title/projectName 由 group tab 栏 chip + 中栏 tab 行显示，Files/Git 走中栏顶部 tab，

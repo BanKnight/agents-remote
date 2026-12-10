@@ -1088,15 +1088,71 @@
   .viewport-shrink-active {
     background-color: var(--bg-inspector) !important;
   }
+  /* 工作台 tab 栏 = 浮层玻璃（2026-12-10 真机反馈②「顶栏应该和移动导航行是同一个组件」）：
+     绝对浮层盖在面板之上（面板从组顶开始），玻璃材质与移动导航行同为 .glass-edge 渐进模糊
+     （顶部最模糊、下缘完全清晰）。非玻璃子元素抬 z-index 才画在模糊层之上。内容滚到条后
+     由 panel 的 --shell-nav-overlay-inset 让位、滚起后从玻璃背后穿过。 */
   .tabstrip {
-    height: 32px;
-    background: var(--bg-tabstrip);
+    position: absolute;
+    inset-inline: 0;
+    top: 0;
+    z-index: 20;
+    height: var(--workbench-tab-bar-height);
     display: flex;
     align-items: center;
     padding: 0 12px;
     gap: 16px;
-    flex: none;
-    border-bottom: 1px solid var(--sep);
+  }
+  .tabstrip > :not(.glass-edge) {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* 渐进模糊玻璃材质（glisse ScrollEdges 的 backdrop 配方逐值对齐，2026-12-10）：4 层
+     backdrop-filter blur 叠放，各层 mask 结束位置递减（100/92/82/70%）——越靠顶部叠加的
+     模糊越强、下沿完全清晰，内容从背后穿过时过渡自然（单层 blur + 硬边或渐隐带都被真机
+     否掉）。::after = 玻璃底色 wash（顶部浓、向下 90% 处透明），色值由消费方给
+     --glass-edge-wash（默认 glisse --lg-glass）。移动导航行与桌面工作台 tab 栏共用。
+     WebKit 侧注意：此为 backdrop 分支（非 glisse 的祖先 SVG filter，不吞触摸惯性）。 */
+  .glass-edge {
+    --glass-edge-wash: var(--lg-glass);
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+  }
+  .glass-edge > i {
+    --glass-edge-blur: 2px;
+    --glass-edge-end: 100%;
+    --glass-edge-mask: linear-gradient(
+      to bottom,
+      #000 calc(var(--glass-edge-end) - 40%),
+      transparent var(--glass-edge-end)
+    );
+    position: absolute;
+    inset: 0;
+    -webkit-backdrop-filter: blur(var(--glass-edge-blur));
+    backdrop-filter: blur(var(--glass-edge-blur));
+    -webkit-mask-image: var(--glass-edge-mask);
+    mask-image: var(--glass-edge-mask);
+  }
+  .glass-edge > i:nth-child(2) {
+    --glass-edge-blur: 4px;
+    --glass-edge-end: 92%;
+  }
+  .glass-edge > i:nth-child(3) {
+    --glass-edge-blur: 6px;
+    --glass-edge-end: 82%;
+  }
+  .glass-edge > i:nth-child(4) {
+    --glass-edge-blur: 10px;
+    --glass-edge-end: 70%;
+  }
+  .glass-edge::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to bottom, var(--glass-edge-wash), transparent 90%);
   }
   .tabstrip .tb {
     display: flex;
@@ -1440,15 +1496,15 @@
      L3 元信息行 .meta/.csub/.loadmore；03t 历史页 .cmsg/.by/.dstat；
      03s wiki reader .readbtn/.wmeta/.wlink/.rel。 */
   .crumb {
-    /* 不撑满行（2026-12-09 文件功能批，原 flex:1 1 auto）：胶囊按内容收宽——桌面
-       /files 整页曾拉满 ~1200px（用户反馈「桌面地址栏长度过长」；桌面原型
-       mac-files-global 头部本无 crumb，此处是同构 diverge 记档项的形态修正）。
-       旧行为里「搜索 chip 落右侧兄弟位」由 .obtn.srch 的 margin-left:auto 承接；
-       FilesPanel 头部行 justify-between 不受影响。v1.6 升格（components.css :163）：
-       30→34px / 11.5→13px / ink-3→ink-2——与搜索框 sfield 同大小递进（地址行样式合拍）。
+    /* 跟随页面宽度（2026-12-10 恢复原型 flex:1 1 auto）：2026-12-09 曾改为按内容
+       收宽以规避溢出（用户判定为错误理解——地址栏应跟随行宽，原问题是溢出，应从
+       段级收缩解决）：`.crumb button` flex:0 1 auto + min-width:0（保留 140px
+       ellipsis），`.crumb b` flex:none 当前段优先完整。搜索 chip 落右侧兄弟位回归
+       旧行为（crumb flex:1 撑满，.obtn.srch 不再 margin-left:auto）。
+       v1.6 升格（components.css :163）：30→34px / 11.5→13px / ink-3→ink-2。
        2026-12-03 真机反馈①：圆角归位输入档（radius.input 14）——与同排搜索框
-       （h36/r14）同档，此前 tile 10 与搜索框并排观感不一致（design_spec §7.8）。 */
-    flex: 0 1 auto;
+       （h36/r14）同档（design_spec §7.8）。 */
+    flex: 1 1 auto;
     min-width: 0;
     display: flex;
     align-items: center;
@@ -1493,6 +1549,9 @@
     border: none;
     padding: 0;
     cursor: pointer;
+    /* 段级收缩（2026-12-10）：长路径时中段收缩省略，当前段（b, flex:none）优先完整 */
+    flex: 0 1 auto;
+    min-width: 0;
     max-width: 140px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1538,10 +1597,7 @@
     height: 16px;
   }
   .obtn.srch {
-    /* 落行右缘（2026-12-09 文件功能批）：.crumb 改不撑满后，crumb 行（全局文件移动
-       地址栏 / 03o 工具 chip）靠 margin-left:auto 把搜索钮推到右侧兄弟位——旧行为由
-       crumb flex:1 承担。前邻是 flex-1 兄弟时（插件页 / CollapsibleSearchRow）no-op。 */
-    margin-left: auto;
+    /* 落行右缘由前邻 .crumb 的 flex:1 撑满承担（2026-12-10 撤销 margin-left:auto） */
     background: var(--bg-elevated3);
     border: 1px solid var(--sep);
     color: var(--ink-1);
@@ -4412,38 +4468,17 @@
     color: var(--ink-3);
   }
   /* 03f 终端快捷键条（workspace-terminal .qkeys b/.xbtn，spec §4.7:182）：常驻贴底，点按即
-     注入；键 = flex 均分 32px 高 r8 块（bg-elevated + sep 描边 + mono 12px 600），min-width
-     max-content 防长标签挤压（窄端容器横向滚动兜底）；右端 .xbtn = 34×32 展开输入钮
-     （tint-blue 衬底 + 主色描边/前景）。 */
+     注入。键与展开钮 = glisse `Button`（2026-12-10 反馈③④：玻璃材质只有 `.lg-glass` 提供）——
+     本类只留布局口径：键 flex 均分（min-width max-content 防长标签挤压，窄端横向滚动兜底）、
+     展开钮 flex:none（尺寸由 glisse `[data-icon=only]` 按 size 派生）。材质与几何/字面覆写在
+     index.css unlayered 区（`.lg-button.qkey[data-size]`，glisse 样式表 unlayered 且 prepend
+     在 head 首，layer 内规则对其全无资格竞争，见 frontend-notes §38）。 */
   .qkey {
     flex: 1 1 auto;
     min-width: max-content;
-    height: 32px;
-    padding: 0 10px;
-    border-radius: var(--radius-glyph);
-    background: var(--bg-elevated);
-    border: 1px solid var(--sep);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-family: var(--font-mono, ui-monospace, "SF Mono", Consolas, monospace);
-    font-size: 12px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    font-weight: 600;
-    color: var(--ink-1);
   }
   .xbtn {
     flex: none;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 34px;
-    height: 32px;
-    border-radius: var(--radius-pill);
-    background: var(--tint-blue);
-    border: 1px solid color-mix(in srgb, var(--c-primary) 55%, transparent);
-    color: var(--c-primary);
   }
   /* xterm 滚动条隐藏（真机反馈 2026-10-14「terminal 很容易出现上下滚动条……很明显不应该
      出现」）：滚动条真身 = xterm 6 内置 vscode 浮层滚动条（.xterm-scrollable-element >

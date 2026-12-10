@@ -18,7 +18,7 @@ import { ComposerStopSend } from "../components/ui/composer-actions";
 import { useAcpSession, type AcpConfigOption } from "./acp-adapter";
 import { VirtualizedThreadContent } from "./ClaudeSessionDetailRoute";
 import type { RetryInfo } from "./claude-adapter";
-import { shellSurfaceClasses } from "../components/shell/shell-primitives";
+import { ComposerCard, shellSurfaceClasses } from "../components/shell/shell-primitives";
 
 /**
  * ACP 会话 detail 主体（Phase 1 ACP PoC，workbench 面板 embedded 形态）。数据源
@@ -116,7 +116,7 @@ function ComposerWithInterruptAcp({
   const showStop = running && !disconnected && !showSend && !!onCancel;
 
   return (
-    <div className="composer-card relative flex flex-col rounded-xl border border-on-surface/10 bg-surface-raised/60 shadow-2xl shadow-black/40 backdrop-blur-xl backdrop-saturate-150 transition focus-within:border-user/50 focus-within:bg-surface-raised/80 lg:bg-surface-raised/80 lg:backdrop-blur-none lg:shadow-none">
+    <ComposerCard>
       <ComposerPrimitive.Input
         placeholder={disconnected ? t("claude.disconnected") : t("acp.inputPlaceholder")}
         disabled={inputDisabled}
@@ -157,7 +157,7 @@ function ComposerWithInterruptAcp({
           showStop={showStop}
         />
       </div>
-    </div>
+    </ComposerCard>
   );
 }
 

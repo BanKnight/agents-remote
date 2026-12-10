@@ -1,7 +1,9 @@
 import type { AgentProvider, AgentSession, TerminalSession } from "@agents-remote/shared";
+import { Glass } from "glisse";
 import {
   type ButtonHTMLAttributes,
   type ComponentProps,
+  type HTMLAttributes,
   type PointerEvent,
   type ReactNode,
   useRef,
@@ -90,6 +92,37 @@ export const groupHeaderIconButtonClasses =
  * 首载两段（detail 骨架 → 历史回放骨架）边距一致，切换不跳变（2026-10-12 反馈⑤）。
  */
 export const chatScrollPaddingClasses = "px-3 py-4 sm:px-5";
+
+/**
+ * 穿透页顶部让位（2026-12-10 工作台/详情页内容穿透批）：导航行浮层形态下内容区从屏幕顶
+ * 起算，非滚动顶层元素（工具条 / 提示条）用本类下移到导航行底；滚动容器则把同一变量加进
+ * 自身 padding（padding 属于滚动内容，滚起即穿到导航行背后，起点仍在行底）。
+ * 非穿透页 `--shell-nav-overlay-inset` 未声明 → 0px，零影响。
+ */
+export const MOBILE_NAV_OVERLAY_PAD = "pt-[var(--shell-nav-overlay-inset,0px)]";
+export const MOBILE_NAV_OVERLAY_GAP = "mt-[var(--shell-nav-overlay-inset,0px)]";
+
+/**
+ * 会话输入卡单源（2026-12-10）：agent 四路由（Claude / Codex / Chat / ACP）+ 终端展开态共用。
+ * 材质 = glisse `Glass`（regular 玻璃；用户反馈③/④「只有 glisse 才能提供玻璃材质」）——
+ * 卡下是滚动的消息流，玻璃实时折射/模糊背后内容。`data-glisse-refraction="off"`：卡面
+ * 面积远超 glisse 的折射透镜阈值（VAST 80000px²），关掉 SVG backdrop lens，只留 regular
+ * 玻璃（blur 16 + rim/发丝边），避免大卡每帧重算透镜。
+ * 卡自身不带 padding（空隙由 textarea / 底行自带，终端与 agent 卡高逐像素同构）。
+ * `.composer-card` 容器查询标记：宽 < 512px 显 .iicn、≥ 显 .ipill（v2-primitives）。
+ */
+export const COMPOSER_CARD_CLASS = "composer-card relative flex min-w-0 flex-col rounded-card";
+
+export function ComposerCard({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
+  return (
+    <Glass
+      className={cn(COMPOSER_CARD_CLASS, className)}
+      data-glisse-refraction="off"
+      variant="regular"
+      {...rest}
+    />
+  );
+}
 
 type IconMarkerProps = {
   children: ReactNode;

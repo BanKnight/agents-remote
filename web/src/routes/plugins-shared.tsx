@@ -50,7 +50,7 @@ export function SkillTabPreview({ name, projectName }: { name: string; projectNa
       aria-label={name}
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface-raised/25"
     >
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pt-[var(--shell-nav-overlay-inset,0px)]">
         {preview.isLoading ? (
           // 父容器必须是 flex container，flex-1 才有高度约束（frontend-notes §8）——
           // review 修复：原缺 flex 链，加载块贴顶不居中。

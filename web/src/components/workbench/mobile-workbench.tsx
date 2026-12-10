@@ -30,6 +30,8 @@ import { PagesPanel } from "../pages/pages-panel";
 import {
   countsAsRunning,
   LoadingBlock,
+  MOBILE_NAV_OVERLAY_GAP,
+  MOBILE_NAV_OVERLAY_PAD,
   ModeTabGroup,
   shellSurfaceClasses,
 } from "../shell/shell-primitives";
@@ -220,12 +222,14 @@ export function MobileWorkbench({
   } as CSSProperties;
 
   // project scope（含聚焦态）统一走 v2 三行头部工作台。
-  // ⚠️ 本分支 main 不吃 pt-safe-area（其余分支保留）：safe-area 顶带在 MobileProjectWorkbench
-  // 根容器单点消费（v2 三行头部整体在安全区下；背景仍延伸进刘海带）。
+  // safe-area 顶带在本分支 main 单点消费（与其余分支一致）：导航行 2026-12-10 起是
+  // `absolute` 浮层，绝对定位的包含块是父级 **padding box**——padding-top 不会把它推开，
+  // 若仍把避让放在工作台根容器，刘海机型上导航行会顶到状态栏下（桌面 safe-area=0 测不出）。
+  // 放在 main：根容器从安全区下缘开始，浮层行 top-0 即安全区下缘，材质层再向上延伸进刘海带。
   if (scope.kind === "project") {
     return (
       <main
-        className={`relative flex h-[var(--app-viewport-height)] flex-col overflow-hidden text-on-surface ${shellSurfaceClasses.shell}`}
+        className={`relative flex h-[var(--app-viewport-height)] flex-col overflow-hidden pt-[var(--shell-safe-area-top)] text-on-surface ${shellSurfaceClasses.shell}`}
         style={mainStyle}
       >
         <MobileProjectWorkbench
@@ -1523,6 +1527,11 @@ function MobileProjectWorkbench({
     return null;
   };
 
+  // 导航材质浮现（2026-12-10 内容穿透批）：导航行浮层化后内容从行背后穿过，任一后代滚动
+  // 容器越阈即出玻璃（capture 委托版覆盖面板内部滚动器；面板切换时 last-event 语义足够）。
+  const contentRootRef = useRef<HTMLDivElement>(null);
+  const { material: navMaterialVisible } = useHeaderCollapseIn(contentRootRef);
+
   // iOS 边缘手势返回（design_spec §7.6）：L3 态回标签条（l3.onClick 语义）、工作台态回
   // 分组行 1 back 同语义）。DOM 就绪信号用 state ref callback（frontend-notes §14）——
   // 本容器 keyed（scope.key），跨项目切换重挂时 setNode 驱动监听重绑。
@@ -1539,14 +1548,21 @@ function MobileProjectWorkbench({
   return (
     <>
       <div
-        className="relative flex h-full min-h-0 flex-col pt-[var(--shell-safe-area-top)]"
+        className="relative flex h-full min-h-0 flex-col"
         /* 面密度档（design_spec §7.9）：手机工作台 = 全屏面，工具页（文件 / Git / Wiki）与
            L3 列表统一 page 档；桌面侧栏 / 面板仍为默认 panel 档。 */
         data-density="page"
         key={scope.key}
+        /* 内容穿透契约（2026-12-10）：导航行浮层形态下，面板滚动器 / 顶部条按此变量让位，
+           内容滚起即穿到导航行背后（--shell-nav-bar-height 单源）。 */
+        style={
+          { "--shell-nav-overlay-inset": "var(--shell-nav-bar-height)" } as React.CSSProperties
+        }
         ref={setSwipeBackNode}
       >
         <MobileProjectHeader
+          materialVisible={navMaterialVisible}
+          overlay
           focusId={focusRef?.kind === "session" ? effectiveFocusId : undefined}
           focusType={focusRef?.kind === "session" ? focusSessionType : undefined}
           focusProvider={focusProvider}
@@ -1676,7 +1692,11 @@ function MobileProjectWorkbench({
         {/* 置顶会话条（v1.6 变更④）：行1 之下 24px 色点行，仅会话聚焦渲染（file/git 等
             非实例聚焦不占位）；点 = 一步切换、白环 = 当前、长按 = 名字气泡；宽端不设。 */}
         {focusRef?.kind === "session" && effectiveFocusId ? (
-          <PinnedSessionsBar focusId={effectiveFocusId} onSelectInstance={focusInstance} />
+          <PinnedSessionsBar
+            className={MOBILE_NAV_OVERLAY_GAP}
+            focusId={effectiveFocusId}
+            onSelectInstance={focusInstance}
+          />
         ) : null}
         {/* 检视面板（v1.4 03o/03ob）：常驻挂载零销毁，开合 = translate/visibility。工具 chip
           槽/内容按激活标签装配（与退役前主体区工具态同源）；面板内 L3 = headerL3（back 回
@@ -1706,7 +1726,7 @@ function MobileProjectWorkbench({
             state 非空持有）。 */}
         {panelAdd.newItemSheet}
         {panelAdd.uploadInput}
-        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden" ref={contentRootRef}>
           {/* 保活面板层（2026-08-17 用户决策「全保活 + 聚焦过即可」；v2 M3-b 起工具态也保持
             hidden 挂载——进出检视面板不卸载 session 面板，WS 不断；v1.4 批2 起面板 open 时
             visible 判定再叠 !panelOpen——面板全屏覆盖，主体可见性由面板接管）。本会话「聚焦过」
@@ -1727,7 +1747,11 @@ function MobileProjectWorkbench({
               <div
                 className={
                   !panelVisible && !l3Route && item.tabId === effectiveFocusId
-                    ? "flex min-h-0 flex-1 flex-col overflow-hidden"
+                    ? // 顶部让位由各面板主体自管（FilePreviewPane / MobileL3GitDiff /
+                      // SkillTabPreview / L3WikiReader / 线程滚动器 / 终端均按
+                      // --shell-nav-overlay-inset 加自身 padding，滚起即从导航玻璃背后穿过）；
+                      // 外层不再加 PAD，否则双层让位。
+                      "flex min-h-0 flex-1 flex-col overflow-hidden"
                     : "hidden"
                 }
                 data-tab-id={item.tabId}
@@ -1774,7 +1798,13 @@ function MobileProjectWorkbench({
           {/* M4 L3 深度页（显式子路由）：nav l3 形态 + L3 主体（renderL3Body 单源）；保活层
             hidden 保持挂载（WS 不断）。v1.4 批2：面板 open 时 L3 渲染进面板（InspectionPanel
             l3Body），主体区不重复渲染（深链直达面板 closed 的现状路径保留）。 */}
-          {l3Route && !panelVisible ? renderL3Body(l3Route) : null}
+          {l3Route && !panelVisible ? (
+            <div
+              className={`flex min-h-0 flex-1 flex-col overflow-hidden ${MOBILE_NAV_OVERLAY_PAD}`}
+            >
+              {renderL3Body(l3Route)}
+            </div>
+          ) : null}
           {/* 工具态主体已退役（v1.4 批2）：工具面板迁检视面板（InspectionPanel），?tab= 深链
             渲染期映射为面板 open+激活标签。 */}
           {/* 实例主体层（非面板态）：聚焦未入 layout（focus effect 同步前瞬态）或查询 pending
@@ -1783,7 +1813,7 @@ function MobileProjectWorkbench({
             全屏覆盖，实例层照常挂载（保活）。 */}
           {!panelVisible ? (
             focusRef ? null : effectiveFocusId || isLoading ? (
-              <div className="min-h-0 flex-1 overflow-y-auto">
+              <div className={`min-h-0 flex-1 overflow-y-auto ${MOBILE_NAV_OVERLAY_PAD}`}>
                 <div className="px-3 py-2">
                   <CardGridSkeleton plain />
                 </div>
@@ -1849,7 +1879,7 @@ function MobileWikiRefBar({ projectName, sessionId }: { projectName: string; ses
   const perSession = refs[projectName]?.[sessionId] ?? [];
   if (perSession.length === 0) return null;
   return (
-    <div className="wikiref" data-role="wiki-ref-bar">
+    <div className={`wikiref ${MOBILE_NAV_OVERLAY_GAP}`} data-role="wiki-ref-bar">
       <div className="wr-t">{t("wiki.refCardTitle")}</div>
       {perSession.map((r) => (
         <div className="wr-r" key={r.slug}>
@@ -1899,7 +1929,7 @@ function EmptyProjectState({
   return (
     // 滚动容器：pb-safe-area 避让（项目 scope 无底部 nav，PWA standalone 下 main=100vh 延伸进
     // home indicator 区）；pt-60px = 原型 .empty margin-top。
-    <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))] pt-[60px]">
+    <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))] pt-[calc(60px+var(--shell-nav-overlay-inset,0px))]">
       <div className="empty-card rounded-xl border border-sep bg-elevated px-6 pb-8 pt-10 text-center">
         <div className="empty-big mx-auto mb-5 flex size-16 items-center justify-center rounded-xl bg-elevated2">
           <ShellIcon className="h-10 w-10 text-ink-3" name="terminal" />
@@ -1939,12 +1969,22 @@ function EmptyProjectState({
  *（搜索/新建/列表，桌面/移动同一实现）。点列表行 → /chat/$id 全屏聚焦态（独立路由）。
  */
 function MobileChatOverview() {
+  // 与项目工作台同口径穿透（2026-12-10）：导航行浮层 + 内容层让到行下；ChatOverview
+  // 内部自带非滚动工具行，故只让位不穿透（滚动器仍在工具行之下）。
+  const contentRootRef = useRef<HTMLDivElement>(null);
+  const { material: navMaterialVisible } = useHeaderCollapseIn(contentRootRef);
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <MobileNavBar>
+    <div
+      className="relative flex h-full min-h-0 flex-col"
+      style={{ "--shell-nav-overlay-inset": "var(--shell-nav-bar-height)" } as React.CSSProperties}
+    >
+      <MobileNavBar overlay materialVisible={navMaterialVisible}>
         <SessionModeTabs mode="chat" />
       </MobileNavBar>
-      <div className="min-h-0 flex-1">
+      <div
+        className={`flex min-h-0 flex-1 flex-col ${MOBILE_NAV_OVERLAY_PAD}`}
+        ref={contentRootRef}
+      >
         <ChatOverview />
       </div>
     </div>

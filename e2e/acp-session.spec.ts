@@ -269,6 +269,12 @@ test.describe("ACP mobile create entry", () => {
     await page.goto("/");
     await page.getByLabel("Password").fill(password);
     await page.getByRole("button", { name: "Sign in" }).click();
+    // 项目段默认完全折叠（2026-12-02「完全折叠」设计：整卡收起、一行不留）——先展开
+    // 段标题再断项目行（aria-expanded 在 overview 到达、段可交互后才出现）。
+    const projectsSection = page.getByRole("button", { name: "Projects" });
+    await expect(projectsSection).toHaveAttribute("aria-expanded", "false", { timeout: 15_000 });
+    await projectsSection.click();
+    await expect(projectsSection).toHaveAttribute("aria-expanded", "true");
     // M3-a 项目 Tab：项目行 button label = 名称 + 活动副标题（如 "demo Idle —"），非 exact。
     await expect(page.getByRole("button", { name: projectName })).toBeVisible({
       timeout: 15_000,

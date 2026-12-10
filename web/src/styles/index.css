@@ -37,6 +37,15 @@
      留白内，再叠加 env 即双重避让——同 frontend-notes §1 单层避让铁律）。消费点：
      mobile-primary-nav、各 session composer、SessionInputDrawer。见 redesign-v2 §6.21。 */
   --shell-floating-bottom-inset: 21px;
+  /* 移动顶部导航行高（tokens.json space.navBarHeight）：40px 玻璃胶囊 + 上下各 6px 留白
+     （原型 components.css `.nav{padding:6px 16px}` 同值；2026-12-10 由 44 上调，44 行装
+     40 胶囊仅 2px、真机胶囊下缘贴边）。单源消费：MobileNavBar 行高、滚动容器 bar 深度 /
+     穿透负边距 / 顶部让位、--shell-nav-overlay-inset。 */
+  --shell-nav-bar-height: 3.25rem;
+  /* 桌面工作台 tab 栏高度（tokens.json space.workbenchTabBarHeight）：与 .tabstrip 高度、
+     面板顶部让位 --shell-nav-overlay-inset 同源（2026-12-10 起 tab 栏 = 浮层玻璃，面板从
+     组顶开始、内容按此变量下让，滚起后从玻璃背后穿过）。 */
+  --workbench-tab-bar-height: 32px;
   /* 设置 / 插件行图标方块边长（tokens.json component.settingIconTile）：Apple 设置行
      范式 = 29pt 彩色圆角方块 + 白色实心字形（圆角 = radius.tile 10）。消费点 .sicon。
      规格（配色 / 比例 / 圆角 / 白字）全站一套，尺寸跟面分档：page 29（设置行范式）/
@@ -47,19 +56,15 @@
   --setting-icon-tile-compact: 17px;
   --setting-icon-glyph-ratio: 0.586;
   --setting-icon-glyph-brand-ratio: 0.655;
-  /* 移动导航条材质（tokens.json component.navMaterial*）：L1 大标题页内容滚进导航行背后
-     即浮现的通栏玻璃（内容穿透到屏幕物理顶，见各页滚动容器注释）。bg = glisse
-     --lg-glass 与透明混合 navMaterialFill（0.72）——2026-12-02 三条优化点②：整片 60% 白
-     把底下内容压成色块（用户「太糊」，苹果是能看出模糊内容的），按 HIG Liquid Glass
-     regular（blur 20–40 / fill 60–80）与 clear（blur 8–16 / fill 20–40）之间的「薄档
-     toolbar」取值（curated guide §Color on glass：toolbar / tab bar 比 sidebar 更透），
-     fill ≈ 0.43 / blur 16 / saturate 1.5。glisse Glass 组件本体不用（通栏 rim 呈可见
-     边框，只用于胶囊）；混合保 glisse 同源、深浅自动跟随。scroll edge effect（栏底
-     24px 渐进模糊带：同配方材质 + mask 自上而下渐隐）由 mobile-nav-bar.tsx 绘制。
-     消费点：mobile-nav-bar.tsx 背景层。见 redesign-v2 §6.22 / design_spec §7.6。 */
+  /* 顶栏玻璃 wash（tokens.json component.navMaterialFill）：移动导航行与桌面工作台 tab
+     栏共用的渐进模糊材质（.glass-edge，4 层 backdrop blur 2/4/6/10px + wash）的底色。
+     wash = glisse --lg-glass 与透明混合 0.72——2026-12-02 三条优化点②：整片 60% 白把底下
+     内容压成色块（用户「太糊」），按薄档 toolbar 取值（fill ≈ 0.43 / blur 16 由渐进层
+     承担）；混合保 glisse 同源、深浅自动跟随。2026-12-10 真机反馈①：单层 blur 无纵向
+     过渡，改 glisse ScrollEdges 同款多层渐进模糊（顶部最模糊 → 下缘完全清晰）。
+     消费点：mobile-nav-bar.tsx、instance-area GroupHeader（.tabstrip）。见 redesign-v2
+     §6.22 / design_spec §7.6。 */
   --shell-nav-material-bg: color-mix(in oklab, var(--lg-glass) 72%, transparent);
-  --shell-nav-material-blur: 16px;
-  --shell-nav-material-saturate: 1.5;
   /* 浮层玻璃材质（tokens.json component.overlayMaterial*）：锚定/小型浮层（dropdown /
      popover / .spop）与导航条同一片玻璃——bg 引用 glisse --lg-glass，blur 16px 对齐
      glisse regular，saturate 1.5。消费点 ui/dropdown-menu.tsx、ui/popover.tsx、
@@ -549,6 +554,23 @@ body {
     --lg-control-size: 32px;
     --lg-control-font: 13px;
   }
+}
+
+/* ===== glisse Button 校到终端键条形制（.qkey / .xbtn；2026-12-10 反馈③④）=====
+   快捷键与展开钮改用 glisse `Button`——玻璃材质只有 glisse 能提供（2026-12-10 用户
+   原话「只有他才能提供玻璃材质」），材质/按压高光全由 `.lg-glass` 承担，此处只校几何
+   与字面：radius.tile 圆角（glisse 默认 = 高/2 胶囊）、紧凑水平内距、mono 12/500 打字
+   机字面（原型 .qkeys b）。选择器带 [data-size] 才够 (0,3,0)，压过 glisse
+   `:is(.lg-button,…)[data-size=md]` 的变量规则（0,2,0）；不写 background/color——那会
+   盖掉玻璃材质与前景色（frontend-notes §38 层叠规则）。 */
+.lg-button.qkey[data-size],
+.lg-button.xbtn[data-size] {
+  --lg-control-pad: 12px;
+  border-radius: var(--radius-tile);
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Consolas, monospace);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: var(--line-height-ui);
 }
 
 /* ===== glisse Button 文案字号跟面档（.git-commit-btn / .git-push-btn；2026-12-06 Git 版式批）=====

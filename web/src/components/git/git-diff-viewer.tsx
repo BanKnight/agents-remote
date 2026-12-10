@@ -154,7 +154,7 @@ export function GitFileDiffPanel(props: GitFileDiffPanelProps) {
 
   if (!path)
     return (
-      <div className="flex flex-1 min-h-0 flex-col items-center justify-start pt-6 lg:justify-center lg:pt-0">
+      <div className="flex flex-1 min-h-0 flex-col items-center justify-start pt-[calc(1.5rem+var(--shell-nav-overlay-inset,0px))] lg:justify-center lg:pt-[var(--shell-nav-overlay-inset,0px)]">
         <div className="w-full lg:w-auto">
           <ResourceStatePanel title={t("git.selectPrompt")} message={t("git.selectDesc")} />
         </div>
@@ -166,7 +166,7 @@ export function GitFileDiffPanel(props: GitFileDiffPanelProps) {
 
   return (
     <section
-      className="min-h-0 min-w-0 flex-1 flex flex-col bg-surface-raised/25"
+      className="min-h-0 min-w-0 flex-1 flex flex-col bg-surface-raised/25 pt-[var(--shell-nav-overlay-inset,0px)]"
       aria-label="Git file diff"
     >
       <div className="grid h-11 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-neutral-line/40 px-3.5">

@@ -58,13 +58,17 @@ type MobileProjectHeaderProps = {
   moreMenu?: ReactNode;
   /** 检视面板入口（v1.5 行1 右端 [面板]：文件树/Git/Wiki 合并入口，03 面板钮自行2 迁入）。 */
   onOpenPanel: () => void;
+  /** 穿透页：导航行浮层（内容从行背后穿过）+ 材质下沿纵向渐隐（2026-12-10）。 */
+  overlay?: boolean;
+  /** 材质浮现（工作台内容滚动即出现玻璃；调用方用 useHeaderCollapseIn 判定）。 */
+  materialVisible?: boolean;
 };
 
 /**
  * 移动项目工作台行1 导航（v1.5 单会话化定案，spec §4.1-1，对标 workspace.html / workspace-
  * instance-switch.html）：
  *
- * - 行1（44px，唯一常驻行）：`.back`「项目」（‹ 返回项目 Tab 根）+ 标题 = **当前实例名**
+ * - 行1（52px，唯一常驻行；2026-12-10 由 44 上调，40 胶囊 + 上下各 6）：`.back`「项目」（‹ 返回项目 Tab 根）+ 标题 = **当前实例名**
  *   + `runct ●n` 运行徽标 + `▾`（实例切换菜单锚，族A 锚定浮卡）+ 右端 **[面板][⋯]** 两图标。
  * - **行2（实例 pills + ＋ + 面板钮）已退役**——pills 常驻撤除，切换/新建/恢复收进标题 ▾
  *   菜单（活跃实例列表定高滚动 + 钉底 ＋ 新建 / ⟲ 恢复历史会话）；面板钮迁行1 右端。
@@ -91,6 +95,8 @@ export function MobileProjectHeader({
   onBack,
   moreMenu,
   onOpenPanel,
+  overlay = false,
+  materialVisible = false,
 }: MobileProjectHeaderProps) {
   const { t } = useT();
   return (
@@ -100,6 +106,8 @@ export function MobileProjectHeader({
         L3 态（03q/03r/03u/03s）：back 换语义 label、标题换 L3 标题（mono 14px，原型规格），
         右侧 = l3.actions（不包玻璃组——L3 形态各异由调用方装配）。 */}
       <MobileNavBar
+        materialVisible={materialVisible}
+        overlay={overlay}
         actions={
           l3 ? (
             l3.actions
