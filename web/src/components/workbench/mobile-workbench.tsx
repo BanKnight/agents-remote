@@ -147,6 +147,9 @@ type MobileWorkbenchProps = {
   pluginName?: string;
   /** 项目作用域技能详情（?pluginProject）：非空 = 该项目的技能（数据走项目 API）。 */
   pluginProject?: string;
+  /** 市场条目详情（?marketSource&marketSkillId）：非空 = 市场态（远端 SKILL.md 预览 + 安装 CTA）。 */
+  marketSource?: string;
+  marketSkillId?: string;
   /** 项目工具原位（v2 M3-b：?tab=files/git/wiki，与桌面 middle tab 同构；WorkbenchRoute 注入 ctx.tab）。
    * v1.4 批2 起仅作 URL 兼容入口（渲染期映射为检视面板 open+激活标签），不再驱动主体切换。 */
   tool?: WorkbenchMiddleTab;
@@ -180,6 +183,8 @@ export function MobileWorkbench({
   createPromptHolder,
   focusId,
   leftMode,
+  marketSkillId,
+  marketSource,
   pluginName,
   pluginProject,
   pluginView,
@@ -267,7 +272,9 @@ export function MobileWorkbench({
             // 12 技能详情深度页（第八轮 pluginView 化：原 focusId=skill_ 直渲分支退役，
             // /plugins/skill/$ 不再写保活 tab 体系）。pluginProject 非空 = 项目段技能。
             <MobileSkillDetail
-              key={`${pluginName}:${pluginProject ?? ""}`}
+              key={`${pluginName}:${pluginProject ?? ""}:${marketSource ?? ""}:${marketSkillId ?? ""}`}
+              marketSkillId={marketSkillId}
+              marketSource={marketSource}
               name={pluginName}
               projectName={pluginProject}
             />

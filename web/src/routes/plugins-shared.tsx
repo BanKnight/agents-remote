@@ -1,4 +1,4 @@
-import type { SkillAgent } from "@agents-remote/shared";
+import type { InstalledSkill, SkillAgent, SkillMarketEntry } from "@agents-remote/shared";
 
 import { useT } from "../i18n";
 import { MarkdownString } from "../components/markdown/MarkdownString";
@@ -15,6 +15,22 @@ import { useSkillPreview } from "../hooks/skills";
  * tabId 不编码 agent（`skill_${projectName}/${name}` 已按项目去重）；未来支持 codex 同名 skill 再扩展。
  */
 export const DEFAULT_SKILL_AGENT: SkillAgent = "claude-code";
+
+/**
+ * 已装技能与市场条目的身份匹配（复合键，2026-12-11 同名误判修复）。
+ *
+ * 同名技能可跨源并存（实测 synthese-multi-llm 同时在 smithery.ai 与 aiskillstore/marketplace），
+ * 裸 name 判等会把「源 A 已装」误投影成「源 B 也已装」。身份 = 来源 slug + 技能 id：
+ * 已装侧 name、市场侧 `skillId || name`（skills.sh search 的 skillId 与锁文件目录名同口径）。
+ * 已装条目无 source（手写/本地）→ 永不匹配市场条目。
+ */
+export function isMarketEntryInstalled(
+  installed: readonly InstalledSkill[] | undefined,
+  entry: SkillMarketEntry,
+): boolean {
+  const skillId = entry.skillId || entry.name;
+  return (installed ?? []).some((s) => s.source === entry.source && s.name === skillId);
+}
 
 /** MCP 新增表单 env 文本域解析：每行 `KEY=value`，忽略空行与无 `=` 行（取首个 `=` 切分，值保留 `=`）。 */
 export function parseEnvLines(text: string): Record<string, string> | undefined {

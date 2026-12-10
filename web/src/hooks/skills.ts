@@ -13,6 +13,7 @@ import {
   listInstalledSkills,
   listProjectInstalledSkills,
   listSkillSources,
+  previewMarketSkill,
   previewProjectSkill,
   previewSkill,
   removeSkillSource,
@@ -62,6 +63,21 @@ export function useInstalledSkills(agent: SkillAgent, projectName?: string) {
     // 已装列表只在装/卸时变（mutation onSuccess invalidate 对应 scope key）；staleTime 内切 tab
     // 命中缓存秒回，避免每次 refetch 触发 npx skills list（11-17s spawn）。
     staleTime: SKILLS_STALE_MS,
+  });
+}
+
+/**
+ * 市场未装技能的远端只读预览（GitHub raw）。source / skillId 任一为空 → disabled（已装态走
+ * {@link useSkillPreview}）。缓存按 source+skillId 键：同一市场条目反复进出详情命中缓存。
+ */
+export function useMarketSkillPreview(source: string | null, skillId: string | null) {
+  return useQuery({
+    queryKey: ["skills", "market-preview", source, skillId] as const,
+    queryFn: () => previewMarketSkill(source as string, skillId as string),
+    enabled: Boolean(source && skillId),
+    staleTime: SKILLS_STALE_MS,
+    // 远端 GitHub raw 往返慢，失败重试一次即可（默认 3 次会拖长详情出错前的等待）。
+    retry: 1,
   });
 }
 
@@ -187,16 +203,22 @@ export function useCheckSkillUpdates(agent: SkillAgent) {
  * 全局 queryKey 共享结果，60s 内不重复打 GitHub Trees）。projectName 非空 = 项目段无检测
  * 数据源，永不触发。
  */
-export function useAutoCheckSkillUpdates(agent: SkillAgent, projectName?: string) {
+export function useAutoCheckSkillUpdates(
+  agent: SkillAgent,
+  projectName?: string,
+  options?: { enabled?: boolean },
+) {
+  const enabled = options?.enabled ?? true;
   const updates = useCheckSkillUpdates(agent);
   const autoChecked = useRef(false);
   const updatesRefetch = updates.refetch;
   useEffect(() => {
-    if (projectName || autoChecked.current) return;
+    // enabled=false = 市场态详情（未安装，无更新语义）：不触发 GitHub Trees 检测。
+    if (!enabled || projectName || autoChecked.current) return;
     if ((updates.data && !updates.isStale) || updates.isFetching) return;
     autoChecked.current = true;
     void updatesRefetch();
-  }, [projectName, updates.data, updates.isStale, updates.isFetching, updatesRefetch]);
+  }, [enabled, projectName, updates.data, updates.isStale, updates.isFetching, updatesRefetch]);
   return updates;
 }
 

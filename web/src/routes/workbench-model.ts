@@ -527,6 +527,13 @@ export function validateWorkbenchSearch(search: Record<string, unknown>): {
    * 深度页（与 global 同一页），该维度承载「在哪个项目的 scope 下预览」；省略 = 全局技能。
    */
   pluginProject?: string;
+  /**
+   * 市场未装技能详情（/plugins/skill/$?marketSource=<owner/repo>&marketSkillId=<id>）：市场卡 /
+   * 搜索融合行的「未安装」条目点入 = 远端只读预览（GitHub raw）。与已装态互斥——有已装条目时
+   * 走已装详情，这两个维度只在市场态消费。
+   */
+  marketSource?: string;
+  marketSkillId?: string;
   /** 主区视图形态：`view=preview` = 全局文件推入预览（省略 = 工作台，见 isFilePushPreview）。 */
   view?: "preview";
 } {
@@ -541,6 +548,8 @@ export function validateWorkbenchSearch(search: Record<string, unknown>): {
     approvals?: boolean;
     marketTab?: "mcp" | "skill";
     pluginProject?: string;
+    marketSource?: string;
+    marketSkillId?: string;
     view?: "preview";
   } = {};
   if (search.approvals === "1" || search.approvals === true) {
@@ -551,6 +560,12 @@ export function validateWorkbenchSearch(search: Record<string, unknown>): {
   }
   if (typeof search.pluginProject === "string" && search.pluginProject.length > 0) {
     result.pluginProject = search.pluginProject;
+  }
+  if (typeof search.marketSource === "string" && search.marketSource.length > 0) {
+    result.marketSource = search.marketSource;
+  }
+  if (typeof search.marketSkillId === "string" && search.marketSkillId.length > 0) {
+    result.marketSkillId = search.marketSkillId;
   }
   if (
     search.rightTab === "files" ||
@@ -686,6 +701,12 @@ export type WorkbenchRouteContext = {
    * （preview/停用/卸载均走项目 API），省略 = 全局技能。仅 pluginView="skill" 消费。
    */
   pluginProject?: string;
+  /**
+   * 市场未装技能详情维度（/plugins/skill/$?marketSource&marketSkillId）：非空 = 市场态只读
+   * 预览（远端 SKILL.md），无已装条目可更新/停用/卸载。仅 pluginView="skill" 消费。
+   */
+  marketSource?: string;
+  marketSkillId?: string;
   rightTab?: WorkbenchInspectionTab;
   tab?: WorkbenchMiddleTab;
   gitScope?: GitDiffScope;
@@ -727,6 +748,8 @@ export function deriveWorkbenchRouteContext(leaf: AnyRouteMatch): WorkbenchRoute
     approvals?: boolean;
     marketTab?: "mcp" | "skill";
     pluginProject?: string;
+    marketSource?: string;
+    marketSkillId?: string;
     leftMode?: "auto" | "files" | "plugins" | "settings";
     mode?: WorkbenchMode;
     view?: "preview";

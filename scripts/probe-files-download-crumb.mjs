@@ -169,20 +169,30 @@ async function main() {
   );
   record(rootSkelGone, "根层数据到达后骨架退场（防骨架常驻误判）");
 
-  console.log("\n===== 2. 桌面地址栏跟随行宽 =====");
+  console.log("\n===== 2. 桌面地址栏跟随行宽 + 左右内距（2026-12-11 贴屏缘修复） =====");
   const crumbGeo = await page.evaluate(() => {
     const crumb = document.querySelector(".crumb");
     if (!crumb) return null;
     const row = crumb.parentElement;
     const c = crumb.getBoundingClientRect();
     const r = row.getBoundingClientRect();
-    return { crumbW: c.width, rowW: r.width, ratio: c.width / r.width };
+    return {
+      crumbW: c.width,
+      rowW: r.width,
+      ratio: c.width / r.width,
+      leftInset: c.left - r.left,
+      rightGap: r.right - c.right,
+    };
   });
   record(
     crumbGeo && crumbGeo.ratio > 0.85,
     `crumb 宽 ${Math.round(crumbGeo?.crumbW ?? -1)}px / 行宽 ${Math.round(
       crumbGeo?.rowW ?? -1,
     )}px（ratio=${(crumbGeo?.ratio ?? 0).toFixed(3)} > 0.85，跟随行宽、仅让出搜索钮位；2026-12-10 撤销 12-09「按内容收宽」）`,
+  );
+  record(
+    crumbGeo && crumbGeo.leftInset >= 19 && crumbGeo.rightGap >= 0,
+    `地址栏不贴屏幕左缘（左内距 ${Math.round(crumbGeo?.leftInset ?? -1)}px ≈ 面档 --row-inset；2026-12-11 用户报「都贴着屏幕的左右边缘」）`,
   );
 
   console.log("\n===== 3. 二层骨架缩进 == 真行（修复核心：曾双重内距 32px） =====");

@@ -2914,3 +2914,26 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 **② 桌面 tab 栏回退为流内结构条**：§6.49 曾把 `.tabstrip` 改为 `absolute` 浮层、面板从组顶开始、内容可滚到 tab 栏背后（按「和移动导航行同一个组件」的口径推广）。用户纠正：**桌面中栏 tab 是结构条，内容不应滚到它的位置**——移动端的 scroll edge effect 语义（导航行浮层、内容穿到玻璃背后）不适用于桌面分栏结构。回退：`.tabstrip` `position: relative; flex: none`（高 32 占流，材质仍是 `GlassEdgeMaterial` 同族玻璃）；`rectStyle` 恢复 `insetTopPx = WORKBENCH_TAB_BAR_PX(32)` 用 CSS calc 下推面板顶、height 同步减 32；面板 wrapper 去掉 `[--shell-nav-overlay-inset:var(--workbench-tab-bar-height)]`（桌面不再有穿透让位变量，各主体 `pt-[var(--shell-nav-overlay-inset,0px)]` 在桌面退化为 0）。移动端工作台与 `/chat/$id` 的浮层穿透不受影响（它们的变量由各自根节点声明，与桌面 tab 栏无关）。
 
 **验证**：`probe-workbench-tab-overlap` 契约反转——① panel.top == group.top + 32（±0.5px）；② tabstrip `position: relative`、高 32；③ 4 层渐进模糊仍在场；H=900/750/600 三档全 PASS。`probe-v2-m9-d-desktop-pages` F3 改断 `position: relative`。`probe-mobile-nav-header` 断 4 层 blur = `2/3/5/7`、wash alpha ∈ [0.27,0.35]（83/83 PASS）。应用后实测 retention 与候选一致（y=48：0.51）。
+
+### §6.53 四项 UI 修正：地址栏面档内距 / 源卡双行 / 技能身份与详情入口 / 技能详情双端重做（2026-12-11 真机反馈）
+
+**用户反馈（4 点）**：① 「桌面端的全局文件地址栏依然是超长，都贴着屏幕的左右边缘了，不合理」；② 「插件的源管理列表中，每个列表项，我观察到它里面的内容都贴边了，不合理」；③ 「插件的技能搜索，如果有些技能具有相同名字，一个已经安装情况下，它会当做所有都安装了，并且搜索结果没法点进去查看」；④ 「技能详情的布局需要重度优化，使得适合苹果规范，并且要考虑响应式以及组件的使用频次布局」。
+
+**① 地址栏缺面档内距（不是宽度方向回归）**：2026-12-09 曾把 `.crumb` 改成「按内容收宽」，被用户判定理解错误；2026-12-10 已撤销为「跟随行宽」。本轮实测桌面 `/files`：`.crumb` x=250 / w=1030 = **整内容宽**，而同页搜索框是 x=270 / w=990（`mx-[var(--row-inset)]` = 20px）。根因 = FilesPanel 头部行内层 `flex min-h-[2.125rem] … gap-3` 没有任何水平内距，`.crumb flex:1` 直接吃满。**修复 = 头部行加 `px-[var(--row-inset)]`**（桌面 page 档 20；移动档由 `FilesPanel scrollerClassName="px-4"` + `mobileHeaderRow mx-[var(--row-inset)]` 承担，不叠加）。方向仍是「跟随行宽」，溢出由段级收缩解决——与 12-09 的收宽方案相反。
+
+**② 源卡副行类没进 grouped 双行规则**：源卡（`.scard setrow h-auto`）副行是 `.d`（描述）/`.url`（域名），而 grouped 双行规则只匹配 `:has(.d2)`/`:has(.st)`/`:has(.sk-title)`（2026-12-05 只收了这三类）→ 源卡保持「grouped 单行固定 44 + padding-block 0」，`.scard` 自己的 `padding:10px 14px` 被覆盖 → 实测行高 46 = 纯内容高，首末行文字压卡缘（用户「内容都贴边」）。**修复 = 把 `:has(.d)` / `:has(.url)` 加进同一双行规则**（60 / 8 内距，与 `.d2` 同款）。已核 `.d` 的其它消费点（`mobile-sheets` 创建菜单 `.srow`、`mobile-l3` unsupported 空态、`upload-queue`）都不在 `.sgroup:not(.plain)` 内，零旁涉。**通用规则写入 spec §7.9**：新增副行类必须同步加进 grouped 双行选择器。
+
+**③ 技能身份裸名匹配 → 复合键 + 市场详情入口**：
+
+- **身份**：实测 installed 条目带锁 slug `source` + `name`，市场条目带 `source + skillId + name`；同名跨源真实存在（`synthese-multi-llm` 同时在 `smithery.ai` 与 `aiskillstore/marketplace`）。原实现两处裸名 Set（`SkillMarketTab` 的 `installedNames`、`MobilePluginsOverview` 的搜索融合过滤）→ 装了一个就全判已装。**改为复合键** `sourceM|skillIdM` 对 `sourceI|nameI`（无锁手写技能 = 本地身份不匹配市场）。MCP 保持裸名（名字是 CLI 配置唯一键，语义正确）。
+- **详情入口**：市场卡原来整卡无 onClick、搜索融合行直接开安装 sheet——未安装技能无查看路径。**市场卡与融合行都可点进详情**；未安装详情 = **远端只读预览**：新增 `GET /api/skills/market-preview?source&skillId`，服务端 `api.github.com/repos/{o}/{r}` 取默认分支 → recursive tree 定位 `<...>/<skillId>/SKILL.md` → `raw.githubusercontent.com` 拉正文（实测 `anthropics/skills` main `skills/pdf/SKILL.md` 200 text/plain 8058B；skills.sh 无详情端点——`/api/skills/{source}/{id}` 404、`/api/skill/...` 401）。复用 `skill-update.ts` 的 `parseGithubRepo`/`githubHeaders`/超时；**分支必须外返**（`fetchRepoTree` 原来只回 path→sha）。
+- 详情页路由参数扩两个 search 维度 `marketSource`/`marketSkillId`；`MobileSkillDetail` 按「有已装条目」分流已安装态（更新/停用/卸载）/ 市场态（单一「安装」CTA + 信任说明），共享同一套布局与 Markdown 渲染。
+
+**④ 技能详情双端重做（按使用频次分组）**：
+
+- **桌面双层头**：`MainPageShell`（44）+ 内层 `PluginNav`（52）= 104px 双标题区——桌面原本无返回需求，`PluginNav` 只为移动 push 而存在。桌面不渲染内层 nav，由 MainPageShell mhead 承担返回（描边胶囊「‹ 插件」）+ mono 名。
+- **限宽内容列**：桌面原 Markdown 容器实测 998px 通栏；改为 `max-w-[720px] mx-auto`（`SettingsMainPage` 的 560 同族先例，详情正文比表单宽一档）。
+- **频次分组**：身份/状态（名 + chip + meta）→ 描述 → 更新/卸载动作（高频、放头）→ 启用开关（低频）→ SKILL.md 正文（参考，放尾）。移动沿用原型 `dtitle/dmeta/ddesc/cta/rmnote` 既有原语，不新造样式类。
+- **桌面主体复用共享原语**：`ListGroup variant="grouped"`（开关行）、`SectionTitle`（SKILL.md 段）、`toggleSwitch*Classes`、`PluginTile`、`MarkdownString`、`LoadingBlock`——不在 page 里手写一套。
+
+**验证**：`probe-files-download-crumb`（crumb 内距后 ratio 仍 > 0.85，且左右各留 20px）；源卡 DOM 几何 topGap/botGap ≈ 8/8（修复前 0/0 与 0/22 混合）；`probe-v2-m6-plugins` Part 2/8 按新布局同步——桌面 D2 断 mhead 描边胶囊返回钮、D3 断 h1 = mono 技能名（不再有 .dmeta）、D4 断长正文可滚、D10 断限宽列 ≤ 720+40、D11 断动作钮在列顶（距列顶 < 200px）、D11b 断开关在滚动列内；Part 5/7 新增市场卡与搜索融合行点入详情（复合键 URL + 市场态来源 + 安装 CTA → 审计 sheet）+ 同名跨源不误判（review 查询只出 acme-tools 行）+ 源卡 padding 8/8 断言。探针实测 155/155。

@@ -3,6 +3,7 @@ import {
   type CheckSkillUpdatesResponse,
   type CheckSkillUpdatesStartResponse,
   type SkillAgent,
+  type SkillPreviewResponse,
   type SkillUpdateStatus,
   type UpdateSkillRequest,
   type UpdateSkillResponse,
@@ -25,10 +26,13 @@ import {
   type SkillMarketDeps,
 } from "./skill-market.js";
 import { ProjectPathError } from "./project-paths.js";
+import { parseFrontmatter } from "./claude-slash-commands.js";
 import {
   INSTALL_SKILL_TIMEOUT_MS,
   runSkillsCommand,
+  sanitizeSkillId,
   sanitizeSkillName,
+  sanitizeSource,
   SkillError,
   type SkillErrorCode,
 } from "./skill-process.js";
@@ -50,6 +54,10 @@ import { skillTaskRegistry } from "./skill-tasks.js";
 // 同需读 source，下沉避依赖成环）；此处仅消费。
 const GITHUB_API_BASE = "https://api.github.com";
 const GITHUB_TIMEOUT_MS = 20_000;
+/** raw 正文直连（不经 API 限速 60 req/h；raw.githubusercontent.com 独立配额宽松）。 */
+const GITHUB_RAW_BASE = "https://raw.githubusercontent.com";
+/** 市场远端预览正文上限：SKILL.md 实测数 KB，超 512KB 视为异常拒绝（防超大下载灌内存）。 */
+const MARKET_PREVIEW_MAX_BYTES = 512 * 1024;
 
 function errMsg(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -96,10 +104,15 @@ function skillFolderFromPath(skillPath: string): string {
 }
 
 /**
- * GitHub Trees API：recursive 取默认分支全树，返回 path→tree SHA 映射。repo 或 tree 拉取失败 →
+ * GitHub Trees API：recursive 取默认分支全树。返回 `{ branch, dirs, files }`——`branch` 供 raw
+ * 正文直连拼 URL（市场远端预览需要），`dirs` = path→tree SHA 映射（更新检测比对用），
+ * `files` = blob 路径集合（市场预览定位 `<skillId>/SKILL.md`）。repo 或 tree 拉取失败 →
  * 抛 SkillError（调用方按 repo 降级，不拖垮整体检查）。
  */
-async function fetchRepoTree(owner: string, repo: string): Promise<Map<string, string>> {
+async function fetchRepoTree(
+  owner: string,
+  repo: string,
+): Promise<{ branch: string; dirs: Map<string, string>; files: Set<string> }> {
   const headers = githubHeaders();
   const base = `${GITHUB_API_BASE}/repos/${owner}/${repo}`;
   const repoRes = await fetch(base, { headers, signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS) });
@@ -124,11 +137,74 @@ async function fetchRepoTree(owner: string, repo: string): Promise<Map<string, s
   const treeJson = (await treeRes.json()) as {
     tree?: Array<{ path?: string; type?: string; sha?: string }>;
   };
-  const map = new Map<string, string>();
+  const dirs = new Map<string, string>();
+  const files = new Set<string>();
   for (const entry of treeJson.tree ?? []) {
-    if (entry.type === "tree" && entry.path && entry.sha) map.set(entry.path, entry.sha);
+    if (!entry.path) continue;
+    if (entry.type === "tree" && entry.sha) dirs.set(entry.path, entry.sha);
+    if (entry.type === "blob") files.add(entry.path);
   }
-  return map;
+  return { branch, dirs, files };
+}
+
+/**
+ * 市场中「未安装」技能的只在云端存在的详情正文：skills.sh 无详情端点（实测 /api/skills/search
+ * 只回 name/installs/source，详情 404/401），正文唯一可得来源 = 源仓库的 SKILL.md。链路：
+ * `api.github.com/repos/{o}/{r}` 取 default_branch → recursive tree 定位 `<...>/<skillId>/SKILL.md`
+ * → raw.githubusercontent.com 拉正文（不经 API 限速）。返回形状与已装预览一致
+ *（{@link SkillPreviewResponse}），前端一份渲染。
+ */
+export async function previewMarketSkill(
+  source: string,
+  skillId: string,
+): Promise<SkillPreviewResponse> {
+  // 与 install 同口径 sanitize：source = owner/repo，skillId = token（拒 dot-segment / `/`），
+  // sanitize 后拼接 raw URL，路径逃逸不可达。
+  const safeSource = sanitizeSource(source);
+  const safeSkillId = sanitizeSkillId(skillId);
+  const [owner, repo] = safeSource.split("/");
+  const { branch, files } = await fetchRepoTree(owner, repo);
+  // 候选 = `<...>/<skillId>/SKILL.md`；同一 id 可能在仓库内多处存在（monorepo 的示例/测试副本），
+  // 取层级最浅的那份（路径段数最少）作为规范位置。
+  const candidates = [...files].filter(
+    (p) => p === `${safeSkillId}/SKILL.md` || p.endsWith(`/${safeSkillId}/SKILL.md`),
+  );
+  candidates.sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b));
+  const path = candidates[0];
+  if (!path) {
+    throw new SkillError(
+      "SKILL_PREVIEW_FAILED",
+      `SKILL.md not found for ${safeSource}/${safeSkillId}`,
+    );
+  }
+  const rawUrl = `${GITHUB_RAW_BASE}/${owner}/${repo}/${branch}/${path.split("/").map(encodeURIComponent).join("/")}`;
+  let res: Response;
+  try {
+    res = await fetch(rawUrl, { signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS) });
+  } catch (error) {
+    throw new SkillError(
+      "SKILL_MARKET_FETCH_FAILED",
+      `Failed to reach GitHub raw: ${errMsg(error)}`,
+    );
+  }
+  if (!res.ok) {
+    throw new SkillError("SKILL_MARKET_FETCH_FAILED", `GitHub raw returned ${res.status}`);
+  }
+  const length = Number(res.headers.get("content-length") ?? "0");
+  if (length > MARKET_PREVIEW_MAX_BYTES) {
+    throw new SkillError("SKILL_PREVIEW_FAILED", `SKILL.md too large (${length} bytes)`);
+  }
+  const content = await res.text();
+  if (content.length > MARKET_PREVIEW_MAX_BYTES) {
+    throw new SkillError("SKILL_PREVIEW_FAILED", `SKILL.md too large (${content.length} bytes)`);
+  }
+  const fm = parseFrontmatter(content);
+  return {
+    name: fm.name || safeSkillId,
+    description: fm.description || undefined,
+    content,
+    source: safeSource,
+  };
 }
 
 type SkillCheckItem = {
@@ -173,7 +249,7 @@ export async function checkSkillUpdates(
   for (const group of repoGroups.values()) {
     let tree: Map<string, string> | undefined;
     try {
-      tree = await fetchRepoTree(group.owner, group.repo);
+      tree = (await fetchRepoTree(group.owner, group.repo)).dirs;
     } catch (error) {
       // 单 repo 拉取失败 → 该 repo 下所有 skill 降级为「不可比对」（hasUpdate=false），不影响其它 repo。
       console.error(`[skill-update] ${group.owner}/${group.repo}: ${errMsg(error)}`);
@@ -337,6 +413,8 @@ function skillUpdateErrorStatus(code: SkillErrorCode): number {
   switch (code) {
     case "SKILL_SOURCE_INVALID":
       return 400;
+    case "SKILL_PREVIEW_FAILED":
+      return 404;
     default:
       return 500;
   }
@@ -365,6 +443,20 @@ export async function handleSkillUpdateRoutes(
   if (url.pathname === "/api/skills/update" && request.method === "POST") {
     const body = await readJson<UpdateSkillRequest>(request);
     return startUpdateTask(body, deps);
+  }
+  // 市场未装技能的远端详情（GitHub raw 直连，20s 级网络往返；前端 detail query 独立超时）。
+  if (url.pathname === "/api/skills/market-preview" && request.method === "GET") {
+    const source = url.searchParams.get("source") ?? "";
+    const skillId = url.searchParams.get("skillId") ?? "";
+    try {
+      const data = await previewMarketSkill(source, skillId);
+      return Response.json(data);
+    } catch (error) {
+      if (error instanceof SkillError) {
+        return jsonError(error.code, error.message, skillUpdateErrorStatus(error.code));
+      }
+      throw error;
+    }
   }
   // 项目级 update：/api/projects/{name}/skills/update（matchProjectSkillPath 含 update action）。
   // 项目 update 无 hash 检测（直接拉取同步），故无项目 /updates 路由。

@@ -4,9 +4,10 @@ import type { AddMcpServerRequest, McpServerType } from "@agents-remote/shared";
 import { Button, Modal as GlisseModal } from "glisse";
 
 import { useT } from "../../i18n";
+import { cn } from "../../lib/utils";
 import { useIsMobile } from "../../lib/use-is-mobile";
 import { DEFAULT_SKILL_AGENT, parseEnvLines } from "../../routes/plugins-shared";
-import { useWorkbenchBack } from "../../routes/workbench-model";
+import { useIsDesktopViewport, useWorkbenchBack } from "../../routes/workbench-model";
 import { useSwipeBack } from "../../hooks/use-swipe-back";
 import { toggleSwitchKnobClasses, toggleSwitchTrackClasses } from "../shell/shell-primitives";
 import {
@@ -17,7 +18,9 @@ import {
 } from "../../hooks/mcp";
 import {
   useAutoCheckSkillUpdates,
+  useInstallSkill,
   useInstalledSkills,
+  useMarketSkillPreview,
   useSetSkillDisabled,
   useSkillPreview,
   useUninstallSkill,
@@ -26,8 +29,8 @@ import {
 import { MarkdownString } from "../markdown/MarkdownString";
 import { useConfirm } from "../shell/confirm-dialog";
 import { MobileSheet } from "../shell/mobile-sheet";
-import { LoadingBlock } from "../shell/shell-primitives";
-import { PluginNav } from "./mobile-plugins-market";
+import { ListGroup, LoadingBlock } from "../shell/shell-primitives";
+import { InstallAuditSheet, PluginNav } from "./mobile-plugins-market";
 
 /**
  * 12 技能详情移动页（v2 M6，spec §3.5）：nav（‹ 已安装技能 / mono 名 = name 单点展示）→
@@ -49,19 +52,51 @@ import { PluginNav } from "./mobile-plugins-market";
  * 项目作用域（?pluginProject，2026-10-24）：同一页承载项目段技能——数据全走项目 API，
  * dmeta 作用域行显示「本项目 · <项目>」，无更新检测（项目无 updates 数据源）。
  */
-export function MobileSkillDetail({ name, projectName }: { name: string; projectName?: string }) {
+export function MobileSkillDetail({
+  name,
+  marketSkillId,
+  marketSource,
+  projectName,
+}: {
+  name: string;
+  /** 市场条目的来源 slug（owner/repo）。非空 = 市场入口进入，已装查找走复合键。 */
+  marketSource?: string;
+  /** 市场条目的技能 id（skills.sh search 的 skillId，缺省 = name）。 */
+  marketSkillId?: string;
+  projectName?: string;
+}) {
   const { t } = useT();
   const navigate = useNavigate();
-  const updates = useAutoCheckSkillUpdates(DEFAULT_SKILL_AGENT, projectName);
+  // 市场身份（2026-12-11 反馈③）：`source + (skillId || name)` 复合键——同名跨源条目
+  // 各自独立判定已装。null = 非市场入口（列表/搜索已装卡点入），按裸名查本地已装。
+  const marketId = marketSource ? marketSkillId || name : null;
+  const installed = useInstalledSkills(DEFAULT_SKILL_AGENT, projectName);
+  // 已装查找复合化：市场入口命中同源同 id 才拼接已装态（否则 = 市场态预览 + 安装 CTA）。
+  const skillEntry = marketId
+    ? (installed.data?.skills ?? []).find((s) => s.source === marketSource && s.name === marketId)
+    : (installed.data?.skills ?? []).find((s) => s.name === name);
+  // 市场态 = 市场入口但本地未装。installed 加载窗（data 未到）按「已装可能」渲染骨架，
+  // 防市场卡点入已装技能时先闪市场态（远端预览 + 安装 CTA）再跳回已装态。
+  const installedResolving = Boolean(marketId) && installed.isPending;
+  const marketMode = Boolean(marketId) && !installedResolving && !skillEntry;
+  const updates = useAutoCheckSkillUpdates(DEFAULT_SKILL_AGENT, projectName, {
+    enabled: !marketMode,
+  });
   // projectName 非空 = 项目段技能：preview/停用/卸载/更新全走项目 API（项目技能只在项目目录）。
-  const preview = useSkillPreview(name, DEFAULT_SKILL_AGENT, projectName);
+  // 市场态 = 远端 SKILL.md 只读预览（GitHub raw，GitHub Trees 限速 60/h 由服务端缓存不涉）。
+  const preview = useSkillPreview(marketMode ? null : name, DEFAULT_SKILL_AGENT, projectName);
+  const marketPreview = useMarketSkillPreview(
+    marketMode ? (marketSource ?? null) : null,
+    marketMode ? marketId : null,
+  );
   const update = useUpdateSkill(projectName);
   const uninstall = useUninstallSkill(projectName);
-  const installed = useInstalledSkills(DEFAULT_SKILL_AGENT, projectName);
+  const install = useInstallSkill();
   const setDisabled = useSetSkillDisabled(projectName);
   const { confirm, holder } = useConfirm();
-
-  const skillEntry = (installed.data?.skills ?? []).find((s) => s.name === name);
+  // 市场态安装落审计 sheet（单源信任说明，与市场页/搜索融合层同款），成功后 invalidate
+  // 已装列表 → skillEntry 命中 → 本页自然翻回已装态（无需手工导航）。
+  const [installOpen, setInstallOpen] = useState(false);
   // 停用态（批6）：列表项 disabled 字段（服务端 rename 进停用区）。undefined = 未检出（防御）。
   const skillDisabled = Boolean(skillEntry?.disabled);
   // 来源行（原型 12 dmeta「来源:x · 全局作用域」，2026-10-04 对齐）：与 09 列表副行同源
@@ -87,7 +122,247 @@ export function MobileSkillDetail({ name, projectName }: { name: string; project
   useSwipeBack(swipeBackNode, back);
 
   const showUpdateCta =
-    !skillDisabled && (hasUpdate || update.isPending || update.isSuccess || update.error);
+    !marketMode &&
+    !skillDisabled &&
+    (hasUpdate || update.isPending || update.isSuccess || update.error);
+  // 桌面 /plugins/skill/$（mainPage，spec §3.5）：不渲染内层 PluginNav（否则 MainPageShell 44 +
+  // PluginNav 52 = 双层头 104px），主体走限宽单滚动列（720）。移动保持原型分组布局。
+  const isDesktop = useIsDesktopViewport();
+  // 预览单源：市场态 = 远端 SKILL.md（GitHub raw），已装态 = 本地文件；两态共用下方渲染。
+  const previewData = marketMode ? marketPreview.data : preview.data;
+  const previewLoading = marketMode ? marketPreview.isLoading : preview.isLoading;
+  const previewError = marketMode ? marketPreview.error : preview.error;
+  // 市场态 meta 行：来源 + 全局作用域（无版本/作用域 toggle/检测——能力边界见 spec §3.5）。
+  const marketSourceLabel = marketSource
+    ? t("plugins.skillSource", { source: marketSource })
+    : null;
+  const scopeLabel = projectName
+    ? t("plugins.scopeProjectValue", { name: projectName })
+    : t("plugins.scopeGlobal");
+
+  const uninstallSkill = () => {
+    void confirm({
+      cancelLabel: t("cancel"),
+      confirmLabel: t("skills.uninstall"),
+      message: t("skills.uninstallConfirmBody"),
+      title: t("skills.uninstallConfirmTitle"),
+      tone: "danger",
+    }).then((ok) => {
+      if (!ok) return;
+      void uninstall
+        .mutateAsync({ name, agent: DEFAULT_SKILL_AGENT })
+        .then(() => back())
+        .catch(() => {
+          // 失败:error 行显示在按钮行下方,可重试。
+        });
+    });
+  };
+  const updateSkill = () => {
+    void update.mutateAsync({ name, agent: DEFAULT_SKILL_AGENT }).catch(() => {
+      // 失败保留 CTA 区（error 行），可重试。
+    });
+  };
+  const toggleDisabled = () =>
+    setDisabled.mutate({ name, agent: DEFAULT_SKILL_AGENT, disabled: !skillDisabled });
+
+  /** SKILL.md 正文块（两态两端共用；前端 frontmatter 已由 MarkdownString 排除 name/description）。
+   *  不带外层边距——容器由调用方给（桌面在限宽列内、移动在滚动区内），避免与内层内距叠加。 */
+  const skillMdBody = previewLoading ? (
+    <LoadingBlock className="py-4" label={t("skills.previewLoading")} />
+  ) : previewError ? (
+    <p className="rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+      {previewError.message}
+    </p>
+  ) : previewData ? (
+    <div className="rounded-input border border-sep bg-elevated p-3">
+      <MarkdownString frontmatterExclude={["name", "description"]} text={previewData.content} />
+    </div>
+  ) : null;
+
+  const description = previewData?.description;
+
+  if (isDesktop) {
+    // 桌面 = 单滚动列（限宽 720 居中）：头部卡（名 + 状态 chip + meta）→ 描述 → 状态行 →
+    // 动作行（更新 + 卸载并排 / 市场态安装）→ 开关卡（仅已装态）→ SKILL.md 段 + 正文卡。
+    // 频次分组：身份/状态/动作 = 高频（顶部不滚出屏幕），配置开关次之，长正文最低。
+    return (
+      <div className="flex h-full min-h-0 flex-col" ref={setSwipeBackNode}>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto w-full max-w-[720px] px-5 pt-3 pb-8">
+            <div className="rounded-card border border-sep bg-elevated px-4 py-3">
+              <div className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 truncate font-mono text-subhead font-semibold text-ink-1">
+                  {name}
+                </span>
+                <span className="flex shrink-0 gap-2">
+                  {hasUpdate ? <span className="dchip up">{t("skills.hasUpdate")}</span> : null}
+                  {skillEntry && !marketMode ? (
+                    <span
+                      className={cn(
+                        "dchip",
+                        skillDisabled
+                          ? "bg-tint-orange text-warning-text"
+                          : "bg-tint-green text-success-text",
+                      )}
+                    >
+                      {skillDisabled ? t("plugins.disabledChip") : t("plugins.enabledToggle")}
+                    </span>
+                  ) : null}
+                </span>
+              </div>
+              <div className="mt-1.5 text-footnote text-ink-2">
+                {(marketMode ? [marketSourceLabel] : [sourceLabel])
+                  .concat([scopeLabel])
+                  .filter(Boolean)
+                  .join(" · ")}
+              </div>
+            </div>
+
+            {description ? (
+              <p className="mt-3 px-0.5 text-body-compact text-ink-1">{description}</p>
+            ) : null}
+
+            {marketMode ? null : (
+              <div className="mt-2 text-caption text-ink-2">
+                {!projectName &&
+                !hasUpdate &&
+                !update.isPending &&
+                !update.isSuccess &&
+                !update.error
+                  ? updates.isFetching
+                    ? t("skills.checking")
+                    : updates.error
+                      ? null
+                      : updates.data
+                        ? t("skills.upToDate")
+                        : null
+                  : null}
+              </div>
+            )}
+            {!marketMode && updates.error && !hasUpdate ? (
+              <p className="mt-2 break-all rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+                {updates.error.message}
+              </p>
+            ) : null}
+
+            <div className="mt-3 flex items-stretch gap-2">
+              {marketMode ? (
+                <button
+                  className="cta m-0 min-w-0 flex-1 cursor-pointer"
+                  disabled={install.isPending}
+                  onClick={() => setInstallOpen(true)}
+                  type="button"
+                >
+                  {install.isPending ? t("skills.installing") : t("skills.install")}
+                </button>
+              ) : (
+                <>
+                  {showUpdateCta ? (
+                    update.isSuccess && !hasUpdate ? (
+                      <div className="ctanote m-0 flex min-w-0 flex-1 items-center justify-center">
+                        {t("skills.updatedDone")}
+                      </div>
+                    ) : (
+                      <button
+                        className="cta m-0 min-w-0 flex-1 cursor-pointer"
+                        disabled={update.isPending}
+                        onClick={updateSkill}
+                        type="button"
+                      >
+                        {update.isPending ? t("skills.updating") : t("skills.update")}
+                      </button>
+                    )
+                  ) : null}
+                  <button
+                    className="rm m-0 min-w-0 flex-1 cursor-pointer"
+                    disabled={uninstall.isPending}
+                    onClick={uninstallSkill}
+                    type="button"
+                  >
+                    {t("skills.uninstall")}…
+                  </button>
+                </>
+              )}
+            </div>
+            {marketMode ? null : showUpdateCta ? (
+              update.error ? (
+                <p className="mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+                  {update.error.message}
+                </p>
+              ) : update.isSuccess && !hasUpdate ? null : (
+                <div className="ctanote">{t("skills.updateNote")}</div>
+              )
+            ) : null}
+            {marketMode ? (
+              <p className="mt-2 text-center text-footnote text-ink-2">
+                {t("skills.installConfirmBody")}
+              </p>
+            ) : (
+              <div className="rmnote">{t("skills.uninstallNote")}</div>
+            )}
+            {!marketMode && uninstall.error ? (
+              <p className="mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+                {uninstall.error.message}
+              </p>
+            ) : null}
+
+            {marketMode ? null : (
+              <ListGroup className="mx-0" variant="grouped">
+                <button
+                  aria-checked={!skillDisabled}
+                  className="setrow w-full cursor-pointer text-left disabled:cursor-default disabled:opacity-60"
+                  disabled={setDisabled.isPending}
+                  onClick={toggleDisabled}
+                  role="switch"
+                  type="button"
+                >
+                  <span className="tx">
+                    <span className="tt">{t("plugins.enabledToggle")}</span>
+                    <span className="st">{t("plugins.enabledToggleNote")}</span>
+                  </span>
+                  <span className={toggleSwitchTrackClasses(!skillDisabled)}>
+                    <span className={toggleSwitchKnobClasses(!skillDisabled)} />
+                  </span>
+                </button>
+              </ListGroup>
+            )}
+            {!marketMode && setDisabled.error ? (
+              <p className="mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+                {setDisabled.error.message}
+              </p>
+            ) : null}
+
+            <div className="sect mx-0">{t("skills.skillMdSection")}</div>
+            {skillMdBody}
+          </div>
+        </div>
+        {installOpen && marketMode ? (
+          <InstallAuditSheet
+            entry={{ name, source: marketSource ?? "" }}
+            error={install.error ? install.error.message : null}
+            installing={install.isPending}
+            onCancel={() => {
+              install.reset();
+              setInstallOpen(false);
+            }}
+            onConfirm={async () => {
+              try {
+                await install.mutateAsync({
+                  source: marketSource ?? "",
+                  skillId: marketId ?? name,
+                  agent: DEFAULT_SKILL_AGENT,
+                });
+                setInstallOpen(false);
+              } catch {
+                // 失败保留 sheet（error 文案显示），用户可取消或重试。
+              }
+            }}
+          />
+        ) : null}
+        {holder}
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col" ref={setSwipeBackNode}>
@@ -105,12 +380,8 @@ export function MobileSkillDetail({ name, projectName }: { name: string; project
           </div>
         ) : null}
         <div className="dmeta">
-          {[
-            sourceLabel,
-            projectName
-              ? t("plugins.scopeProjectValue", { name: projectName })
-              : t("plugins.scopeGlobal"),
-          ]
+          {(marketMode ? [marketSourceLabel] : [sourceLabel])
+            .concat([scopeLabel])
             .filter(Boolean)
             .join(" · ")}
         </div>
@@ -140,97 +411,100 @@ export function MobileSkillDetail({ name, projectName }: { name: string; project
             按钮可重试 + error 行。停用中隐藏——服务端 update 守卫拒绝停用技能（防复活），
             CTA 出来也必败。 */}
         <div className="flex items-stretch gap-2 px-4 pt-3">
-          {showUpdateCta ? (
-            update.isSuccess && !hasUpdate ? (
-              <div className="ctanote m-0 flex min-w-0 flex-1 items-center justify-center">
-                {t("skills.updatedDone")}
-              </div>
-            ) : (
+          {marketMode ? (
+            // 市场态：唯一动作 = 安装（审计 sheet 单源信任说明）；无更新/停用/卸载。
+            <button
+              className="cta m-0 min-w-0 flex-1 cursor-pointer"
+              disabled={install.isPending}
+              onClick={() => setInstallOpen(true)}
+              type="button"
+            >
+              {install.isPending ? t("skills.installing") : t("skills.install")}
+            </button>
+          ) : (
+            <>
+              {showUpdateCta ? (
+                update.isSuccess && !hasUpdate ? (
+                  <div className="ctanote m-0 flex min-w-0 flex-1 items-center justify-center">
+                    {t("skills.updatedDone")}
+                  </div>
+                ) : (
+                  <button
+                    className="cta m-0 min-w-0 flex-1 cursor-pointer"
+                    disabled={update.isPending}
+                    onClick={updateSkill}
+                    type="button"
+                  >
+                    {update.isPending ? t("skills.updating") : t("skills.update")}
+                  </button>
+                )
+              ) : null}
               <button
-                className="cta m-0 min-w-0 flex-1 cursor-pointer"
-                disabled={update.isPending}
-                onClick={() => {
-                  void update.mutateAsync({ name, agent: DEFAULT_SKILL_AGENT }).catch(() => {
-                    // 失败保留 CTA 区（下方 error 行），可重试。
-                  });
-                }}
+                className="rm m-0 min-w-0 flex-1 cursor-pointer"
+                disabled={uninstall.isPending}
+                onClick={uninstallSkill}
                 type="button"
               >
-                {update.isPending ? t("skills.updating") : t("skills.update")}
+                {t("skills.uninstall")}…
               </button>
-            )
-          ) : null}
-          <button
-            className="rm m-0 min-w-0 flex-1 cursor-pointer"
-            disabled={uninstall.isPending}
-            onClick={() => {
-              void confirm({
-                cancelLabel: t("cancel"),
-                confirmLabel: t("skills.uninstall"),
-                message: t("skills.uninstallConfirmBody"),
-                title: t("skills.uninstallConfirmTitle"),
-                tone: "danger",
-              }).then((ok) => {
-                if (!ok) return;
-                void uninstall
-                  .mutateAsync({ name, agent: DEFAULT_SKILL_AGENT })
-                  .then(() => back())
-                  .catch(() => {
-                    // 失败:error 行显示在按钮行下方,可重试。
-                  });
-              });
-            }}
-            type="button"
-          >
-            {t("skills.uninstall")}…
-          </button>
+            </>
+          )}
         </div>
-        {showUpdateCta ? (
-          update.error ? (
-            <p className="mx-4 mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
-              {update.error.message}
-            </p>
-          ) : update.isSuccess && !hasUpdate ? null : (
-            <div className="ctanote">{t("skills.updateNote")}</div>
-          )
-        ) : null}
-        <div className="rmnote">{t("skills.uninstallNote")}</div>
-        {uninstall.error ? (
-          <p className="mx-4 mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
-            {uninstall.error.message}
-          </p>
-        ) : null}
+        {marketMode ? (
+          <div className="ctanote">{t("skills.installConfirmBody")}</div>
+        ) : (
+          <>
+            {showUpdateCta ? (
+              update.error ? (
+                <p className="mx-4 mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+                  {update.error.message}
+                </p>
+              ) : update.isSuccess && !hasUpdate ? null : (
+                <div className="ctanote">{t("skills.updateNote")}</div>
+              )
+            ) : null}
+            <div className="rmnote">{t("skills.uninstallNote")}</div>
+            {uninstall.error ? (
+              <p className="mx-4 mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+                {uninstall.error.message}
+              </p>
+            ) : null}
+          </>
+        )}
       </div>
       {/* 滚动区：描述 / 已启用 toggle / SKILL.md 正文。 */}
       <div className="min-h-0 flex-1 overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]">
-        {preview.data?.description ? <div className="ddesc">{preview.data.description}</div> : null}
+        {description ? <div className="ddesc">{description}</div> : null}
 
         {/* 已启用 toggle（v1.4 批6，09b）：停用 = 保留文件与配置、停止注入（目录 rename 进停用区）。
-            停用后详情页保留（文件未删），toggle 可再启用；停用中更新 CTA 隐藏（服务端守卫拒绝更新停用技能）。 */}
-        <button
-          aria-checked={!skillDisabled}
-          className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-4 py-1 text-left transition hover:bg-surface-inset/40 disabled:cursor-default disabled:opacity-60"
-          disabled={setDisabled.isPending}
-          onClick={() =>
-            setDisabled.mutate({ name, agent: DEFAULT_SKILL_AGENT, disabled: !skillDisabled })
-          }
-          role="switch"
-          type="button"
-        >
-          <span className="min-w-0">
-            {/* 行主标题 subhead 15 regular（2026-12-02 反馈③：text-sm 14 非 iOS 档 +
+            停用后详情页保留（文件未删），toggle 可再启用；停用中更新 CTA 隐藏（服务端守卫拒绝更新停用技能）。
+            市场态（未安装）无开关语义不渲染。 */}
+        {marketMode ? null : (
+          <button
+            aria-checked={!skillDisabled}
+            className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-4 py-1 text-left transition hover:bg-surface-inset/40 disabled:cursor-default disabled:opacity-60"
+            disabled={setDisabled.isPending}
+            onClick={toggleDisabled}
+            role="switch"
+            type="button"
+          >
+            <span className="min-w-0">
+              {/* 行主标题 subhead 15 regular（2026-12-02 反馈③：text-sm 14 非 iOS 档 +
                600 过粗——iOS 列表行标题不加重，层次靠字号与颜色拉开）。 */}
-            <span className="block text-subhead text-ink-1">{t("plugins.enabledToggle")}</span>
-            {/* 行副标题 footnote 13（caption 12 升档贴 Apple 副标题）。 */}
-            <span className="block text-footnote text-ink-2">{t("plugins.enabledToggleNote")}</span>
-          </span>
-          {/* on 态 = success 绿（对齐原型 12 toggle）；开关几何单源在 shell-primitives
+              <span className="block text-subhead text-ink-1">{t("plugins.enabledToggle")}</span>
+              {/* 行副标题 footnote 13（caption 12 升档贴 Apple 副标题）。 */}
+              <span className="block text-footnote text-ink-2">
+                {t("plugins.enabledToggleNote")}
+              </span>
+            </span>
+            {/* on 态 = success 绿（对齐原型 12 toggle）；开关几何单源在 shell-primitives
               helper（UISwitch 51×31 实测档，redesign-v2 §6.24）。 */}
-          <span className={toggleSwitchTrackClasses(!skillDisabled)}>
-            <span className={toggleSwitchKnobClasses(!skillDisabled)} />
-          </span>
-        </button>
-        {setDisabled.error ? (
+            <span className={toggleSwitchTrackClasses(!skillDisabled)}>
+              <span className={toggleSwitchKnobClasses(!skillDisabled)} />
+            </span>
+          </button>
+        )}
+        {!marketMode && setDisabled.error ? (
           <p className="mx-4 mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
             {setDisabled.error.message}
           </p>
@@ -241,22 +515,31 @@ export function MobileSkillDetail({ name, projectName }: { name: string; project
         <div className="dsect plain">
           <span>{t("skills.skillMdSection")}</span>
         </div>
-        {preview.isLoading ? (
-          // 详情层（§6.12o）单源 LoadingBlock（与桌面同语义 SkillTabPreview 同款），替换「…」残留。
-          <LoadingBlock className="px-4 py-4" label={t("skills.previewLoading")} />
-        ) : preview.error ? (
-          <p className="mx-4 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
-            {preview.error.message}
-          </p>
-        ) : preview.data ? (
-          <div className="mx-4 mb-2 rounded-md border border-sep bg-elevated p-3">
-            <MarkdownString
-              frontmatterExclude={["name", "description"]}
-              text={preview.data.content}
-            />
-          </div>
-        ) : null}
+        <div className="mx-4 mb-2">{skillMdBody}</div>
       </div>
+      {installOpen && marketMode ? (
+        <InstallAuditSheet
+          entry={{ name, source: marketSource ?? "" }}
+          error={install.error ? install.error.message : null}
+          installing={install.isPending}
+          onCancel={() => {
+            install.reset();
+            setInstallOpen(false);
+          }}
+          onConfirm={async () => {
+            try {
+              await install.mutateAsync({
+                source: marketSource ?? "",
+                skillId: marketId ?? name,
+                agent: DEFAULT_SKILL_AGENT,
+              });
+              setInstallOpen(false);
+            } catch {
+              // 失败保留 sheet（error 文案显示），用户可取消或重试。
+            }
+          }}
+        />
+      ) : null}
       {holder}
     </div>
   );

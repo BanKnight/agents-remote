@@ -1751,6 +1751,22 @@ export async function previewSkill(name: string, agent: SkillAgent): Promise<Ski
   );
 }
 
+/**
+ * 市场未装技能的远端只读预览（GitHub raw 链路，服务端 20s 超时）。网络往返比本地预览慢，
+ * 单独放宽 fetch 超时——默认 8s 会在慢网络下先炸（GitHub API + raw 两次往返）。
+ */
+export async function previewMarketSkill(
+  source: string,
+  skillId: string,
+): Promise<SkillPreviewResponse> {
+  return fetchJson(
+    `/api/skills/market-preview?source=${encodeURIComponent(source)}&skillId=${encodeURIComponent(skillId)}`,
+    "api.skillPreviewFailed",
+    undefined,
+    30_000,
+  );
+}
+
 export async function installSkill(req: InstallSkillRequest): Promise<InstallSkillResponse> {
   // POST 秒回 taskId（202）：git clone 在后台 spawn，进度走 SSE（waitForSkillTask），用默认 8s 超时。
   return fetchJson("/api/skills/install", "api.skillInstallFailed", {

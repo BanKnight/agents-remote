@@ -4094,6 +4094,19 @@
     min-height: var(--size-row-subtitle, 60px);
     padding-block: var(--size-row-pad-subtitle, 8px);
   }
+  /* 插件「管理源」源卡（.scard setrow h-auto）与技能详情骨架 + 源行：副行是 `.d` 描述 /
+     `.url` 域名，不是 `.d2`——2026-12-11 用户反馈「每个列表项内容都贴边」（实测行高 46 =
+     内容高，padding-block 0，首末行文字压卡缘）。与 `.d2` 同款双行口径，调用方零改动。 */
+  .sgroup:not(.plain) .setrow:has(.d) {
+    height: auto;
+    min-height: var(--size-row-subtitle, 60px);
+    padding-block: var(--size-row-pad-subtitle, 8px);
+  }
+  .sgroup:not(.plain) .setrow:has(.url) {
+    height: auto;
+    min-height: var(--size-row-subtitle, 60px);
+    padding-block: var(--size-row-pad-subtitle, 8px);
+  }
   /* 检视器（compact 面）里的分组卡：grouped 的 page 档（0,3,0）会压过
      `[data-desktop-inspector] .setrow`（0,2,0），桌面行会从 31 跳到 44。按面档回到
      31 / 13 / 7；双行行仍由内容自适应（不固定 60），副行 11/13 由下方 .st 档承担。 */

@@ -11,7 +11,7 @@ import type {
 
 import { useT } from "../../i18n";
 import { workbenchLastProjectAtom } from "../../routes/workbench-model";
-import { DEFAULT_SKILL_AGENT } from "../../routes/plugins-shared";
+import { DEFAULT_SKILL_AGENT, isMarketEntryInstalled } from "../../routes/plugins-shared";
 import { useIsMobile } from "../../lib/use-is-mobile";
 import {
   useMcpMarketSearch,
@@ -22,7 +22,6 @@ import {
 import {
   useCheckSkillUpdates,
   useInstalledSkills,
-  useInstallSkill,
   useSetSkillDisabled,
   useSkillSearch,
   useUninstallSkill,
@@ -42,7 +41,7 @@ import { useConfirm } from "../shell/confirm-dialog";
 import { ActionMenu, useLongPressActions, useRowContextMenu } from "../ui/action-menu";
 import type { ActionMenuItem } from "../ui/action-menu";
 import { mcpTypeLabel, AddMcpServerDialog } from "./mobile-plugins-detail";
-import { InstallAuditSheet, McpInstallAuditSheet } from "./mobile-plugins-market";
+import { McpInstallAuditSheet } from "./mobile-plugins-market";
 import { PluginTile } from "./plugin-tile";
 import { MobileProjectSwitchSheet } from "./mobile-sheets";
 import { pluginsMobileScopeAtom, ScopeSwitchPopover } from "./mobile-plugins-scope-popover";
@@ -131,17 +130,24 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
       params: { _splat: name },
       search: projectName ? { pluginProject: projectName } : {},
     });
+  // 市场命中行进详情（2026-12-11 反馈③：此前点行进安装审计 sheet，无法先看内容）。
+  // 带 composite 维度——详情按「来源 + skillId」判定是否已装（同名跨源不误判），未装走
+  // 远端 SKILL.md 只读预览 + 安装 CTA。项目段不渲染市场命中行，market 维度恒为全局态。
+  const openMarketSkillDetail = (entry: SkillMarketEntry) =>
+    void navigate({
+      to: "/plugins/skill/$",
+      params: { _splat: entry.name },
+      search: { marketSource: entry.source, marketSkillId: entry.skillId || entry.name },
+    });
   const mcpScope = projectName ? ("project" as const) : ("user" as const);
   const servers = useMcpServers(mcpScope, projectName);
   const installed = useInstalledSkills(DEFAULT_SKILL_AGENT, projectName);
   // 更新检测手动触发（全局 scope 才有；避 GitHub API 限速，与 ManageTab 同纪律）。
   const updates = useCheckSkillUpdates(DEFAULT_SKILL_AGENT);
   // 搜索融合（编号①）：query ≥2 字符并行搜市场（hooks 内部 enabled 门控），已装过滤后
-  // 各组尾插「市场 · 安装」行（点击 → 审计 sheet 安装；scope 语义见 sheet 各自 JSDoc）。
+  // 各组尾插市场行（技能行点击 → 详情，2026-12-11 起不再直开审计 sheet；MCP 行仍走 sheet 安装）。
   const skillSearch = useSkillSearch(query);
   const mcpSearch = useMcpMarketSearch(query);
-  const install = useInstallSkill();
-  const [skillPending, setSkillPending] = useState<SkillMarketEntry | null>(null);
   const [mcpPending, setMcpPending] = useState<McpMarketEntry | null>(null);
   const uninstall = useUninstallSkill(projectName);
   const setSkillDisabled = useSetSkillDisabled(projectName);
@@ -163,10 +169,11 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
     (updates.data?.updates ?? []).filter((u) => u.hasUpdate).map((u) => u.name),
   );
   // 搜索融合去重：已装过滤后的市场命中（编号①），空查询时不显示（hooks 内 enabled 门控）。
-  const installedNames = new Set((installed.data?.skills ?? []).map((s) => s.name));
   const installedMcpNames = new Set((servers.data?.servers ?? []).map((s) => s.name));
+  // 已装过滤走复合键（来源 + skillId，plugins-shared 单源）：同名跨源条目在其中一个已装后
+  // 仍保留在市场命中里（此前后者被裸 name 一并吞掉，用户反馈③）。
   const skillMarketHits = (skillSearch.data?.skills ?? []).filter(
-    (e) => !installedNames.has(e.name),
+    (e) => !isMarketEntryInstalled(installed.data?.skills, e),
   );
   const mcpMarketHits = (mcpSearch.data?.servers ?? []).filter(
     (e) => !installedMcpNames.has(e.name),
@@ -626,7 +633,7 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
                             <button
                               className="mrow setrow cursor-pointer"
                               key={`market:${e.id}`}
-                              onClick={() => setSkillPending(e)}
+                              onClick={() => openMarketSkillDetail(e)}
                               type="button"
                             >
                               <span className="n">{e.name}</span>
@@ -651,32 +658,8 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
         projectName={projectName}
         scope={mcpScope}
       />
-      {/* 搜索融合安装（编号①）：pending 审计 sheet。技能装全局（sheet 固定），MCP 走 sheet 内
-          stabseg 自管 scope。安装成功 invalidate 自动把命中项从「市场 · 安装」行转为已装卡。 */}
-      {skillPending ? (
-        <InstallAuditSheet
-          entry={skillPending}
-          error={install.error ? install.error.message : null}
-          installing={install.isPending}
-          onCancel={() => {
-            install.reset();
-            setSkillPending(null);
-          }}
-          onConfirm={async () => {
-            if (!skillPending) return;
-            try {
-              await install.mutateAsync({
-                source: skillPending.source,
-                skillId: skillPending.skillId || skillPending.name,
-                agent: DEFAULT_SKILL_AGENT,
-              });
-              setSkillPending(null);
-            } catch {
-              /* 失败保留 sheet 重试（error 行由 install.error 呈现） */
-            }
-          }}
-        />
-      ) : null}
+      {/* 搜索融合安装：技能命中行已改「点进详情」（详情内 CTA 安装，2026-12-11），本页只留
+          MCP 审计 sheet（MCP 走 sheet 内 stabseg 自管 scope）。 */}
       {mcpPending ? (
         <McpInstallAuditSheet entry={mcpPending} onCancel={() => setMcpPending(null)} />
       ) : null}

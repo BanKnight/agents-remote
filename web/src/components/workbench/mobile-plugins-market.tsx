@@ -5,7 +5,7 @@ import type { McpMarketEntry, SkillMarketEntry } from "@agents-remote/shared";
 import { mcpMarketEntryToInstallRequest } from "@agents-remote/shared";
 
 import { useT } from "../../i18n";
-import { DEFAULT_SKILL_AGENT } from "../../routes/plugins-shared";
+import { DEFAULT_SKILL_AGENT, isMarketEntryInstalled } from "../../routes/plugins-shared";
 import { useWorkbenchBack, workbenchLastProjectAtom } from "../../routes/workbench-model";
 import { useSwipeBack } from "../../hooks/use-swipe-back";
 import {
@@ -189,8 +189,14 @@ function SkillMarketTab() {
 
   const trimmed = query.trim();
   const skills = search.data?.skills ?? [];
-  const installedNames = new Set((installed.data?.skills ?? []).map((s) => s.name));
   const showHint = trimmed.length < 2;
+  // 市场条目详情单点（卡壳点击 = 进详情：未装走远端只读预览，已装按复合键落回已装详情）。
+  const openMarketDetail = (e: SkillMarketEntry) =>
+    void navigate({
+      to: "/plugins/skill/$",
+      params: { _splat: e.name },
+      search: { marketSource: e.source, marketSkillId: e.skillId || e.name },
+    });
 
   return (
     <>
@@ -230,10 +236,23 @@ function SkillMarketTab() {
              分隔线；行首图标列不参与分隔线（.sgroup .setrow:has(.sicon)）。 */
           <div className="sgroup">
             {skills.map((e) => {
-              const isInstalled = installedNames.has(e.name);
+              const isInstalled = isMarketEntryInstalled(installed.data?.skills, e);
               const isInstalling = install.isPending && installingId === e.id;
               return (
-                <div className="mcard setrow h-auto" key={e.id}>
+                /* 卡壳可点入详情（2026-12-11 用户反馈③：市场条目此前无详情入口）。安装钮
+                   自带 stopPropagation，点它只开审计 sheet 不导航。 */
+                <div
+                  className="mcard setrow h-auto cursor-pointer"
+                  key={e.id}
+                  onClick={() => openMarketDetail(e)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter" && event.key !== " ") return;
+                    event.preventDefault();
+                    openMarketDetail(e);
+                  }}
+                  role="button"
+                  tabIndex={0}
+                >
                   <PluginTile kind="market" />
                   <div className="pbody">
                     <div className="r1">
@@ -257,7 +276,10 @@ function SkillMarketTab() {
                         <button
                           className="btn2 cursor-pointer"
                           disabled={install.isPending}
-                          onClick={() => setPending(e)}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setPending(e);
+                          }}
                           type="button"
                         >
                           {t("skills.install")}
@@ -800,7 +822,8 @@ export function InstallAuditSheet({
   onCancel,
   onConfirm,
 }: {
-  entry: SkillMarketEntry;
+  /** installs 可缺省：技能详情页市场态无安装量数据（skills.sh 详情端点不存在），缺省不渲染该行。 */
+  entry: { name: string; source: string; installs?: number };
   error: string | null;
   installing: boolean;
   onCancel: () => void;
@@ -824,9 +847,11 @@ export function InstallAuditSheet({
             {entry.source}
           </span>
         </div>
-        <div className="mt-1.5 text-footnote text-ink-2">
-          {t("skills.installs", { n: entry.installs })}
-        </div>
+        {typeof entry.installs === "number" ? (
+          <div className="mt-1.5 text-footnote text-ink-2">
+            {t("skills.installs", { n: entry.installs })}
+          </div>
+        ) : null}
         <div className="skrow">
           <span>{t("plugins.scopeField")}</span>
           <span className="v">{t("plugins.scopeGlobal")}</span>

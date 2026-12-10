@@ -1491,7 +1491,10 @@ export function FilesPanel({
         className={`shrink-0 border-b border-on-surface/5 py-1.5 ${hideCrumbHeader ? "hidden" : isPreviewOpen ? "hidden sm:block" : "block"}`}
       >
         <div
-          className="flex min-h-[2.125rem] min-w-0 items-center justify-between gap-3"
+          // 桌面 /files 地址栏不得贴屏幕左右缘：内距与同页搜索框（`px-[var(--row-inset)]`）
+          // 同一面档单源。桌面专属（sm: 前缀）——移动端整页由 FilesPanel 滚动器
+          // `px-4`（scrollerClassName）统一承载，此处再加会给移动端双倍内距。
+          className="flex min-h-[2.125rem] min-w-0 items-center justify-between gap-3 sm:px-[var(--row-inset)]"
           // 内容高 34px = ViewSwitcher 行（h-7 按钮 + p-0.5 border 外壳），使 files header 行
           // 总高 47px 与总览 ViewSwitcher 行一致（批 Q 点 4 收尾：原本 min-h-7=28 → 41px 独树一帜）。
         >

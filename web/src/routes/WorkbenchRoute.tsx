@@ -109,6 +109,8 @@ export function WorkbenchLayoutShell() {
       focusId={ctx.focusId}
       leftMode={ctx.leftMode}
       mode={ctx.mode}
+      marketSkillId={ctx.marketSkillId}
+      marketSource={ctx.marketSource}
       pluginName={ctx.pluginName}
       pluginProject={ctx.pluginProject}
       pluginView={ctx.pluginView}
@@ -126,6 +128,8 @@ function WorkbenchContent({
   scope,
   tab: tabFromUrl,
   leftMode = "auto",
+  marketSkillId,
+  marketSource,
   pluginName,
   pluginProject,
   pluginView,
@@ -151,6 +155,10 @@ function WorkbenchContent({
   pluginName?: string;
   // 项目作用域技能详情（?pluginProject=<项目名>）：非空 = 该项目的技能（数据走项目 API）。
   pluginProject?: string;
+  // 市场条目详情维度（?marketSource&marketSkillId）：非空 = 详情按「来源 + skillId」复合键
+  // 查找已装条目（命中 → 已装态；未命中 → 远端 SKILL.md 只读预览 + 安装 CTA）。
+  marketSource?: string;
+  marketSkillId?: string;
   // 一级会话页模式（设计 workbench-views.md §3.1）：agent = 现有三栏会话网格；chat = 全局
   // 会话列表（不绑项目，pi SDK 嵌入，Phase 1 列表 CRUD + 占位 detail）。URL `?mode=` 维度，
   // 默认 agent。仅 global scope 一级会话页有意义。
@@ -935,6 +943,8 @@ function WorkbenchContent({
         createPromptHolder={create.promptHolder}
         focusId={focusId}
         leftMode={leftMode}
+        marketSkillId={marketSkillId}
+        marketSource={marketSource}
         pluginName={pluginName}
         pluginProject={pluginProject}
         pluginView={pluginView}
@@ -1001,15 +1011,19 @@ function WorkbenchContent({
     // 插件域 mainPage 按深度页分流（第八轮）：skill/mcp 详情 = main 整页渲染详情面板
     //（复用 tab 时代同款组件；不写 layout、无 tabstrip chip），home = 插件管理整页。
     pluginView === "skill" && pluginName ? (
-      <MainPageShell title={t("nav.plugins")}>
-        {/* 桌面 mainPage 复用移动详情单源（多端同构，对齐下行 MCP 详情复用 MobileMcpDetail
-            的先例）：SkillTabPreview 是 tab 时代只读 Markdown 组件——section.flex-1 在
-            MainPageShell children 容器（非 flex container）下失效 → 长文不滚，且无 nav
-            返回/更新 CTA/停用/卸载入口（2026-11-12 用户报「内容过长没法滚动、没法返回、
-            无单独更新方式」）。MobileSkillDetail 自带 h-full flex 链 + PluginNav 返回 +
-            单技能更新（服务端 `skills update <name>`）。项目段传 projectName 走项目 API。 */}
+      // 2026-12-11 桌面详情重做（spec §3.5）：mback 胶囊返回 + mono 名由 MainPageShell 承担，
+      // MobileSkillDetail 在桌面档不渲染内层 PluginNav（否则双层头 104px），主体限宽 720。
+      // ⚠️ 无 pluginProject（全局段）时返回图标单独在场（2026-11-12 D2 探针口径）——
+      // MainPageShell back 恒渲染。
+      <MainPageShell
+        back={{ label: t("nav.plugins"), onClick: () => void navigate({ to: "/plugins" }) }}
+        monoTitle
+        title={pluginName}
+      >
         <MobileSkillDetail
-          key={`${pluginName}:${pluginProject ?? ""}`}
+          key={`${pluginName}:${pluginProject ?? ""}:${marketSource ?? ""}:${marketSkillId ?? ""}`}
+          marketSkillId={marketSkillId}
+          marketSource={marketSource}
           name={pluginName}
           projectName={pluginProject}
         />
@@ -1213,10 +1227,16 @@ function FilesPushPreview({
  */
 function MainPageShell({
   actions,
+  back,
+  monoTitle,
   title,
   children,
 }: {
   actions?: ReactNode;
+  /** 推入态返回（mac-plugins-skill-detail 原型 mback：描边胶囊「‹ 插件」）。 */
+  back?: { label: string; onClick: () => void };
+  /** 标题等宽（技术名如 skill id；原型 mhead h1 mono 17/700）。 */
+  monoTitle?: boolean;
   title: string;
   children: ReactNode;
 }) {
@@ -1227,9 +1247,27 @@ function MainPageShell({
           10.0px）。h1 与 actions 同居 44px 行内居中，标题位置跨页恒定；原型 mhead pt 本身
           不一（10m:14 / 07m:10），一致性优先 diverge 记档。 */}
       <header className="flex h-11 shrink-0 items-center gap-2 px-5">
+        {back ? (
+          // mback 胶囊（原型 mac-plugins-skill-detail `.mbk`：26h / r8 / 1px sep / 蓝字 600）。
+          <button
+            className="inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-[3px] rounded-tile border border-sep bg-elevated pr-2.5 pl-[7px] text-caption font-semibold text-primary transition active:opacity-60"
+            onClick={back.onClick}
+            type="button"
+          >
+            <ShellIcon className="size-[11px]" name="chevron-left" />
+            {back.label}
+          </button>
+        ) : null}
         {/* 一级标题 = 桌面大标题档 26/32（macOS HIG；2026-12-05 批⑦ 修正 17px 与行文本同级）。
-            32 行高在 44 header 内上下各 6px，三页标题基线与 header 高度零位移。 */}
-        <h1 className="min-w-0 flex-1 truncate text-large-title-compact font-bold text-ink-1">
+            32 行高在 44 header 内上下各 6px，三页标题基线与 header 高度零位移。monoTitle =
+            推入态技术名，降为行文本档 mono 17/700（原型 mhead h1——大标题档 mono 过宽）。 */}
+        <h1
+          className={
+            monoTitle
+              ? "min-w-0 flex-1 truncate font-mono text-title-2-compact font-bold text-ink-1"
+              : "min-w-0 flex-1 truncate text-large-title-compact font-bold text-ink-1"
+          }
+        >
           {title}
         </h1>
         {actions}

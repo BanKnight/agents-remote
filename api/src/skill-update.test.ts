@@ -16,7 +16,7 @@ mock.module("./skill-process", () => ({
   runSkillsCommand,
 }));
 
-const { checkSkillUpdates, executeUpdate, handleSkillUpdateRoutes } =
+const { checkSkillUpdates, executeUpdate, handleSkillUpdateRoutes, previewMarketSkill } =
   await import("./skill-update");
 
 let home: string;
@@ -50,20 +50,39 @@ async function writeLock(skills: Record<string, unknown>): Promise<void> {
   await writeFile(join(dir, ".skill-lock.json"), JSON.stringify({ version: 1, skills }));
 }
 
-/** mock GitHub API：repo 端点返回 default_branch，trees 端点返回 tree 数组。 */
+/** mock GitHub API：repo 端点返回 default_branch，trees 端点返回 tree 数组，
+ *  raw.githubusercontent.com 返回 rawContent 正文（市场远端预览链路）。 */
 function setGithub({
   branch = "main",
   trees = [] as Array<{ path: string; type: string; sha: string }>,
   repoStatus = 200,
   treeStatus = 200,
+  rawContent = "",
+  rawStatus = 200,
+  rawContentLength,
 }: {
   branch?: string;
   trees?: Array<{ path: string; type: string; sha: string }>;
   repoStatus?: number;
   treeStatus?: number;
+  rawContent?: string;
+  rawStatus?: number;
+  /** 覆盖 content-length 头（超限路径测试用，正文不必真造 512KB）。 */
+  rawContentLength?: number;
 } = {}): void {
   globalThis.fetch = mock((url: string | URL) => {
     const u = String(url);
+    if (u.includes("raw.githubusercontent.com")) {
+      const headers = new Headers({
+        "content-length": String(rawContentLength ?? rawContent.length),
+      });
+      return Promise.resolve({
+        ok: rawStatus >= 200 && rawStatus < 300,
+        status: rawStatus,
+        headers,
+        text: async () => rawContent,
+      });
+    }
     if (u.includes("/git/trees/")) {
       return Promise.resolve({
         ok: treeStatus >= 200 && treeStatus < 300,
@@ -230,6 +249,112 @@ describe("executeUpdate", () => {
     await expect(
       executeUpdate({ name: "my-skill", agent: "unknown" as "claude-code" }, deps),
     ).rejects.toThrow(/Unsupported agent/);
+  });
+});
+
+describe("previewMarketSkill（市场未装技能远端详情）", () => {
+  it("tree 定位 <skillId>/SKILL.md → raw 拉正文 + frontmatter 解析", async () => {
+    const urls: string[] = [];
+    setGithub({
+      branch: "dev",
+      trees: [
+        { path: "examples/nested/review/SKILL.md", type: "blob", sha: "a" },
+        { path: "skills/review/SKILL.md", type: "blob", sha: "b" },
+        { path: "skills/review/scripts/run.sh", type: "blob", sha: "c" },
+        { path: "skills/other/SKILL.md", type: "blob", sha: "d" },
+      ],
+      rawContent: "---\nname: Code Review\ndescription: 逐条审\n---\n# Body\n",
+    });
+    const mocked = globalThis.fetch as unknown as (u: string) => Promise<unknown>;
+    globalThis.fetch = ((u: string | URL) => {
+      urls.push(String(u));
+      return mocked(String(u)) as Promise<Response>;
+    }) as unknown as typeof globalThis.fetch;
+
+    const data = await previewMarketSkill("vercel-labs/agent-skills", "review");
+    // 候选两份（examples/review、skills/review），取路径段最少者。
+    const rawUrl = urls.find((u) => u.includes("raw.githubusercontent.com"));
+    expect(rawUrl).toBe(
+      "https://raw.githubusercontent.com/vercel-labs/agent-skills/dev/skills/review/SKILL.md",
+    );
+    expect(data).toEqual({
+      name: "Code Review",
+      description: "逐条审",
+      content: "---\nname: Code Review\ndescription: 逐条审\n---\n# Body\n",
+      source: "vercel-labs/agent-skills",
+    });
+  });
+
+  it("frontmatter 缺 name → 回落 skillId", async () => {
+    setGithub({
+      trees: [{ path: "review/SKILL.md", type: "blob", sha: "a" }],
+      rawContent: "# 无 frontmatter\n",
+    });
+    const data = await previewMarketSkill("o/r", "review");
+    expect(data.name).toBe("review");
+    expect(data.description).toBeUndefined();
+  });
+
+  it("仓库内无对应 SKILL.md → SKILL_PREVIEW_FAILED", async () => {
+    setGithub({ trees: [{ path: "skills/other/SKILL.md", type: "blob", sha: "a" }] });
+    await expect(previewMarketSkill("o/r", "review")).rejects.toThrow(/SKILL.md not found/);
+  });
+
+  it("非法 source / skillId → SKILL_SOURCE_INVALID（不发起网络）", async () => {
+    setGithub({});
+    await expect(previewMarketSkill("../../etc", "review")).rejects.toThrow(/Invalid skill source/);
+    await expect(previewMarketSkill("o/r", "..")).rejects.toThrow(/Invalid skill id/);
+    await expect(previewMarketSkill("", "review")).rejects.toThrow(/Invalid skill input/);
+  });
+
+  it("raw 404 → SKILL_MARKET_FETCH_FAILED", async () => {
+    setGithub({
+      trees: [{ path: "review/SKILL.md", type: "blob", sha: "a" }],
+      rawStatus: 404,
+    });
+    await expect(previewMarketSkill("o/r", "review")).rejects.toThrow(/raw returned 404/);
+  });
+
+  it("content-length 超 512KB → SKILL_PREVIEW_FAILED（不读正文）", async () => {
+    setGithub({
+      trees: [{ path: "review/SKILL.md", type: "blob", sha: "a" }],
+      rawContent: "small",
+      rawContentLength: 600 * 1024,
+    });
+    await expect(previewMarketSkill("o/r", "review")).rejects.toThrow(/too large/);
+  });
+
+  it("GET /api/skills/market-preview 分发：200 数据 / 400 非法 / 404 未找到", async () => {
+    setGithub({
+      trees: [{ path: "review/SKILL.md", type: "blob", sha: "a" }],
+      rawContent: "---\nname: R\n---\n",
+    });
+    const okRes = await handleSkillUpdateRoutes(
+      req("GET", "/api/skills/market-preview?source=o%2Fr&skillId=review"),
+      new URL("http://x/api/skills/market-preview?source=o%2Fr&skillId=review"),
+      deps,
+    );
+    expect(okRes?.status).toBe(200);
+    expect(await okRes!.json()).toEqual({
+      name: "R",
+      content: "---\nname: R\n---\n",
+      source: "o/r",
+    });
+
+    const badRes = await handleSkillUpdateRoutes(
+      req("GET", "/api/skills/market-preview?source=..%2F..&skillId=review"),
+      new URL("http://x/api/skills/market-preview?source=..%2F..&skillId=review"),
+      deps,
+    );
+    expect(badRes?.status).toBe(400);
+
+    setGithub({ trees: [] });
+    const missRes = await handleSkillUpdateRoutes(
+      req("GET", "/api/skills/market-preview?source=o%2Fr&skillId=review"),
+      new URL("http://x/api/skills/market-preview?source=o%2Fr&skillId=review"),
+      deps,
+    );
+    expect(missRes?.status).toBe(404);
   });
 });
 

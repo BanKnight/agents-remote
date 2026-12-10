@@ -89,6 +89,15 @@ const MARKET_SKILLS = [
     installs: 567,
     source: "anthropics/skills",
   },
+  // 同名跨源（真实存在，2026-12-11 反馈③）：假想 repo 的 code-review——已装的
+  // anthropics/skills/code-review 不应把本条投影成「已安装」（复合键过滤断言依赖）。
+  {
+    id: "acme-tools/skills/code-review",
+    skillId: "code-review",
+    name: "code-review",
+    installs: 321,
+    source: "acme-tools/skills",
+  },
 ];
 
 const SKILL_SOURCES = [
@@ -144,11 +153,28 @@ async function setupM6Mocks(page) {
   // 改用 code-style——已装项被去重是正确行为，场景不能自撞。
   await page.route("**/api/skills/search*", (r) => {
     const q = new URL(r.request().url()).searchParams.get("q") ?? "";
+    // review → 同名跨源条目（Part 7 复合键断言）；style → code-style；docs → docs-writer。
     const hits = MARKET_SKILLS.filter((s) =>
-      q.includes("style") ? s.name === "code-style" : s.name === "docs-writer",
+      q.includes("review")
+        ? s.id === "acme-tools/skills/code-review"
+        : q.includes("style")
+          ? s.name === "code-style"
+          : s.name === "docs-writer",
     );
     return r.fulfill(json({ query: q, skills: hits, count: hits.length }));
   });
+  // 市场远端预览（未装技能详情 = GitHub raw 代理）：固定正文，断言详情页市场态渲染。
+  await page.route("**/api/skills/market-preview*", (r) =>
+    r.fulfill(
+      json({
+        name: "code-review",
+        description: "来自市场的远端只读预览",
+        content:
+          "---\nname: code-review\ndescription: 来自市场的远端只读预览\n---\n\n# 市场版 Code Review\n\n远端正文段落。",
+        source: "acme-tools/skills",
+      }),
+    ),
+  );
   await page.route("**/api/skills/sources", (r) => r.fulfill(json({ sources: SKILL_SOURCES })));
   await page.route("**/api/skills/uninstall", (r) => r.fulfill(json({ ok: true })));
   // v1.4 批6：停用/启用（rename 语义）——成功后 mock 数据同步翻转（列表 chip 断言依赖）。
@@ -646,6 +672,31 @@ ok(
   (await page.locator(".mcard .r1").textContent())?.includes("docs-writer") === true,
   "mcard 名 docs-writer",
 );
+// 2026-12-11 反馈③：卡壳可点入详情（此前只有安装钮）。安装钮 stopPropagation 不导航。
+// docs-writer 未装 → 市场态详情（远端预览 + 安装 CTA，无更新/停用/卸载）。
+await page.locator(".mcard .pbody").click();
+await page.waitForSelector(".dmeta", { timeout: 5000 });
+ok(
+  page.url().includes("marketSource=anthropics%2Fskills") &&
+    page.url().includes("marketSkillId=docs-writer"),
+  `市场卡点入详情（复合键 URL：${page.url()}）`,
+);
+ok(
+  (await page.locator(".dmeta").textContent())?.includes("来源:anthropics/skills") === true,
+  "市场态 dmeta 显示来源",
+);
+ok((await page.locator('[role="switch"]').count()) === 0, "市场态无停用开关");
+ok((await page.locator(".rm").count()) === 0, "市场态无卸载钮（未安装——能力边界：仅安装 CTA）");
+ok(
+  (await page.locator(".cta").textContent())?.includes("安装") === true,
+  "市场态唯一动作 = 安装 CTA",
+);
+await page.locator("[data-nav-bar] button[aria-label]").first().click();
+await page.waitForTimeout(500);
+ok(page.url().includes("/plugins/market"), "详情返回市场页");
+// 返回 = 路由 pop，市场页重挂载 → 搜索词（页内态）清空、mcard 不渲染；重新填回。
+await page.getByRole("searchbox").first().fill("docs");
+await page.waitForSelector(".mcard", { timeout: 5000 });
 await page.locator(".mcard .btn2").click();
 await page.waitForSelector("dialog.lg-sheet[open] .lg-sheet-panel", { timeout: 5000 });
 ok(
@@ -706,6 +757,32 @@ ok(
   "builtin 章 = 2（精选 + 自定义章复用）",
 );
 ok((await page.locator(".scard .tag.official").count()) === 1, "official 章 = 1（skills.sh）");
+// 源卡内容不得贴卡缘（2026-12-11 用户反馈「每个列表项里面的内容都贴边」）：副行是 `.url`
+// / `.d`（非 `.d2`），此前没有双行口径 → height 46 = 内容高、padding-block 0，首末行文字
+// 直接压卡缘。现 `.sgroup:not(.plain) .setrow:has(.d|.url)` 归位 8/60 双行档。
+{
+  const pad = await page.evaluate(() => {
+    const card = [...document.querySelectorAll(".scard")].find((el) =>
+      el.textContent?.includes("skills.sh"),
+    );
+    if (!card) return null;
+    const cs = getComputedStyle(card);
+    const r = card.getBoundingClientRect();
+    const d = card.querySelector(".d");
+    const dr = d?.getBoundingClientRect();
+    return {
+      padTop: parseFloat(cs.paddingTop),
+      padBottom: parseFloat(cs.paddingBottom),
+      minHeight: cs.minHeight,
+      cardH: r.height,
+      dBottomGap: dr ? r.bottom - dr.bottom : -1,
+    };
+  });
+  ok(
+    pad != null && pad.padTop >= 7 && pad.padBottom >= 7 && pad.dBottomGap >= 5,
+    `源卡内容不贴卡缘（padding ${pad?.padTop}/${pad?.padBottom}px，末行距底 ${Math.round(pad?.dBottomGap ?? -1)}px，卡高 ${Math.round(pad?.cardH ?? -1)}）`,
+  );
+}
 const customCard = page.locator(".scard", { hasText: "Acme" });
 ok((await customCard.count()) === 1, "自定义源卡（Acme）");
 ok((await customCard.locator("button", { hasText: "移除" }).count()) === 1, "自定义源卡含移除钮");
@@ -821,17 +898,29 @@ ok(
 await page.locator("[data-nav-bar] button[aria-label]").first().click();
 await page.waitForTimeout(500);
 
-// 搜索融合 → 审计 sheet 处理（编号①安装链路）。docs-writer 已在 Part 5 装过（已装去重是
-// 正确行为），换未安装的 code-style 验证行渲染 + 点击进审计 sheet。主页经 SPA 导航返回后
-// searchOpen 复位 → 需重新点 .obtn.srch 展开（§29 探针过期修复）。
+// 搜索融合行点入详情（2026-12-11 反馈③：此前行点击直接弹审计 sheet、无详情入口）。docs-writer
+// 已在 Part 5 装过（已装去重是正确行为），换未安装的 code-style 验证行渲染 + 点行进详情（市场
+// 态）+ 详情内安装 CTA 弹审计 sheet（与市场页同源）。主页经 SPA 导航返回后 searchOpen 复位 →
+// 需重新点 .obtn.srch 展开（§29 探针过期修复）。
 await page.locator(".obtn.srch").click();
 await page.getByRole("searchbox").first().fill("style");
 await page.waitForSelector(".mrow", { timeout: 5000 });
 await page.locator(".mrow", { hasText: "code-style" }).click();
+await page.waitForSelector(".dmeta", { timeout: 5000 });
+ok(
+  page.url().includes("marketSource=anthropics%2Fskills") &&
+    page.url().includes("marketSkillId=code-style"),
+  `搜索融合行点入详情（复合键 URL：${page.url()}）`,
+);
+ok(
+  (await page.locator(".cta").textContent())?.includes("安装") === true,
+  "搜索命中（未装）详情 = 安装 CTA",
+);
+await page.locator(".cta").click();
 await page.waitForSelector("dialog.lg-sheet[open] .lg-sheet-panel", { timeout: 5000 });
 ok(
   (await page.locator(".lg-sheet-title").textContent())?.includes("安装前请确认") === true,
-  "搜索行 → 16 审计 sheet（复用单源）",
+  "详情安装 CTA → 16 审计 sheet（复用单源）",
 );
 await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .kbtns .c").click();
 await page.waitForTimeout(400);
@@ -839,7 +928,55 @@ ok(
   (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel").count()) === 0,
   "取消后审计 sheet 关闭",
 );
-await page.getByRole("searchbox").first().fill("");
+// 返回插件主页（路由 pop；搜索页内态随之复位），重新展开搜索框进复合键段。
+await page.locator("[data-nav-bar] button[aria-label]").first().click();
+await page.waitForTimeout(500);
+
+// 反馈③ 复合键（同名跨源不误判）：搜 review → 市场命中行出现 acme-tools/skills/code-review
+// （本地已装的是 anthropics/skills/code-review——裸名过滤会把它一并吞掉）。点行进详情 =
+// 市场态（远端预览），而非误判已装。
+await page.locator(".obtn.srch").click();
+await page.getByRole("searchbox").first().fill("review");
+// 搜索有防抖：上一查询（code-style）的行可能仍在场，直接数会抢跑——等行内容换成新结果。
+// （MCP 市场命中行同样是 .mrow 且走真实后端，不能要求「全部行都是 code-review」——只等
+// 「出现了 code-review 行且上一查询的 code-style 行已退场」。）
+await page.waitForFunction(
+  () => {
+    const rows = [...document.querySelectorAll(".mrow")];
+    return (
+      rows.some((el) => el.textContent?.includes("code-review")) &&
+      rows.every((el) => !el.textContent?.includes("code-style"))
+    );
+  },
+  null,
+  { timeout: 8000 },
+);
+ok(
+  (await page.locator(".mrow", { hasText: "code-review" }).count()) === 1,
+  "同名跨源：已装 anthropics 的 code-review 不吞 acme-tools 市场命中行",
+);
+await page.locator(".mrow", { hasText: "code-review" }).click();
+await page.waitForSelector(".dmeta", { timeout: 5000 });
+ok(page.url().includes("marketSource=acme-tools%2Fskills"), `市场命中行点入详情（${page.url()}）`);
+ok(
+  (await page.locator(".dmeta").textContent())?.includes("来源:acme-tools/skills") === true,
+  "详情市场态来源 = acme-tools/skills（非本地已装条目）",
+);
+ok(
+  (await page.locator(".cta").textContent())?.includes("安装") === true,
+  "同名跨源条目仍为未装态（安装 CTA）",
+);
+// 安装 CTA → 审计 sheet（单源信任说明）→ 取消。
+await page.locator(".cta").click();
+await page.waitForSelector("dialog.lg-sheet[open] .lg-sheet-panel", { timeout: 5000 });
+ok(
+  (await page.locator(".lg-sheet-title").textContent())?.includes("安装前请确认") === true,
+  "详情市场态安装 → 审计 sheet（与市场页同源）",
+);
+await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .kbtns .c").click();
+await page.waitForTimeout(400);
+await page.locator("[data-nav-bar] button[aria-label]").first().click();
+await page.waitForTimeout(500);
 
 // 09mb：桌面语境（hideTitle）▾ → .spop 作用域 Popover。
 const desktopCtx = await browser.newContext({
@@ -903,30 +1040,35 @@ await dpage2.waitForSelector(".pcard", { timeout: 10000 });
 // 不点列表「检查更新」直接进详情——验证 2026-11-12 新增的详情页自动检测（此前 hasUpdate
 // 依赖手动检测，更新 CTA 看不到；用户实报「单个技能更新的按钮也没看到」）。
 await dpage2.locator(".pcard", { hasText: "code-review" }).click();
-await dpage2.waitForSelector(".dmeta", { timeout: 5000 });
+// 新桌面布局（2026-12-11 重度重做）：MainPageShell mhead（mback 描边胶囊 + mono h1 技能名）
+// + 单滚动限宽列（max-w 720 居中）；不再渲染移动 PluginNav，也没有 .dmeta 行。
+await dpage2.waitForSelector("header h1", { timeout: 5000 });
 ok(dpage2.url().includes("/plugins/skill/code-review"), "D1 桌面 URL /plugins/skill/code-review");
+{
+  const header = dpage2.locator("header").first();
+  const mback = header.locator("button", { hasText: "插件" });
+  ok((await mback.count()) === 1, "D2 mback 描边胶囊返回钮在场（原型 .mbk）");
+  const h1Text = (await header.locator("h1").textContent())?.trim();
+  ok(h1Text === "code-review", `D3 mainPage h1 = 技能名（${h1Text}）`);
+  const h1Class = await header.locator("h1").getAttribute("class");
+  ok(h1Class?.includes("font-mono") === true, "D3b h1 mono 等宽（原型 mhead h1）");
+}
 ok(
-  (await dpage2.locator("[data-nav-bar] button[aria-label]").count()) === 1,
-  "D2 返回钮在场（PluginNav back——SkillTabPreview 时代缺失）",
+  (await dpage2.locator("[data-nav-bar]").count()) === 0,
+  "D3c 桌面详情不渲染移动 PluginNav（双层头已消除）",
 );
-ok(
-  (await dpage2.getByRole("heading", { level: 1, name: "插件" }).count()) === 1,
-  "D3 mainPage 标题 h1「插件」",
-);
-// 可滚动性硬数据：从滚动区内锚点（.dsect）向上找真正的滚动祖先（详情内容容器）——
-// 布局重排（Apple Store 式）后 .rm 已移固定头区，不能再当滚动区锚点；且不能裸扫
-// .overflow-y-auto 取首个可滚元素（会命中左栏列表 306/303，非正文）。
-// 正文异步加载：.dsect 先于长正文到场，直接量会读到短内容（scrollHeight == clientHeight）。
-// 等滚动祖先真的溢出再取几何。
+// 滚动锚点：桌面新布局 = 单滚动列内的限宽容器（mx-auto max-w-[720px]）。取 SKILL.md 正文卡
+//（正文异步加载，先等它进场且滚动容器真溢出）。不断 .dsect——桌面段标题现为 .sect（原型
+// Apple 式段标题），且新布局不再有固定头区，动作钮随列滚动（高频区在列顶，进入即见）。
 await dpage2
   .waitForFunction(
     () => {
-      const anchor = document.querySelector(".dsect");
-      if (!anchor) return false;
-      let el = anchor.parentElement;
+      const md = document.querySelector(".rounded-input.border-sep");
+      if (!md) return false;
+      let el = md.parentElement;
       while (el) {
-        const overflowY = getComputedStyle(el).overflowY;
-        if (overflowY === "auto" || overflowY === "scroll") break;
+        const oy = getComputedStyle(el).overflowY;
+        if (oy === "auto" || oy === "scroll") break;
         el = el.parentElement;
       }
       return el != null && el.scrollHeight > el.clientHeight + 20;
@@ -936,64 +1078,63 @@ await dpage2
   )
   .catch(() => {});
 const scrollGeo = await dpage2.evaluate(() => {
-  const anchor = document.querySelector(".dsect");
-  if (!anchor) return { found: false, reason: "no .dsect" };
-  let el = anchor.parentElement;
+  const md = document.querySelector(".rounded-input.border-sep");
+  if (!md) return { found: false, reason: "no skill md card" };
+  let el = md.parentElement;
   while (el) {
     const overflowY = getComputedStyle(el).overflowY;
     if (overflowY === "auto" || overflowY === "scroll") break;
     el = el.parentElement;
   }
   if (!el) return { found: false, reason: "no scroll ancestor" };
+  // 限宽列几何：从正文卡向上找 mx-auto 列（width ≤ 720 + 左右内距）。
+  let col = md.parentElement;
+  while (col && getComputedStyle(col).maxWidth === "none") col = col.parentElement;
+  const colRect = col ? col.getBoundingClientRect() : null;
   el.scrollTop = 240;
-  return {
+  const out = {
     found: true,
     scrollHeight: el.scrollHeight,
     clientHeight: el.clientHeight,
     scrollTopAfter: el.scrollTop,
+    colWidth: colRect ? Math.round(colRect.width) : -1,
   };
+  el.scrollTop = 0;
+  return out;
 });
 ok(
   scrollGeo.found && scrollGeo.scrollTopAfter >= 200,
   `D4 长正文可滚动（scrollHeight ${scrollGeo.scrollHeight} > clientHeight ${scrollGeo.clientHeight}，scrollTop 读回 ${scrollGeo.scrollTopAfter}${scrollGeo.reason ? `；${scrollGeo.reason}` : ""}）`,
 );
-// Apple Store 式布局（2026-11-12 用户反馈「更新/卸载按钮在底部要拉滚动条才能看到」）：
-// 操作钮在滚动容器**外**的固定头区（结构性断言）+ 正文滚动时不随 scrollTop 位移（几何断言，
-// 滚动容器从滚动区锚点 .dsect 向上找——.rm 自身在固定头、向上找不到滚动容器）。
-const fixedHead = await dpage2.evaluate(() => {
-  const rm = document.querySelector(".rm");
-  const md = document.querySelector(".dsect");
-  if (!rm || !md) return { found: false };
-  let el = rm.parentElement;
-  let insideScroll = false;
-  while (el) {
-    const oy = getComputedStyle(el).overflowY;
-    if (oy === "auto" || oy === "scroll") {
-      insideScroll = true;
-      break;
-    }
-    el = el.parentElement;
-  }
-  let sc = md.parentElement;
+ok(
+  scrollGeo.colWidth > 400 && scrollGeo.colWidth <= 760,
+  `D10 内容列限宽居中（宽 ${scrollGeo.colWidth}px ≤ 720+40 内距）`,
+);
+// 频次分组契约（新布局）：身份/状态/动作（更新 CTA + 卸载）在列顶，进入页面即可见、不需先滚动；
+// 停用开关与 SKILL.md 正文依次在后。三者同属唯一滚动列（Apple Store 式「先结论后长文」在
+// 桌面转为单列阅读流，不再拆固定头区）。
+const orderGeo = await dpage2.evaluate(() => {
+  let sc = document.querySelector(".rounded-input.border-sep")?.parentElement;
   while (sc && !["auto", "scroll"].includes(getComputedStyle(sc).overflowY)) {
     sc = sc.parentElement;
   }
-  if (!sc) return { found: true, insideScroll, scrolled: false, top0: -1, top240: -1 };
-  sc.scrollTop = 0;
-  const top0 = rm.getBoundingClientRect().top;
-  sc.scrollTop = 240;
-  const top240 = rm.getBoundingClientRect().top;
-  sc.scrollTop = 0;
-  return { found: true, insideScroll, scrolled: true, top0, top240 };
+  const cta = document.querySelector(".cta");
+  const sw = document.querySelector('button[role="switch"]');
+  if (!sc || !cta || !sw) return { found: false };
+  const ctaTop = cta.getBoundingClientRect().top;
+  const scTop = sc.getBoundingClientRect().top;
+  return {
+    found: true,
+    ctaOffsetFromTop: Math.round(ctaTop - scTop),
+    ctaInsideScroll: sc.contains(cta),
+    switchInsideScroll: sc.contains(sw),
+  };
 });
 ok(
-  fixedHead.found && !fixedHead.insideScroll,
-  "D10 更新/卸载钮在固定头区（不在滚动容器内——Apple Store 式布局）",
+  orderGeo.found && orderGeo.ctaInsideScroll && orderGeo.ctaOffsetFromTop < 200,
+  `D11 动作钮在列顶高频区（距列顶 ${orderGeo.ctaOffsetFromTop}px，进入即见）`,
 );
-ok(
-  fixedHead.scrolled && Math.abs(fixedHead.top0 - fixedHead.top240) < 1,
-  `D11 正文滚动时操作钮纹丝不动（top ${fixedHead.top0.toFixed(1)} → ${fixedHead.top240.toFixed(1)}）`,
-);
+ok(orderGeo.found && orderGeo.switchInsideScroll, "D11b 停用开关在滚动列内（单列阅读流）");
 // D5：自动检测（详情页 mount 自发 refetch updates）后 CTA 出现——列表「检查更新」按钮仍在
 //（Part 1 消费），本 Part 不点它，验证用户无需任何手动动作就能看到单技能更新入口。
 const ctaAutoAppeared = await dpage2
@@ -1004,7 +1145,7 @@ const ctaAutoAppeared = await dpage2
 ok(ctaAutoAppeared, "D5 进详情自动检测 → 更新 CTA 自动出现（无需手动检查更新）");
 ok((await dpage2.locator('button[role="switch"]').count()) === 1, "D6 停用开关在场（role=switch）");
 // D7 先返回（更新流程放到最后——更新成功会乐观清掉 hasUpdate，列表 chip 断言依赖它在场）。
-await dpage2.locator("[data-nav-bar] button[aria-label]").first().click();
+await dpage2.locator("header button", { hasText: "插件" }).first().click();
 await dpage2.waitForTimeout(500);
 ok(!dpage2.url().includes("/plugins/skill/"), `D7 返回钮回插件页（URL ${dpage2.url()}）`);
 // 列表卡 chip 几何（2026-11-12 用户反馈「有更新标签出现在中间」）：.upd 每个 margin-left:auto
@@ -1055,7 +1196,7 @@ ok(
 // 常驻显示（「✓ 已更新到最新版本」），而不是 CTA 块整体消失留空白。
 if (ctaAutoAppeared) {
   await dpage2.locator(".pcard", { hasText: "code-review" }).click();
-  await dpage2.waitForSelector(".dmeta", { timeout: 5000 });
+  await dpage2.waitForSelector("header h1", { timeout: 5000 });
   await dpage2.locator(".cta").click();
   const doneNote = dpage2.getByText("已更新到最新版本");
   const doneShown = await doneNote
@@ -1065,7 +1206,7 @@ if (ctaAutoAppeared) {
   ok(doneShown, "D8 更新成功显示终态文案（「✓ 已更新到最新版本」）");
   ok((await dpage2.locator(".cta").count()) === 0, "D9 更新成功后更新按钮退场（CTA 不残留）");
   // D12：更新成功返回列表，「有更新」chip 随乐观置 false 同步消失（列表与详情同一份缓存）。
-  await dpage2.locator("[data-nav-bar] button[aria-label]").first().click();
+  await dpage2.locator("header button", { hasText: "插件" }).first().click();
   await dpage2.waitForTimeout(500);
   const updChipGone =
     (await dpage2.evaluate(() =>
