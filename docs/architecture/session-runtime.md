@@ -13,7 +13,7 @@
 - `packages/shared` 定义跨边界 DTO、状态枚举、stream envelope 和 session error code。
 - `api` 内部持有 SessionRegistry、session HTTP routes、session stream controller 和 tmux runtime adapter。
 - SessionRegistry 将 internal session id 映射到 Project、session type、provider、displayName、status、runtimeKey 和 timestamps。
-- Runtime metadata 存放在 `AGENTS_REMOTE_RUN_DIR` 或默认 `/run/agents-remote` 下的运行态目录中，不写入 Project 目录或 `~/.agents-remote` 配置目录。
+- Runtime metadata（会话元数据、token-secret、队列）存放在持久 state dir（默认 `~/.local/share/agents-remote/state`，`AGENTS_REMOTE_STATE_DIR` 覆盖）；stderr 日志与 pane 级派生文件放易失 runtime dir（默认 `$XDG_RUNTIME_DIR/agents-remote`，`AGENTS_REMOTE_RUN_DIR` 覆盖）。两者都不写入 Project 目录或 `~/.agents-remote` 配置目录。
 - TmuxRuntime 负责普通 shell / provider CLI 的 `tmux new-session`、`send-keys`、`resize-window`、`capture-pane` 和 `kill-session`。
 - WebSocket stream attach 到具体 Agent/Terminal Session 资源，发送 connected/snapshot/output/status/ended/error envelope，接收 input/resize/ping。
 
@@ -63,7 +63,7 @@ flowchart LR
 - Agent and Terminal use parallel resource paths rather than a generic `/sessions?type=...` path to preserve product semantics.
 - `sessionId` is opaque to callers; callers must not parse prefixes, short ids, provider, tmux names or timestamps from it.
 - `runtimeKey` is internal-only and must be generated from safe project key + type + optional provider + short id.
-- Runtime metadata belongs to runtime dir; long-term config belongs to `~/.agents-remote`, and Project data belongs under `PROJECTS_ROOT`.
+- Session metadata belongs to the persistent state dir; ephemeral logs/pane files belong to the runtime dir; long-term config belongs to `~/.agents-remote`, and Project data belongs under `PROJECTS_ROOT`.
 - A WebSocket stream is transport state, not a session lifecycle authority; session close must go through explicit close action.
 - Provider CLI unavailable errors should be mapped to provider/runtime errors and must not expose credentials, tokens or full command internals to clients.
 

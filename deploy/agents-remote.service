@@ -31,13 +31,13 @@ Environment=WEB_DIST_DIR=/home/deploy/workspace/agents-remote/web/dist
 #    （实测落 2.1.212 旧版；修复后解析依赖版 ✓）。bun 同理（虽 ExecStart 绝对路径，
 #    子进程树内 bun 裸名调用仍依赖此段）。
 Environment=PATH=/home/deploy/workspace/agents-remote/node_modules/.bin:/home/deploy/.bun/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-# ② run dir 单源（2026-11-27 其他机器部署实测）：不设时 defaultRunDir 因系统服务无
-#    XDG_RUNTIME_DIR 而 fallback 到 home——与 user-session 形态的 /run/user/1000 分裂，
-#    token-secret/会话元数据两处不同源（实测会话清单一度消失）。
-#    默认 = 持久路径（全新裸机推荐：无 /run/user/1000 存在性前置条件，重启不丢 token——
-#    /run/user/1000 是 tmpfs）；若本机先以 dev/user-session 形态跑过、要衔接既有数据，
-#    改用下行替换：Environment=XDG_RUNTIME_DIR=/run/user/1000
-Environment=AGENTS_REMOTE_RUN_DIR=/home/deploy/.local/share/agents-remote/run
+# ② 两个目录两语义（2026-12-11 拆分，原单 runDir 在 XDG tmpfs / home 间漂移导致
+#    token-secret 与会话元数据分裂，实测会话清单一度消失）：
+#    · stateDir（持久）：token-secret / sessions / queues / codex-home → 默认
+#      ~/.local/share/agents-remote/state；显式钉死以免服务形态与 dev 形态不同源。
+#    · runtimeDir（易失）：*-stderr / agent-settings / agent-status → 默认
+#      $XDG_RUNTIME_DIR/agents-remote，无 XDG 退 os.tmpdir（本服务 PrivateTmp=true）。
+Environment=AGENTS_REMOTE_STATE_DIR=/home/deploy/.local/share/agents-remote/state
 ExecStart=/home/deploy/.bun/bin/bun /home/deploy/workspace/agents-remote/api/dist/index.js
 Restart=always
 RestartSec=3

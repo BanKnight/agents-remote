@@ -14,7 +14,7 @@ import { StateStore } from "./state-store";
 // 同款策略）+ stub runtime（不 spawn tmux）。fixture 目录名来自临时 projectsRoot 派生的唯一 slug，
 // 清理只删自己创建的目录。
 let projectsRoot: string;
-let runDir: string;
+let stateDir: string;
 let registry: SessionRegistry;
 let claudeSlugDir: string;
 let ompSlugDir: string;
@@ -23,12 +23,12 @@ let codexHome: string;
 beforeEach(async () => {
   // projectsRoot 必须在 home 内：omp 历史只扫 home 内路径（ompSessionSlug home 外 → null）。
   projectsRoot = await mkdtemp(join(homedir(), ".ar-test-session-routes-projects-"));
-  runDir = await mkdtemp(join(tmpdir(), "ar-session-routes-run-"));
+  stateDir = await mkdtemp(join(tmpdir(), "ar-session-routes-run-"));
   // codex 扫描根走 CODEX_HOME seam：全文件统一指空 temp home（不碰真实 ~/.codex）。
   codexHome = await mkdtemp(join(tmpdir(), "ar-session-routes-codexhome-"));
   process.env.CODEX_HOME = codexHome;
   registry = new SessionRegistry({
-    runDir,
+    stateDir,
     runtime: {
       async exists() {
         return false;
@@ -51,7 +51,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await rm(projectsRoot, { recursive: true, force: true });
-  await rm(runDir, { recursive: true, force: true });
+  await rm(stateDir, { recursive: true, force: true });
   await rm(claudeSlugDir, { recursive: true, force: true });
   await rm(ompSlugDir, { recursive: true, force: true });
   await rm(codexHome, { recursive: true, force: true });
@@ -443,7 +443,7 @@ const settleRequest = (path: string, body: unknown, store?: StateStore) => {
 };
 
 test("POST agent-sessions/:id/settle → 200 带 settledAt；unsettle 清除；非法 body 400", async () => {
-  const store = new StateStore({ path: join(runDir, "state.yaml") });
+  const store = new StateStore({ path: join(stateDir, "state.yaml") });
   const created = await registry.createAgentSession({
     project: { name: "mergeproj", path: join(projectsRoot, "mergeproj") },
     provider: "claude",
@@ -473,7 +473,7 @@ test("POST agent-sessions/:id/settle → 200 带 settledAt；unsettle 清除；�
 });
 
 test("settle=true 同时取消置顶（服务端单一位置裁决）；unsettle 不恢复置顶", async () => {
-  const store = new StateStore({ path: join(runDir, "state.yaml") });
+  const store = new StateStore({ path: join(stateDir, "state.yaml") });
   const created = await registry.createTerminalSession({
     project: { name: "mergeproj", path: join(projectsRoot, "mergeproj") },
   });

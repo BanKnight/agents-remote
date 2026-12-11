@@ -26,7 +26,7 @@ import { PiSessionRelay } from "./pi-relay";
 // - turn 边界：session/prompt 响应（stopReason）→ relay broadcastOnly `{type:"ended",
 //   stopReason}`，对齐 claude result→ended / pi agent_settled→ended。
 
-/** ACP agent stderr 日志目录名（runDir 下，镜像 claude-stderr 布局）。 */
+/** ACP agent stderr 日志目录名（runtimeDir 下，镜像 claude-stderr 布局）。 */
 const ACP_STDERR_DIR = "acp-stderr";
 
 /** SDK 建连超时（ms）：initialize/newSession/loadSession 等 prompt 外 RPC 的兜底墙钟。
@@ -119,7 +119,7 @@ export function buildAcpSpawnEnv(
  * - 无双超时熔断/有界 drain（RPC 超时只护 prompt 外方法），进程组加固留 Phase 3。
  */
 export class AcpRuntime {
-  private readonly runDir: string;
+  private readonly runtimeDir: string;
   /** agent 启动命令（argv 数组）：Phase 1 默认硬编码 `omp acp`（settings 预设是 Phase 2）；
    *  构造注入也是测试 seam（fake agent 替换真实 omp）。 */
   private readonly command: string[];
@@ -138,11 +138,11 @@ export class AcpRuntime {
   private onActivity?: (sessionId: string) => void;
 
   constructor(options: {
-    runDir: string;
+    runtimeDir: string;
     command?: string[];
     resolveCredentials?: (provider: AgentProvider) => Promise<AcpCredentials | undefined>;
   }) {
-    this.runDir = options.runDir;
+    this.runtimeDir = options.runtimeDir;
     this.command = options.command ?? ["omp", "acp"];
     this.resolveCredentials = options.resolveCredentials;
   }
@@ -409,10 +409,10 @@ export class AcpRuntime {
     entry.relay.appendAndBroadcast(JSON.stringify({ type: "acp_config", configOptions }));
   }
 
-  /** stderr 泵到 runDir/acp-stderr/<runtimeKey>.log（镜像 claude-stderr 布局；诊断用）。 */
+  /** stderr 泵到 runtimeDir/acp-stderr/<runtimeKey>.log（镜像 claude-stderr 布局；诊断用）。 */
   private async pumpStderr(runtimeKey: string, stderr: ReadableStream<Uint8Array>): Promise<void> {
     try {
-      const logPath = join(this.runDir, ACP_STDERR_DIR, `${runtimeKey}.log`);
+      const logPath = join(this.runtimeDir, ACP_STDERR_DIR, `${runtimeKey}.log`);
       await Bun.write(logPath, "");
       const sink = Bun.file(logPath).writer();
       for await (const chunk of stderr) {

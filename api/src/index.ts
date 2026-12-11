@@ -73,7 +73,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { ensureRuntimeDir, resolveRuntimePaths } from "./runtime-dir";
+import { ensureRuntimePaths, resolveRuntimePaths } from "./runtime-dir";
 import { handleSessionRoutes } from "./session-routes";
 import { SessionRegistry, type RuntimeResources, type SessionMetadata } from "./session-registry";
 import { listOrphanQueueSessionIds, pruneQueueTmpFiles, removeSessionQueue } from "./queue-store";
@@ -2501,9 +2501,9 @@ const isCodexSessionName = (sessionName: string) =>
 
 export const startApi = async () => {
   const config = await loadConfig();
-  const runtimePaths = await ensureRuntimeDir(resolveRuntimePaths());
+  const runtimePaths = await ensureRuntimePaths(resolveRuntimePaths());
 
-  const tokenSecretPath = join(runtimePaths.runDir, "token-secret");
+  const tokenSecretPath = join(runtimePaths.stateDir, "token-secret");
   let tokenSecret: string;
   try {
     tokenSecret = await readFile(tokenSecretPath, "utf8");
@@ -2520,28 +2520,35 @@ export const startApi = async () => {
   await migrateLegacyUserFiles();
   const settingsStore = new SettingsStore();
   const stateStore = new StateStore();
-  const tmuxRuntime = new TmuxRuntime(runtimePaths.runDir);
+  const tmuxRuntime = new TmuxRuntime(runtimePaths.runtimeDir);
   const agentRuntime = new AgentRuntime(tmuxRuntime);
-  const claudeRuntime = new ClaudeRuntime(runtimePaths.runDir, settingsStore, config.mcpPort);
+  // stateDir：queues/（重启重物化）；runtimeDir：claude-stderr/（易失日志）。
+  const claudeRuntime = new ClaudeRuntime(
+    runtimePaths.stateDir,
+    settingsStore,
+    config.mcpPort,
+    runtimePaths.runtimeDir,
+  );
   // ACP provider 运行时（Phase 1 PoC）：spawn `omp acp` + 官方 SDK 建连，帧透传进
-  // PiSessionRelay。stderr 日志在 runDir/acp-stderr/。凭据走 resolveAcpCredentials
+  // PiSessionRelay。stderr 日志在 runtimeDir/acp-stderr/。凭据走 resolveAcpCredentials
   // 回退链（acp 切片 → claude 激活预设，每次 spawn 前读、热更新即时生效；apiKey 只在
   // buildAcpSpawnEnv 写进 env，不进日志）。
   const acpRuntime = new AcpRuntime({
-    runDir: runtimePaths.runDir,
+    runtimeDir: runtimePaths.runtimeDir,
     resolveCredentials: async (provider) =>
       resolveAcpCredentials(await settingsStore.read(), provider),
   });
   // codex app-server 直连运行时（codex 一等 provider 批）：每会话一个 `codex app-server`
-  // 进程，JSON-RPC over stdio（协议绑定在 codex-generated/，帧族 codex_*）。stderr 日志在
-  // runDir/codex-stderr/。存量 tmux codex 会话不经此 runtime（codexThreadId 判据分流）。
-  // 凭据走 settings codex 切片（每次 spawn 前读、热更新即时生效；apiKey 只进 spawn env，
-  // 不进日志）。
+  // 进程，JSON-RPC over stdio（协议绑定在 codex-generated/，帧族 codex_*）。codex-home/
+  // （凭据）在 stateDir，stderr 日志在 runtimeDir/codex-stderr/。存量 tmux codex 会话不经
+  // 此 runtime（codexThreadId 判据分流）。凭据走 settings codex 切片（每次 spawn 前读、
+  // 热更新即时生效；apiKey 只进 spawn env，不进日志）。
   const codexRuntime = new CodexRuntime(
-    runtimePaths.runDir,
+    runtimePaths.stateDir,
     ["codex", "app-server"],
     async () => (await settingsStore.read()).runtimes.codex,
     config.mcpPort,
+    runtimePaths.runtimeDir,
   );
   const projectWikiService = new ProjectWikiService(config.projectsRoot);
   // 能力域开关的 ar-hub 内部状态（渐进式披露批）：hub 注册面、ui:// 与 app-tools HTTP
@@ -2646,9 +2653,9 @@ export const startApi = async () => {
       return new Set([...tmuxKeys, ...claudeKeys, ...acpKeys, ...codexKeys]);
     },
   };
-  const sessionRegistry = new SessionRegistry({ runDir: runtimePaths.runDir, runtime });
-  // chat 会话元数据持久目录：~/.agents-remote/chat-sessions/（跨重启保留，非 tmpfs runDir；
-  // 与 pi SessionManager JSONL 历史同持久语义，设计 docs/design-v1/workbench-views.md §3.1）。
+  const sessionRegistry = new SessionRegistry({ stateDir: runtimePaths.stateDir, runtime });
+  // chat 会话元数据持久目录：~/.agents-remote/chat-sessions/（跨重启保留；与 pi
+  // SessionManager JSONL 历史同持久语义，设计 docs/design-v1/workbench-views.md §3.1）。
   const chatSessionsDir = resolve(homedir(), ".agents-remote/chat-sessions");
   const chatSessionRegistry = new ChatSessionRegistry({ sessionsDir: chatSessionsDir });
   const streamController = new SessionStreamController(runtime, sessionRegistry);
@@ -2719,17 +2726,17 @@ export const startApi = async () => {
   // boot 孤儿 GC（盘面残留但 metadata 已无——含钩子上线前的历史残留；listAllCandidates
   // 先 ensureLoaded 再探活，dead metadata 的 removeMetadata 已先行级联清）。
   sessionRegistry.onMetadataRemoved = (sessionId) =>
-    removeSessionQueue(runtimePaths.runDir, sessionId);
+    removeSessionQueue(runtimePaths.stateDir, sessionId);
   void sessionRegistry
     .listAllCandidates()
     .then(async (candidates) => {
-      pruneQueueTmpFiles(runtimePaths.runDir);
+      pruneQueueTmpFiles(runtimePaths.stateDir);
       const live = new Set(candidates.map((c) => c.sessionId));
-      for (const orphan of listOrphanQueueSessionIds(runtimePaths.runDir, live)) {
+      for (const orphan of listOrphanQueueSessionIds(runtimePaths.stateDir, live)) {
         // 二次确认（security review P2-3）：live 快照有探活 await 窗口，期间新建的
         // 会话不在内——删盘面前以 index 为准复查，防误删刚创建会话的队列。
         if (await sessionRegistry.hasSessionMetadata(orphan)) continue;
-        removeSessionQueue(runtimePaths.runDir, orphan);
+        removeSessionQueue(runtimePaths.stateDir, orphan);
       }
     })
     .catch(() => undefined);
@@ -2782,7 +2789,7 @@ export const startApi = async () => {
   };
   // 双模式编排（chat ↔ terminal）：tmux pane 起 CLI 原生形态 + hooks 状态文件 watcher。
   agentTui = new AgentTuiController({
-    runDir: runtimePaths.runDir,
+    runtimeDir: runtimePaths.runtimeDir,
     registry: sessionRegistry,
     claudeRuntime,
     tmuxRuntime,
@@ -3239,7 +3246,8 @@ export const startApi = async () => {
   });
 
   console.log(`api listening on http://localhost:${server.port}`);
-  console.log(`api runtime dir ${runtimePaths.runDir}`);
+  console.log(`api state dir ${runtimePaths.stateDir}`);
+  console.log(`api runtime dir ${runtimePaths.runtimeDir}`);
   console.log(`mcp hub listening on http://127.0.0.1:${mcpHub.port}/mcp/{project}`);
 
   return server;

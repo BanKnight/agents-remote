@@ -56,8 +56,9 @@
 
 #### Scenario: Runtime directory is used
 
-- **WHEN** 系统需要保存当前运行实例 metadata、socket 或 lock 信息
-- **THEN** 这些运行态数据位于配置定义的 runtime dir（默认 `/run/agents-remote/`）下
+- **WHEN** 系统需要保存当前运行实例 metadata
+- **THEN** 这些持久 metadata 位于 state dir（默认 `~/.local/share/agents-remote/state`，`AGENTS_REMOTE_STATE_DIR` 覆盖）下
+- **AND** 易失运行时数据（stderr 日志 / pane 级派生文件）位于 runtime dir（默认 `$XDG_RUNTIME_DIR/agents-remote`，`AGENTS_REMOTE_RUN_DIR` 覆盖）下
 - **AND** 不写入 `~/.agents-remote` 持久配置目录、Project 目录或长期历史存储
 
 ### Requirement: Tmux resource names are safe internal identifiers

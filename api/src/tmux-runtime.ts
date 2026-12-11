@@ -51,7 +51,8 @@ export const runTmux = (args: string[]) =>
 // ── TmuxRuntime ──
 
 export class TmuxRuntime implements RuntimeResources {
-  constructor(private readonly runDir = "/run/agents-remote") {}
+  // 注：字段当前未被读取（tmux 用自带 server socket）；保留形参以固定装配接口。
+  constructor(private readonly runtimeDir = "/run/agents-remote") {}
 
   async exists(runtimeKey: string) {
     const result = await runTmux(["has-session", "-t", runtimeKey]);

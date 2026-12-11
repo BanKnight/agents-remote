@@ -8,8 +8,8 @@
 // （Bun.spawn app-server）与 terminal 形态（tmux 内 codex resume TUI）同用该 home。
 // 竞品 hapi / orca 同款方案。
 //
-// 目录形态（runDir 每次启动幂等重建，不含机密以外的持久数据）：
-//   <runDir>/codex-home/          0700
+// 目录形态（stateDir 每次启动幂等重建，不含机密以外的持久数据）：
+//   <stateDir>/codex-home/          0700
 //   ├── auth.json                 0600  {"auth_mode":"apikey","OPENAI_API_KEY":"…"}
 //   ├── config.toml               symlink → 用户全局 config.toml（存在时；零漂移）
 //   └── sessions                  symlink → 用户全局 sessions（thread 跨 home 可 resume）
@@ -33,7 +33,7 @@ import { join } from "node:path";
 
 import type { CodexCredentials } from "@agents-remote/shared";
 
-/** 专属 home 目录名（runDir 下）。 */
+/** 专属 home 目录名（stateDir 下）。 */
 export const CODEX_RUNTIME_HOME_DIR = "codex-home";
 
 /** auth.json 的 API key 模式标记（codex-rs AuthDotJson auth_mode 的 serde 值）。 */
@@ -98,7 +98,7 @@ async function ensureSymlink(linkPath: string, target: string): Promise<void> {
  * - baseUrl 恒经 configOverrides 返回（与 apiKey 是否配置无关）。
  */
 export async function prepareCodexRuntimeHome(options: {
-  runDir: string;
+  stateDir: string;
   credentials?: CodexCredentials;
   /** 用户实际 codex home（默认 env.CODEX_HOME ?? ~/.codex）；测试 seam。 */
   globalHome?: string;
@@ -121,13 +121,13 @@ export async function prepareCodexRuntimeHome(options: {
   const configOverrides = baseUrl ? [`openai_base_url=${baseUrl}`] : [];
 
   if (!apiKey) {
-    // 密钥被清空/轮换下线：删掉本模块自建的 auth.json——runDir 持久，吊销后的旧 key
+    // 密钥被清空/轮换下线：删掉本模块自建的 auth.json——stateDir 持久，吊销后的旧 key
     // 不应长期留盘（安全 P3-3）。
-    await rm(join(options.runDir, CODEX_RUNTIME_HOME_DIR, "auth.json"), { force: true });
+    await rm(join(options.stateDir, CODEX_RUNTIME_HOME_DIR, "auth.json"), { force: true });
     return { codexHome: null, configOverrides };
   }
 
-  const home = join(options.runDir, CODEX_RUNTIME_HOME_DIR);
+  const home = join(options.stateDir, CODEX_RUNTIME_HOME_DIR);
   await mkdir(home, { recursive: true, mode: 0o700 });
   // mkdir 的 mode 受 umask 影响且对已存在目录不生效 → 显式收紧。
   await chmod(home, 0o700);

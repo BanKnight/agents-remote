@@ -6,20 +6,20 @@ import { SessionRegistry, type RuntimeResources } from "./session-registry";
 import { handleSessionStreamUpgrade, SessionStreamController } from "./session-stream";
 
 // SessionStreamController 测试只需 registry.recordActivity 被调用即短路（其行为由
-// session-registry.test.ts 覆盖）；用最小 stub 避免每测造 runDir。
+// session-registry.test.ts 覆盖）；用最小 stub 避免每测造 stateDir。
 const stubRegistry = { recordActivity: async () => {} } as unknown as SessionRegistry;
 
 const createProject = async () => {
   const root = await mkdtemp(join(tmpdir(), "agents-remote-stream-projects-"));
-  const runDir = await mkdtemp(join(tmpdir(), "agents-remote-stream-run-"));
+  const stateDir = await mkdtemp(join(tmpdir(), "agents-remote-stream-run-"));
   await mkdir(join(root, "demo"));
 
   return {
     root,
-    runDir,
+    stateDir,
     async cleanup() {
       await rm(root, { recursive: true, force: true });
-      await rm(runDir, { recursive: true, force: true });
+      await rm(stateDir, { recursive: true, force: true });
     },
   };
 };
@@ -29,7 +29,7 @@ test("handleSessionStreamUpgrade attaches session metadata to websocket upgrades
 
   try {
     const registry = new SessionRegistry({
-      runDir: fixture.runDir,
+      stateDir: fixture.stateDir,
       createId: () => "terminal_stream123456",
     });
     await registry.createTerminalSession({
@@ -68,7 +68,7 @@ test("handleSessionStreamUpgrade returns not found for missing sessions", async 
   const fixture = await createProject();
 
   try {
-    const registry = new SessionRegistry({ runDir: fixture.runDir });
+    const registry = new SessionRegistry({ stateDir: fixture.stateDir });
     const result = await handleSessionStreamUpgrade(
       new Request("http://localhost/api/projects/demo/terminal-sessions/missing/stream"),
       new URL("http://localhost/api/projects/demo/terminal-sessions/missing/stream"),

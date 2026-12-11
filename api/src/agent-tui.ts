@@ -115,7 +115,7 @@ export function parseTuiHookEvent(raw: string): TuiHookEvent | null {
  *  工具或 Stop 才收口）、PermissionRequest（真权限申请）；Notification 只收
  *  permission_prompt 类型（CLI 的 Notification 还含 idle_prompt 空闲提示等——无 matcher
  *  会把空闲当审批挂起，状态机 blocked 下忽略 user_input，整个 turn 钉死 blocked）。
- *  状态文件路径单引号包裹——runDir 出自服务端配置（~/.agents-remote），不含单引号。
+ *  状态文件路径单引号包裹——runtimeDir 出自服务端解析（XDG 运行时目录等），断言不含单引号。
  *
  *  ⚠️ env 不走此文件（曾试过又撤，2026-11-25）：CLI 的 env 消费视图建立在 spawn 时刻的
  *  process.env 快照键集合上（getPreSettingsEnvSnapshot，bundle 实锤），settings env 属
@@ -156,7 +156,7 @@ export class AgentTuiController {
 
   constructor(
     private readonly deps: {
-      runDir: string;
+      runtimeDir: string;
       registry: SessionRegistry;
       claudeRuntime: ClaudeRuntime;
       tmuxRuntime: TmuxRuntime;
@@ -177,25 +177,25 @@ export class AgentTuiController {
       ) => void;
     },
   ) {
-    // hooks 命令把状态文件路径单引号包裹（buildTuiAgentSettings）——runDir 出自服务端
-    // 配置（~/.agents-remote），构造时显式断言不含单引号，否则 hook 命令会被截断
+    // hooks 命令把状态文件路径单引号包裹（buildTuiAgentSettings）——runtimeDir 出自服务端
+    // 解析（XDG 运行时目录等），构造时显式断言不含单引号，否则 hook 命令会被截断
     // （security review P3：把隐式前提显式化，fail-fast 在装配期而非静默断链）。
-    if (deps.runDir.includes("'")) {
-      throw new Error(`runDir must not contain single quotes: ${deps.runDir}`);
+    if (deps.runtimeDir.includes("'")) {
+      throw new Error(`runtimeDir must not contain single quotes: ${deps.runtimeDir}`);
     }
   }
 
-  /** 状态/settings 文件路径。组合后单引号断言（构造期只断言了 runDir 段）：实际嵌入
+  /** 状态/settings 文件路径。组合后单引号断言（构造期只断言了 runtimeDir 段）：实际嵌入
    *  hook 命令 shell 串的是组合值，runtimeKey 段（session 前缀/会话 id）若含单引号同样
    *  会截断命令——fail-fast 与真实嵌入串一致（security review P3）。 */
   private statusPath(runtimeKey: string): string {
-    const p = join(this.deps.runDir, "agent-status", runtimeKey);
+    const p = join(this.deps.runtimeDir, "agent-status", runtimeKey);
     if (p.includes("'")) throw new Error(`status path must not contain single quotes: ${p}`);
     return p;
   }
 
   private settingsPath(runtimeKey: string): string {
-    const p = join(this.deps.runDir, "agent-settings", `${runtimeKey}.json`);
+    const p = join(this.deps.runtimeDir, "agent-settings", `${runtimeKey}.json`);
     if (p.includes("'")) throw new Error(`settings path must not contain single quotes: ${p}`);
     return p;
   }
@@ -236,8 +236,8 @@ export class AgentTuiController {
     });
     // 1) agent settings（0600，随会话生命周期清理）：hooks 状态采集。状态文件先建空，
     //    fs.watch 才有 inode 可挂。
-    await mkdir(join(this.deps.runDir, "agent-settings"), { recursive: true });
-    await mkdir(join(this.deps.runDir, "agent-status"), { recursive: true });
+    await mkdir(join(this.deps.runtimeDir, "agent-settings"), { recursive: true });
+    await mkdir(join(this.deps.runtimeDir, "agent-status"), { recursive: true });
     await writeFile(
       this.settingsPath(runtimeKey),
       `${JSON.stringify(buildTuiAgentSettings(this.statusPath(runtimeKey)), null, 2)}\n`,
@@ -403,7 +403,7 @@ export class AgentTuiController {
 
   /** API 重启恢复（装配后调用一次）：为既有 terminal 形态会话重挂状态 watcher——tmux pane
    *  独立于 API 存活，但内存里的 fs.watch 随进程消失，不重挂则 TUI 状态点停更。状态文件
-   *  在才挂（文件随 runDir 生命周期/被清 = hooks 从未触发，退化为不更新状态点，见文件头
+   *  在才挂（文件随 runtimeDir 生命周期/被清 = hooks 从未触发，退化为不更新状态点，见文件头
    *  「关键三态不强求」）。基线取透传 status（parseMetadata 已把 TUI 期 working/blocked 归一
    *  idle——turn 不可能恢复，与 spawn 恢复同口径）。 */
   async hydrate(

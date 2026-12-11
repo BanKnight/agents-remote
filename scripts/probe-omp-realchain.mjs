@@ -24,9 +24,10 @@ const PROJECT = process.env.PROBE_PROJECT ?? "test";
 const MARKER = "[probe-omp]";
 const PROMPT = "请运行 ls 命令查看当前目录里有哪些文件（必须调用工具）";
 const TURN_TIMEOUT_MS = Number(process.env.TURN_TIMEOUT_MS ?? 180_000);
-// api runDir（session metadata 落盘处；DTO 不含 runtimeKey，存量迁移判定从磁盘读）。
-const RUN_DIR =
-  process.env.AR_RUN_DIR ?? `${process.env.XDG_RUNTIME_DIR ?? "/run/user/1000"}/agents-remote`;
+// api stateDir（session metadata 落盘处；DTO 不含 runtimeKey，存量迁移判定从磁盘读）。
+const STATE_DIR =
+  process.env.AGENTS_REMOTE_STATE_DIR ??
+  join(process.env.HOME ?? "/root", ".local/share/agents-remote/state");
 
 const results = [];
 const check = (ok, name, detail = "") => {
@@ -85,13 +86,13 @@ await cleanupProbeSessions();
 const { readdir } = await import("node:fs/promises");
 let legacyIds = [];
 try {
-  const files = await readdir(join(RUN_DIR, "sessions"));
+  const files = await readdir(join(STATE_DIR, "sessions"));
   for (const f of files.filter((n) => n.endsWith(".json"))) {
-    const raw = JSON.parse(await readFile(join(RUN_DIR, "sessions", f), "utf8"));
+    const raw = JSON.parse(await readFile(join(STATE_DIR, "sessions", f), "utf8"));
     if (raw.provider === "acp" && raw.projectName === PROJECT) legacyIds.push(raw.id);
   }
 } catch {
-  // runDir 不可读 → 无存量可验（下方 count=0 会给出可见失败信号）
+  // stateDir 不可读 → 无存量可验（下方 count=0 会给出可见失败信号）
 }
 const listed = await listSessions();
 const legacyListed = listed.filter((s) => legacyIds.includes(s.id));
@@ -127,7 +128,9 @@ for (let i = 0; i < 30 && !acpSessionId; i++) {
 check(!!acpSessionId, "acpSessionId spawn 后回填", acpSessionId ?? "timeout");
 let runtimeKeyOk = false;
 try {
-  const meta = JSON.parse(await readFile(join(RUN_DIR, "sessions", `${created.id}.json`), "utf8"));
+  const meta = JSON.parse(
+    await readFile(join(STATE_DIR, "sessions", `${created.id}.json`), "utf8"),
+  );
   runtimeKeyOk = (meta.runtimeKey ?? "").includes("-agent-acp-");
 } catch {}
 check(runtimeKeyOk, "omp 会话 runtimeKey 段 = transport 家族 acp（磁盘 metadata）");

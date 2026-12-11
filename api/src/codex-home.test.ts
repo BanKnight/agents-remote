@@ -50,13 +50,13 @@ test("codexConfigOverrideArgs：每个覆盖展开成 -c 键值对", () => {
 // ── prepareCodexRuntimeHome ──────────────────────────────────────────────
 
 test("无 apiKey → 不重定向（codexHome null），且 baseUrl 被忽略（防全局 OAuth token 外发）", async () => {
-  const none = await prepareCodexRuntimeHome({ runDir, globalHome, env: {} });
+  const none = await prepareCodexRuntimeHome({ stateDir: runDir, globalHome, env: {} });
   expect(none.codexHome).toBeNull();
   expect(none.configOverrides).toEqual([]);
 
   // 只填 baseUrl 不填 key：codex 会拿全局 login token 发往该端点 → 整体忽略。
   const urlOnly = await prepareCodexRuntimeHome({
-    runDir,
+    stateDir: runDir,
     globalHome,
     env: {},
     credentials: { baseUrl: "https://gw.test/v1" },
@@ -66,7 +66,7 @@ test("无 apiKey → 不重定向（codexHome null），且 baseUrl 被忽略（
 
   // key + baseUrl 同时给 → 两者都生效。
   const both = await prepareCodexRuntimeHome({
-    runDir,
+    stateDir: runDir,
     globalHome,
     env: {},
     credentials: { apiKey: "sk-x", baseUrl: "https://gw.test/v1" },
@@ -77,7 +77,7 @@ test("无 apiKey → 不重定向（codexHome null），且 baseUrl 被忽略（
 
 test("有 apiKey → home 0700 / auth.json 0600，内容正确", async () => {
   const prepared = await prepareCodexRuntimeHome({
-    runDir,
+    stateDir: runDir,
     globalHome,
     env: {},
     credentials: { apiKey: "sk-x" },
@@ -94,7 +94,7 @@ test("有 apiKey → home 0700 / auth.json 0600，内容正确", async () => {
 test("config.toml 存在才链；sessions 恒链且目标目录自动建（0700）", async () => {
   // 全局 config.toml 缺省 → 不链（不造空文件）。
   const first = await prepareCodexRuntimeHome({
-    runDir,
+    stateDir: runDir,
     globalHome,
     env: {},
     credentials: { apiKey: "sk-x" },
@@ -111,7 +111,12 @@ test("config.toml 存在才链；sessions 恒链且目标目录自动建（0700�
 
   // 全局 config.toml 出现后 → 再准备即链上（幂等增量）。
   await writeFile(join(globalHome, "config.toml"), 'model = "gpt-5.1-codex"\n');
-  await prepareCodexRuntimeHome({ runDir, globalHome, env: {}, credentials: { apiKey: "sk-x" } });
+  await prepareCodexRuntimeHome({
+    stateDir: runDir,
+    globalHome,
+    env: {},
+    credentials: { apiKey: "sk-x" },
+  });
   expect((await lstat(configLink)).isSymbolicLink()).toBe(true);
   expect(await readlink(configLink)).toBe(join(globalHome, "config.toml"));
 });
@@ -119,7 +124,7 @@ test("config.toml 存在才链；sessions 恒链且目标目录自动建（0700�
 test("skills 存在才链（user 级 skills 跨 home 可见）；缺省不造空目录", async () => {
   // 全局 skills 缺省 → 不链（不造空目录/链接，config.toml 同款形态）。
   const first = await prepareCodexRuntimeHome({
-    runDir,
+    stateDir: runDir,
     globalHome,
     env: {},
     credentials: { apiKey: "sk-x" },
@@ -130,14 +135,19 @@ test("skills 存在才链（user 级 skills 跨 home 可见）；缺省不造空
 
   // 全局 skills 目录出现后 → 再准备即链上（幂等增量）。
   await mkdir(join(globalHome, "skills"), { recursive: true });
-  await prepareCodexRuntimeHome({ runDir, globalHome, env: {}, credentials: { apiKey: "sk-x" } });
+  await prepareCodexRuntimeHome({
+    stateDir: runDir,
+    globalHome,
+    env: {},
+    credentials: { apiKey: "sk-x" },
+  });
   expect((await lstat(skillsLink)).isSymbolicLink()).toBe(true);
   expect(await readlink(skillsLink)).toBe(join(globalHome, "skills"));
 });
 
 test("幂等：内容未变不重写；链接占位被占用（实文件/异目标）时覆盖重建", async () => {
   const prepared = await prepareCodexRuntimeHome({
-    runDir,
+    stateDir: runDir,
     globalHome,
     env: {},
     credentials: { apiKey: "sk-x" },
@@ -147,18 +157,33 @@ test("幂等：内容未变不重写；链接占位被占用（实文件/异目�
   const before = (await stat(authPath)).mtimeMs;
 
   // 内容未变 → 不重写（mtime 不动）。
-  await prepareCodexRuntimeHome({ runDir, globalHome, env: {}, credentials: { apiKey: "sk-x" } });
+  await prepareCodexRuntimeHome({
+    stateDir: runDir,
+    globalHome,
+    env: {},
+    credentials: { apiKey: "sk-x" },
+  });
   expect((await stat(authPath)).mtimeMs).toBe(before);
 
   // key 轮换 → 重写 + 权限保持 0600。
-  await prepareCodexRuntimeHome({ runDir, globalHome, env: {}, credentials: { apiKey: "sk-y" } });
+  await prepareCodexRuntimeHome({
+    stateDir: runDir,
+    globalHome,
+    env: {},
+    credentials: { apiKey: "sk-y" },
+  });
   expect(await readFile(authPath, "utf8")).toBe(codexAuthJsonContent("sk-y"));
   expect(await modeOf(authPath)).toBe(0o600);
 
   // sessions 链接位被写实文件（曾自建目录导致跨 home 分裂的教训形态）→ 覆盖成链接。
   await rm(join(home, "sessions"));
   await mkdir(join(home, "sessions"));
-  await prepareCodexRuntimeHome({ runDir, globalHome, env: {}, credentials: { apiKey: "sk-y" } });
+  await prepareCodexRuntimeHome({
+    stateDir: runDir,
+    globalHome,
+    env: {},
+    credentials: { apiKey: "sk-y" },
+  });
   expect((await lstat(join(home, "sessions"))).isSymbolicLink()).toBe(true);
   expect(await readlink(join(home, "sessions"))).toBe(join(globalHome, "sessions"));
 });

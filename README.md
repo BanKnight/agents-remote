@@ -109,7 +109,8 @@ sudo systemctl daemon-reload && sudo systemctl enable --now agents-remote
 | `WEB_PORT` | Web 端口（默认 43012）|
 | `MCP_PORT` | 内嵌 MCP hub 端口（默认 43013，仅 127.0.0.1）|
 | `WEB_DIST_DIR` | web 构建产物目录；设置后 api 直接 serve 静态站点 |
-| `AGENTS_REMOTE_RUN_DIR` | 运行时目录（token-secret + 会话元数据）|
+| `AGENTS_REMOTE_STATE_DIR` | 持久状态目录：`token-secret` / 会话元数据 / 队列 / codex-home（默认 `~/.local/share/agents-remote/state`）|
+| `AGENTS_REMOTE_RUN_DIR` | 易失运行时目录：stderr 日志 / pane 级派生文件（默认 `$XDG_RUNTIME_DIR/agents-remote`，无 XDG 退 `os.tmpdir()/agents-remote-<uid>`）|
 
 三种形态的完整手册（compose 落点表 / 裸 docker run / systemd / CI 发布 / troubleshooting）：[docs/runbooks/deployment.md](./docs/runbooks/deployment.md)。
 

@@ -27,8 +27,18 @@ docker compose up -d      # 拉取 ghcr.io 镜像并启动
 | 宿主目录 | 容器内 | 内容 |
 |---|---|---|
 | `./data/home` | `/home/agent` | `~/.claude/`（Claude OAuth 登录态 + `projects/<项目>/<会话>.jsonl` 权威历史）、`~/.codex/`、`~/.agents-remote/`（config.yaml、用户设置含 API key preset、chat 元数据、pi 历史 `chat-sessions/pi-jsonl/`、push 密钥） |
-| `./data/run` | `/data/run` | `token-secret`（登录 token 签名密钥）+ `sessions/*.json`（实例/会话元数据，跨重启恢复的权威）+ stderr 日志 |
+| `./data/state` | `/data/state` | 持久状态：`token-secret`（登录 token 签名密钥）+ `sessions/*.json`（实例/会话元数据，跨重启恢复的权威）+ `queues/` + `codex-home/` |
+| `./data/run` | `/data/run` | 易失运行时：`*-stderr/` 日志 + `agent-settings/` / `agent-status/`（pane 级派生，可随时丢） |
 | `./data/projects` | `/data/projects` | 项目工作区（`PROJECTS_ROOT`，agent 操作的真实文件） |
+
+> **存量 docker 部署升级（2026-12-11 目录拆分）**：旧版把持久数据放在 `./data/run/`。新版
+> state 是独立卷，且容器内 legacy 路径（home）与 `/data/run` 无关，自动迁移不覆盖 docker 卷——
+> 升级前手工搬一次（容器停止时执行）：
+>
+> ```bash
+> mkdir -p data/state
+> mv data/run/token-secret data/run/sessions data/run/queues data/run/codex-home data/state/ 2>/dev/null || true
+> ```
 
 ### 镜像体积构成（~1.05GB）
 
@@ -65,7 +75,7 @@ bind mount 目录的属主须为容器内 agent（uid/gid 1000）——打包/�
 
 ### 已知取舍
 
-- **容器重启丢容器内 tmux 会话**：运行中的 agent/terminal 实例进程随容器消亡（与「API 重启丢进行中 turn」同语义，Gen 3 刻意取舍）。元数据已持久（`data/run/sessions/`），重启后在 UI 重新拉起即可。
+- **容器重启丢容器内 tmux 会话**：运行中的 agent/terminal 实例进程随容器消亡（与「API 重启丢进行中 turn」同语义，Gen 3 刻意取舍）。元数据已持久（`data/state/sessions/`），重启后在 UI 重新拉起即可。
 - **公开 pages 根 = 同源任意 HTML/JS**（pre-existing 语义，本批随 `/p/` rewrite 与单端口部署被固化）：被配成公开根的目录内容同源可达，登录用户一访问即以本人身份可调任意 `/api/*`（`SameSite=Strict` 挡跨站不挡同源）。**只把可信内容配为公开根**；agent 写入的 HTML 未经审查不要配公开根。
   **默认根 default-on（2026-11-07 拍板）**：无 pages 配置的项目，`site/` 目录自动以公开身份 serve 在 `/p/{project}/`；Pages 面板删除默认根即固化为显式关闭（`roots:[]`）。警告语义随之升级——不是「只把可信内容配为公开根」，而是「不配也有 `site/` 公开根」：**agent 写入的未审查 HTML 落在 `site/` 即对外可达**。
 - **token-secret 丢失 = 所有已登录设备掉线**（可接受，重新登录即可）。
@@ -78,6 +88,7 @@ docker run -d --name agents-remote \
   -p 8080:4311 \
   -e APP_PASSWORD=... \
   -v "$PWD/data/home:/home/agent" \
+  -v "$PWD/data/state:/data/state" \
   -v "$PWD/data/run:/data/run" \
   -v "$PWD/data/projects:/data/projects" \
   ghcr.io/banknight/agents-remote:latest
@@ -104,12 +115,13 @@ systemctl status agents-remote
      走 PATH，系统服务默认 PATH 只有 `/usr/bin` 族：不前置会 ENOENT 或落 `.npm-global`
      旧版 claude（实测落到 2.1.212 旧版；修复后解析依赖版 ✓）。docker 形态无此坑
      （镜像层 `ENV PATH=/runtime:...` 已解决）。
-  3. run dir 单源——默认 `AGENTS_REMOTE_RUN_DIR=/home/deploy/.local/share/agents-remote/run`
-     （持久、重启不丢 token、无 `/run/user/1000` 存在性前置条件）。若机器先以
-     dev/user-session 形态跑过、要衔接既有数据（token-secret/会话清单），改用
-     `XDG_RUNTIME_DIR=/run/user/1000` 与旧形态同源（取舍：tmpfs 重启掉线，且需该目录已存在）。
-     **不设任何一项**时系统服务无 `XDG_RUNTIME_DIR`，会静默 fallback 到 home——与
-     user-session 形态分裂成两处不同源（实测：5 个会话清单一度消失）。
+  3. 目录语义拆分（2026-12-11）——持久与易失两目录分离，unit 模板显式钉死
+     `AGENTS_REMOTE_STATE_DIR=/home/deploy/.local/share/agents-remote/state`
+     （持久、重启不丢 token/会话清单、无 `/run/user/1000` 存在性前置条件）。
+     `AGENTS_REMOTE_RUN_DIR` 收窄为易失运行时（stderr / pane 派生文件），不设时默认
+     `$XDG_RUNTIME_DIR/agents-remote`，系统服务无 XDG 则退 `os.tmpdir`（`PrivateTmp=true`）。
+     旧部署升级时，首次启动会把 legacy `~/.local/share/agents-remote/run` 里的持久项
+     自动迁移进 stateDir（幂等、不覆盖）；也可显式设置两个变量自行指定。
 
 ## 国内网络补充
 

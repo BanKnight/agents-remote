@@ -24,7 +24,7 @@ beforeEach(async () => {
   runDir = await mkdtemp(join(tmpdir(), "ar-agent-tui-run-"));
   projectsRoot = await mkdtemp(join(tmpdir(), "ar-agent-tui-projects-"));
   registry = new SessionRegistry({
-    runDir,
+    stateDir: runDir,
     runtime: {
       async exists() {
         return false;
@@ -106,7 +106,7 @@ async function seed() {
     },
   } as unknown as ApprovalCenter;
   const controller = new AgentTuiController({
-    runDir,
+    runtimeDir: runDir,
     registry,
     claudeRuntime,
     tmuxRuntime,
@@ -188,7 +188,7 @@ async function seedCodex() {
     },
   } as unknown as ApprovalCenter;
   const controller = new AgentTuiController({
-    runDir,
+    runtimeDir: runDir,
     registry,
     claudeRuntime: {} as unknown as ClaudeRuntime,
     tmuxRuntime,
@@ -367,7 +367,7 @@ test("switchToTerminal：落 settings/状态文件（0600）→ mode 落盘 → 
 test("switchToTerminal 起 pane 失败：形态退回 chat、回滚文件（不留半态）", async () => {
   const h = await seed();
   const failing = new AgentTuiController({
-    runDir,
+    runtimeDir: runDir,
     registry,
     claudeRuntime: h.claudeRuntime,
     tmuxRuntime: {
@@ -406,7 +406,7 @@ test("switchMode 并发请求串行化：排队 + 锁内重读最新 mode（revi
   const gatedPaneStarts: string[] = [];
   let gatedPaneCloses = 0;
   const gated = new AgentTuiController({
-    runDir,
+    runtimeDir: runDir,
     registry,
     claudeRuntime: h.claudeRuntime,
     tmuxRuntime: {
@@ -605,7 +605,7 @@ test("hydrate：按落盘 mode 重挂 watcher（状态文件在才挂），恢�
   const orphanMetadata = (await registry.getAgentMetadata(project.name, orphan.id))!;
 
   const revived = new AgentTuiController({
-    runDir,
+    runtimeDir: runDir,
     registry,
     claudeRuntime: h.claudeRuntime,
     tmuxRuntime: h.tmuxRuntime,
@@ -658,7 +658,7 @@ test("codex switchToTerminal：mode 落盘 → 关 app-server → tmux 起 `code
 test("codex switchToTerminal 起 pane 失败：mode 退回 chat + 重拉 app-server（不留全堵半态）", async () => {
   const h = await seedCodex();
   const failing = new AgentTuiController({
-    runDir,
+    runtimeDir: runDir,
     registry,
     claudeRuntime: {} as unknown as ClaudeRuntime,
     tmuxRuntime: {
@@ -712,7 +712,7 @@ test("codex switchToChat：关 pane → mode 落盘 → thread/resume 重拉 app
 test("codex 切换但未装配 codexRuntime → 明确报错（不静默降级到 claude 路径）", async () => {
   const h = await seedCodex();
   const bare = new AgentTuiController({
-    runDir,
+    runtimeDir: runDir,
     registry,
     claudeRuntime: {} as unknown as ClaudeRuntime,
     tmuxRuntime: {} as unknown as TmuxRuntime,

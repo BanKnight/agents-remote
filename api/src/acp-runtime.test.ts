@@ -165,7 +165,11 @@ const makeRuntime = (
     resolveCredentials?: (provider: AgentProvider) => Promise<AcpCredentials | undefined>;
   } = {},
 ) => {
-  const runtime = new AcpRuntime({ runDir, command: fakeAgentCommand(), ...options });
+  const runtime = new AcpRuntime({
+    runtimeDir: runDir,
+    command: fakeAgentCommand(),
+    ...options,
+  });
   const acpSessionIds: { sessionId: string; acpSessionId: string }[] = [];
   const activities: string[] = [];
   runtime.setOnAcpSessionId((sessionId, acpSessionId) => {

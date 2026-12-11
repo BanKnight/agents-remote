@@ -8,8 +8,8 @@
 set -euo pipefail
 
 if [ "$(id -u)" = "0" ]; then
-  mkdir -p /data/run /data/projects
-  chown agent:agent /home/agent /data/run /data/projects
+  mkdir -p /data/state /data/run /data/projects
+  chown agent:agent /home/agent /data/state /data/run /data/projects
   exec gosu agent "$0" "$@"
 fi
 

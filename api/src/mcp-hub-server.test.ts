@@ -79,7 +79,7 @@ describe("MCP hub server (stateless, loopback)", () => {
       projectsRoot,
       wikiService: new ProjectWikiService(projectsRoot),
       gitDiffService: new ProjectGitDiffService(projectsRoot),
-      sessionRegistry: new SessionRegistry({ runDir: join(projectsRoot, ".runtime") }),
+      sessionRegistry: new SessionRegistry({ stateDir: join(projectsRoot, ".runtime") }),
       filesService: new ProjectFilesService(projectsRoot),
       home,
       capabilitiesStore,

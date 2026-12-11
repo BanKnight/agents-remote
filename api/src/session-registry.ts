@@ -108,7 +108,8 @@ export class SessionRegistryError extends Error {
 }
 
 type SessionRegistryOptions = {
-  runDir: string;
+  /** 持久状态目录（sessions/ 唯一来源，跨重启保留）。 */
+  stateDir: string;
   now?: () => Date;
   createId?: (type: SessionType) => string;
   runtime?: RuntimeResources;
@@ -174,7 +175,7 @@ export class SessionRegistry {
   onMetadataRemoved: ((sessionId: string) => void) | null = null;
 
   constructor(options: SessionRegistryOptions) {
-    this.sessionsDir = join(options.runDir, "sessions");
+    this.sessionsDir = join(options.stateDir, "sessions");
     this.now = options.now ?? (() => new Date());
     this.createId = options.createId ?? defaultCreateId;
     this.runtime = options.runtime ?? assumeRuntimeExists;

@@ -30,6 +30,9 @@ bun run --filter @agents-remote/api dev
 scripts/ar-dev-web.sh
 ```
 
+无需设置目录环境变量：api 默认持久状态落 `~/.local/share/agents-remote/state`、易失运行时落
+`$XDG_RUNTIME_DIR/agents-remote`——dev 与 systemd 形态同源（启动日志分别打印 state/runtime 两行）。
+
 `scripts/ar-dev-web.sh` 做三件事：
 1. 阻塞式 `vite build`（让 preview 启动即有 `dist/`）。
 2. 后台 `vite build --watch`（保存即重建 `dist/`）。

@@ -12,7 +12,7 @@
 
 - 已在部署机器上准备好项目代码和 Bun 运行环境。
 - 已决定本机 `web`/`api` 端口、`PROJECTS_ROOT` 绝对路径和单密码。
-- 如果使用默认 runtime dir `/run/agents-remote`，当前用户需要有创建或写入该目录的权限；否则应配置 `AGENTS_REMOTE_RUN_DIR`。
+- 持久状态目录默认 `~/.local/share/agents-remote/state`、易失运行时目录默认 `$XDG_RUNTIME_DIR/agents-remote`（无 XDG 时退 `os.tmpdir()/agents-remote-<uid>`）；当前用户需对二者有创建/写入权限，否则用 `AGENTS_REMOTE_STATE_DIR` / `AGENTS_REMOTE_RUN_DIR` 覆盖。
 
 ## 首次配置流程
 
@@ -49,6 +49,7 @@
 - `MCP_PORT`
 - `WEB_API_BASE_URL`
 - `PUBLIC_ORIGIN`（裸 origin：`scheme://host[:port]`，不允许路径 / 查询 / 凭据）
+- `AGENTS_REMOTE_STATE_DIR`
 - `AGENTS_REMOTE_RUN_DIR`
 
 环境变量只覆盖当前进程，不要求修改 `~/.agents-remote/config.yaml`。
@@ -83,9 +84,9 @@
 
 处理：
 
-1. 查看错误中提示的 runtime dir 路径。
-2. 如果使用默认 `/run/agents-remote`，为当前用户创建并授权该目录，或改用环境变量覆盖。
-3. 在无 root 权限环境中，设置 `AGENTS_REMOTE_RUN_DIR` 到当前用户可写的绝对路径。
+1. 查看错误中提示的目录路径（stateDir 或 runtimeDir 创建失败都会报此错）。
+2. 为当前用户创建并授权默认目录，或改用环境变量覆盖。
+3. 在无 root 权限环境中，设置 `AGENTS_REMOTE_STATE_DIR` / `AGENTS_REMOTE_RUN_DIR` 到当前用户可写的绝对路径。
 4. 重启 `api`。
 
 ## 成功判定

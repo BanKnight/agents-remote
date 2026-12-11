@@ -84,7 +84,7 @@ RUN userdel -r node 2>/dev/null || true; groupdel node 2>/dev/null || true; \
   groupadd -g 1000 agent && useradd -m -u 1000 -g 1000 agent \
   && chmod +x docker/entrypoint.sh
 # 数据挂载点默认值（compose 会 bind mount 覆盖；裸 docker run 时也落在可写层）。
-RUN mkdir -p /data/run /data/projects && chown agent:agent /data/run /data/projects
+RUN mkdir -p /data/state /data/run /data/projects && chown agent:agent /data/state /data/run /data/projects
 
 EXPOSE 4311
 HEALTHCHECK --interval=30s --timeout=5s --retries=5 --start-period=20s \

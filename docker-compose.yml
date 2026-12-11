@@ -11,8 +11,10 @@
 #   ./data/home/.agents-remote/                        应用配置 config.yaml、用户设置（含 API key preset）、
 #                                                      chat 元数据 chat-sessions/、pi 历史 chat-sessions/pi-jsonl/、
 #                                                      push 密钥 push-vapid.json
-#   ./data/run/sessions/*.json                         实例/会话元数据（跨重启恢复的权威）
-#   ./data/run/token-secret                            登录 token 签名密钥（丢了所有设备掉线，可接受）
+#   ./data/state/sessions/*.json                      实例/会话元数据（跨重启恢复的权威）
+#   ./data/state/token-secret                         登录 token 签名密钥（丢了所有设备掉线，可接受）
+#   ./data/state/{queues,codex-home}/                 未发消息队列 / codex 凭据
+#   ./data/run/                                       易失运行时（stderr 日志、pane 级派生文件）
 #   ./data/projects/                                   项目工作区（PROJECTS_ROOT，agent 操作的真实文件）
 #
 # 已知取舍（文档 docs/runbooks/deployment.md 详述）：容器重启会丢容器内 tmux 会话，
@@ -37,9 +39,13 @@ services:
       API_PORT: "4311"
       WEB_PORT: "4311" # 仅 config 校验必填；web 静态已由 api 承载，无独立 web 端口
       MCP_PORT: "4313" # 容器内 127.0.0.1 自用，不对外
+      # 持久状态（token-secret / 会话元数据 / 队列 / codex-home）→ state 卷
+      AGENTS_REMOTE_STATE_DIR: /data/state
+      # 易失运行时（stderr 日志 / pane 级派生文件）→ run 卷，容器重建可丢
       AGENTS_REMOTE_RUN_DIR: /data/run
     volumes:
       - ./data/home:/home/agent
+      - ./data/state:/data/state
       - ./data/run:/data/run
       - ./data/projects:/data/projects
     mem_limit: ${MEM_LIMIT:-4g} # 罩住整棵 agent 子进程树（claude/tmux/node）；4G 起步，大会话多可上调

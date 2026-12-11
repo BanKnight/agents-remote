@@ -35,7 +35,7 @@ import { buildMcpInjectorForProvider } from "./mcp-injector";
 // - 历史恢复 = thread/resume（响应自带全部 turns[].items）→ 合成与实时同形的
 //   codex_event 行定格进 relay history 段（前端单一条映射管道，item/completed 即定格态）。
 
-/** codex stderr 日志目录名（runDir 下，镜像 acp-stderr 布局）。 */
+/** codex stderr 日志目录名（runtimeDir 下，镜像 acp-stderr 布局）。 */
 const CODEX_STDERR_DIR = "codex-stderr";
 
 /** app-server 子进程的最小环境白名单（security review P1-1）：API 进程的其余 env
@@ -416,13 +416,16 @@ export class CodexRuntime {
   private readonly autoRetry: AutoRetryWatch;
 
   constructor(
-    private readonly runDir: string,
+    /** 持久状态目录（codex-home/ 凭据）。 */
+    private readonly stateDir: string,
     /** agent 启动命令（argv 数组）：测试 seam（fake NDJSON 脚本替换真实 codex）。 */
     private readonly command: string[] = ["codex", "app-server"],
     /** settings codex 凭据切片读取（每次 spawn 前调用；acp 同款注入 seam，测试可注入假值）。 */
     private readonly resolveCredentials?: () => Promise<CodexCredentials | undefined>,
     /** hub MCP 端口（绑 127.0.0.1；undefined = 不注入 ar-hub 工具）。 */
     private readonly mcpPort?: number,
+    /** 易失运行时目录（codex-stderr/）；缺省 = stateDir（单目录/测试场景）。 */
+    private readonly runtimeDir: string = stateDir,
   ) {
     this.autoRetry = new AutoRetryWatch({
       getConfig: (_runtimeKey, sessionId) => this.autoRetryConfigProvider?.(sessionId),
@@ -541,7 +544,7 @@ export class CodexRuntime {
       console.warn("[codex] settings read failed, falling back to agent credentials:", err);
       return undefined;
     });
-    return prepareCodexRuntimeHome({ runDir: this.runDir, credentials }).catch(
+    return prepareCodexRuntimeHome({ stateDir: this.stateDir, credentials }).catch(
       (err): PreparedCodexHome => {
         console.warn("[codex] runtime home unavailable, falling back to global credentials:", err);
         return { codexHome: null, configOverrides: [] };
@@ -1510,7 +1513,7 @@ export class CodexRuntime {
 
   private async pumpStderr(runtimeKey: string, stderr: ReadableStream<Uint8Array>): Promise<void> {
     try {
-      const logPath = join(this.runDir, CODEX_STDERR_DIR, `${runtimeKey}.log`);
+      const logPath = join(this.runtimeDir, CODEX_STDERR_DIR, `${runtimeKey}.log`);
       await Bun.write(logPath, "");
       const sink = Bun.file(logPath).writer();
       for await (const chunk of stderr) {

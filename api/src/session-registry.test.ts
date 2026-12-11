@@ -5,14 +5,14 @@ import { join } from "node:path";
 import * as agentHistory from "./agent-history";
 import { SessionRegistry, SessionRegistryError, createRuntimeKey } from "./session-registry";
 
-let runDir: string;
+let stateDir: string;
 
 beforeEach(async () => {
-  runDir = await mkdtemp(join(tmpdir(), "agents-remote-sessions-"));
+  stateDir = await mkdtemp(join(tmpdir(), "agents-remote-sessions-"));
 });
 
 afterEach(async () => {
-  await rm(runDir, { recursive: true, force: true });
+  await rm(stateDir, { recursive: true, force: true });
 });
 
 const project = {
@@ -24,7 +24,7 @@ const fixedNow = () => new Date("2026-05-25T00:00:00.000Z");
 
 test("SessionRegistry creates Agent and Terminal metadata with separate DTO semantics", async () => {
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: (type) => (type === "agent" ? "agent_abcdef123456" : "terminal_abcdef123456"),
   });
@@ -34,7 +34,7 @@ test("SessionRegistry creates Agent and Terminal metadata with separate DTO sema
   const agents = await registry.listAgentSessions(project.name);
   const terminals = await registry.listTerminalSessions(project.name);
   const metadata = JSON.parse(
-    await readFile(join(runDir, "sessions", "agent_abcdef123456.json"), "utf8"),
+    await readFile(join(stateDir, "sessions", "agent_abcdef123456.json"), "utf8"),
   );
 
   expect(agent.provider).toBe("claude");
@@ -53,7 +53,7 @@ test("SessionRegistry creates Agent and Terminal metadata with separate DTO sema
 
 test("SessionRegistry uses provider profiles for default Agent display names", async () => {
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: () => "agent_display123456",
   });
@@ -75,7 +75,7 @@ test("createRuntimeKey keeps original project names out of runtime resource name
 
 test("SessionRegistry removes stale metadata when runtime no longer exists", async () => {
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: () => "terminal_stale123456",
     runtime: {
@@ -93,14 +93,14 @@ test("SessionRegistry removes stale metadata when runtime no longer exists", asy
   expect(sessions).toEqual([]);
   expect(missing).toBeUndefined();
   await expect(
-    readFile(join(runDir, "sessions", "terminal_stale123456.json"), "utf8"),
+    readFile(join(stateDir, "sessions", "terminal_stale123456.json"), "utf8"),
   ).rejects.toThrow();
 });
 
 test("SessionRegistry close terminates runtime and removes metadata", async () => {
   const closed: string[] = [];
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: () => "terminal_close123456",
     runtime: {
@@ -124,7 +124,7 @@ test("SessionRegistry close terminates runtime and removes metadata", async () =
 
 test("SessionRegistry scopes lookups by project and session type", async () => {
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: (type) => (type === "agent" ? "agent_scope123456" : "terminal_scope123456"),
   });
@@ -143,7 +143,7 @@ test("SessionRegistry scopes lookups by project and session type", async () => {
 test("SessionRegistry starts Agent sessions through provider-aware runtime seam", async () => {
   const started: string[] = [];
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: () => "agent_start123456",
     runtime: {
@@ -165,7 +165,7 @@ test("SessionRegistry starts Agent sessions through provider-aware runtime seam"
 
 test("SessionRegistry removes Agent metadata when provider runtime is unavailable", async () => {
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: () => "agent_missing123456",
     runtime: {
@@ -186,13 +186,13 @@ test("SessionRegistry removes Agent metadata when provider runtime is unavailabl
     code: "SESSION_PROVIDER_UNAVAILABLE",
   });
   await expect(
-    readFile(join(runDir, "sessions", "agent_missing123456.json"), "utf8"),
+    readFile(join(stateDir, "sessions", "agent_missing123456.json"), "utf8"),
   ).rejects.toThrow();
 });
 
 test("SessionRegistry.setModel persists a mid-session model switch to metadata", async () => {
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: () => "agent_setmodel456",
   });
@@ -206,7 +206,7 @@ test("SessionRegistry.setModel persists a mid-session model switch to metadata",
   await registry.setModel(agent.id, "claude-haiku-4-5-20251001");
 
   const metadata = JSON.parse(
-    await readFile(join(runDir, "sessions", "agent_setmodel456.json"), "utf8"),
+    await readFile(join(stateDir, "sessions", "agent_setmodel456.json"), "utf8"),
   );
   expect(metadata.model).toBe("claude-haiku-4-5-20251001");
   // setModel only updates model; claudeSessionId untouched（双模式后在创建时已钉死，
@@ -215,7 +215,7 @@ test("SessionRegistry.setModel persists a mid-session model switch to metadata",
 });
 
 test("SessionRegistry.setModel is a no-op when the session metadata file is missing", async () => {
-  const registry = new SessionRegistry({ runDir, now: fixedNow });
+  const registry = new SessionRegistry({ stateDir, now: fixedNow });
   await expect(
     registry.setModel("agent_nonexistent_id", "claude-haiku-4-5-20251001"),
   ).resolves.toBeUndefined();
@@ -223,7 +223,7 @@ test("SessionRegistry.setModel is a no-op when the session metadata file is miss
 
 test("SessionRegistry.setAgentSessionStatus persists turn status without bumping updatedAt", async () => {
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: () => "agent_status78901",
   });
@@ -235,7 +235,7 @@ test("SessionRegistry.setAgentSessionStatus persists turn status without bumping
   await registry.setAgentSessionStatus(agent.id, "working");
 
   const metadata = JSON.parse(
-    await readFile(join(runDir, "sessions", "agent_status78901.json"), "utf8"),
+    await readFile(join(stateDir, "sessions", "agent_status78901.json"), "utf8"),
   );
   expect(metadata.status).toBe("working");
   // updatedAt 语义 = 活动时间（归 recordActivity），status 写不 bump。
@@ -243,7 +243,7 @@ test("SessionRegistry.setAgentSessionStatus persists turn status without bumping
 });
 
 test("SessionRegistry.setAgentSessionStatus is a no-op when the session metadata file is missing", async () => {
-  const registry = new SessionRegistry({ runDir, now: fixedNow });
+  const registry = new SessionRegistry({ stateDir, now: fixedNow });
   await expect(
     registry.setAgentSessionStatus("agent_nonexistent_id", "working"),
   ).resolves.toBeUndefined();
@@ -253,7 +253,7 @@ test("SessionRegistry.setAgentSessionStatus is a no-op when the session metadata
 
 test("SessionRegistry.setAgentSessionMode persists mode without bumping updatedAt", async () => {
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: () => "agent_mode78901234",
   });
@@ -265,7 +265,7 @@ test("SessionRegistry.setAgentSessionMode persists mode without bumping updatedA
   await registry.setAgentSessionMode(agent.id, "terminal");
 
   const metadata = JSON.parse(
-    await readFile(join(runDir, "sessions", "agent_mode78901234.json"), "utf8"),
+    await readFile(join(stateDir, "sessions", "agent_mode78901234.json"), "utf8"),
   );
   expect(metadata.mode).toBe("terminal");
   // updatedAt 语义 = 活动时间，形态写不 bump（同 setAgentSessionStatus）。
@@ -277,7 +277,7 @@ test("SessionRegistry.setAgentSessionMode persists mode without bumping updatedA
 
 test("SessionRegistry.getAgentModeByRuntimeKey maps runtimeKey → mode", async () => {
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: () => "agent_modemap1234",
   });
@@ -296,7 +296,7 @@ test("SessionRegistry.getAgentModeByRuntimeKey maps runtimeKey → mode", async 
 test("getAutoRetryTarget：claude chat 可、claude/codex terminal 不可、codex 需 threadId、omp 无能力、未知 session → undefined", async () => {
   let seq = 0;
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: () => `agent_autoretry${seq++}`,
   });
@@ -330,7 +330,7 @@ test("getAutoRetryTarget：claude chat 可、claude/codex terminal 不可、code
 
 test("createAgentSession pins a fresh claudeSessionId for claude (双模式可切前提)", async () => {
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: () => "agent_pin12345678",
   });
@@ -346,7 +346,7 @@ test("createAgentSession 恢复历史（传入已有 session id）初始态 done
   // 历史条目来自已落盘 JSONL = 至少完整跑过一轮；展示 idle 会把「重开会话」说成
   // 一轮都没跑过（2026-10-19 真机反馈）。新建会话仍 idle。
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: () => "agent_resume123456",
   });
@@ -364,17 +364,17 @@ test("SessionRegistry.parseMetadata normalizes stale agent statuses to idle on r
   // working/blocked 的 turn 必死——读取时归一 idle（内存层，不重写磁盘）。
   for (const stale of ["running", "working", "blocked"] as const) {
     const registry = new SessionRegistry({
-      runDir,
+      stateDir,
       now: fixedNow,
       createId: () => "agent_normstale001",
     });
     await registry.createAgentSession({ project, provider: "claude" });
-    const file = join(runDir, "sessions", "agent_normstale001.json");
+    const file = join(stateDir, "sessions", "agent_normstale001.json");
     const raw = JSON.parse(await readFile(file, "utf8"));
     raw.status = stale;
     await writeFile(file, JSON.stringify(raw));
 
-    const reread = new SessionRegistry({ runDir, now: fixedNow });
+    const reread = new SessionRegistry({ stateDir, now: fixedNow });
     const session = await reread.getAgentSession(project.name, "agent_normstale001");
     expect(session?.status).toBe("idle");
   }
@@ -382,7 +382,7 @@ test("SessionRegistry.parseMetadata normalizes stale agent statuses to idle on r
 
 test("SessionRegistry.setEffort persists a runtime effort level to metadata", async () => {
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: () => "agent_seteffort789",
   });
@@ -397,7 +397,7 @@ test("SessionRegistry.setEffort persists a runtime effort level to metadata", as
   await registry.setEffort(agent.id, "xhigh");
 
   const metadata = JSON.parse(
-    await readFile(join(runDir, "sessions", "agent_seteffort789.json"), "utf8"),
+    await readFile(join(stateDir, "sessions", "agent_seteffort789.json"), "utf8"),
   );
   expect(metadata.effort).toBe("xhigh");
   // setEffort only updates effort; model is untouched.
@@ -405,13 +405,13 @@ test("SessionRegistry.setEffort persists a runtime effort level to metadata", as
 });
 
 test("SessionRegistry.setEffort is a no-op when the session metadata file is missing", async () => {
-  const registry = new SessionRegistry({ runDir, now: fixedNow });
+  const registry = new SessionRegistry({ stateDir, now: fixedNow });
   await expect(registry.setEffort("agent_nonexistent_id", "xhigh")).resolves.toBeUndefined();
 });
 
 test("SessionRegistry.renameAgentSession persists new displayName to metadata", async () => {
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: () => "agent_rename123456",
   });
@@ -421,7 +421,7 @@ test("SessionRegistry.renameAgentSession persists new displayName to metadata", 
 
   expect(renamed?.displayName).toBe("我的新会话名");
   const metadata = JSON.parse(
-    await readFile(join(runDir, "sessions", "agent_rename123456.json"), "utf8"),
+    await readFile(join(stateDir, "sessions", "agent_rename123456.json"), "utf8"),
   );
   expect(metadata.displayName).toBe("我的新会话名");
   expect(metadata.updatedAt).toBe(fixedNow().toISOString());
@@ -432,7 +432,7 @@ test("SessionRegistry.renameAgentSession persists new displayName to metadata", 
 
 test("SessionRegistry.setAgentAutoRetryConfig persists and scopes by project", async () => {
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: () => "agent_autoretry1234",
   });
@@ -449,7 +449,7 @@ test("SessionRegistry.setAgentAutoRetryConfig persists and scopes by project", a
 
   expect(updated?.autoRetry).toEqual(cfg);
   const metadata = JSON.parse(
-    await readFile(join(runDir, "sessions", "agent_autoretry1234.json"), "utf8"),
+    await readFile(join(stateDir, "sessions", "agent_autoretry1234.json"), "utf8"),
   );
   expect(metadata.autoRetry).toEqual(cfg);
   expect(metadata.updatedAt).toBe(fixedNow().toISOString());
@@ -457,7 +457,7 @@ test("SessionRegistry.setAgentAutoRetryConfig persists and scopes by project", a
   // enabled:false = 关闭（完整 config 落盘，非删字段）。
   await registry.setAgentAutoRetryConfig(project.name, agent.id, { ...cfg, enabled: false });
   const cleared = JSON.parse(
-    await readFile(join(runDir, "sessions", "agent_autoretry1234.json"), "utf8"),
+    await readFile(join(stateDir, "sessions", "agent_autoretry1234.json"), "utf8"),
   );
   expect(cleared.autoRetry.enabled).toBe(false);
 
@@ -468,7 +468,7 @@ test("SessionRegistry.setAgentAutoRetryConfig persists and scopes by project", a
 
 test("SessionRegistry.getAgentAutoRetryConfig reads by sessionId without project scope", async () => {
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: () => "agent_autoretry_read",
   });
@@ -491,7 +491,7 @@ test("SessionRegistry.getAgentAutoRetryConfig reads by sessionId without project
 
 test("SessionRegistry.renameTerminalSession persists and scopes by project", async () => {
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: () => "terminal_rename123456",
   });
@@ -511,7 +511,7 @@ test("SessionRegistry.renameTerminalSession persists and scopes by project", asy
 test("SessionRegistry.countSessions does not spawn capture-pane (only needs counts)", async () => {
   let captureCalls = 0;
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: (type) => (type === "agent" ? "agent_count123456" : "terminal_count123456"),
     runtime: {
@@ -539,7 +539,7 @@ test("SessionRegistry.countSessions does not spawn capture-pane (only needs coun
 test("SessionRegistry reuses listAliveRuntimeKeys result within TTL cache window", async () => {
   let aliveCalls = 0;
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: () => "terminal_ttl123456",
     runtime: {
@@ -567,7 +567,7 @@ test("SessionRegistry reuses listAliveRuntimeKeys result within TTL cache window
 
 test("SessionRegistry keeps claude metadata with claudeSessionId even when runtime is dead", async () => {
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: () => "agent_clauderes456",
     runtime: {
@@ -612,14 +612,14 @@ test("SessionRegistry normalizes legacy claude2 provider on metadata load (renam
     updatedAt: "2026-08-01T00:00:00.000Z",
     claudeSessionId: "claude-legacy-session-abc",
   };
-  await mkdir(join(runDir, "sessions"), { recursive: true });
+  await mkdir(join(stateDir, "sessions"), { recursive: true });
   await writeFile(
-    join(runDir, "sessions", "agent_legacyclaude456.json"),
+    join(stateDir, "sessions", "agent_legacyclaude456.json"),
     JSON.stringify(legacy, null, 2),
   );
 
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     runtime: {
       async exists() {
@@ -658,14 +658,14 @@ test("SessionRegistry normalizes legacy acp provider to omp on metadata load (Ph
     updatedAt: "2026-09-15T00:00:00.000Z",
     acpSessionId: "omp-legacy-session-abc",
   };
-  await mkdir(join(runDir, "sessions"), { recursive: true });
+  await mkdir(join(stateDir, "sessions"), { recursive: true });
   await writeFile(
-    join(runDir, "sessions", "agent_legacyacp789.json"),
+    join(stateDir, "sessions", "agent_legacyacp789.json"),
     JSON.stringify(legacy, null, 2),
   );
 
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     runtime: {
       async exists() {
@@ -707,14 +707,14 @@ test("SessionRegistry sanitizes legacy dirty model values on metadata load (2026
     model: "claude-opus-4-8[1m]",
     modelAlias: "`opus[1m] (claude-opus-4-8[1m])`",
   };
-  await mkdir(join(runDir, "sessions"), { recursive: true });
+  await mkdir(join(stateDir, "sessions"), { recursive: true });
   await writeFile(
-    join(runDir, "sessions", "agent_legacymodelxyz.json"),
+    join(stateDir, "sessions", "agent_legacymodelxyz.json"),
     JSON.stringify(legacy, null, 2),
   );
 
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     runtime: {
       async exists() {
@@ -753,14 +753,14 @@ test("SessionRegistry drops unsanitizable modelAlias on load (falls back to mode
     model: "claude-opus-4-8[1m]",
     modelAlias: "`Opus 5 (1M context)` and saved as your default for new sessions",
   };
-  await mkdir(join(runDir, "sessions"), { recursive: true });
+  await mkdir(join(stateDir, "sessions"), { recursive: true });
   await writeFile(
-    join(runDir, "sessions", "agent_legacymodelbad.json"),
+    join(stateDir, "sessions", "agent_legacymodelbad.json"),
     JSON.stringify(legacy, null, 2),
   );
 
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     runtime: {
       async exists() {
@@ -792,7 +792,7 @@ test("createRuntimeKey 的 provider 段承载 transport 家族（omp → acp）"
 
 test("SessionRegistry 透传 acpSessionId 进 metadata 并对外呈现（omp 默认 displayName）", async () => {
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: () => "agent_acpresume1234",
   });
@@ -809,7 +809,7 @@ test("SessionRegistry 透传 acpSessionId 进 metadata 并对外呈现（omp 默
   expect(session.displayName).toBe("恢复的历史会话");
   // metadata 落盘含 acpSessionId（持久层，API 重启后 ensureRunning loadSession 依赖它）。
   const metadata = JSON.parse(
-    await readFile(join(runDir, "sessions", "agent_acpresume1234.json"), "utf8"),
+    await readFile(join(stateDir, "sessions", "agent_acpresume1234.json"), "utf8"),
   );
   expect(metadata.acpSessionId).toBe("omp-session-uuid-1");
   expect(metadata.runtimeKey).toStartWith("ar-agent-acp-");
@@ -818,7 +818,7 @@ test("SessionRegistry 透传 acpSessionId 进 metadata 并对外呈现（omp 默
 test("SessionRegistry listAllCandidates aggregates across projects without subtitle", async () => {
   const captureCalls: string[] = [];
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: (type) => (type === "agent" ? "agent_overview456" : "terminal_overview456"),
     runtime: {
@@ -857,7 +857,7 @@ test("SessionRegistry listAllCandidates aggregates across projects without subti
 test("SessionRegistry listCandidateSubtitles captures only live terminals", async () => {
   const captureCalls: string[] = [];
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: (type) => (type === "agent" ? "agent_overview456" : "terminal_overview456"),
     runtime: {
@@ -889,7 +889,7 @@ test("SessionRegistry listCandidateSubtitles captures only live terminals", asyn
 test("SessionRegistry listCandidateSubtitles skips dead terminals (no capture)", async () => {
   const captureCalls: string[] = [];
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: () => "terminal_overview456",
     runtime: {
@@ -925,7 +925,7 @@ test("SessionRegistry listCandidateSubtitles collects claude agent lastAssistant
   );
   try {
     const registry = new SessionRegistry({
-      runDir,
+      stateDir,
       now: fixedNow,
       createId: (type) =>
         type === "agent" ? `agent_subtitle${++agentCounter}` : "terminal_subtitle456",
@@ -973,7 +973,7 @@ test("SessionRegistry listCandidateSubtitles keeps dead claude agent (JSONL hist
   );
   try {
     const registry = new SessionRegistry({
-      runDir,
+      stateDir,
       now: fixedNow,
       createId: (type) => (type === "agent" ? "agent_kept1" : "terminal_kept456"),
       runtime: {
@@ -1013,7 +1013,7 @@ test("SessionRegistry keeps live session missing from stale alive snapshot via f
   // keepIfRuntimeExists 对快照判死的 entry 做新鲜 exists 二次确认：exists=true → 保留。
   let existsCalls = 0;
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: () => "terminal_live123456",
     runtime: {
@@ -1036,14 +1036,14 @@ test("SessionRegistry keeps live session missing from stale alive snapshot via f
   expect(sessions).toHaveLength(1);
   expect(existsCalls).toBeGreaterThanOrEqual(1);
   await expect(
-    readFile(join(runDir, "sessions", "terminal_live123456.json"), "utf8"),
+    readFile(join(stateDir, "sessions", "terminal_live123456.json"), "utf8"),
   ).resolves.toBeDefined();
 });
 
 test("SessionRegistry preserves sessions when alive probe fails (tmux server unavailable)", async () => {
   // #1 空集变体：listAliveRuntimeKeys throw（tmux server 重启中），不得判死批量删 live session。
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: () => "terminal_probe456",
     runtime: {
@@ -1068,7 +1068,7 @@ test("recordActivity bumps updatedAt to the minute and short-circuits within the
   // 分钟级平滑：updatedAt 截断到整分钟；同分钟截断值不变 → 短路（不写内存、不写盘）；跨分钟才更新。
   let currentTime = new Date("2026-05-25T00:01:30.000Z");
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: () => currentTime,
     createId: () => "agent_activity123",
   });
@@ -1084,7 +1084,7 @@ test("recordActivity bumps updatedAt to the minute and short-circuits within the
   expect((await registry.getAgentSession(project.name, "agent_activity123"))?.updatedAt).toBe(
     "2026-05-25T00:01:00.000Z",
   );
-  const statAfterFirst = await stat(join(runDir, "sessions", "agent_activity123.json"));
+  const statAfterFirst = await stat(join(stateDir, "sessions", "agent_activity123.json"));
 
   // 同分钟（00:01:59）再次 recordActivity：截断值仍 00:01:00 → 短路，mtime 不变（未写盘）。
   currentTime = new Date("2026-05-25T00:01:59.000Z");
@@ -1092,7 +1092,7 @@ test("recordActivity bumps updatedAt to the minute and short-circuits within the
   expect((await registry.getAgentSession(project.name, "agent_activity123"))?.updatedAt).toBe(
     "2026-05-25T00:01:00.000Z",
   );
-  const statAfterSame = await stat(join(runDir, "sessions", "agent_activity123.json"));
+  const statAfterSame = await stat(join(stateDir, "sessions", "agent_activity123.json"));
   expect(statAfterSame.mtimeMs).toBe(statAfterFirst.mtimeMs);
 
   // 跨分钟（00:02:15）recordActivity：截断到 00:02:00，更新 + 落盘。
@@ -1106,7 +1106,7 @@ test("recordActivity bumps updatedAt to the minute and short-circuits within the
 test("patchMetadata 并发不变量：Promise.all 并发 mutator 后三字段全在（P3-11 丢更新修复）", async () => {
   let currentTime = new Date("2026-05-25T00:00:00.000Z");
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: () => currentTime,
     createId: () => "agent_concurren01",
   });
@@ -1125,7 +1125,7 @@ test("patchMetadata 并发不变量：Promise.all 并发 mutator 后三字段全
   // updatedAt 终态合法值有二（合并顺序决定，均非陈旧值）：setModel/setPermissionMode 写
   // 完整 now() ISO，recordActivity 写整分钟截断。
   const raw = JSON.parse(
-    await readFile(join(runDir, "sessions", "agent_concurren01.json"), "utf8"),
+    await readFile(join(stateDir, "sessions", "agent_concurren01.json"), "utf8"),
   );
   expect(raw.model).toBe("claude-opus-5-5");
   expect(raw.permissionMode).toBe("acceptEdits");
@@ -1137,7 +1137,7 @@ test("patchMetadata 并发不变量：Promise.all 并发 mutator 后三字段全
 test("onMetadataChanged: create/patch/remove 触发；recordActivity 同分钟短路不触发", async () => {
   let currentTime = new Date("2026-05-25T00:00:00.000Z");
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: () => currentTime,
     createId: (type) => (type === "agent" ? "agent_evt12345678" : "terminal_evt123456"),
     runtime: {
@@ -1203,19 +1203,19 @@ test("SessionRegistry keeps codex app-server session after restart via codexThre
     runtimeKey: "ar-agent-codex-hello-world-8f3a2b1c-agent_codextmux001",
     codexThreadId: undefined,
   };
-  await mkdir(join(runDir, "sessions"), { recursive: true });
+  await mkdir(join(stateDir, "sessions"), { recursive: true });
   await writeFile(
-    join(runDir, "sessions", "agent_codexlive001.json"),
+    join(stateDir, "sessions", "agent_codexlive001.json"),
     JSON.stringify(codexWithThread, null, 2),
   );
   // 存量 tmux 形态：codexThreadId undefined 的键不应出现在 JSON 里（JSON.stringify 丢 undefined）。
   await writeFile(
-    join(runDir, "sessions", "agent_codextmux001.json"),
+    join(stateDir, "sessions", "agent_codextmux001.json"),
     JSON.stringify(codexTmuxLegacy, null, 2),
   );
 
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     runtime: {
       async exists() {
@@ -1244,12 +1244,12 @@ test("SessionRegistry keeps codex app-server session after restart via codexThre
 // ── settle 注意力生命周期（2026-11-13 T3 学习点②）──────────────────────
 test("SessionRegistry.settleAgentSession 落盘 settledAt，unsettle 删字段，幂等短路不写盘", async () => {
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: () => "agent_settle123456",
   });
   const agent = await registry.createAgentSession({ project, provider: "claude" });
-  const metadataPath = join(runDir, "sessions", "agent_settle123456.json");
+  const metadataPath = join(stateDir, "sessions", "agent_settle123456.json");
 
   const settled = await registry.settleAgentSession(project.name, agent.id, true);
   expect(settled?.settledAt).toBe(fixedNow().toISOString());
@@ -1273,7 +1273,7 @@ test("SessionRegistry.settleAgentSession 落盘 settledAt，unsettle 删字段�
 
 test("SessionRegistry.settleTerminalSession 与 agent 同语义；投影进 overview/shells", async () => {
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: () => "terminal_settle1234",
   });
@@ -1289,7 +1289,7 @@ test("SessionRegistry.settleTerminalSession 与 agent 同语义；投影进 over
 
 test("recordActivity 清 settledAt（任何活动 = 重新投入注意力）", async () => {
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: () => new Date("2026-05-25T00:00:30.000Z"),
     createId: () => "agent_settleclear",
   });
@@ -1301,7 +1301,7 @@ test("recordActivity 清 settledAt（任何活动 = 重新投入注意力）", a
   const [candidate] = await registry.listAllCandidates();
   expect(candidate.settledAt).toBeUndefined();
   const metadata = JSON.parse(
-    await readFile(join(runDir, "sessions", "agent_settleclear.json"), "utf8"),
+    await readFile(join(stateDir, "sessions", "agent_settleclear.json"), "utf8"),
   );
   expect(metadata).not.toHaveProperty("settledAt");
 });
@@ -1310,7 +1310,7 @@ test("recordActivity 清 settledAt（任何活动 = 重新投入注意力）", a
 
 test("createAgentSession 注入 createdBy 并持久化 round-trip（含投影带出）", async () => {
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: () => "agent_lineage001",
   });
@@ -1322,7 +1322,9 @@ test("createAgentSession 注入 createdBy 并持久化 round-trip（含投影带
   });
 
   // 磁盘 metadata 落 createdBy
-  const raw = JSON.parse(await readFile(join(runDir, "sessions", "agent_lineage001.json"), "utf8"));
+  const raw = JSON.parse(
+    await readFile(join(stateDir, "sessions", "agent_lineage001.json"), "utf8"),
+  );
   expect(raw.createdBy).toEqual({ projectName: "orchestrator", sessionId: "agent_parent42" });
   // 投影带出（AgentSession / OverviewCandidate 调试可见）
   expect(agent.createdBy).toEqual({ projectName: "orchestrator", sessionId: "agent_parent42" });
@@ -1331,7 +1333,7 @@ test("createAgentSession 注入 createdBy 并持久化 round-trip（含投影带
   expect(lineage).toEqual({ projectName: "orchestrator", sessionId: "agent_parent42" });
 
   // 新 registry 实例（模拟 API 重启）读回血缘仍在
-  const reread = new SessionRegistry({ runDir, now: fixedNow });
+  const reread = new SessionRegistry({ stateDir, now: fixedNow });
   const session = await reread.getAgentSession(project.name, "agent_lineage001");
   expect(session?.createdBy).toEqual({ projectName: "orchestrator", sessionId: "agent_parent42" });
 });
@@ -1339,15 +1341,15 @@ test("createAgentSession 注入 createdBy 并持久化 round-trip（含投影带
 test("parseMetadata 容忍旧 metadata 无 createdBy（undefined 存活）与畸形值（防御抹掉）", async () => {
   // 旧 metadata：无 createdBy 字段 → 读取正常 undefined
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: () => "agent_lineageold",
   });
   await registry.createAgentSession({ project, provider: "claude" });
-  const file = join(runDir, "sessions", "agent_lineageold.json");
+  const file = join(stateDir, "sessions", "agent_lineageold.json");
   const raw = JSON.parse(await readFile(file, "utf8"));
   expect(raw).not.toHaveProperty("createdBy");
-  const reread = new SessionRegistry({ runDir, now: fixedNow });
+  const reread = new SessionRegistry({ stateDir, now: fixedNow });
   const legacy = await reread.getAgentSession(project.name, "agent_lineageold");
   expect(legacy?.createdBy).toBeUndefined();
 
@@ -1355,7 +1357,7 @@ test("parseMetadata 容忍旧 metadata 无 createdBy（undefined 存活）与畸
   const corrupt = JSON.parse(await readFile(file, "utf8"));
   corrupt.createdBy = "agent_parent42";
   await writeFile(file, JSON.stringify(corrupt));
-  const reread2 = new SessionRegistry({ runDir, now: fixedNow });
+  const reread2 = new SessionRegistry({ stateDir, now: fixedNow });
   const sanitized = await reread2.getAgentSession(project.name, "agent_lineageold");
   expect(sanitized?.createdBy).toBeUndefined();
 });
@@ -1363,7 +1365,7 @@ test("parseMetadata 容忍旧 metadata 无 createdBy（undefined 存活）与畸
 test("removeMetadata 触发 onMetadataRemoved（#11 队列重物化删除级联）", async () => {
   const removed: string[] = [];
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: () => "agent_removed123456",
     runtime: {
@@ -1387,15 +1389,15 @@ test("removeMetadata 触发 onMetadataRemoved（#11 队列重物化删除级联�
 
 test("损坏 metadata 文件不炸 loadIndex（security review P1 同族）；hasSessionMetadata 复查", async () => {
   const registry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: fixedNow,
     createId: () => "agent_metaok123456",
   });
   await registry.createAgentSession({ project, provider: "claude" });
   // 混入一个损坏 metadata 文件：loadIndex 跳过该文件（会话暂时不可见），
   // 不得让整体加载失败
-  await writeFile(join(runDir, "sessions", "agent_corrupt123456.json"), "{bad json");
-  const reread = new SessionRegistry({ runDir, now: fixedNow });
+  await writeFile(join(stateDir, "sessions", "agent_corrupt123456.json"), "{bad json");
+  const reread = new SessionRegistry({ stateDir, now: fixedNow });
   const candidates = await reread.listAllCandidates();
   expect(candidates.map((c) => c.sessionId).sort()).toEqual(["agent_metaok123456"]);
   expect(await reread.hasSessionMetadata("agent_metaok123456")).toBe(true);

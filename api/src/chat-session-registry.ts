@@ -12,7 +12,7 @@ export const DEFAULT_CHAT_TITLE = "新对话";
  * 与 {@link SessionRegistry} 的区别：chat 会话**全局、不绑项目**，故无 projectName 分片、无
  * runtime 探活（pi 进程内会话存活由 PiRuntime 管，Phase 3 接入；Phase 1 仅元数据 CRUD）。
  * metadata 落 `~/.agents-remote/chat-sessions/<id>.json`（0o600，跨重启持久），与 SessionRegistry
- * 的 tmpfs runDir 区分——chat 历史须跨重启保留（pi SessionManager JSONL 也落持久目录）。
+ * 的易失 runtimeDir 区分——chat 历史须跨重启保留（pi SessionManager JSONL 也落持久目录）。
  */
 export class ChatSessionRegistry {
   private static readonly ACTIVITY_MINUTE_MS = 60_000;

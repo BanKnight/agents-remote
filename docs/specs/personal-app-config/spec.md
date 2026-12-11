@@ -94,24 +94,29 @@
 - **WHEN** `api` 启动时发现配置文件权限对其他用户过度开放
 - **THEN** 系统给出明确警告或自动修正权限
 
-### Requirement: Runtime directory is separate from persistent configuration
+### Requirement: Persistent state and ephemeral runtime dirs are separate
 
-系统 SHALL 使用运行态目录保存当前运行实例、session metadata、socket/lock 等运行态信息，并允许通过 `AGENTS_REMOTE_RUN_DIR` 覆盖默认 `/run/agents-remote`。
+系统 SHALL 使用持久状态目录保存 token-secret、session metadata 与队列（默认 `~/.local/share/agents-remote/state`，`AGENTS_REMOTE_STATE_DIR` 覆盖），使用易失运行时目录保存 stderr 日志与 pane 级派生文件（默认 `$XDG_RUNTIME_DIR/agents-remote`，无 XDG 时退 `os.tmpdir()/agents-remote-<uid>`，`AGENTS_REMOTE_RUN_DIR` 覆盖）。
+
+#### Scenario: State dir uses default
+
+- **WHEN** `AGENTS_REMOTE_STATE_DIR` 未设置
+- **THEN** 持久状态目录默认使用 `~/.local/share/agents-remote/state`
 
 #### Scenario: Runtime dir uses default
 
 - **WHEN** `AGENTS_REMOTE_RUN_DIR` 未设置
-- **THEN** 运行态目录默认使用 `/run/agents-remote`
+- **THEN** 易失运行时目录默认使用 `$XDG_RUNTIME_DIR/agents-remote`（无 XDG 时退 `os.tmpdir()/agents-remote-<uid>`）
 
-#### Scenario: Runtime dir is overridden
+#### Scenario: Dirs are overridden
 
-- **WHEN** `AGENTS_REMOTE_RUN_DIR` 已设置
-- **THEN** 系统使用该路径作为运行态目录，以支持无权限环境或本地调试
+- **WHEN** `AGENTS_REMOTE_STATE_DIR` 或 `AGENTS_REMOTE_RUN_DIR` 已设置
+- **THEN** 系统使用对应路径，以支持无权限环境或本地调试
 
-#### Scenario: Runtime dir is created at startup
+#### Scenario: Dirs are created at startup
 
-- **WHEN** `api` 启动且运行态目录不存在
-- **THEN** 系统尝试创建运行态目录
+- **WHEN** `api` 启动且目录不存在
+- **THEN** 系统尝试创建两个目录（0700）
 
 #### Scenario: Runtime dir cannot be created
 
@@ -120,8 +125,9 @@
 
 #### Scenario: Runtime data boundary is reviewed
 
-- **WHEN** 第一轮运行态数据边界被评审
-- **THEN** 运行态目录只用于当前运行实例、session metadata、socket/lock 等运行态信息，不用于长期配置、历史或项目数据
+- **WHEN** 运行态数据边界被评审
+- **THEN** 持久状态目录只用于 token-secret、session metadata、队列与 codex-home，不用于长期配置、历史或项目数据
+- **AND** 易失运行时目录只用于 stderr 日志与 pane 级派生文件，可随进程/机器消亡而丢弃
 
 ### Requirement: Optional public origin for outward absolute links
 

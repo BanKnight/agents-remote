@@ -15,19 +15,23 @@
 // 密码自读不打印（scripts/lib/deploy-config.mjs）；只清理 displayName 以 "[probe-mode]" 标记的
 // 自建会话（含崩溃残留）。用法：systemd-run --scope --user -p MemoryMax=2G bun scripts/probe-session-mode.mjs
 import { readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readAppPassword } from "./lib/deploy-config.mjs";
 
 const API = process.env.API_ORIGIN ?? "http://127.0.0.1:43011";
 const PROJECT = process.env.PROBE_PROJECT ?? "test";
 const MARKER = "[probe-mode]";
-const RUN_DIR =
-  process.env.AR_RUN_DIR ?? resolveRunDir(process.env.XDG_RUNTIME_DIR ?? "/run/user/1000");
+// 持久状态（session metadata）与易失运行时（agent-status / agent-settings）分属两目录。
+const STATE_DIR =
+  process.env.AGENTS_REMOTE_STATE_DIR ??
+  join(process.env.HOME ?? "/root", ".local/share/agents-remote/state");
+const RUNTIME_DIR =
+  process.env.AGENTS_REMOTE_RUN_DIR ??
+  (process.env.XDG_RUNTIME_DIR
+    ? join(process.env.XDG_RUNTIME_DIR, "agents-remote")
+    : join(tmpdir(), `agents-remote-${process.getuid?.() ?? "user"}`));
 const WS_TIMEOUT_MS = Number(process.env.WS_TIMEOUT_MS ?? 15_000);
-
-function resolveRunDir(xdg) {
-  return `${xdg}/agents-remote`;
-}
 
 let pass = 0;
 let fail = 0;
@@ -72,9 +76,9 @@ const closeSession = (id) =>
     headers: auth,
   });
 const metadata = async (id) =>
-  JSON.parse(await readFile(join(RUN_DIR, "sessions", `${id}.json`), "utf8"));
-const statusPath = (runtimeKey) => join(RUN_DIR, "agent-status", runtimeKey);
-const settingsPath = (runtimeKey) => join(RUN_DIR, "agent-settings", `${runtimeKey}.json`);
+  JSON.parse(await readFile(join(STATE_DIR, "sessions", `${id}.json`), "utf8"));
+const statusPath = (runtimeKey) => join(RUNTIME_DIR, "agent-status", runtimeKey);
+const settingsPath = (runtimeKey) => join(RUNTIME_DIR, "agent-settings", `${runtimeKey}.json`);
 
 /** 连 WS 收集帧直到超时/满足条件，返回收到的帧数组。 */
 const collectFrames = async (url, until = () => false, timeoutMs = WS_TIMEOUT_MS) => {

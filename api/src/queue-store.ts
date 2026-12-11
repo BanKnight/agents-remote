@@ -17,7 +17,7 @@ import { HISTORY_TAIL_SCAN_BYTES, sliceLastCompactBlock, topLevelUuidIs } from "
 
 // 队列重物化落盘（#11 重启恢复）：排队/冻结的用户消息独立成文件，与 metadata 权威
 // 分离——metadata patch 会灌噪音进 sessions-stream 广播且污染 schema；独立目录
-// `runDir/queues/`（security review P1：损坏 queue 文件不得让注册表 loadIndex 失败）。
+// `stateDir/queues/`（security review P1：损坏 queue 文件不得让注册表 loadIndex 失败）。
 // 写入策略 = 每次变更同步写（人手频率 <1KB，temp→rename 原子替换，registry 落盘
 // 同款）；destroy 不清盘（respawn 与 api 重启正是盘面要救的状态）。
 export type SessionQueueFile = {
@@ -39,13 +39,13 @@ const MAX_QUEUE_FILE_BYTES = 4 * 1024 * 1024;
 // 不会触达）。
 const SESSION_ID_RE = /^[A-Za-z0-9_-]+$/;
 
-// 队列文件独立目录 `runDir/queues/`（security review P1）：与 metadata 的
+// 队列文件独立目录 `stateDir/queues/`（security review P1）：与 metadata 的
 // `sessions/*.json` 命名空间分离——损坏 queue 文件不得让注册表 loadIndex 整体失败。
-export function queueFilePath(runDir: string, sessionId: string): string {
+export function queueFilePath(stateDir: string, sessionId: string): string {
   if (!SESSION_ID_RE.test(sessionId)) {
     throw new Error(`[queue-store] invalid sessionId: ${sessionId}`);
   }
-  return join(runDir, "queues", `${sessionId}.json`);
+  return join(stateDir, "queues", `${sessionId}.json`);
 }
 
 const isNotFoundError = (error: unknown) =>
@@ -82,8 +82,8 @@ function sanitizeEntries(raw: unknown): ClaudeQueuedCommand[] {
  * console.error + null，文件保留（不删——可能是半写损坏，重物化拒绝执行总好过
  * 误执行，用户下次变更会覆盖重写）。
  */
-export function readSessionQueue(runDir: string, sessionId: string): SessionQueueFile | null {
-  const path = queueFilePath(runDir, sessionId);
+export function readSessionQueue(stateDir: string, sessionId: string): SessionQueueFile | null {
+  const path = queueFilePath(stateDir, sessionId);
   let raw: string;
   try {
     // size 先判后读：超限文件不进内存（spawn 关键路径的 OOM 防线）。
@@ -128,8 +128,12 @@ export function readSessionQueue(runDir: string, sessionId: string): SessionQueu
 }
 
 /** 同步原子写（temp→rename 0600）；queued/held 双空 = 清盘 unlink。 */
-export function writeSessionQueue(runDir: string, sessionId: string, file: SessionQueueFile): void {
-  const path = queueFilePath(runDir, sessionId);
+export function writeSessionQueue(
+  stateDir: string,
+  sessionId: string,
+  file: SessionQueueFile,
+): void {
+  const path = queueFilePath(stateDir, sessionId);
   if (file.queued.length === 0 && file.held.length === 0) {
     try {
       rmSync(path, { force: true });
@@ -140,7 +144,7 @@ export function writeSessionQueue(runDir: string, sessionId: string, file: Sessi
   }
   const tmp = `${path}.${process.pid}.tmp`;
   try {
-    mkdirSync(join(runDir, "queues"), { recursive: true });
+    mkdirSync(join(stateDir, "queues"), { recursive: true });
     writeFileSync(tmp, JSON.stringify(file), { mode: 0o600 });
     renameSync(tmp, path);
   } catch (error) {
@@ -155,8 +159,8 @@ export function writeSessionQueue(runDir: string, sessionId: string, file: Sessi
 }
 
 /** 该会话的残留 temp（`<id>.queue.json.<pid>.tmp`，write 崩在 rename 前残留）。 */
-function removeQueueTmpFiles(runDir: string, sessionId: string): void {
-  const dir = join(runDir, "queues");
+function removeQueueTmpFiles(stateDir: string, sessionId: string): void {
+  const dir = join(stateDir, "queues");
   let names: string[];
   try {
     names = readdirSync(dir);
@@ -175,19 +179,19 @@ function removeQueueTmpFiles(runDir: string, sessionId: string): void {
 }
 
 /** 删除级联（会话删除 / rollback fork）显式清盘；不存在 = no-op。 */
-export function removeSessionQueue(runDir: string, sessionId: string): void {
+export function removeSessionQueue(stateDir: string, sessionId: string): void {
   try {
-    rmSync(queueFilePath(runDir, sessionId), { force: true });
+    rmSync(queueFilePath(stateDir, sessionId), { force: true });
   } catch (error) {
     console.error(`[queue-store] remove failed ${sessionId}:`, error);
   }
-  removeQueueTmpFiles(runDir, sessionId);
+  removeQueueTmpFiles(stateDir, sessionId);
 }
 
 /** boot 清扫：删除全部残留 queue temp（启动时无在途写，安全；孤儿 GC 只覆盖
  *  已删会话，存活会话的陈旧 temp 由这里兜底）。返回清理个数。 */
-export function pruneQueueTmpFiles(runDir: string): number {
-  const dir = join(runDir, "queues");
+export function pruneQueueTmpFiles(stateDir: string): number {
+  const dir = join(stateDir, "queues");
   let names: string[];
   try {
     names = readdirSync(dir);
@@ -283,10 +287,10 @@ export function filterExecutedUuids(jsonlPath: string, uuids: string[]): Set<str
  *  前须以 registry index 二次确认（listAllCandidates 的 live 快照有探活 await 窗口，
  *  期间新建的会话不在内——security review P2-3）。 */
 export function listOrphanQueueSessionIds(
-  runDir: string,
+  stateDir: string,
   liveSessionIds: ReadonlySet<string>,
 ): string[] {
-  const dir = join(runDir, "queues");
+  const dir = join(stateDir, "queues");
   let names: string[];
   try {
     names = readdirSync(dir);

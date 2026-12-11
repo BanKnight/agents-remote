@@ -15,6 +15,7 @@ const main = async () => {
   const tempRoot = await mkdtemp(join(tmpdir(), "agents-remote-e2e-"));
   const projectsRoot = join(tempRoot, "projects");
   const runtimeDir = join(tempRoot, "run");
+  const stateDir = join(tempRoot, "state");
   const projectPath = join(projectsRoot, "demo");
   await mkdir(projectPath, { recursive: true });
   await mkdir(join(projectPath, "src"), { recursive: true });
@@ -61,6 +62,7 @@ const main = async () => {
   await git(projectPath, ["add", "src/index.ts"]);
   await writeFile(join(projectPath, "notes.txt"), "git-diff-e2e-untracked-ok\n");
   await mkdir(runtimeDir, { recursive: true });
+  await mkdir(stateDir, { recursive: true });
 
   // codex 历史列表 e2e 面（批 F）：CODEX_HOME seam 指向 fixture home，api 扫描永不碰
   // 真实 ~/.codex。两份 rollout（demo + other 项目各一）= 项目作用域 cwd 过滤 + 全局段
@@ -119,6 +121,7 @@ const main = async () => {
     APP_PASSWORD: password,
     PROJECTS_ROOT: projectsRoot,
     AGENTS_REMOTE_RUN_DIR: runtimeDir,
+    AGENTS_REMOTE_STATE_DIR: stateDir,
     AGENTS_REMOTE_SESSION_PREFIX: "e2e-ar",
     MCP_PORT: String(mcpPort),
     CODEX_HOME: codexHome,

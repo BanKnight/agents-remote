@@ -542,7 +542,10 @@ export class ClaudeRuntime implements RuntimeResources {
     string,
     { pendingRecovery: ClaudeQueuedCommand[]; next: number; abort: boolean; cancelled: Set<string> }
   >();
-  private readonly runDir: string;
+  /** 持久状态目录（queues/ 重启重物化）。 */
+  private readonly stateDir: string;
+  /** 易失运行时目录（claude-stderr/ 日志）。 */
+  private readonly runtimeDir: string;
   private readonly settingsStore?: SettingsStore;
   private readonly mcpPort?: number;
   private nextGeneration = 1;
@@ -592,8 +595,15 @@ export class ClaudeRuntime implements RuntimeResources {
     this.capabilitiesStore = store;
   }
 
-  constructor(runDir: string, settingsStore?: SettingsStore, mcpPort?: number) {
-    this.runDir = runDir;
+  constructor(
+    stateDir: string,
+    settingsStore?: SettingsStore,
+    mcpPort?: number,
+    /** 易失运行时目录；缺省 = stateDir（单目录/测试场景，生产由 index.ts 显式传入）。 */
+    runtimeDir: string = stateDir,
+  ) {
+    this.stateDir = stateDir;
+    this.runtimeDir = runtimeDir;
     this.settingsStore = settingsStore;
     this.mcpPort = mcpPort;
     this.autoRetry = new AutoRetryWatch({
@@ -772,7 +782,7 @@ export class ClaudeRuntime implements RuntimeResources {
     // fork 换新对话面（新 claudeSessionId）：旧队列的 JSONL 对照面失效 → 显式清盘
     // （队列重物化 #11）。fork 分支的 spawn 尾钩本就跳过恢复，这里防「fork 后
     // 又走非 fork respawn」读到过期盘面。
-    removeSessionQueue(this.runDir, sessionId);
+    removeSessionQueue(this.stateDir, sessionId);
     if (resumeAt) {
       // 先挂等待再 spawn：system.init 可能在 spawnAndStart 的 await 内部就被消费。
       const ready = new Promise<void>((resolve) => this.forkWaiters.set(sessionName, resolve));
@@ -981,7 +991,7 @@ export class ClaudeRuntime implements RuntimeResources {
       ...recovered,
       ...queued.filter((q) => !recovered.some((e) => e.uuid === q.uuid)),
     ];
-    writeSessionQueue(this.runDir, sessionId, {
+    writeSessionQueue(this.stateDir, sessionId, {
       schemaVersion: 1,
       savedAt: new Date().toISOString(),
       queued: mergedQueued,
@@ -1030,7 +1040,7 @@ export class ClaudeRuntime implements RuntimeResources {
     projectPath: string,
     claudeSessionId: string | undefined,
   ): void {
-    const saved = readSessionQueue(this.runDir, sessionId);
+    const saved = readSessionQueue(this.stateDir, sessionId);
     if (!saved) return;
     // 新 generation 的恢复态从盘面重建，旧世代残留先清（close 已清，双保险）。
     this.queuePersist.delete(sessionName);
@@ -1061,7 +1071,7 @@ export class ClaudeRuntime implements RuntimeResources {
     // 对照修正落盘（已执行条目剔除；无 held 时 restoreHeld 未触发，这里补写）。
     // 双空时 writeSessionQueue 内部 unlink 收盘面。
     if (executed.size > 0) {
-      writeSessionQueue(this.runDir, sessionId, {
+      writeSessionQueue(this.stateDir, sessionId, {
         schemaVersion: 1,
         savedAt: new Date().toISOString(),
         queued: pending,
@@ -1428,7 +1438,7 @@ export class ClaudeRuntime implements RuntimeResources {
     // Pipe stderr to log file
     const stderr = proc.stderr;
     if (stderr && typeof stderr !== "number") {
-      const stderrLogPath = join(this.runDir, "claude-stderr", `${sessionName}.log`);
+      const stderrLogPath = join(this.runtimeDir, "claude-stderr", `${sessionName}.log`);
       void pipeStderrToFile(stderr, stderrLogPath);
     }
 

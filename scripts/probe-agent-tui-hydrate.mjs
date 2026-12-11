@@ -9,17 +9,21 @@
 // 标记的自建会话（含崩溃残留）。
 // 用法：systemd-run --scope --user -p MemoryMax=2G bun scripts/probe-agent-tui-hydrate.mjs
 import { readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readAppPassword } from "./lib/deploy-config.mjs";
 
 const API = process.env.API_ORIGIN ?? "http://127.0.0.1:43011";
 const PROJECT = process.env.PROBE_PROJECT ?? "test";
 const MARKER = "[probe-hydrate]";
-const RUN_DIR =
+const STATE_DIR =
+  process.env.AGENTS_REMOTE_STATE_DIR ??
+  join(process.env.HOME ?? "/root", ".local/share/agents-remote/state");
+const RUNTIME_DIR =
   process.env.AGENTS_REMOTE_RUN_DIR ??
   (process.env.XDG_RUNTIME_DIR
-    ? `${process.env.XDG_RUNTIME_DIR}/agents-remote`
-    : "/run/user/1000/agents-remote");
+    ? join(process.env.XDG_RUNTIME_DIR, "agents-remote")
+    : join(tmpdir(), `agents-remote-${process.getuid?.() ?? "user"}`));
 
 let pass = 0;
 let fail = 0;
@@ -85,8 +89,8 @@ try {
     body: JSON.stringify({ mode: "terminal" }),
   });
   check(switched.status === 200, "切 terminal 200", `status=${switched.status}`);
-  const meta = JSON.parse(await readFile(join(RUN_DIR, "sessions", `${id}.json`), "utf8"));
-  const statusFile = join(RUN_DIR, "agent-status", meta.runtimeKey);
+  const meta = JSON.parse(await readFile(join(STATE_DIR, "sessions", `${id}.json`), "utf8"));
+  const statusFile = join(RUNTIME_DIR, "agent-status", meta.runtimeKey);
 
   await writeFile(statusFile, "user_input");
   check((await waitStatus(id, "working")) === "working", "重启前 watcher 在：user_input → working");

@@ -15,16 +15,16 @@ import { ProjectService } from "./projects";
 import { ProjectCloneService, projectCloneTaskRegistry } from "./project-clone";
 import { SessionRegistry } from "./session-registry";
 let root: string;
-let runDir: string;
+let stateDir: string;
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "agents-remote-api-projects-"));
-  runDir = await mkdtemp(join(tmpdir(), "agents-remote-api-run-"));
+  stateDir = await mkdtemp(join(tmpdir(), "agents-remote-api-run-"));
 });
 
 afterEach(async () => {
   await rm(root, { recursive: true, force: true });
-  await rm(runDir, { recursive: true, force: true });
+  await rm(stateDir, { recursive: true, force: true });
 });
 
 const createTestHandler = () => {
@@ -34,7 +34,7 @@ const createTestHandler = () => {
     now: () => new Date("2026-05-24T00:00:00.000Z"),
   });
   const sessionRegistry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: () => new Date("2026-05-25T00:00:00.000Z"),
     createId: (type) => (type === "agent" ? "agent_test123456" : "terminal_test123456"),
   });
@@ -186,11 +186,11 @@ test("auto-retry status/cancel/fire return 404 for unknown sessions", async () =
     now: () => new Date("2026-05-24T00:00:00.000Z"),
   });
   const sessionRegistry = new SessionRegistry({
-    runDir,
+    stateDir,
     now: () => new Date("2026-05-25T00:00:00.000Z"),
     createId: (type) => (type === "agent" ? "agent_test123456" : "terminal_test123456"),
   });
-  const claudeRuntime = new ClaudeRuntime(runDir);
+  const claudeRuntime = new ClaudeRuntime(stateDir);
   // auto-retry 控制端点在 projectsRoot + sessionRegistry 外层守卫内，projectsRoot 必传。
   const handler = createFetchHandler(auth, { claudeRuntime, projectsRoot: root, sessionRegistry });
 

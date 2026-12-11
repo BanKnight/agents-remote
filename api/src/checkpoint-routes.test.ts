@@ -18,7 +18,7 @@ import type { ClaudeStreamController } from "./claude-stream";
 
 let root: string;
 let projectsRoot: string;
-let runDir: string;
+let stateDir: string;
 let projectPath: string;
 let registry: SessionRegistry;
 let service: CheckpointService;
@@ -44,9 +44,9 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "agents-remote-checkpoint-routes-"));
   projectsRoot = join(root, "projects");
   projectPath = join(projectsRoot, "demo");
-  runDir = join(root, "run");
+  stateDir = join(root, "run");
   await mkdir(projectPath, { recursive: true });
-  await mkdir(runDir, { recursive: true });
+  await mkdir(stateDir, { recursive: true });
   await git(["init"]);
   await git(["config", "user.email", "test@example.com"]);
   await git(["config", "user.name", "Test User"]);
@@ -55,7 +55,7 @@ beforeEach(async () => {
   await git(["commit", "-m", "init"]);
 
   registry = new SessionRegistry({
-    runDir,
+    stateDir,
     runtime: {
       async exists() {
         return false;
