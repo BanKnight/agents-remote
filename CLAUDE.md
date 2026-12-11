@@ -23,7 +23,7 @@
 | `.claude/gtd/` | GTD 任务方法论（inbox→projects→next-actions） |
 | `.claude/rules/` | 可进化规则库（`/evolve` 更新；README 有索引） |
 | `.claude/agents/` | 4 个审查 subagent（code/security/design/perf） |
-| `.claude/skills/` | `/handoff` `/gtd` `/evolve` `/onboard` `/check-deps` |
+| `.claude/skills/` | `/handoff` `/gtd` `/evolve` `/onboard` `/check-deps` `/ui-review` |
 | `docs/AGENTS.md` | 长期文档治理规则（进入 docs/ 前必须读取） |
 | `docs/project.md` | 项目认知 big picture（渐进式补全） |
 | `docs/design/design_spec.md` | UI 设计系统唯一权威标尺（v1.5 设计包：spec + tokens.json 数值源 + assets/components.css 组件单源 + gallery.manifest.json 图集规范） |
