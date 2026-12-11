@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
+import { useAtom } from "jotai";
 import {
   isSkillTextPath,
   type AddMcpServerRequest,
@@ -13,7 +14,11 @@ import { formatBytes } from "../../lib/format";
 import { cn } from "../../lib/utils";
 import { useIsMobile } from "../../lib/use-is-mobile";
 import { DEFAULT_SKILL_AGENT, parseEnvLines } from "../../routes/plugins-shared";
-import { useIsDesktopViewport, useWorkbenchBack } from "../../routes/workbench-model";
+import {
+  useIsDesktopViewport,
+  useWorkbenchBack,
+  workbenchLastProjectAtom,
+} from "../../routes/workbench-model";
 import { useSwipeBack } from "../../hooks/use-swipe-back";
 import { toggleSwitchKnobClasses, toggleSwitchTrackClasses } from "../shell/shell-primitives";
 import {
@@ -668,19 +673,40 @@ export function MobileMcpDetail({
 }) {
   const { t } = useT();
   const navigate = useNavigate();
-  const servers = useMcpServers("user");
-  const removeServer = useRemoveMcpServer("user");
-  const setMcpDisabled = useSetMcpDisabled("user");
+  // 两个作用域都看：市场安装浮层可把条目装进「本项目」（workbenchLastProjectAtom，与这里
+  // 同一单源）——只查 user scope 会让刚装的项目服务器仍显示安装 CTA（2026-12-12 记档项）。
+  const [lastProject] = useAtom(workbenchLastProjectAtom);
+  const userServers = useMcpServers("user");
+  const projectServers = useMcpServers("project", lastProject || undefined);
+  const userEntry = (userServers.data?.servers ?? []).find((s) => s.name === name);
+  const projectEntry = lastProject
+    ? (projectServers.data?.servers ?? []).find((s) => s.name === name)
+    : undefined;
+  const entry = userEntry ?? projectEntry;
+  // 已装所在作用域决定停用/移除走哪套 API（同名两处都有时以全局为准，与已装列表口径一致）。
+  // 无项目名绝不可传 ("project", undefined)——client 会回落 user 端点，等于把全局条目当项目条目改。
+  const installedProject = userEntry ? undefined : projectEntry ? lastProject : undefined;
+  const installedScope = installedProject ? "project" : "user";
+  const removeServer = useRemoveMcpServer(installedScope, installedProject);
+  const setMcpDisabled = useSetMcpDisabled(installedScope, installedProject);
   const { confirm, holder } = useConfirm();
   const [installOpen, setInstallOpen] = useState(false);
 
-  const entry = (servers.data?.servers ?? []).find((s) => s.name === name);
-  // 市场态判定（同 MobileSkillDetail）：市场入口且本地未装同名服务器；installed 加载窗按
-  // 「已装可能」渲染骨架，防市场卡点入已装服务器时先闪市场态再跳回。
-  const installedResolving = Boolean(marketRegistryName) && servers.isPending;
-  // isError 不算「未装」——已装查询失败 ≠ 服务器不存在，不落市场态（同 MobileSkillDetail）。
-  const marketMode =
-    Boolean(marketRegistryName) && !installedResolving && !entry && !servers.isError;
+  // 两 scope 聚合的查询态（entry 已在场就不阻塞渲染配置）：无条目时任一 pending = 加载中。
+  const listPending =
+    !entry && (userServers.isPending || (Boolean(lastProject) && projectServers.isPending));
+  // 只有 user scope 失败才否决「未装」判定（user 是全局真相面）；project 失败降级为「该 scope
+  // 无条目」——workbench 记住的项目可能已被删除/改名（404），不能因此把市场预览锁成错误态。
+  const listFailed = userServers.isError && !entry;
+  // 市场态判定（同 MobileSkillDetail）：市场入口且两 scope 都未装同名服务器；installed 加载窗
+  // 按「已装可能」渲染骨架，防市场卡点入已装服务器时先闪市场态再跳回。查询失败 ≠ 未装——
+  // 不落市场态（同 MobileSkillDetail）。
+  const installedResolving = Boolean(marketRegistryName) && listPending;
+  const marketMode = Boolean(marketRegistryName) && !installedResolving && !entry && !listFailed;
+  // 已装作用域行（项目作用域装进来的条目不能显示「全局」——与安装浮层的作用域单源）。
+  const scopeLabel = installedProject
+    ? t("mcp.scopeProjectValue", { name: installedProject })
+    : t("mcp.scopeGlobalValue");
   // 已装判定窗过后仍是市场态才拉 registry 详情（已装态零请求）。
   const marketDetail = useMcpMarketDetail(marketMode ? marketRegistryName : undefined);
   const marketServer = marketDetail.data?.server;
@@ -893,13 +919,13 @@ export function MobileMcpDetail({
                       </span>
                     ) : null}
                   </div>
-                  <div className="mt-1.5 text-footnote text-ink-2">{t("mcp.scopeGlobalValue")}</div>
+                  <div className="mt-1.5 text-footnote text-ink-2">{scopeLabel}</div>
                 </div>
 
                 <SectionTitle className="px-0">{t("mcp.detailConfig")}</SectionTitle>
-                {servers.isLoading ? (
+                {listPending ? (
                   <LoadingBlock className="py-4" label={t("mcp.loading")} />
-                ) : servers.isLoadingError ? (
+                ) : listFailed ? (
                   <p className="rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
                     {t("api.mcpListFailed")}
                   </p>
@@ -974,10 +1000,10 @@ export function MobileMcpDetail({
             <div className="dsect">
               <span>{t("mcp.detailConfig")}</span>
             </div>
-            {servers.isLoading ? (
+            {listPending ? (
               // 详情层（§6.12o）单源 LoadingBlock，替换「…」残留（桌面 mainPage 复用本组件同愈）。
               <LoadingBlock className="px-4 py-4" label={t("mcp.loading")} />
-            ) : servers.isLoadingError ? (
+            ) : listFailed ? (
               // 错误态（批 2 收敛）：原落「暂无服务器」伪空态（深链直达时失败被当成没配置）。
               <p className="mx-4 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
                 {t("api.mcpListFailed")}
@@ -991,44 +1017,52 @@ export function MobileMcpDetail({
             <div className="dsect">
               <span>{t("mcp.detailScope")}</span>
             </div>
-            <div className="scope">{t("mcp.scopeGlobalValue")}</div>
+            <div className="scope">{scopeLabel}</div>
 
-            {/* 已启用 toggle（v1.4 批6，09b）：停用 = CLI remove + stash 保留配置；启用 = 取回重加。 */}
-            <button
-              aria-checked={!entry?.disabled}
-              className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-4 py-1 text-left transition hover:bg-surface-inset/40 disabled:cursor-default disabled:opacity-60"
-              disabled={setMcpDisabled.isPending}
-              onClick={() => setMcpDisabled.mutate({ name, disabled: !entry?.disabled })}
-              role="switch"
-              type="button"
-            >
-              <span className="min-w-0">
-                {/* 行主标题 subhead 15 regular（2026-12-02 反馈③：text-sm 14 非 iOS 档 +
-                   600 过粗——iOS 列表行标题不加重，层次靠字号与颜色拉开）。 */}
-                <span className="block text-subhead text-ink-1">{t("plugins.enabledToggle")}</span>
-                {/* 行副标题 footnote 13（caption 12 升档贴 Apple 副标题）。 */}
-                <span className="block text-footnote text-ink-2">
-                  {t("plugins.enabledToggleNote")}
-                </span>
-              </span>
-              <span className={toggleSwitchTrackClasses(!entry?.disabled, "primary")}>
-                <span className={toggleSwitchKnobClasses(!entry?.disabled)} />
-              </span>
-            </button>
+            {/* 已启用 toggle（v1.4 批6，09b）：停用 = CLI remove + stash 保留配置；启用 = 取回重加。
+                无条目（深链指向不存在/仅 project 未知的服务器）不渲染动作——mutation 必须有
+                真实 entry 支撑（同桌面分支的门控）。 */}
+            {entry ? (
+              <>
+                <button
+                  aria-checked={!entry.disabled}
+                  className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-4 py-1 text-left transition hover:bg-surface-inset/40 disabled:cursor-default disabled:opacity-60"
+                  disabled={setMcpDisabled.isPending}
+                  onClick={() => setMcpDisabled.mutate({ name, disabled: !entry.disabled })}
+                  role="switch"
+                  type="button"
+                >
+                  <span className="min-w-0">
+                    {/* 行主标题 subhead 15 regular（2026-12-02 反馈③：text-sm 14 非 iOS 档 +
+                       600 过粗——iOS 列表行标题不加重，层次靠字号与颜色拉开）。 */}
+                    <span className="block text-subhead text-ink-1">
+                      {t("plugins.enabledToggle")}
+                    </span>
+                    {/* 行副标题 footnote 13（caption 12 升档贴 Apple 副标题）。 */}
+                    <span className="block text-footnote text-ink-2">
+                      {t("plugins.enabledToggleNote")}
+                    </span>
+                  </span>
+                  <span className={toggleSwitchTrackClasses(!entry.disabled, "primary")}>
+                    <span className={toggleSwitchKnobClasses(!entry.disabled)} />
+                  </span>
+                </button>
 
-            <button
-              className="rm cursor-pointer"
-              disabled={removeServer.isPending}
-              onClick={removeWithConfirm}
-              type="button"
-            >
-              {t("mcp.remove")}…
-            </button>
-            <div className="rmnote">{t("mcp.removeNote")}</div>
-            {removeServer.error ? (
-              <p className="mx-4 mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
-                {removeServer.error.message}
-              </p>
+                <button
+                  className="rm cursor-pointer"
+                  disabled={removeServer.isPending}
+                  onClick={removeWithConfirm}
+                  type="button"
+                >
+                  {t("mcp.remove")}…
+                </button>
+                <div className="rmnote">{t("mcp.removeNote")}</div>
+                {removeServer.error ? (
+                  <p className="mx-4 mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+                    {removeServer.error.message}
+                  </p>
+                ) : null}
+              </>
             ) : null}
           </>
         )}

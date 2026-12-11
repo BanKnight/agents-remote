@@ -44,6 +44,9 @@ export function useMcpServers(scope: McpScope, projectName?: string) {
   return useQuery({
     queryKey: [...MCP_KEY, scope, projectName ?? null] as const,
     queryFn: () => listMcpServers(scope, projectName),
+    // project scope 缺项目名无查询语义（client 会回落到 user 端点，等于把 user 列表
+    // 当项目列表读）——显式关掉，调用方可无条件挂两个 scope 的查询。
+    enabled: scope === "user" || Boolean(projectName),
     staleTime: MCP_STALE_MS,
   });
 }

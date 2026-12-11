@@ -103,8 +103,35 @@ async function setupMocks(page) {
   );
   await page.route(/\/api\/skills\/sources(?:\?.*)?$/, (r) => r.fulfill(json({ sources: [] })));
   await page.route(/\/api\/skills\/updates(?:\?.*)?$/, (r) => r.fulfill(json({ updates: [] })));
+  // 市场条目形状（McpMarketEntry，2026-12-12 修）：旧 fixture 是「已装 server」形状、缺
+  // registryName，搜索态市场行 mcpMarketSource(registryName) 直接崩页（indexOf of undefined）。
   await page.route(/\/api\/mcp\/search(?:\?.*)?$/, (r) =>
-    r.fulfill(json({ servers: [{ name: "demo-market-server", type: "stdio", command: "uvx" }] })),
+    r.fulfill(
+      json({
+        query: r.request().url(),
+        count: 1,
+        servers: [
+          {
+            registryName: "io.github.demo/demo-market-server",
+            name: "demo-market-server",
+            title: "Demo Market Server",
+            version: "1.0.0",
+            remote: { transport: "http", url: "https://demo.example/mcp", requiredHeaders: [] },
+            package: null,
+          },
+          {
+            // 第二条：分隔线伪元素只挂在 `.setrow + .setrow`（非首行），单行组无分隔
+            // ——搜索态每组独立、组内两行才有分隔样本（2026-12-12 搜索分组重构后）。
+            registryName: "io.github.demo/demo-market-server-2",
+            name: "demo-market-server-2",
+            title: "Demo Market Server 2",
+            version: "1.0.0",
+            remote: { transport: "http", url: "https://demo2.example/mcp", requiredHeaders: [] },
+            package: null,
+          },
+        ],
+      }),
+    ),
   );
   await page.route(/\/api\/skills\/search(?:\?.*)?$/, (r) => r.fulfill(json({ skills: [] })));
 }
@@ -187,13 +214,20 @@ try {
   // ── Part 2: 项目页两张卡（左 = 文字列 41；右端止于内容尾缘，不贴卡缘） ────
   console.log("Part 2: 项目页活动/项目行分隔线");
   await page.goto(`${ORIGIN}/projects`);
-  await page.waitForSelector("span.truncate.text-subhead", { timeout: 10000 });
-  // 活动段默认收起（分隔 div 在 DOM 但行 0 高）——展开取得真实几何。
-  const collapse = page.locator('[data-list-collapse][aria-expanded="false"]').first();
-  if (await collapse.count()) {
+  // 就绪信号 = 折叠控件在场（活动段/项目段标题行）。
+  await page.locator("[data-list-collapse]").first().waitFor({ timeout: 10000 });
+  // 活动段与项目段默认都收起（行/分隔线 DOM 在但 visibility:hidden）——两段都展开再量。
+  for (let i = 0; i < 2; i++) {
+    const collapse = page.locator('[data-list-collapse][aria-expanded="false"]').first();
+    if ((await collapse.count()) === 0) break;
     await collapse.click();
     await page.waitForTimeout(400);
   }
+  await page
+    .locator("div.border-t.border-sep-row")
+    .filter({ visible: true })
+    .first()
+    .waitFor({ timeout: 10000 });
   const pSeps = await page.evaluate(() =>
     [...document.querySelectorAll("div.border-t.border-sep-row")].map((el) => {
       const s = getComputedStyle(el);
@@ -292,8 +326,14 @@ try {
 
   // 市场命中行（无图标）与已装技能同行组 → 线更长。
   await page.locator(".obtn.srch").click();
-  await page.locator(".app-search input").fill("demo");
-  const mrow = page.locator(".mrow").first();
+  // AppSearchField 迁 glisse 后原生 input 无类名（.app-search 在 glisse 内部结构上），
+  // 旧选择器 `.app-search input` / 新式 `input.app-search` 都恒匹配 0（2026-12-12 修）——
+  // 按角色定位（与 probe-v2-m6-plugins 同口径）。
+  await page.getByRole("searchbox").first().fill("demo");
+  // 市场骨架行（MarketRowsSkeleton）同样渲染在 `.sgroup` 内且行结构同为 `.mrow.setrow`——
+  // 按内容锁定真实第二行（骨架行无文本），不靠 nth 位置。分隔伪元素只挂
+  // `.setrow + .setrow`（组首行无分隔，2026-12-12 修）。
+  const mrow = page.locator(".sgroup .mrow").filter({ hasText: "demo-market-server-2" });
   await mrow.waitFor({ state: "visible", timeout: 10000 });
   const mrowSep = await mrow.evaluate((el) => {
     const s = getComputedStyle(el, "::before");

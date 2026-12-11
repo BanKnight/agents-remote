@@ -130,6 +130,11 @@ const SKILL_SOURCES = [
   { id: "src-1", type: "github", repo: "acme/skills", branch: "main", label: "Acme" },
 ];
 
+// 项目作用域 MCP（Part 5c）：安装浮层选「本项目」→ 装进 /api/projects/proj1/mcp；可变数组
+// 模拟服务端落盘，invalidate 后详情应翻已装（2026-12-12 修复：详情此前只查 user scope）。
+const PROJECT_MCP_SERVERS = [];
+const projectMcpAddPosts = [];
+
 // 请求记录（payload 断言用）。
 const mcpAddPosts = [];
 const skillInstallPosts = [];
@@ -153,6 +158,22 @@ async function setupM6Mocks(page) {
     return r.fulfill(json({ ok: true }));
   });
   await page.route("**/api/mcp/remove", (r) => r.fulfill(json({ ok: true })));
+  // 项目作用域 MCP（Part 5c）：GET 读可变数组；add POST 入列（invalidate 后详情翻已装）。
+  // 注意 glob 精确匹配路径——与 "**/api/projects" 列表路由互不吞并。
+  await page.route("**/api/projects/proj1/mcp", (r) =>
+    r.fulfill(json({ servers: PROJECT_MCP_SERVERS })),
+  );
+  await page.route("**/api/projects/proj1/mcp/add", (r) => {
+    const body = JSON.parse(r.request().postData() ?? "{}");
+    projectMcpAddPosts.push(body);
+    PROJECT_MCP_SERVERS.push({
+      name: body.name,
+      type: body.type ?? "http",
+      ...(body.url ? { url: body.url } : {}),
+      ...(body.command ? { command: body.command, args: body.args ?? [] } : {}),
+    });
+    return r.fulfill(json({ ok: true }));
+  });
   // MCP 官方 Registry 搜索/详情（2026-12-11 起搜索态与市场详情消费；此前无 mock 走真实
   // registry——确定性反例）。name 参数 URL 编码 reverse-domain 全名，searchParams 自动解码。
   await page.route("**/api/mcp/search*", (r) =>
@@ -1105,10 +1126,82 @@ ok(
   (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel").count()) === 0,
   "取消后审计 sheet 关闭",
 );
-// 详情页 back 回市场页（?marketTab=mcp），再切技能段：Part 6 的「管理源」trailing 钮只在
-// 技能段在场（.tabseg 只在 /plugins/market，详情页没有）。
-await page.locator("[data-nav-bar] button[aria-label]").first().click();
-await page.waitForTimeout(500);
+// ── Part 5c: 项目作用域安装回归（2026-12-12）─────────────────────────────
+// 市场详情安装浮层选「本项目」→ 装进 /api/projects/proj1/mcp；详情必须翻已装态且作用域
+// 行显示项目名（修复前只查 user scope：装完仍显示安装 CTA、作用域恒「全局」）。
+console.log("Part 5c: 项目作用域安装后详情翻已装（移动）");
+const mcpAddPostsBefore5c = mcpAddPosts.length;
+await page.evaluate(() =>
+  localStorage.setItem("workbench.lastProjectKey", JSON.stringify("proj1")),
+);
+// 5c-0（reviewer P1 回归）：workbench 记住的项目可能已被删除/改名 → project scope 列表 404。
+// 该失败只降级为「此 scope 无条目」，不得把市场详情锁成错误态（只有 user scope 失败才否决）。
+{
+  const notFound = (r) => r.fulfill({ status: 404, body: JSON.stringify({ error: "not found" }) });
+  await page.route("**/api/projects/proj1/mcp", notFound);
+  await page.goto(
+    `${ORIGIN}/plugins/mcp/docs-server?marketRegistryName=${encodeURIComponent(
+      MCP_MARKET_SERVER.registryName,
+    )}`,
+  );
+  const ctaShown = await page
+    .waitForSelector(".cta", { timeout: 8000 })
+    .then(() => true)
+    .catch(() => false);
+  ok(ctaShown, "5c-0 项目 scope 404 时市场详情仍渲染安装 CTA（不锁错误态）");
+  await page.unroute("**/api/projects/proj1/mcp", notFound);
+}
+await page.goto(
+  `${ORIGIN}/plugins/mcp/docs-server?marketRegistryName=${encodeURIComponent(
+    MCP_MARKET_SERVER.registryName,
+  )}`,
+);
+await page.waitForSelector(".cta", { timeout: 8000 });
+ok((await page.locator(".rm").count()) === 0, "5c 前置：项目 scope 未装（市场态）");
+await page.locator(".cta").click();
+await page.waitForSelector("dialog.lg-sheet[open] .stabseg", { timeout: 5000 });
+ok(
+  (await page.locator("dialog.lg-sheet[open] .stabseg button").nth(1).textContent())?.includes(
+    "proj1",
+  ) === true,
+  "安装浮层「本项目」段带项目名 proj1",
+);
+await page.locator("dialog.lg-sheet[open] .stabseg button").nth(1).click();
+await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .kbtns .p").click();
+await page
+  .waitForFunction(() => !document.querySelector("dialog.lg-sheet[open]"), null, { timeout: 8000 })
+  .catch(() => {});
+ok(
+  projectMcpAddPosts.length === 1 &&
+    projectMcpAddPosts[0].name === "docs-server" &&
+    projectMcpAddPosts[0].type === "http",
+  `POST /api/projects/proj1/mcp/add 载荷正确（实际 ${projectMcpAddPosts.length} 次）`,
+);
+ok(
+  mcpAddPosts.length - mcpAddPostsBefore5c === 0,
+  `user scope /api/mcp/add 零新增（delta ${mcpAddPosts.length - mcpAddPostsBefore5c}）`,
+);
+{
+  const flipped = await page
+    .waitForFunction(
+      () =>
+        document.querySelectorAll(".cta").length === 0 &&
+        document.querySelectorAll(".rm").length === 1,
+      null,
+      { timeout: 8000 },
+    )
+    .then(() => true)
+    .catch(() => false);
+  ok(flipped, "安装后详情翻已装态（无 .cta、有 .rm）");
+}
+ok(
+  (await page.locator(".scope").textContent())?.includes("proj1") === true,
+  "作用域行显示项目名（非「全局」）",
+);
+// 5c 复位「当前项目」记忆并回到市场页（重载清 atom 副作用）→ 技能段：Part 6 的「管理源」
+// trailing 钮只在技能段在场（.tabseg 只在 /plugins/market，详情页没有）。
+await page.evaluate(() => localStorage.removeItem("workbench.lastProjectKey"));
+await page.goto(`${ORIGIN}/plugins/market`);
 await page.locator(".tabseg button", { hasText: "技能" }).click();
 await page.waitForTimeout(400);
 

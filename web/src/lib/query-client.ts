@@ -9,6 +9,20 @@ import { QueryClient } from "@tanstack/react-query";
 // 仅并发去重。
 export const PANEL_POLL_MS = 10_000;
 
+// 查询重试上限（旧全局 `retry: 1` 的 1；4xx 不消耗）。
+const MAX_QUERY_RETRIES = 1;
+
+/**
+ * 查询重试判据：网络错误 / 超时 / 5xx 重试一次；**4xx 不重试**——确定性结果（404 资源
+ * 不存在、400 参数错）重试只会收到同一响应，还把错误呈现推迟一次往返（2026-12-12 记档项）。
+ * status 来自 fetchJson 的 ApiClientError；非 ApiClientError（网络失败/超时）照旧重试。
+ */
+export function shouldRetryQuery(failureCount: number, error: unknown): boolean {
+  if (failureCount >= MAX_QUERY_RETRIES) return false;
+  const status = (error as { status?: unknown } | null)?.status;
+  return !(typeof status === "number" && status >= 400 && status < 500);
+}
+
 // Module-level singleton shared by the app root (QueryClientProvider) and any
 // module that must invalidate queries outside a React context — notably the
 // claude message adapter, whose useClaudeSession hook is also exercised in
@@ -22,7 +36,7 @@ export const queryClient = new QueryClient({
       // refetches on focus/mount for fast-changing server state.
       staleTime: 5_000,
       refetchOnWindowFocus: false,
-      retry: 1,
+      retry: shouldRetryQuery,
     },
   },
 });

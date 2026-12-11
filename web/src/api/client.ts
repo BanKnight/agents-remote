@@ -384,11 +384,14 @@ export async function deleteFile(projectName: string, path: string): Promise<Del
  */
 export class ApiClientError extends Error {
   readonly code?: string;
+  /** HTTP 状态码（fetchJson 非 2xx 时必填）——查询重试判据按它区分 4xx/5xx。 */
+  readonly status?: number;
 
-  constructor(message: string, code?: string) {
+  constructor(message: string, code?: string, status?: number) {
     super(message);
     this.name = "ApiClientError";
     this.code = code;
+    this.status = status;
   }
 }
 
@@ -2275,11 +2278,19 @@ const fetchJson = async <T>(
         return retryResponse.json();
       }
 
-      throw new ApiClientError(`${resolveTranslation(failureKey)}: ${retryResponse.status}`);
+      throw new ApiClientError(
+        `${resolveTranslation(failureKey)}: ${retryResponse.status}`,
+        undefined,
+        retryResponse.status,
+      );
     }
 
     window.dispatchEvent(new CustomEvent("auth:unauthenticated"));
-    throw new ApiClientError(`${resolveTranslation(failureKey)}: ${response.status}`);
+    throw new ApiClientError(
+      `${resolveTranslation(failureKey)}: ${response.status}`,
+      undefined,
+      response.status,
+    );
   }
 
   if (!response.ok) {
@@ -2302,6 +2313,7 @@ const fetchJson = async <T>(
         ? serverMessage
         : `${resolveTranslation(failureKey)}: ${response.status}`,
       code,
+      response.status,
     );
   }
 
