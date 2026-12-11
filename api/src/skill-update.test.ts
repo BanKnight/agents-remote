@@ -16,8 +16,13 @@ mock.module("./skill-process", () => ({
   runSkillsCommand,
 }));
 
-const { checkSkillUpdates, executeUpdate, handleSkillUpdateRoutes, previewMarketSkill } =
-  await import("./skill-update");
+const {
+  checkSkillUpdates,
+  executeUpdate,
+  handleSkillUpdateRoutes,
+  previewMarketSkill,
+  previewMarketSkillFile,
+} = await import("./skill-update");
 
 let home: string;
 let deps: SkillDeps;
@@ -54,7 +59,7 @@ async function writeLock(skills: Record<string, unknown>): Promise<void> {
  *  raw.githubusercontent.com 返回 rawContent 正文（市场远端预览链路）。 */
 function setGithub({
   branch = "main",
-  trees = [] as Array<{ path: string; type: string; sha: string }>,
+  trees = [] as Array<{ path: string; type: string; sha: string; size?: number }>,
   repoStatus = 200,
   treeStatus = 200,
   rawContent = "",
@@ -62,7 +67,7 @@ function setGithub({
   rawContentLength,
 }: {
   branch?: string;
-  trees?: Array<{ path: string; type: string; sha: string }>;
+  trees?: Array<{ path: string; type: string; sha: string; size?: number }>;
   repoStatus?: number;
   treeStatus?: number;
   rawContent?: string;
@@ -282,6 +287,13 @@ describe("previewMarketSkill（市场未装技能远端详情）", () => {
       description: "逐条审",
       content: "---\nname: Code Review\ndescription: 逐条审\n---\n# Body\n",
       source: "vercel-labs/agent-skills",
+      // 技能目录内文件清单（相对路径；SKILL.md 首行 + 路径升序）。
+      files: [
+        { path: "SKILL.md", size: 0 },
+        { path: "scripts/run.sh", size: 0 },
+      ],
+      // 技能目录相对仓库根（清单即相对它；文件预览端点靠它还原仓库路径）。
+      skillDir: "skills/review",
     });
   });
 
@@ -295,9 +307,73 @@ describe("previewMarketSkill（市场未装技能远端详情）", () => {
     expect(data.description).toBeUndefined();
   });
 
-  it("仓库内无对应 SKILL.md → SKILL_PREVIEW_FAILED", async () => {
-    setGithub({ trees: [{ path: "skills/other/SKILL.md", type: "blob", sha: "a" }] });
-    await expect(previewMarketSkill("o/r", "review")).rejects.toThrow(/SKILL.md not found/);
+  it("仓库内无 SKILL.md → SKILL_PREVIEW_UNSUPPORTED（友好降级）", async () => {
+    setGithub({ trees: [{ path: "README.md", type: "blob", sha: "a" }] });
+    await expect(previewMarketSkill("o/r", "review")).rejects.toMatchObject({
+      code: "SKILL_PREVIEW_UNSUPPORTED",
+    });
+  });
+
+  it("根 SKILL.md fallback（repo 即技能）→ 命中仓库根并给出根级清单", async () => {
+    const urls: string[] = [];
+    setGithub({
+      trees: [
+        { path: "SKILL.md", type: "blob", sha: "a", size: 100 },
+        { path: "README.md", type: "blob", sha: "b", size: 20 },
+        { path: "assets/logo.png", type: "blob", sha: "c", size: 5000 },
+      ],
+      rawContent: "# root skill\n",
+    });
+    const mocked = globalThis.fetch as unknown as (u: string) => Promise<unknown>;
+    globalThis.fetch = ((u: string | URL) => {
+      urls.push(String(u));
+      return mocked(String(u)) as Promise<Response>;
+    }) as unknown as typeof globalThis.fetch;
+
+    const data = await previewMarketSkill("bowen31337/apple-design", "apple-design");
+    expect(urls.find((u) => u.includes("raw.githubusercontent.com"))).toBe(
+      "https://raw.githubusercontent.com/bowen31337/apple-design/main/SKILL.md",
+    );
+    // 排序：SKILL.md 首行，其余 localeCompare（大小写不敏感 collation：assets 在 README 前）。
+    expect(data.files).toEqual([
+      { path: "SKILL.md", size: 100 },
+      { path: "assets/logo.png", size: 5000 },
+      { path: "README.md", size: 20 },
+    ]);
+  });
+
+  it("全仓唯一 SKILL.md fallback（市场 id 与目录名不一致）→ 命中该文件", async () => {
+    setGithub({
+      trees: [
+        { path: "packages/some-skill/SKILL.md", type: "blob", sha: "a", size: 10 },
+        { path: "packages/some-skill/references/x.md", type: "blob", sha: "b", size: 5 },
+      ],
+      rawContent: "# fallback\n",
+    });
+    const data = await previewMarketSkill("o/r", "apple-design");
+    expect(data.files).toEqual([
+      { path: "SKILL.md", size: 10 },
+      { path: "references/x.md", size: 5 },
+    ]);
+  });
+
+  it("非 GitHub 源（owner 含点 = 市场域名）→ SKILL_PREVIEW_UNSUPPORTED 且零网络", async () => {
+    let called = false;
+    globalThis.fetch = (() => {
+      called = true;
+      return Promise.reject(new Error("should not fetch"));
+    }) as unknown as typeof globalThis.fetch;
+    await expect(
+      previewMarketSkill("smithery.ai/apple-design", "apple-design"),
+    ).rejects.toMatchObject({ code: "SKILL_PREVIEW_UNSUPPORTED" });
+    expect(called).toBe(false);
+  });
+
+  it("repo 不可达 → SKILL_PREVIEW_UNSUPPORTED（不泄漏 update-check 错误码）", async () => {
+    setGithub({ repoStatus: 404 });
+    await expect(previewMarketSkill("o/r", "review")).rejects.toMatchObject({
+      code: "SKILL_PREVIEW_UNSUPPORTED",
+    });
   });
 
   it("非法 source / skillId → SKILL_SOURCE_INVALID（不发起网络）", async () => {
@@ -339,6 +415,8 @@ describe("previewMarketSkill（市场未装技能远端详情）", () => {
       name: "R",
       content: "---\nname: R\n---\n",
       source: "o/r",
+      files: [{ path: "SKILL.md", size: 0 }],
+      skillDir: "review",
     });
 
     const badRes = await handleSkillUpdateRoutes(
@@ -355,6 +433,85 @@ describe("previewMarketSkill（市场未装技能远端详情）", () => {
       deps,
     );
     expect(missRes?.status).toBe(404);
+  });
+});
+
+describe("previewMarketSkillFile（市场技能单文件预览）", () => {
+  it("skillDir 前缀 + 清单相对路径 → 拼回仓库真实路径（raw HEAD 直连，0 次 GitHub API）", async () => {
+    const urls: string[] = [];
+    setGithub({ rawContent: "# api reference\n" });
+    const mocked = globalThis.fetch as unknown as (u: string) => Promise<unknown>;
+    globalThis.fetch = ((u: string | URL) => {
+      urls.push(String(u));
+      return mocked(String(u)) as Promise<Response>;
+    }) as unknown as typeof globalThis.fetch;
+
+    // 真实调用形状（detail 页契约）：path = 清单相对路径（相对技能目录），dir = preview 返回的 skillDir。
+    const data = await previewMarketSkillFile("o/r", "references/api.md", "skills/review");
+    expect(urls).toEqual([
+      "https://raw.githubusercontent.com/o/r/HEAD/skills/review/references/api.md",
+    ]);
+    expect(data).toEqual({ path: "references/api.md", content: "# api reference\n" });
+  });
+
+  it("无 skillDir（仓库根技能）→ 路径原样拼仓库根", async () => {
+    const urls: string[] = [];
+    setGithub({ rawContent: "# root skill\n" });
+    const mocked = globalThis.fetch as unknown as (u: string) => Promise<unknown>;
+    globalThis.fetch = ((u: string | URL) => {
+      urls.push(String(u));
+      return mocked(String(u)) as Promise<Response>;
+    }) as unknown as typeof globalThis.fetch;
+
+    const data = await previewMarketSkillFile("o/r", "references/api.md");
+    expect(urls).toEqual(["https://raw.githubusercontent.com/o/r/HEAD/references/api.md"]);
+    expect(data).toEqual({ path: "references/api.md", content: "# root skill\n" });
+  });
+
+  it("路径穿越 / 绝对路径 / 反斜杠 → SKILL_SOURCE_INVALID（不发起网络）", async () => {
+    setGithub({ rawContent: "x" });
+    await expect(previewMarketSkillFile("o/r", "../etc/passwd")).rejects.toThrow(
+      /Invalid skill file path/,
+    );
+    await expect(previewMarketSkillFile("o/r", "/etc/passwd")).rejects.toThrow(
+      /Invalid skill file path/,
+    );
+    await expect(previewMarketSkillFile("o/r", "a\\b.md")).rejects.toThrow(
+      /Invalid skill file path/,
+    );
+  });
+
+  it("非文本扩展名 → SKILL_PREVIEW_FAILED", async () => {
+    setGithub({ rawContent: "x" });
+    await expect(previewMarketSkillFile("o/r", "assets/logo.png")).rejects.toMatchObject({
+      code: "SKILL_PREVIEW_FAILED",
+    });
+  });
+
+  it("非 GitHub 源 → SKILL_PREVIEW_UNSUPPORTED", async () => {
+    setGithub({ rawContent: "x" });
+    await expect(previewMarketSkillFile("smithery.ai/x", "a.md")).rejects.toMatchObject({
+      code: "SKILL_PREVIEW_UNSUPPORTED",
+    });
+  });
+
+  it("GET /api/skills/market-file 分发：200 / 400 非法路径", async () => {
+    setGithub({ rawContent: "hello" });
+    const path = "/api/skills/market-file?source=o%2Fr&path=skills%2Freview%2Freferences%2Fapi.md";
+    const okRes = await handleSkillUpdateRoutes(req("GET", path), new URL(`http://x${path}`), deps);
+    expect(okRes?.status).toBe(200);
+    expect(await okRes!.json()).toEqual({
+      path: "skills/review/references/api.md",
+      content: "hello",
+    });
+
+    const badPath = "/api/skills/market-file?source=o%2Fr&path=..%2Fsecret.md";
+    const badRes = await handleSkillUpdateRoutes(
+      req("GET", badPath),
+      new URL(`http://x${badPath}`),
+      deps,
+    );
+    expect(badRes?.status).toBe(400);
   });
 });
 

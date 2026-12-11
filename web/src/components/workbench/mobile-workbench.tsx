@@ -150,6 +150,8 @@ type MobileWorkbenchProps = {
   /** 市场条目详情（?marketSource&marketSkillId）：非空 = 市场态（远端 SKILL.md 预览 + 安装 CTA）。 */
   marketSource?: string;
   marketSkillId?: string;
+  /** 市场未装 MCP 详情（?marketRegistryName）：非空 = registry 只读详情 + 安装 CTA。 */
+  marketRegistryName?: string;
   /** 项目工具原位（v2 M3-b：?tab=files/git/wiki，与桌面 middle tab 同构；WorkbenchRoute 注入 ctx.tab）。
    * v1.4 批2 起仅作 URL 兼容入口（渲染期映射为检视面板 open+激活标签），不再驱动主体切换。 */
   tool?: WorkbenchMiddleTab;
@@ -183,6 +185,7 @@ export function MobileWorkbench({
   createPromptHolder,
   focusId,
   leftMode,
+  marketRegistryName,
   marketSkillId,
   marketSource,
   pluginName,
@@ -279,8 +282,14 @@ export function MobileWorkbench({
               projectName={pluginProject}
             />
           ) : pluginView === "mcp" && pluginName ? (
-            // 13 MCP 详情深度页（同上，原 focusId=pluginmcp_ 分支与 tab kind 一并退役）。
-            <MobileMcpDetail name={pluginName} />
+            // 13 MCP 详情深度页（同上）；marketRegistryName 非空 = 未装市场态。
+            // key 同技能详情：已装 ↔ 同名的市场条目互切时必须重挂载（本地 hooks 的
+            // enabled 切换不会清掉上一次的 entry 派生态，design review P2-9）。
+            <MobileMcpDetail
+              key={`${pluginName}:${marketRegistryName ?? ""}`}
+              marketRegistryName={marketRegistryName}
+              name={pluginName}
+            />
           ) : (
             <MobilePluginsOverview />
           )

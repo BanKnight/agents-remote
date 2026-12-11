@@ -1147,8 +1147,13 @@ export const en = {
   "plugins.pickProjectHint":
     "Pick a project to manage skills and MCP servers injected into its agent sessions",
   "plugins.searchPlaceholder": "Search installed and market",
+  "plugins.searchResults": "Search results",
+  "plugins.searchMarketHint": "Type at least 2 characters to search the market",
+  "plugins.searchEmpty": "No matching results",
   "plugins.mcpGroup": "MCP servers · {{n}}",
   "plugins.skillsGroup": "Installed skills · {{n}}",
+  "plugins.skillMarketGroup": "Skill market · {{n}}",
+  "plugins.mcpMarketGroup": "MCP market · {{n}}",
   "plugins.market": "Market",
   "plugins.updatesChip": "{{n}} updates",
   "plugins.updatesTitle": "Available Updates",
@@ -1169,7 +1174,6 @@ export const en = {
   "plugins.enabledToggle": "Enabled",
   "plugins.enabledToggleNote":
     "Off keeps files & config, stops session injection; re-enable anytime",
-  "plugins.installFromMarket": "Market · Install",
   "plugins.add": "＋ Add",
   "plugins.manageSources": "Manage sources ›",
   "plugins.skillMarket": "Skill market",
@@ -1227,6 +1231,9 @@ export const en = {
   "skills.hasUpdate": "Has update",
   "skills.installedTitle": "Installed Skills",
   "skills.skillMdSection": "SKILL.md",
+  "skills.filesSection": "Files",
+  "skills.previewUnsupported":
+    "Online preview isn't available for this source. Install to view the full content.",
   "skills.updateNote":
     "Updates run in the background without interrupting sessions; the new version applies on next run",
   "skills.uninstallConfirmTitle": "Uninstall Skill",
@@ -1266,6 +1273,9 @@ export const en = {
   "mcp.scopeProjectValue": "This project · {{name}}",
   "mcp.marketEnvField": "Environment variable {{name}}",
   "mcp.marketHeaderField": "Header {{name}}",
+  "mcp.marketRegistryBadge": "Official Registry",
+  "mcp.marketRequiredFields": "Required at install: {{names}}",
+  "api.mcpMarketDetailFailed": "Failed to load MCP market details",
   "mcp.envMasked": "•••••• (masked)",
   "mcp.removeNote":
     "Sessions using this server will lose its tools; new sessions will no longer load it",

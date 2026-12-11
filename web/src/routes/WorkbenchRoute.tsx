@@ -109,6 +109,7 @@ export function WorkbenchLayoutShell() {
       focusId={ctx.focusId}
       leftMode={ctx.leftMode}
       mode={ctx.mode}
+      marketRegistryName={ctx.marketRegistryName}
       marketSkillId={ctx.marketSkillId}
       marketSource={ctx.marketSource}
       pluginName={ctx.pluginName}
@@ -128,6 +129,7 @@ function WorkbenchContent({
   scope,
   tab: tabFromUrl,
   leftMode = "auto",
+  marketRegistryName,
   marketSkillId,
   marketSource,
   pluginName,
@@ -159,6 +161,8 @@ function WorkbenchContent({
   // 查找已装条目（命中 → 已装态；未命中 → 远端 SKILL.md 只读预览 + 安装 CTA）。
   marketSource?: string;
   marketSkillId?: string;
+  // 市场未装 MCP 详情维度（?marketRegistryName=<reverse-domain 全名>）：省略 = 已装 MCP 详情。
+  marketRegistryName?: string;
   // 一级会话页模式（设计 workbench-views.md §3.1）：agent = 现有三栏会话网格；chat = 全局
   // 会话列表（不绑项目，pi SDK 嵌入，Phase 1 列表 CRUD + 占位 detail）。URL `?mode=` 维度，
   // 默认 agent。仅 global scope 一级会话页有意义。
@@ -943,6 +947,7 @@ function WorkbenchContent({
         createPromptHolder={create.promptHolder}
         focusId={focusId}
         leftMode={leftMode}
+        marketRegistryName={marketRegistryName}
         marketSkillId={marketSkillId}
         marketSource={marketSource}
         pluginName={pluginName}
@@ -1029,8 +1034,18 @@ function WorkbenchContent({
         />
       </MainPageShell>
     ) : pluginView === "mcp" && pluginName ? (
-      <MainPageShell title={t("nav.plugins")}>
-        <MobileMcpDetail name={pluginName} />
+      // 与技能详情同款（spec §3.5）：MainPageShell 承担返回 + mono 名，MobileMcpDetail
+      // 桌面档不渲染内层 PluginNav；marketRegistryName 非空 = 未装市场态。
+      <MainPageShell
+        back={{ label: t("nav.plugins"), onClick: () => void navigate({ to: "/plugins" }) }}
+        monoTitle
+        title={pluginName}
+      >
+        <MobileMcpDetail
+          key={`${pluginName}:${marketRegistryName ?? ""}`}
+          marketRegistryName={marketRegistryName}
+          name={pluginName}
+        />
       </MainPageShell>
     ) : pluginView === "market" ? (
       // §6.12j 批次 4：市场/管理源桌面 mainPage 直达——改前 /plugins/market|sources 在

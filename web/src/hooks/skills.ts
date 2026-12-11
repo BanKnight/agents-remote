@@ -14,8 +14,11 @@ import {
   listProjectInstalledSkills,
   listSkillSources,
   previewMarketSkill,
+  previewMarketSkillFile,
   previewProjectSkill,
+  previewProjectSkillFile,
   previewSkill,
+  previewSkillFile,
   removeSkillSource,
   searchSkills,
   uninstallProjectSkill,
@@ -91,6 +94,33 @@ export function useSkillPreview(name: string | null, agent: SkillAgent, projectN
     enabled: Boolean(name),
     // preview 内部读 SKILL.md（项目/全局对应目录）；同 skill 详情切换命中缓存秒回。
     staleTime: SKILLS_STALE_MS,
+  });
+}
+
+/** 技能文件预览目标（市场远端 / 已装本地，项目 scope 走 projectName）。 */
+export type SkillFileTarget =
+  | { kind: "market"; source: string; skillDir?: string }
+  | { kind: "installed"; name: string; agent: SkillAgent; projectName?: string };
+
+/**
+ * 技能单文件正文（详情页「技能文件」清单点开用）。target/path 任一为空 → disabled；
+ * 缓存按 target+path 键，同一文件反复开合命中缓存。市场态带 skillDir（raw 拼前缀）与
+ * source 一起进键——同仓多技能的同名相对路径（如 `references/x.md`）不串缓存。
+ */
+export function useSkillFile(target: SkillFileTarget | null, path: string | null) {
+  return useQuery({
+    queryKey: ["skill-file", target, path] as const,
+    queryFn: () => {
+      if (!target || !path) throw new Error("skill file target missing");
+      if (target.kind === "market")
+        return previewMarketSkillFile(target.source, path, target.skillDir);
+      return target.projectName
+        ? previewProjectSkillFile(target.projectName, target.name, target.agent, path)
+        : previewSkillFile(target.name, target.agent, path);
+    },
+    enabled: Boolean(target && path),
+    staleTime: SKILLS_STALE_MS,
+    retry: 1,
   });
 }
 

@@ -13,6 +13,9 @@
 //   Part 5 18 市场 + 16 审计：搜索 → mcard → 安装 → 审计 sheet（作用域行 + 实底确认）→
 //     确认 → POST payload + done 帧后「✓ Installed」。
 //   Part 6 15 源管理：scard 三态（builtin/official/自定义+移除钮）+ addsrc 展开。
+//   Part 5b MCP 市场段：mcard 点入 MCP 市场详情（移动：meta/配置卡 + 安装审计 sheet）。
+//   Part 11 桌面 MCP 市场详情 + 安装浮层分流（技能安装 = glisse Dialog 居中 /
+//     MCP 安装 = glisse Modal；行点击不开安装框）。
 //
 // 全 mock API（无真实数据创建/删除）；密码自读不进 agent 上下文、不打印值。
 // 用法：bun scripts/probe-v2-m6-plugins.mjs
@@ -53,6 +56,19 @@ const MCP_SERVERS = [
     env: { SENTRY_TOKEN: "secret-value-123" },
   },
 ];
+
+// MCP 官方 Registry 市场条目（/api/mcp/search 与 /api/mcp/market-detail 同源 fixture；
+// remote 直连形态——详情页配置卡断言传输 + URL）。
+const MCP_MARKET_SERVER = {
+  registryName: "io.github.acme/docs-server",
+  name: "docs-server",
+  title: "Docs Server",
+  description: "MCP server for documentation search",
+  version: "1.4.2",
+  repositorySource: "github",
+  remote: { transport: "http", url: "https://mcp.acme.example/docs", requiredHeaders: [] },
+  package: null,
+};
 
 const INSTALLED_SKILLS = [
   {
@@ -109,6 +125,10 @@ const mcpAddPosts = [];
 const skillInstallPosts = [];
 const disablePosts = [];
 const mcpDisablePosts = [];
+// 市场搜索 mock 的人工延迟（ms）：Part 1 用它把「市场加载骨架」定格成可断言的确定态；
+// 0 = 正常即时返回。挂在同一 handler 上而非另注册一条 route——Playwright route 是 LIFO
+// 且 continue() 直接走网络、不会落回先前 mock（曾 unroute 整体摘掉 mock 致 Part 5 假 FAIL）。
+let skillSearchDelayMs = 0;
 
 async function setupM6Mocks(page) {
   await page.route("**/api/projects", (r) => {
@@ -123,6 +143,24 @@ async function setupM6Mocks(page) {
     return r.fulfill(json({ ok: true }));
   });
   await page.route("**/api/mcp/remove", (r) => r.fulfill(json({ ok: true })));
+  // MCP 官方 Registry 搜索/详情（2026-12-11 起搜索态与市场详情消费；此前无 mock 走真实
+  // registry——确定性反例）。name 参数 URL 编码 reverse-domain 全名，searchParams 自动解码。
+  await page.route("**/api/mcp/search*", (r) =>
+    r.fulfill(json({ query: r.request().url(), servers: [MCP_MARKET_SERVER], count: 1 })),
+  );
+  await page.route("**/api/mcp/market-detail*", (r) => {
+    const name = new URL(r.request().url()).searchParams.get("name") ?? "";
+    if (name === MCP_MARKET_SERVER.registryName) {
+      return r.fulfill(json({ server: MCP_MARKET_SERVER }));
+    }
+    return r.fulfill({
+      status: 404,
+      contentType: "application/json",
+      body: JSON.stringify({
+        error: { code: "MCP_MARKET_NOT_FOUND", message: "no such registry server" },
+      }),
+    });
+  });
   await page.route("**/api/skills/installed*", (r) =>
     r.fulfill(json({ skills: INSTALLED_SKILLS })),
   );
@@ -136,8 +174,21 @@ async function setupM6Mocks(page) {
         // 拟真：preview.source 真实语义 = realpath（code-review P3-6——假 slug 会掩盖未来
         // 对 preview.source 的误消费；dmeta 已改走 installed.source，此处不再被消费）。
         source: "/home/deploy/.claude/skills/code-review",
+        // 多目录技能文件清单（2026-12-11 批）：文本可点开、二进制只报大小。
+        files: [
+          { path: "SKILL.md", size: 2048 },
+          { path: "references/api.md", size: 1280 },
+          { path: "assets/logo.png", size: 4096 },
+        ],
       }),
     ),
+  );
+  // 已装技能单文件正文（文件清单点开内联预览）。
+  await page.route("**/api/skills/file*", (r) =>
+    r.fulfill(json({ path: "references/api.md", content: "# API 参考\n\n本地文件内容。" })),
+  );
+  await page.route("**/api/skills/market-file*", (r) =>
+    r.fulfill(json({ path: "references/market.md", content: "# 市场参考\n\n远端文件内容。" })),
   );
   // 更新检测已任务化（与 install/update 同链）：POST 秒回 taskId，updates 结果随 SSE done 帧
   // 带回（见下方 task/*/events mock 的 task-m6-upd 分支）。
@@ -151,7 +202,10 @@ async function setupM6Mocks(page) {
   // 按 query 区分命中（服务端语义）：docs→docs-writer、style→code-style。
   // Part 5 会真装 docs-writer（mock handler push 进 INSTALLED_SKILLS），Part 7 搜索融合段
   // 改用 code-style——已装项被去重是正确行为，场景不能自撞。
-  await page.route("**/api/skills/search*", (r) => {
+  await page.route("**/api/skills/search*", async (r) => {
+    if (skillSearchDelayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, skillSearchDelayMs));
+    }
     const q = new URL(r.request().url()).searchParams.get("q") ?? "";
     // review → 同名跨源条目（Part 7 复合键断言）；style → code-style；docs → docs-writer。
     const hits = MARKET_SKILLS.filter((s) =>
@@ -164,17 +218,35 @@ async function setupM6Mocks(page) {
     return r.fulfill(json({ query: q, skills: hits, count: hits.length }));
   });
   // 市场远端预览（未装技能详情 = GitHub raw 代理）：固定正文，断言详情页市场态渲染。
-  await page.route("**/api/skills/market-preview*", (r) =>
-    r.fulfill(
+  // code-style 用于「不可在线预览」降级（Part 7 搜索融合段消费）——404 + UNSUPPORTED 错误码。
+  await page.route("**/api/skills/market-preview*", (r) => {
+    const skillId = new URL(r.request().url()).searchParams.get("skillId") ?? "";
+    if (skillId === "code-style") {
+      return r.fulfill({
+        status: 404,
+        contentType: "application/json",
+        body: JSON.stringify({
+          error: { code: "SKILL_PREVIEW_UNSUPPORTED", message: "SKILL.md not found" },
+        }),
+      });
+    }
+    return r.fulfill(
       json({
         name: "code-review",
         description: "来自市场的远端只读预览",
         content:
           "---\nname: code-review\ndescription: 来自市场的远端只读预览\n---\n\n# 市场版 Code Review\n\n远端正文段落。",
         source: "acme-tools/skills",
+        files: [
+          { path: "SKILL.md", size: 512 },
+          { path: "references/market.md", size: 256 },
+        ],
+        // 技能目录相对仓库根（清单即相对它）：详情页点文件必须带着它请求 market-file，
+        // 否则端点按仓库根拼 raw URL（错文件/404，code review P1）。
+        skillDir: "skills/code-review",
       }),
-    ),
-  );
+    );
+  });
   await page.route("**/api/skills/sources", (r) => r.fulfill(json({ sources: SKILL_SOURCES })));
   await page.route("**/api/skills/uninstall", (r) => r.fulfill(json({ ok: true })));
   // v1.4 批6：停用/启用（rename 语义）——成功后 mock 数据同步翻转（列表 chip 断言依赖）。
@@ -375,21 +447,140 @@ ok(
 );
 await page.waitForSelector(".quick .q", { timeout: 5000 });
 ok((await page.locator(".quick .q").count()) === 2, "quick chips = 2（MCP 市场 + 技能市场）");
-// 搜索融合（编号①）：搜索「tdd」→ 市场命中 docs-writer →「市场 · 安装」行插组尾。
+// 搜索态 = 同页专用结果分组（2026-12-11 重构）：搜索「tdd」→ 已装组（tdd）+ 技能市场组
+//（docs-writer）+ MCP 市场组（docs-server mock）三段独立；市场段 / 快捷 chips / 组头动作隐藏。
 // v1.6 展开式搜索（5004c1a）后 searchbox 需先点 .obtn.srch 展开（§29 探针过期修复）。
 await page.locator(".obtn.srch").click();
 await page.getByRole("searchbox").first().fill("tdd");
 await page.waitForSelector(".mrow", { timeout: 5000 });
-ok((await page.locator(".pcard").count()) === 1, "搜索「tdd」后 pcard = 1（tdd 已装）");
+ok(
+  (await page.locator(".psect").first().textContent())?.includes("搜索结果") === true,
+  "搜索态首段「搜索结果」（同页专用结果分组）",
+);
+ok((await page.locator(".quick .q").count()) === 0, "搜索态快捷 chips 隐藏");
+ok((await page.locator(".psect button.r").count()) === 0, "搜索态组头动作按钮隐藏");
+ok((await page.locator(".pcard").count()) === 1, "搜索「tdd」已装组 = 1（tdd）");
 ok(
   (await page.locator(".mrow", { hasText: "docs-writer" }).count()) === 1,
-  "市场融合行 docs-writer（市场 · 安装）",
+  "技能市场组行 docs-writer（专用分组，不再混入已装组）",
 );
+ok(
+  (await page.locator(".mrow", { hasText: "docs-server" }).count()) === 1,
+  "MCP 市场组行 docs-server（专用分组）",
+);
+ok(
+  (await page.locator(".sect", { hasText: "技能市场 · 1" }).count()) === 1,
+  "技能市场组头计数 = 结果数（GroupLabel 档）",
+);
+ok(
+  (await page.locator(".sect", { hasText: "MCP 市场 · 1" }).count()) === 1,
+  "MCP 市场组头计数 = 结果数（GroupLabel 档）",
+);
+// 市场命中行必须带来源（同名多源时的唯一辨别维度，用户 2026-12-12 实测反馈）。
+ok(
+  (
+    await page.locator(".mrow", { hasText: "docs-writer" }).locator(".src").textContent()
+  )?.trim() === "anthropics/skills",
+  "技能市场行显示来源（anthropics/skills）",
+);
+ok(
+  (
+    await page.locator(".mrow", { hasText: "docs-server" }).locator(".src").textContent()
+  )?.trim() === "io.github.acme",
+  "MCP 市场行显示来源命名空间（io.github.acme）",
+);
+// 清空关键字 → 立即回浏览态（反馈⑤回归：keepPreviousData 残留市场行须为 0）。
 await page.getByRole("searchbox").first().fill("");
-await page.waitForTimeout(300);
-// 展开态搜索行替换 segc 行（v1.6 同构）：清词后点 ✕ 收起 → segc 复位（§29 探针过期修复）。
+await page.waitForTimeout(400);
+ok((await page.locator(".mrow").count()) === 0, `清空关键字后市场行归零（无残留）`);
+ok((await page.locator(".quick .q").count()) === 2, "浏览态快捷 chips 复现");
+ok((await page.locator(".pcard").count()) === 4, "浏览态 pcard = 4（数据归位）");
+// 市场加载态骨架与真实市场行同形（spec §7.9）：单行 .mrow 骨架 + 本组组头，不再借
+// .pcard 卡骨架——后者与已安装卡逐层同形，观感上像已安装列表重复出现（用户 2026-12-12）。
+{
+  skillSearchDelayMs = 1200;
+  // 用此前未查过的关键字（"doc"）：同一 key 的缓存已存在时 React Query 走后台刷新、
+  // 不进入 pending（直接渲染同 key 旧缓存 = 正确数据），骨架只会出现在首次查询。
+  await page.getByRole("searchbox").first().fill("doc");
+  const skeletonShown = await page
+    .waitForFunction(
+      () =>
+        [...document.querySelectorAll(".sgroup")].some((g) =>
+          g.querySelector(".mrow .skeleton-shimmer"),
+        ),
+      null,
+      { timeout: 5000 },
+    )
+    .then(() => true)
+    .catch(() => false);
+  const loadingHub = await page.evaluate(() => {
+    const group = [...document.querySelectorAll(".sgroup")].find((g) =>
+      g.querySelector(".mrow .skeleton-shimmer"),
+    );
+    if (!group) return null;
+    const row = group.querySelector(".mrow");
+    return {
+      rowCount: group.querySelectorAll(".mrow").length,
+      cardRows: group.querySelectorAll(".pcard").length,
+      hasSicon: Boolean(row?.querySelector(".sicon")),
+      groupLabel: group.previousElementSibling?.textContent?.trim() ?? "",
+      // 同形硬数值（spec §7.9）：真实市场行带 setrow 出血（左右各 -16）→ 行宽 = 组宽；
+      // 裸 .mrow 骨架会窄 32px（水平外边距未吸收）。
+      rowWidth: Math.round(row?.getBoundingClientRect().width ?? 0),
+      groupWidth: Math.round(group.getBoundingClientRect().width),
+    };
+  });
+  ok(
+    skeletonShown &&
+      (loadingHub?.rowCount ?? 0) > 0 &&
+      (loadingHub?.cardRows ?? 1) === 0 &&
+      loadingHub?.hasSicon === false,
+    `市场加载骨架 = 单行 .mrow、无图标列、不借用 .pcard（实测 ${JSON.stringify(loadingHub)}）`,
+  );
+  ok(
+    Math.abs((loadingHub?.rowWidth ?? 0) - (loadingHub?.groupWidth ?? 0)) <= 1,
+    `市场加载骨架贴满组宽（同形出血，实测行 ${loadingHub?.rowWidth} vs 组 ${loadingHub?.groupWidth}）`,
+  );
+  ok(
+    (loadingHub?.groupLabel ?? "").startsWith("技能市场"),
+    `加载骨架挂在市场组头下（实测「${loadingHub?.groupLabel ?? ""}」）`,
+  );
+  await page.waitForSelector(".mrow:not(:has(.skeleton-shimmer))", { timeout: 8000 });
+  skillSearchDelayMs = 0;
+  // 搜索框回浏览态（骨架段改变了后续段的起点，后续「1 字符」断言自此重新起）。
+  await page.getByRole("searchbox").first().fill("");
+  await page.waitForTimeout(400);
+}
+// 1 字符：市场查询结构性关闭（<2 门槛）→ 无市场行 + 明确提示行。
+await page.getByRole("searchbox").first().fill("t");
+await page.waitForTimeout(400);
+ok((await page.locator(".mrow").count()) === 0, "1 字符无市场行（<2 字符市场不查询）");
+ok(
+  (await page.getByText("继续输入至少 2 个字符以搜索市场").count()) === 1,
+  "1 字符提示行「继续输入至少 2 个字符以搜索市场」在场",
+);
+// MCP 市场行点入详情（2026-12-11 反馈②：行点击不再开安装框，一律进详情）。
+await page.getByRole("searchbox").first().fill("tdd");
+await page.locator(".mrow", { hasText: "docs-server" }).waitFor({ timeout: 5000 });
+await page.locator(".mrow", { hasText: "docs-server" }).click();
+await page.waitForSelector(".cfg", { timeout: 5000 });
+ok(
+  page.url().includes("/plugins/mcp/docs-server") && page.url().includes("marketRegistryName="),
+  `MCP 市场行点入市场详情（${page.url()}）`,
+);
+ok(
+  (await page.locator("dialog[open]:has(.lg-sheet-panel), dialog.lg-dialog[open]").count()) === 0,
+  "行点击不开安装浮层",
+);
+await page.locator("[data-nav-bar] button[aria-label]").first().click();
+await page.waitForTimeout(500);
+// back 回 /plugins 后搜索词保留（同一 MobileWorkbench 树内分支切换，MobilePluginsOverview
+// 不卸载；「pop 即重挂载复位」是过期假设，§29 实测纠正）——点搜索行 ✕ 关闭（onClose
+// 同时清空关键字）回浏览态再进后续段。
+await page.locator(".obtn.srch").click();
 await page.locator('button[aria-label="关闭搜索"]').click();
-await page.waitForTimeout(300);
+await page.waitForTimeout(400);
+ok((await page.locator(".pcard").count()) === 4, "返回后关闭搜索回浏览态（pcard = 4）");
 await page.locator(".segc button").nth(1).click();
 await page.waitForTimeout(300);
 ok(
@@ -439,6 +630,34 @@ ok(
   "ddesc = frontmatter description",
 );
 ok((await page.locator(".dsect", { hasText: "SKILL.md" }).count()) === 1, "SKILL.md 正文段标题");
+// 技能文件清单（2026-12-11 批）：多目录技能 = 扁平文件列表（mono 路径 + 大小），文本文件
+// 可点开内联预览、二进制只报大小。
+ok(
+  (await page.locator(".dsect", { hasText: "技能文件" }).count()) === 1,
+  "技能文件段标题（已装技能详情）",
+);
+const apiFileRow = page.getByRole("button", { name: "references/api.md" });
+ok((await apiFileRow.count()) === 1, "文件清单行：references/api.md");
+ok(
+  (await apiFileRow.textContent())?.includes("1.3 KiB") === true,
+  "文件行显示大小（1280B → 1.3 KiB）",
+);
+ok((await apiFileRow.locator(".ar").count()) === 1, "文本文件行带 chevron（可点开）");
+const binaryFileRow = page.getByRole("button", { name: "assets/logo.png" });
+ok(
+  (await binaryFileRow.locator(".ar").count()) === 0,
+  "二进制文件行无 chevron（只报大小不可预览）",
+);
+await apiFileRow.click();
+await page.waitForFunction(() => document.body.textContent?.includes("本地文件内容"), null, {
+  timeout: 5000,
+});
+ok((await page.locator(".setrow.sel").count()) === 1, "点开文本文件 → 行选中 + 内联预览内容出现");
+await apiFileRow.click();
+await page.waitForFunction(() => !document.body.textContent?.includes("本地文件内容"), null, {
+  timeout: 5000,
+});
+ok((await page.locator(".setrow.sel").count()) === 0, "再点 → 收起内联预览");
 ok((await page.locator(".cta").count()) === 1, "更新 CTA（hasUpdate 驱动）");
 ok(
   (await page.locator("body").textContent())?.includes("secret-value-123") === false,
@@ -665,13 +884,21 @@ ok(
   ok(page.url().endsWith("/plugins/market?marketTab=skill"), "切回技能段 URL 仍 ?marketTab=skill");
 }
 // query <2 字符时 mcard 不渲染（emptyMarket 提示态）；填搜索框出结果。
+// 搜索有防抖：等「恰 1 张卡且是 docs-writer」落定再断言——只先 waitForSelector(.mcard)
+// 会让紧随的 .r1 断言撞上后续（重复）查询帧（实测偶发 strict violation 3 张卡）。
 await page.getByRole("searchbox").first().fill("docs");
-await page.waitForSelector(".mcard", { timeout: 5000 });
-ok((await page.locator(".mcard").count()) === 1, "搜索结果 mcard = 1");
-ok(
-  (await page.locator(".mcard .r1").textContent())?.includes("docs-writer") === true,
-  "mcard 名 docs-writer",
-);
+const searchSettled = await page
+  .waitForFunction(
+    () => {
+      const cards = [...document.querySelectorAll(".mcard")];
+      return cards.length === 1 && cards[0].textContent?.includes("docs-writer");
+    },
+    null,
+    { timeout: 8000 },
+  )
+  .then(() => true)
+  .catch(() => false);
+ok(searchSettled, "搜索结果 mcard = 1 且名 docs-writer");
 // 2026-12-11 反馈③：卡壳可点入详情（此前只有安装钮）。安装钮 stopPropagation 不导航。
 // docs-writer 未装 → 市场态详情（远端预览 + 安装 CTA，无更新/停用/卸载）。
 await page.locator(".mcard .pbody").click();
@@ -698,24 +925,31 @@ ok(page.url().includes("/plugins/market"), "详情返回市场页");
 await page.getByRole("searchbox").first().fill("docs");
 await page.waitForSelector(".mcard", { timeout: 5000 });
 await page.locator(".mcard .btn2").click();
-await page.waitForSelector("dialog.lg-sheet[open] .lg-sheet-panel", { timeout: 5000 });
+// 简单确认（安装）= 双端 glisse Dialog（design review 2026-12-12：此前移动也走底部
+// sheet，桌面偏下即为同一形态；确认类浮层按内容复杂度选容器，不按设备）。
+await page.waitForSelector("dialog.lg-dialog[open]", { timeout: 5000 });
 ok(
-  (await page.locator(".lg-sheet-title").textContent())?.includes("安装前请确认") === true,
-  "16 审计 sheet 标题「安装前请确认」",
+  (await page.locator("dialog.lg-dialog[open] .lg-dialog-title").textContent())?.includes(
+    "安装前请确认",
+  ) === true,
+  "16 审计 Dialog 标题「安装前请确认」",
 );
 ok(
-  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .skrow .v").textContent())?.includes(
-    "全局",
-  ) === true,
+  (await page.locator("dialog.lg-dialog[open] .skrow .v").textContent())?.includes("全局") === true,
   "审计作用域行（全局）",
 );
 ok(
-  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel").textContent())?.includes(
-    "sha256",
-  ) === false,
+  (await page.locator("dialog.lg-dialog[open]").textContent())?.includes("sha256") === false,
   "sha256 行不画（§6.6 无数据源）",
 );
-await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .kbtns .p.solid").click();
+ok(
+  (await page.locator("dialog.lg-sheet[open]").count()) === 0,
+  "技能安装确认无底部 sheet（反馈③ 形态修正）",
+);
+await page
+  .locator("dialog.lg-dialog[open]")
+  .getByRole("button", { name: "安装", exact: true })
+  .click();
 await page.waitForTimeout(800);
 ok(
   skillInstallPosts.length === 1,
@@ -726,7 +960,84 @@ if (skillInstallPosts.length === 1) {
   ok(body.skillId === "docs-writer" && body.source === "anthropics/skills", "install payload 正确");
 }
 await page.waitForTimeout(600);
-ok((await page.locator(".mcard .installed").count()) === 1, "done 帧后卡转「✓ Installed」态");
+ok((await page.locator(".mcard .installed").count()) === 1, "done 帧后卡转「✓ 已安装」态");
+
+// ── MCP 市场段（17 页）：搜索 → mcard → 卡壳点入 MCP 市场详情（2026-12-11 反馈②：
+// 行可点进详情，安装钮 stopPropagation 不导航）；详情 meta/配置卡 + 安装 CTA → 审计 sheet。
+console.log("Part 5b: MCP 市场段 + MCP 市场详情（移动）");
+await page.locator(".tabseg button", { hasText: "MCP" }).click();
+await page.waitForTimeout(400);
+ok(page.url().includes("marketTab=mcp"), "切 MCP 段 URL ?marketTab=mcp");
+await page.getByRole("searchbox").first().fill("docs");
+{
+  const mcpCardSettled = await page
+    .waitForFunction(
+      () => {
+        const cards = [...document.querySelectorAll(".mcard")];
+        return cards.length === 1 && cards[0].textContent?.includes("docs-server");
+      },
+      null,
+      { timeout: 8000 },
+    )
+    .then(() => true)
+    .catch(() => false);
+  ok(mcpCardSettled, "MCP 市场搜索 mcard = 1 且名 docs-server");
+}
+// 同一对象两个入口（市场页卡 / 搜索结果行）的来源 chip 必须同源同值（mcpMarketSource）。
+ok(
+  (await page.locator(".mcard .src").first().textContent())?.trim() === "io.github.acme",
+  "MCP 市场卡来源 chip = 注册表命名空间（与搜索行一致）",
+);
+await page.locator(".mcard .pbody").click();
+await page.waitForSelector(".cfg", { timeout: 5000 });
+ok(
+  page.url().includes("/plugins/mcp/docs-server") &&
+    page.url().includes("marketRegistryName=io.github.acme%2Fdocs-server"),
+  `MCP 市场卡点入市场详情（${page.url()}）`,
+);
+ok(
+  (await page.locator(".dmeta").textContent())?.includes("官方 Registry") === true,
+  "MCP 市场详情 meta 含「官方 Registry」章",
+);
+{
+  const mcpCfgText = (await page.locator(".cfg").textContent()) ?? "";
+  ok(
+    mcpCfgText.includes("http") && mcpCfgText.includes("https://mcp.acme.example/docs"),
+    "市场详情配置卡 = remote 传输 + URL",
+  );
+}
+ok((await page.locator('[role="switch"]').count()) === 0, "市场态无停用开关");
+ok((await page.locator(".rm").count()) === 0, "市场态无移除钮");
+ok(
+  (await page.locator(".cta").textContent())?.includes("安装") === true,
+  "市场态唯一动作 = 安装 CTA",
+);
+await page.locator(".cta").click();
+await page.waitForSelector("dialog.lg-sheet[open] .lg-sheet-panel", { timeout: 5000 });
+ok(
+  (await page.locator(".lg-sheet-title").textContent())?.includes("安装前请确认") === true,
+  "MCP 安装 CTA → 审计 sheet（移动 sheet）",
+);
+{
+  const sheetText =
+    (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel").textContent()) ?? "";
+  ok(
+    sheetText.includes("http") && sheetText.includes("https://mcp.acme.example/docs"),
+    "审计 sheet 目标行 = remote 传输 + URL（docs-server 无 npm 包）",
+  );
+}
+await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .kbtns .c").click();
+await page.waitForTimeout(400);
+ok(
+  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel").count()) === 0,
+  "取消后审计 sheet 关闭",
+);
+// 详情页 back 回市场页（?marketTab=mcp），再切技能段：Part 6 的「管理源」trailing 钮只在
+// 技能段在场（.tabseg 只在 /plugins/market，详情页没有）。
+await page.locator("[data-nav-bar] button[aria-label]").first().click();
+await page.waitForTimeout(500);
+await page.locator(".tabseg button", { hasText: "技能" }).click();
+await page.waitForTimeout(400);
 
 // ── Part 6: 15 源管理 ──────────────────────────────────────────────────────
 console.log("Part 6: 15 市场源管理（scard 三态 + addsrc 展开）");
@@ -898,10 +1209,10 @@ ok(
 await page.locator("[data-nav-bar] button[aria-label]").first().click();
 await page.waitForTimeout(500);
 
-// 搜索融合行点入详情（2026-12-11 反馈③：此前行点击直接弹审计 sheet、无详情入口）。docs-writer
+// 搜索命中市场行点入详情（2026-12-11 反馈③：此前行点击直接弹审计 sheet、无详情入口）。docs-writer
 // 已在 Part 5 装过（已装去重是正确行为），换未安装的 code-style 验证行渲染 + 点行进详情（市场
-// 态）+ 详情内安装 CTA 弹审计 sheet（与市场页同源）。主页经 SPA 导航返回后 searchOpen 复位 →
-// 需重新点 .obtn.srch 展开（§29 探针过期修复）。
+// 态）+ 详情内安装 CTA 弹审计 sheet（与市场页同源）。返回主页后搜索词保留（同 MobileWorkbench
+// 树内分支切换不卸载，非 pop 重挂载），需显式展开/关闭搜索进后续段（§29 探针过期修复）。
 await page.locator(".obtn.srch").click();
 await page.getByRole("searchbox").first().fill("style");
 await page.waitForSelector(".mrow", { timeout: 5000 });
@@ -916,18 +1227,36 @@ ok(
   (await page.locator(".cta").textContent())?.includes("安装") === true,
   "搜索命中（未装）详情 = 安装 CTA",
 );
+// 不可在线预览（非 GitHub 源 / 仓内无 SKILL.md）→ 中性降级文案，安装入口保留（2026-12-11 批）。
+await page.waitForFunction(
+  () => document.body.textContent?.includes("该来源不提供在线预览"),
+  null,
+  {
+    timeout: 5000,
+  },
+);
+ok(
+  (await page.locator(".cta").textContent())?.includes("安装") === true,
+  "预览不可用 → 降级提示在场且安装 CTA 保留",
+);
 await page.locator(".cta").click();
-await page.waitForSelector("dialog.lg-sheet[open] .lg-sheet-panel", { timeout: 5000 });
+await page.waitForSelector("dialog.lg-dialog[open]", { timeout: 5000 });
 ok(
-  (await page.locator(".lg-sheet-title").textContent())?.includes("安装前请确认") === true,
-  "详情安装 CTA → 16 审计 sheet（复用单源）",
+  (await page.locator("dialog.lg-dialog[open] .lg-dialog-title").textContent())?.includes(
+    "安装前请确认",
+  ) === true,
+  "详情安装 CTA → 16 审计 Dialog（复用单源）",
 );
-await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .kbtns .c").click();
-await page.waitForTimeout(400);
-ok(
-  (await page.locator("dialog.lg-sheet[open] .lg-sheet-panel").count()) === 0,
-  "取消后审计 sheet 关闭",
+await page
+  .locator("dialog.lg-dialog[open]")
+  .getByRole("button", { name: "取消", exact: true })
+  .click();
+await page.waitForFunction(
+  () => document.querySelectorAll("dialog.lg-dialog[open]").length === 0,
+  null,
+  { timeout: 3000 },
 );
+ok(true, "取消后审计 Dialog 关闭");
 // 返回插件主页（路由 pop；搜索页内态随之复位），重新展开搜索框进复合键段。
 await page.locator("[data-nav-bar] button[aria-label]").first().click();
 await page.waitForTimeout(500);
@@ -966,15 +1295,50 @@ ok(
   (await page.locator(".cta").textContent())?.includes("安装") === true,
   "同名跨源条目仍为未装态（安装 CTA）",
 );
-// 安装 CTA → 审计 sheet（单源信任说明）→ 取消。
-await page.locator(".cta").click();
-await page.waitForSelector("dialog.lg-sheet[open] .lg-sheet-panel", { timeout: 5000 });
+// 市场态技能文件清单（2026-12-11 批）：files 来自预览响应，文本文件点开走 market-file 端点。
 ok(
-  (await page.locator(".lg-sheet-title").textContent())?.includes("安装前请确认") === true,
-  "详情市场态安装 → 审计 sheet（与市场页同源）",
+  (await page.locator(".dsect", { hasText: "技能文件" }).count()) === 1,
+  "技能文件段标题（市场详情）",
 );
-await page.locator("dialog.lg-sheet[open] .lg-sheet-panel .kbtns .c").click();
-await page.waitForTimeout(400);
+const marketFileRow = page.getByRole("button", { name: "references/market.md" });
+ok((await marketFileRow.count()) === 1, "市场文件清单行：references/market.md");
+// 市场文件请求必须带 dir=skillDir（清单相对技能目录，端点靠它还原仓库路径——P1 回归锁）。
+const marketFileRequests = [];
+page.on("request", (r) => {
+  if (r.url().includes("/api/skills/market-file")) marketFileRequests.push(r.url());
+});
+await marketFileRow.click();
+await page.waitForFunction(() => document.body.textContent?.includes("远端文件内容"), null, {
+  timeout: 5000,
+});
+ok(
+  marketFileRequests.length === 1 &&
+    new URL(marketFileRequests[0]).searchParams.get("dir") === "skills/code-review",
+  "market-file 请求携带 dir=skillDir（路径基准不错位）",
+);
+ok((await page.locator(".setrow.sel").count()) === 1, "点开市场文本文件 → 内联预览");
+await marketFileRow.click();
+await page.waitForFunction(() => !document.body.textContent?.includes("远端文件内容"), null, {
+  timeout: 5000,
+});
+// 安装 CTA → 审计 Dialog（单源信任说明）→ 取消。
+await page.locator(".cta").click();
+await page.waitForSelector("dialog.lg-dialog[open]", { timeout: 5000 });
+ok(
+  (await page.locator("dialog.lg-dialog[open] .lg-dialog-title").textContent())?.includes(
+    "安装前请确认",
+  ) === true,
+  "详情市场态安装 → 审计 Dialog（与市场页同源）",
+);
+await page
+  .locator("dialog.lg-dialog[open]")
+  .getByRole("button", { name: "取消", exact: true })
+  .click();
+await page.waitForFunction(
+  () => document.querySelectorAll("dialog.lg-dialog[open]").length === 0,
+  null,
+  { timeout: 3000 },
+);
 await page.locator("[data-nav-bar] button[aria-label]").first().click();
 await page.waitForTimeout(500);
 
@@ -1028,6 +1392,10 @@ await dpage2.route("**/api/skills/preview*", (r) =>
       description: "提交前自动审查代码变更",
       content: longBody,
       source: "/home/deploy/.claude/skills/code-review",
+      files: [
+        { path: "SKILL.md", size: 4096 },
+        { path: "references/api.md", size: 1280 },
+      ],
     }),
   ),
 );
@@ -1058,8 +1426,8 @@ ok(
   "D3c 桌面详情不渲染移动 PluginNav（双层头已消除）",
 );
 // 滚动锚点：桌面新布局 = 单滚动列内的限宽容器（mx-auto max-w-[720px]）。取 SKILL.md 正文卡
-//（正文异步加载，先等它进场且滚动容器真溢出）。不断 .dsect——桌面段标题现为 .sect（原型
-// Apple 式段标题），且新布局不再有固定头区，动作钮随列滚动（高频区在列顶，进入即见）。
+//（正文异步加载，先等它进场且滚动容器真溢出）。不断 .dsect——桌面段标题现为共享 SectionTitle
+//（role=heading，见 D12），且新布局不再有固定头区，动作钮随列滚动（高频区在列顶，进入即见）。
 await dpage2
   .waitForFunction(
     () => {
@@ -1110,6 +1478,31 @@ ok(
   scrollGeo.colWidth > 400 && scrollGeo.colWidth <= 760,
   `D10 内容列限宽居中（宽 ${scrollGeo.colWidth}px ≤ 720+40 内距）`,
 );
+// 桌面技能文件清单（2026-12-11 批）：与移动同源组件；桌面段标题走共享 SectionTitle
+//（title-3 20/600 + 桌面紧凑档，design review 2026-12-12 纠正原 .sect 13/400 低一档）。
+ok(
+  (await dpage2.getByRole("heading", { name: "技能文件", exact: true }).count()) === 1,
+  "D12 技能文件段标题（桌面详情）",
+);
+const deskFileRow = dpage2.getByRole("button", { name: "references/api.md" });
+ok((await deskFileRow.count()) === 1, "D12b 桌面文件清单行：references/api.md");
+await deskFileRow.click();
+await dpage2.waitForFunction(() => document.body.textContent?.includes("本地文件内容"), null, {
+  timeout: 5000,
+});
+ok((await dpage2.locator(".setrow.sel").count()) === 1, "D12c 点开文件 → 内联预览");
+await deskFileRow.click();
+await dpage2.waitForFunction(() => !document.body.textContent?.includes("本地文件内容"), null, {
+  timeout: 5000,
+});
+// 点行时 Playwright 会滚动容器到元素处——D11 的「距列顶」断言依赖列顶原位，先归零。
+await dpage2.evaluate(() => {
+  let sc = document.querySelector(".rounded-input.border-sep")?.parentElement;
+  while (sc && !["auto", "scroll"].includes(getComputedStyle(sc).overflowY)) {
+    sc = sc.parentElement;
+  }
+  if (sc) sc.scrollTop = 0;
+});
 // 频次分组契约（新布局）：身份/状态/动作（更新 CTA + 卸载）在列顶，进入页面即可见、不需先滚动；
 // 停用开关与 SKILL.md 正文依次在后。三者同属唯一滚动列（Apple Store 式「先结论后长文」在
 // 桌面转为单列阅读流，不再拆固定头区）。
@@ -1515,6 +1908,136 @@ if (mcpAddPosts.length - mcpAddPostsBefore === 1) {
   ok(body.name === "docs-mcp" && body.type === "stdio", "桌面 payload name/type 正确");
 }
 await addModalCtx.close();
+
+// ── Part 11: 桌面 MCP 市场详情 + 安装浮层分流（2026-12-11 反馈②③）──────────
+// 同一 MobileMcpDetail：桌面 = MainPageShell 头 + 限宽列，无内层 PluginNav；市场态 =
+// registry 详情 + 安装 CTA。安装浮层按内容复杂度分流（2026-12-12 定案）：技能安装
+//（简单确认）= glisse Dialog 居中；MCP 安装（复杂表单）= glisse Modal；桌面全程
+// 无 .lg-sheet。技能市场条目用 acme-tools/skills/code-review——docs-writer 已在 Part 5
+// 装过（INSTALLED_SKILLS 模块级共享，复合键 source+name 判定已装会翻已装态）。
+console.log("Part 11: 桌面 MCP 市场详情 + 安装浮层分流（Dialog/Modal 居中几何）");
+const marketCtx = await browser.newContext({
+  viewport: { width: 1280, height: 800 },
+  locale: "zh-CN",
+});
+const dpage4 = await marketCtx.newPage();
+await setupM6Mocks(dpage4);
+await login(dpage4);
+
+// 桌面技能市场详情 → 安装确认 = glisse Dialog（居中，非底部 sheet）。
+await dpage4.goto(
+  `${ORIGIN}/plugins/skill/code-review?marketSource=acme-tools%2Fskills&marketSkillId=code-review`,
+);
+await dpage4.waitForSelector(".cta", { timeout: 10000 });
+ok(
+  (await dpage4.locator("[data-nav-bar]").count()) === 0,
+  "D-M1 桌面技能市场详情无内层 PluginNav（MainPageShell 单头）",
+);
+await dpage4.locator(".cta").click();
+await dpage4.waitForSelector("dialog.lg-dialog[open]", { timeout: 5000 });
+{
+  // glisse dialog 元素本身是全屏容器（rect = 视口），卡片是内层 .lg-dialog-card。
+  const geo = await dpage4.evaluate(() => {
+    const card = document.querySelector("dialog.lg-dialog[open] .lg-dialog-card");
+    if (!card) return null;
+    const r = card.getBoundingClientRect();
+    return {
+      cx: r.left + r.width / 2,
+      height: r.height,
+      top: r.top,
+      vh: window.innerHeight,
+      vw: window.innerWidth,
+    };
+  });
+  ok(
+    geo != null &&
+      geo.top > geo.vh * 0.15 &&
+      geo.top + geo.height < geo.vh * 0.9 &&
+      Math.abs(geo.cx - geo.vw / 2) < 8,
+    `D-M2 技能安装确认 = glisse Dialog 居中（top ${Math.round(geo?.top ?? -1)}px / 高 ${Math.round(
+      geo?.height ?? -1,
+    )}px / 水平偏差 ${geo ? Math.round(geo.cx - geo.vw / 2) : -1}px）`,
+  );
+  const dlgText = (await dpage4.locator("dialog.lg-dialog[open]").textContent()) ?? "";
+  ok(dlgText.includes("acme-tools/skills"), "Dialog 含市场来源章（复合键未装条目）");
+}
+ok(
+  (await dpage4.locator("dialog.lg-sheet[open]").count()) === 0,
+  "D-M3 桌面技能安装无底部 sheet（反馈③ 形态修正）",
+);
+await dpage4.locator("dialog.lg-dialog[open]").getByRole("button", { name: "取消" }).click();
+await dpage4.waitForFunction(
+  () => document.querySelectorAll("dialog.lg-dialog[open]").length === 0,
+  null,
+  { timeout: 5000 },
+);
+ok(true, "D-M4 Dialog 取消后关闭");
+
+// 桌面 MCP 市场详情：registry 详情 + 配置卡 + 安装 = glisse Modal。
+await dpage4.goto(
+  `${ORIGIN}/plugins/mcp/docs-server?marketRegistryName=${encodeURIComponent(
+    "io.github.acme/docs-server",
+  )}`,
+);
+await dpage4.waitForSelector(".cfg", { timeout: 10000 });
+ok(
+  (await dpage4.locator("[data-nav-bar]").count()) === 0,
+  "D-M5 桌面 MCP 市场详情无内层 PluginNav",
+);
+ok(
+  (await dpage4.locator("header h1").first().textContent())?.trim() === "docs-server",
+  "D-M6 mainPage h1 = registry 条目名（mono）",
+);
+ok(
+  (await dpage4.locator(".dchip", { hasText: "官方 Registry" }).count()) === 1,
+  "D-M7 身份卡 Registry 章",
+);
+{
+  const cfgText = (await dpage4.locator(".cfg").textContent()) ?? "";
+  ok(
+    cfgText.includes("http") && cfgText.includes("https://mcp.acme.example/docs"),
+    "配置卡含 remote 传输 + URL",
+  );
+}
+await dpage4.locator(".cta").click();
+await dpage4.waitForSelector("dialog.lg-modal[open] .lg-modal-card", { timeout: 5000 });
+{
+  const geo = await dpage4.evaluate(() => {
+    const card = document.querySelector("dialog.lg-modal[open] .lg-modal-card");
+    if (!card) return null;
+    const r = card.getBoundingClientRect();
+    return {
+      cx: r.left + r.width / 2,
+      height: r.height,
+      top: r.top,
+      vh: window.innerHeight,
+      vw: window.innerWidth,
+    };
+  });
+  ok(
+    geo != null && geo.top > geo.vh * 0.05 && Math.abs(geo.cx - geo.vw / 2) < 8,
+    `D-M8 MCP 安装表单 = glisse Modal 居中（card top ${Math.round(geo?.top ?? -1)}px / 高 ${Math.round(
+      geo?.height ?? -1,
+    )}px）`,
+  );
+  ok(
+    (await dpage4.locator("dialog.lg-modal[open] .lg-sheet-panel").count()) === 0 &&
+      (await dpage4.locator("dialog.lg-sheet[open]").count()) === 0,
+    "D-M9 桌面 MCP 安装无底部 sheet 容器",
+  );
+  ok(
+    (await dpage4.locator("dialog.lg-modal[open] .stabseg button").count()) === 2,
+    "Modal 作用域 stabseg = 2 段（全局｜本项目，字段单源）",
+  );
+}
+await dpage4.locator("dialog.lg-modal[open] .lg-modal-footer button", { hasText: "取消" }).click();
+await dpage4.waitForFunction(
+  () => document.querySelectorAll("dialog.lg-modal[open]").length === 0,
+  null,
+  { timeout: 5000 },
+);
+ok(true, "D-M10 Modal 取消后关闭");
+await marketCtx.close();
 
 // ── 汇总 ───────────────────────────────────────────────────────────────────
 console.log(`\n${passCount} pass, ${failCount} fail`);

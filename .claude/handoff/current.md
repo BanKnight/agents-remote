@@ -1,77 +1,77 @@
 # 当前状态（current.md — 滚动更新）
 
-> 最后更新：2026-12-11 08:54（UI Review 首轮实审完成：a2533c14 报告 P0/P1 零、P2 三条；
-> ui-review skill 第一轮迭代沉淀落盘；**待用户批准提交 skill + CLAUDE.md**）
+> 最后更新：2026-12-12 00:05（code review 消化完成，全绿，待提交）
 
 ## 一句话状态
 
-`a2533c14`（文件地址栏内距 + 源卡双行档 + 技能复合身份/市场详情 + 详情双端重做）已提交推送并
-完成 UI Review 首轮实审（报告已交，P0/P1 零、P2 三条、真机移交三项）；审查过程暴露的 3 处
-skill 缺口已迭代写回 `.claude/skills/ui-review/SKILL.md`（未提交）。
+「插件/技能搜索与市场详情重构」+「技能市场 404 批」两批改动在工作区未提交；code review
+10 项修复已落地，`probe-v2-m6-plugins` **214/214**、全门禁（format/lint/typecheck /
+api 1572 + shared 19 + web 1119）+ e2e（mcp-app-card 3/3、mobile-nav 6/6）+ CSS 落盘 +
+token strict 全过，CSS content-type `text/css` 已核。
 
 ## 本 session 焦点
 
-1. **ui-review skill 创建与来源校验**（已完成）：用户要求把多轮 UI 优化沉淀成 UI Review 技能；
-   质疑提炼来源后补做三重校验——git 549 提交 + 16 哈希实锚、1.6GB 转录 906 条用户原话提取
-   比对，4 个遗漏补进（防回潮断言、多入口同形态、布局解释、按钮限宽）。
-2. **UI Review 首轮实审**（已完成）：`/ui-review a2533c14` 十维度过完，报告已交。
-3. **skill 迭代第一轮**（已完成）：3 处沉淀——「标尺冲突裁决」节（原型 vs spec §7 冲突时 spec
-   胜；沿用全仓惯例不单点判罚记全仓收口项）+ C 维度断点项（`sm:` 语义依赖
-   `--breakpoint-sm:1024px` 覆写）。
+用户报的 5 个 plugins 搜索/市场问题 + 二次实测两条（搜索骨架与已装列表重叠、未安装市场行
+不显示来源）+ 两份 code review 报告合并出的 10 项修复。已拍板：搜索态 = 同页专用结果分组；
+未安装 MCP 新增市场详情页。
 
 ## 关键决策（不可丢）
 
-1. **skill 迭代机制**（用户拍板）：「之后我们就用迭代的方式来沉淀以及优化这个技能」——每轮
-   实审后把暴露的缺口写回 SKILL.md，skill 是活文档。
-2. **标尺冲突裁决**（本轮新沉淀）：原型 HTML 显式值与 spec §7 已重建体系（字阶 §7.1 / 圆角
-   §7.8 / 密度 §7.9 / 度量 §7.7）冲突时 **spec §7 胜**（原型是 2026-12-02 前示意值，§9 已
-   备案）；沿用全仓既有惯例 vs spec 新倾向 → 不单点判罚，记 P2 全仓收口项。
-3. **previewMarketSkill**：skills.sh 无详情端点，正文唯一来源 = 源仓库 SKILL.md（GitHub
-   trees 定位 → raw 直连）；候选 `<...>/<skillId>/SKILL.md` 取路径段最少；512KB 上限；
-   sanitize 后拼接防路径逃逸。
-4. **源卡双行档**：新增副行类（`.d`/`.url`）必须同步加进 grouped 双行 `:has()` 选择器——
-   漏了静默退化单行 44。
+- **搜索态 = 同页专用结果分组**：`searching`（trim>0）时主体替换为「搜索结果」+ 四组
+  （已安装技能 / MCP 服务器 / 技能市场 / MCP 市场），只渲染非空组、计数 = 结果数；
+  伞形标题 `.psect` 20/600，四组头 `.sect` 13/400（搜索层级只两层）；浏览态不渲染市场行。
+- **市场数据结构性门控**：`marketReady`（`query.trim().length >= 2`）&& `isSuccess &&
+  !isPlaceholderData`；`keepPreviousData` 不再泄漏；清空/缩词立即归零。
+- **市场命中去重口径 = user scope**：市场条目本身是全局的，项目段已装不吞市场命中
+  （`userInstalled` / `userServers`，全局段同 key 缓存复用）。
+- **浮层按内容复杂度分流**：技能安装确认 = **双端** glisse `Dialog`；MCP 安装表单 =
+  移动 `MobileSheet` / 桌面 glisse `Modal`。几何取 glisse 默认（dialog 26 / scrim .2）。
+- **MCP 市场详情**：`GET /api/mcp/market-detail?name=` → registry
+  `/v0/servers/{encoded}/versions/latest`（单对象 `{server}`）；路由
+  `/plugins/mcp/$?marketRegistryName=`；同名已装时显示已装态。
+- **市场行来源 chip**：技能 `entry.source`；MCP registry 名首段命名空间（`mcpMarketSource`
+  落 plugins-shared 单源，市场页卡与搜索行同值）。
+- **市场骨架单行化**：`MarketRowsSkeleton` = `.mrow setrow` + shimmer（`setrow` 必带——
+  出血几何只由 `.sgroup:not(.plain) .setrow` 提供，裸 `.mrow` 窄 32px）。
+- **市场技能文件路径基准（P1）**：清单 `files` 相对**技能目录**，raw URL 按**仓库根**拼 →
+  `SkillPreviewResponse.skillDir` 随预览返回，market-file 请求带 `dir`，端点拼 `${dir}/${path}`。
+  全链：shared → api preview/previewFile/路由 → client → hooks（target 进 queryKey）→ detail。
+- 探针骨架断言必须落在**首次**查询（同 key 缓存命中时走后台刷新、不进 pending）。
 
 ## 进度
 
 ### 已完成
 
-- 四项 UI 优化批 → `a2533c14` 提交推送。
-- `api/src/skill-update.test.ts`：setGithub mock 扩 raw 分支 + previewMarketSkill 8 用例。
-- 机器负载清理（只清本项目残留；22router 高负载未动）。
-- ui-review skill 创建 + 三重来源校验 + 首轮实审迭代（`.claude/skills/ui-review/SKILL.md`）。
-- CLAUDE.md skills 索引行加 `/ui-review`。
+- api：mcp-market detail + skill-market / skill-update（404 批）+ skillDir 链路；shared 类型；
+  web client / hooks；三页组件重构；workbench-model 白名单 + cast + 路由透传。
+- design review 9 条 + 用户二次实测 2 条 + code review 10 项全部落地。
+- 文档：`design_spec.md` §3.5（搜索态 / 来源 chip / 骨架同形 / 市场态路径基准）、
+  `redesign-v2.md` §6.55（含 code review 消化段与 2 项记档不修）。
+- 验证：探针 214 断言；全门禁；e2e 相关面全绿；CSS 新产物落盘（`style-DcD1me36.css`
+  215493B，`.mrow .c` 已消失）+ token strict；content-type `text/css`。
 
-### 待办
+### 待办 / 遗留
 
-1. **提交待用户批准**：`.claude/skills/ui-review/SKILL.md`（新）+ `CLAUDE.md`（索引行），
-   attribution `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`；不含未跟踪
-   `.claude/skills/gen-ui/`。
-2. **P2 待办**（本轮审查产出，非阻塞）：
-   - desc 行高真机观感（13/16 偏密 → 改 text-footnote 13/18）；
-   - error 段落 `rounded-lg` 全仓收口（语义类统一，单独批次）；
-   - `ar-verify-tokens` 从 report-only 收紧为硬闸。
-3. **真机移交**（a2533c14）：市场详情真实 GitHub 拉取渲染；desc 行高观感；深色态新卡。
+1. **提交未做**：工作区混有两批（技能市场 404 批 + 本次搜索/详情重构），同文件混批次，
+   倾向一次提交并在 message 覆盖两部分；**需用户确认**。绝不提交未跟踪 `.claude/skills/gen-ui/`。
+2. 真机移交清单待交用户（双主题观感 / 桌面滚动 / iPad Dialog / 骨架与来源 chip / 禁用 CTA /
+   1–2 字符边界 / WebKit 关闭回焦蓝环 / 多目录技能文件预览）。
+3. 记档不修（reviews 提出）：全局 `retry: 1` 对确定性 404 重试；市场 tab 安装浮层
+   project scope 安装后详情页仍按 user scope 判定已装；项目段市场搜索无探针覆盖
+   （需真实项目 + 项目技能 fixture）。
+4. P2 存量（与本批无关）：`tmux-runtime.ts` 过期默认值；ui-review skill 未提交。
 
 ## 阻塞 / 风险
 
-- 无阻塞。模型已切 opus[1m]，新 attribution = Opus 5.5（handoff 里旧条目写 Sonnet 5.5 的
-  已作废）。
+- 无阻塞。
+- **本 session 是 API 拉起的 CLI（tmux `ar-agent`）**——绝不 `respawn-pane -k -t ar-dev:0`
+  （那是 api pane，会自杀）。已实证 watch 会漏 emit CSS：`touch web/src/main.tsx` 强制重建。
 
 ## 易丢的关键上下文
 
-- 常驻：web prod preview 43012（`scripts/ar-dev-web.sh`）、api dev 43011，tmux `ar-dev`。
-- 探针用 `bun scripts/X.mjs`；禁截图/vision（DOM 几何硬数据）；门禁 test 2G / e2e 4G cgroup。
-- 提交纪律：`git add <paths> && git commit`；禁 `--git-dir` / `git commit <paths>`。
-- 改 web 包内文件后跑 `ar-verify-css` + `ar-verify-tokens`；build-watch 漏 emit 时
-  `touch web/src/main.tsx`。
-- ui-review skill 用法：`/ui-review`（审未提交 diff）或 `/ui-review <范围>`；委托
-  design-reviewer 时把相关维度附进 prompt。
-- 转录提取的用户原话临时文件 `/tmp/ar-ui-user-msgs.txt`（906 条）——skill 来源校验材料，
-  会话结束可清理。
+- 常驻：web prod preview 43012、api dev 43011，tmux `ar-dev`；本 session 不得重启 api pane。
+- 探针 `bun scripts/X.mjs`；禁截图/vision；test 2G / e2e 4G cgroup。
+- 提交：`git add <paths> && git commit`；禁 `--git-dir` / `git commit <paths>`。
+- 改 web 包内文件后 `ar-verify-css` + `ar-verify-tokens`（strict 硬闸）。
 
-最后更新：2026-12-11 08:54 / 触发原因：UI Review 首轮实审完成 + skill 第一轮迭代落盘。
-
-## 提醒
-- 开干前读 .claude/gtd/next-actions.md；守 .claude/constitution.md 底线。
-- 到达里程碑或感知将 compact 时，主动 /handoff save。
+最后更新：2026-12-12 00:05 / 触发原因：code review 消化完成、全验证绿，进入提交前收尾。

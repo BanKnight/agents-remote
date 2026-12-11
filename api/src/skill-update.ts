@@ -1,8 +1,11 @@
 import {
+  isSkillTextPath,
   SKILL_AGENTS,
   type CheckSkillUpdatesResponse,
   type CheckSkillUpdatesStartResponse,
   type SkillAgent,
+  type SkillFileEntry,
+  type SkillFileResponse,
   type SkillPreviewResponse,
   type SkillUpdateStatus,
   type UpdateSkillRequest,
@@ -14,6 +17,7 @@ import { join } from "node:path";
 import { jsonError } from "./http-auth.js";
 import {
   disabledSkillsDir,
+  finalizeSkillFiles,
   listInstalledSkills,
   matchProjectSkillPath,
   projectPathErrorStatus,
@@ -21,6 +25,7 @@ import {
   reloadAliveSessions,
   resolveProjectSkillCwd,
   resolveSkillsHome,
+  sanitizeSkillFilePath,
   trimErr,
   type ProjectSkillCtx,
   type SkillMarketDeps,
@@ -61,6 +66,45 @@ const MARKET_PREVIEW_MAX_BYTES = 512 * 1024;
 
 function errMsg(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * 流式读取响应体并强制字节上限：边读边累计，超限立即 cancel 连接（防 Content-Length 缺失
+ * / 伪造时整体读入内存；字节数按 Uint8Array 真实长度，不用字符串 .length 的 UTF-16 码元数）。
+ */
+async function readBodyCapped(res: Response, maxBytes: number, label: string): Promise<string> {
+  const declared = Number(res.headers.get("content-length") ?? "");
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new SkillError("SKILL_PREVIEW_FAILED", `${label} too large (${declared} bytes)`);
+  }
+  if (!res.body) {
+    const text = await res.text();
+    const bytes = new TextEncoder().encode(text).byteLength;
+    if (bytes > maxBytes) {
+      throw new SkillError("SKILL_PREVIEW_FAILED", `${label} too large (${bytes} bytes)`);
+    }
+    return text;
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => {});
+      throw new SkillError("SKILL_PREVIEW_FAILED", `${label} too large (>${maxBytes} bytes)`);
+    }
+    chunks.push(value);
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(merged);
 }
 
 function githubHeaders(): Record<string, string> {
@@ -106,13 +150,13 @@ function skillFolderFromPath(skillPath: string): string {
 /**
  * GitHub Trees API：recursive 取默认分支全树。返回 `{ branch, dirs, files }`——`branch` 供 raw
  * 正文直连拼 URL（市场远端预览需要），`dirs` = path→tree SHA 映射（更新检测比对用），
- * `files` = blob 路径集合（市场预览定位 `<skillId>/SKILL.md`）。repo 或 tree 拉取失败 →
+ * `files` = blob 路径→字节数（市场预览定位 SKILL.md + 文件清单）。repo 或 tree 拉取失败 →
  * 抛 SkillError（调用方按 repo 降级，不拖垮整体检查）。
  */
 async function fetchRepoTree(
   owner: string,
   repo: string,
-): Promise<{ branch: string; dirs: Map<string, string>; files: Set<string> }> {
+): Promise<{ branch: string; dirs: Map<string, string>; files: Map<string, number> }> {
   const headers = githubHeaders();
   const base = `${GITHUB_API_BASE}/repos/${owner}/${repo}`;
   const repoRes = await fetch(base, { headers, signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS) });
@@ -135,16 +179,53 @@ async function fetchRepoTree(
     );
   }
   const treeJson = (await treeRes.json()) as {
-    tree?: Array<{ path?: string; type?: string; sha?: string }>;
+    tree?: Array<{ path?: string; type?: string; sha?: string; size?: number }>;
   };
   const dirs = new Map<string, string>();
-  const files = new Set<string>();
+  const files = new Map<string, number>();
   for (const entry of treeJson.tree ?? []) {
     if (!entry.path) continue;
     if (entry.type === "tree" && entry.sha) dirs.set(entry.path, entry.sha);
-    if (entry.type === "blob") files.add(entry.path);
+    if (entry.type === "blob") files.set(entry.path, entry.size ?? 0);
   }
   return { branch, dirs, files };
+}
+
+/** 市场源的 GitHub 判定：GitHub owner 不允许 `.`，含点 = 市场域名（smithery.ai 等），无树可查。 */
+function isGithubOwner(owner: string): boolean {
+  return !owner.includes(".");
+}
+
+/** 市场树内 SKILL.md 定位（按优先级降级）：`<...>/<skillId>/` 最浅 → 仓库根 → 全仓唯一。 */
+function locateMarketSkillMd(
+  files: ReadonlyMap<string, number>,
+  skillId: string,
+): string | undefined {
+  const skillMds = [...files.keys()].filter((p) => /(^|\/)skill\.md$/i.test(p));
+  const idLower = skillId.toLowerCase();
+  const byId = skillMds.filter((p) => {
+    const lower = p.toLowerCase();
+    return lower === `${idLower}/skill.md` || lower.endsWith(`/${idLower}/skill.md`);
+  });
+  if (byId.length) {
+    // 同一 id 可能在仓库内多处存在（monorepo 的示例/测试副本），取层级最浅的规范位置。
+    return byId.sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b))[0];
+  }
+  const root =
+    skillMds.find((p) => p === "SKILL.md") ?? skillMds.find((p) => p.toLowerCase() === "skill.md");
+  if (root) return root;
+  if (skillMds.length === 1) return skillMds[0];
+  return undefined;
+}
+
+/** 市场树 → 技能文件清单（相对 skillDir；根技能 skillDir="" 即整仓，靠 finalize 上限兜住）。 */
+function marketSkillFiles(files: ReadonlyMap<string, number>, skillDir: string): SkillFileEntry[] {
+  const prefix = skillDir ? `${skillDir}/` : "";
+  const entries: SkillFileEntry[] = [];
+  for (const [path, size] of files) {
+    if (path.startsWith(prefix)) entries.push({ path: path.slice(prefix.length), size });
+  }
+  return finalizeSkillFiles(entries);
 }
 
 /**
@@ -163,17 +244,24 @@ export async function previewMarketSkill(
   const safeSource = sanitizeSource(source);
   const safeSkillId = sanitizeSkillId(skillId);
   const [owner, repo] = safeSource.split("/");
-  const { branch, files } = await fetchRepoTree(owner, repo);
-  // 候选 = `<...>/<skillId>/SKILL.md`；同一 id 可能在仓库内多处存在（monorepo 的示例/测试副本），
-  // 取层级最浅的那份（路径段数最少）作为规范位置。
-  const candidates = [...files].filter(
-    (p) => p === `${safeSkillId}/SKILL.md` || p.endsWith(`/${safeSkillId}/SKILL.md`),
-  );
-  candidates.sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b));
-  const path = candidates[0];
+  // 非 GitHub 源（owner 含点 = smithery.ai 等市场域名）无树可查：零网络直接降级。
+  if (!isGithubOwner(owner)) {
+    throw new SkillError("SKILL_PREVIEW_UNSUPPORTED", `Source ${safeSource} is not a GitHub repo`);
+  }
+  let tree: Awaited<ReturnType<typeof fetchRepoTree>>;
+  try {
+    tree = await fetchRepoTree(owner, repo);
+  } catch (error) {
+    // 预览是只读降级面：repo 不可达 / 私有 / 已删统一按「不支持在线预览」呈现，
+    // 不把 update-check 的 SKILL_UPDATE_CHECK_FAILED 语义泄漏给前端。
+    throw new SkillError("SKILL_PREVIEW_UNSUPPORTED", `Repo unavailable: ${errMsg(error)}`);
+  }
+  const { branch, files } = tree;
+  // 定位 SKILL.md（market id 与目录名可能不一致、也可能 repo 根就是技能）：见 locateMarketSkillMd。
+  const path = locateMarketSkillMd(files, safeSkillId);
   if (!path) {
     throw new SkillError(
-      "SKILL_PREVIEW_FAILED",
+      "SKILL_PREVIEW_UNSUPPORTED",
       `SKILL.md not found for ${safeSource}/${safeSkillId}`,
     );
   }
@@ -190,21 +278,58 @@ export async function previewMarketSkill(
   if (!res.ok) {
     throw new SkillError("SKILL_MARKET_FETCH_FAILED", `GitHub raw returned ${res.status}`);
   }
-  const length = Number(res.headers.get("content-length") ?? "0");
-  if (length > MARKET_PREVIEW_MAX_BYTES) {
-    throw new SkillError("SKILL_PREVIEW_FAILED", `SKILL.md too large (${length} bytes)`);
-  }
-  const content = await res.text();
-  if (content.length > MARKET_PREVIEW_MAX_BYTES) {
-    throw new SkillError("SKILL_PREVIEW_FAILED", `SKILL.md too large (${content.length} bytes)`);
-  }
+  const content = await readBodyCapped(res, MARKET_PREVIEW_MAX_BYTES, "SKILL.md");
   const fm = parseFrontmatter(content);
+  // skillDir = 技能目录相对仓库根（清单即相对它）；文件预览端点必须拿同一前缀才能还原
+  // 仓库真实路径（清单是剥前缀后的形状，raw URL 按仓库根拼）。
+  const skillDir = skillFolderFromPath(path);
   return {
     name: fm.name || safeSkillId,
     description: fm.description || undefined,
     content,
     source: safeSource,
+    files: marketSkillFiles(files, skillDir),
+    skillDir: skillDir || undefined,
   };
+}
+
+/**
+ * 市场技能单文件正文（文件清单点开内联预览）。raw 用 `HEAD` ref 直连默认分支——
+ * 0 次 GitHub API 调用（不吃 60/h 限流），路径来自预览返回的清单（默认分支上的真实 blobs）。
+ * `dir` = 预览返回的 skillDir（技能目录相对仓库根）：清单相对技能目录，raw 按仓库根拼，
+ * 缺前缀会指向仓库根同名路径（错文件/404）。
+ */
+export async function previewMarketSkillFile(
+  source: string,
+  filePath: string,
+  dir = "",
+): Promise<SkillFileResponse> {
+  const safeSource = sanitizeSource(source);
+  const safeDir = dir ? sanitizeSkillFilePath(dir) : "";
+  const safePath = sanitizeSkillFilePath(filePath);
+  const [owner, repo] = safeSource.split("/");
+  if (!isGithubOwner(owner)) {
+    throw new SkillError("SKILL_PREVIEW_UNSUPPORTED", `Source ${safeSource} is not a GitHub repo`);
+  }
+  if (!isSkillTextPath(safePath)) {
+    throw new SkillError("SKILL_PREVIEW_FAILED", `Not a previewable text file: ${safePath}`);
+  }
+  const repoPath = safeDir ? `${safeDir}/${safePath}` : safePath;
+  const rawUrl = `${GITHUB_RAW_BASE}/${owner}/${repo}/HEAD/${repoPath.split("/").map(encodeURIComponent).join("/")}`;
+  let res: Response;
+  try {
+    res = await fetch(rawUrl, { signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS) });
+  } catch (error) {
+    throw new SkillError(
+      "SKILL_MARKET_FETCH_FAILED",
+      `Failed to reach GitHub raw: ${errMsg(error)}`,
+    );
+  }
+  if (!res.ok) {
+    throw new SkillError("SKILL_MARKET_FETCH_FAILED", `GitHub raw returned ${res.status}`);
+  }
+  const content = await readBodyCapped(res, MARKET_PREVIEW_MAX_BYTES, "File");
+  return { path: safePath, content };
 }
 
 type SkillCheckItem = {
@@ -414,6 +539,7 @@ function skillUpdateErrorStatus(code: SkillErrorCode): number {
     case "SKILL_SOURCE_INVALID":
       return 400;
     case "SKILL_PREVIEW_FAILED":
+    case "SKILL_PREVIEW_UNSUPPORTED":
       return 404;
     default:
       return 500;
@@ -451,6 +577,20 @@ export async function handleSkillUpdateRoutes(
     try {
       const data = await previewMarketSkill(source, skillId);
       return Response.json(data);
+    } catch (error) {
+      if (error instanceof SkillError) {
+        return jsonError(error.code, error.message, skillUpdateErrorStatus(error.code));
+      }
+      throw error;
+    }
+  }
+  // 市场技能单文件正文（文件清单点开内联预览；raw HEAD 直连，0 次 GitHub API）。
+  if (url.pathname === "/api/skills/market-file" && request.method === "GET") {
+    const source = url.searchParams.get("source") ?? "";
+    const filePath = url.searchParams.get("path") ?? "";
+    const dir = url.searchParams.get("dir") ?? "";
+    try {
+      return Response.json(await previewMarketSkillFile(source, filePath, dir));
     } catch (error) {
       if (error instanceof SkillError) {
         return jsonError(error.code, error.message, skillUpdateErrorStatus(error.code));

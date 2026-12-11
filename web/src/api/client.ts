@@ -114,6 +114,7 @@ import type {
   InstallSkillResponse,
   InstalledSkillsResponse,
   ListMcpServersResponse,
+  McpMarketDetailResponse,
   McpMarketSearchResponse,
   McpScope,
   RemoveMcpServerResponse,
@@ -123,6 +124,7 @@ import type {
   SkillDisableResponse,
   UpdateMcpServerRequest,
   UpdateMcpServerResponse,
+  SkillFileResponse,
   SkillMarketSearchResponse,
   SkillPreviewResponse,
   SkillSourcesResponse,
@@ -1767,6 +1769,43 @@ export async function previewMarketSkill(
   );
 }
 
+/** 市场技能单文件正文（详情页文件清单点开；raw 直连，放宽超时同 market-preview）。 */
+export async function previewMarketSkillFile(
+  source: string,
+  path: string,
+  dir = "",
+): Promise<SkillFileResponse> {
+  // dir = 技能目录前缀（market-preview 返回）：清单相对技能目录，端点按仓库根拼 raw URL。
+  const qs = new URLSearchParams({ source, path });
+  if (dir) qs.set("dir", dir);
+  return fetchJson(`/api/skills/market-file?${qs}`, "api.skillPreviewFailed", undefined, 30_000);
+}
+
+/** 已装技能单文件正文（本地 FS 直读，快通道走默认超时）。 */
+export async function previewSkillFile(
+  name: string,
+  agent: SkillAgent,
+  path: string,
+): Promise<SkillFileResponse> {
+  return fetchJson(
+    `/api/skills/file?name=${encodeURIComponent(name)}&agent=${encodeURIComponent(agent)}&path=${encodeURIComponent(path)}`,
+    "api.skillPreviewFailed",
+  );
+}
+
+/** 项目级已装技能单文件正文（<project>/.<agentHome>/skills/<name>）。 */
+export async function previewProjectSkillFile(
+  projectName: string,
+  name: string,
+  agent: SkillAgent,
+  path: string,
+): Promise<SkillFileResponse> {
+  return fetchJson(
+    `/api/projects/${encodeURIComponent(projectName)}/skills/file?name=${encodeURIComponent(name)}&agent=${encodeURIComponent(agent)}&path=${encodeURIComponent(path)}`,
+    "api.skillPreviewFailed",
+  );
+}
+
 export async function installSkill(req: InstallSkillRequest): Promise<InstallSkillResponse> {
   // POST 秒回 taskId（202）：git clone 在后台 spawn，进度走 SSE（waitForSkillTask），用默认 8s 超时。
   return fetchJson("/api/skills/install", "api.skillInstallFailed", {
@@ -2108,6 +2147,14 @@ export async function waitForProjectCloneTask(
 /** MCP 官方市场（registry.modelcontextprotocol.io）搜索（api server 代理，无缓存）。 */
 export async function searchMcpMarket(query: string): Promise<McpMarketSearchResponse> {
   return fetchJson(`/api/mcp/search?q=${encodeURIComponent(query)}`, "api.mcpMarketFetchFailed");
+}
+
+/** 单条 MCP 市场详情（registryName = reverse-domain 全名）。 */
+export async function getMcpMarketDetail(registryName: string): Promise<McpMarketDetailResponse> {
+  return fetchJson(
+    `/api/mcp/market-detail?name=${encodeURIComponent(registryName)}`,
+    "api.mcpMarketDetailFailed",
+  );
 }
 
 export async function listMcpServers(

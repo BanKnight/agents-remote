@@ -6,6 +6,7 @@ import {
   disableProjectMcpServer,
   enableMcpServer,
   enableProjectMcpServer,
+  getMcpMarketDetail,
   listMcpServers,
   removeMcpServer,
   searchMcpMarket,
@@ -25,6 +26,17 @@ export function useMcpMarketSearch(query: string) {
     staleTime: MCP_STALE_MS,
     // keepPreviousData（§6.12o review 修复）：同 useSkillSearch——逐键不闪。
     placeholderData: keepPreviousData,
+  });
+}
+
+/** 未安装 MCP 市场详情（marketRegistryName 非空才请求）。 */
+export function useMcpMarketDetail(registryName?: string) {
+  const name = registryName?.trim() ?? "";
+  return useQuery({
+    queryKey: ["mcp-market-detail", name] as const,
+    queryFn: () => getMcpMarketDetail(name),
+    enabled: name.length > 0,
+    staleTime: MCP_STALE_MS,
   });
 }
 

@@ -25,6 +25,7 @@ const {
   matchProjectSkillPath,
   uninstallSkill,
   previewInstalledSkill,
+  readInstalledSkillFile,
   listSkillSources,
   addSkillSource,
   removeSkillSource,
@@ -314,6 +315,30 @@ describe("previewInstalledSkill", () => {
     expect(res.content).toContain("# TDD");
   });
 
+  it("files 清单：多目录递归列出，.git/node_modules 跳过，SKILL.md 首行", async () => {
+    const dir = join(home, ".claude", "skills", "multi");
+    await mkdir(join(dir, "references"), { recursive: true });
+    await mkdir(join(dir, "scripts"), { recursive: true });
+    await mkdir(join(dir, ".git", "objects"), { recursive: true });
+    await mkdir(join(dir, "node_modules", "dep"), { recursive: true });
+    await writeFile(join(dir, "SKILL.md"), "---\nname: multi\n---\n# M");
+    await writeFile(join(dir, "references", "api.md"), "# API");
+    await writeFile(join(dir, "scripts", "run.sh"), "echo hi");
+    await writeFile(join(dir, ".git", "config"), "noise");
+    await writeFile(join(dir, "node_modules", "dep", "index.js"), "noise");
+
+    const res = await previewInstalledSkill("multi", "claude-code", {
+      settingsStore: store,
+      skillsHome: home,
+    });
+    expect(res.files?.map((f) => f.path)).toEqual([
+      "SKILL.md",
+      "references/api.md",
+      "scripts/run.sh",
+    ]);
+    expect(res.files?.find((f) => f.path === "references/api.md")?.size).toBe(5);
+  });
+
   it("throws SKILL_PREVIEW_FAILED when not installed", async () => {
     await expect(
       previewInstalledSkill("nope", "claude-code", { settingsStore: store, skillsHome: home }),
@@ -360,6 +385,93 @@ describe("previewInstalledSkill", () => {
     } finally {
       await rm(projectsRoot, { recursive: true, force: true });
     }
+  });
+});
+
+describe("readInstalledSkillFile", () => {
+  let home: string;
+  beforeEach(async () => {
+    home = await mkdtemp(join(tmpdir(), "ar-skill-file-"));
+    const dir = join(home, ".claude", "skills", "tdd");
+    await mkdir(join(dir, "references"), { recursive: true });
+    await mkdir(join(dir, "assets"), { recursive: true });
+    await writeFile(join(dir, "SKILL.md"), "---\nname: tdd\n---\n# TDD");
+    await writeFile(join(dir, "references", "api.md"), "# API ref");
+    await writeFile(join(dir, "assets", "logo.png"), "binary");
+  });
+  afterEach(async () => {
+    await rm(home, { recursive: true, force: true });
+  });
+
+  it("读取技能目录内文本文件", async () => {
+    const res = await readInstalledSkillFile("tdd", "claude-code", "references/api.md", {
+      settingsStore: store,
+      skillsHome: home,
+    });
+    expect(res).toEqual({ path: "references/api.md", content: "# API ref" });
+  });
+
+  it("路径穿越 / 绝对路径 / 反斜杠 → SKILL_SOURCE_INVALID", async () => {
+    const deps = { settingsStore: store, skillsHome: home };
+    await expect(
+      readInstalledSkillFile("tdd", "claude-code", "../SKILL.md", deps),
+    ).rejects.toMatchObject({ code: "SKILL_SOURCE_INVALID" });
+    await expect(
+      readInstalledSkillFile("tdd", "claude-code", "/etc/passwd", deps),
+    ).rejects.toMatchObject({ code: "SKILL_SOURCE_INVALID" });
+    await expect(
+      readInstalledSkillFile("tdd", "claude-code", "a\\b.md", deps),
+    ).rejects.toMatchObject({ code: "SKILL_SOURCE_INVALID" });
+  });
+
+  it("symlink 逃逸（文件与目录两级）→ SKILL_SOURCE_INVALID", async () => {
+    // 恶意技能包可携带 symlink 指向技能目录外：collectSkillFiles 虽跳过 symlink，
+    // 但手拼 path 仍能直达——realpath 展开后越出 base 必须拒绝。
+    const outside = join(home, "outside");
+    await mkdir(outside, { recursive: true });
+    await writeFile(join(outside, "secret.md"), "TOP SECRET");
+    const dir = join(home, ".claude", "skills", "tdd");
+    await symlink(join(outside, "secret.md"), join(dir, "references", "leak.md"));
+    await symlink(outside, join(dir, "refdir"));
+    const deps = { settingsStore: store, skillsHome: home };
+    await expect(
+      readInstalledSkillFile("tdd", "claude-code", "references/leak.md", deps),
+    ).rejects.toMatchObject({ code: "SKILL_SOURCE_INVALID" });
+    await expect(
+      readInstalledSkillFile("tdd", "claude-code", "refdir/secret.md", deps),
+    ).rejects.toMatchObject({ code: "SKILL_SOURCE_INVALID" });
+  });
+
+  it("非文本扩展名 → SKILL_PREVIEW_FAILED", async () => {
+    await expect(
+      readInstalledSkillFile("tdd", "claude-code", "assets/logo.png", {
+        settingsStore: store,
+        skillsHome: home,
+      }),
+    ).rejects.toMatchObject({ code: "SKILL_PREVIEW_FAILED" });
+  });
+
+  it("文件缺失 → SKILL_PREVIEW_FAILED", async () => {
+    await expect(
+      readInstalledSkillFile("tdd", "claude-code", "references/missing.md", {
+        settingsStore: store,
+        skillsHome: home,
+      }),
+    ).rejects.toMatchObject({ code: "SKILL_PREVIEW_FAILED" });
+  });
+
+  it("GET /api/skills/file 分发：200 / 400 非法路径", async () => {
+    const deps = { settingsStore: store, skillsHome: home };
+    const okUrl = new URL(
+      "http://x/api/skills/file?name=tdd&agent=claude-code&path=references%2Fapi.md",
+    );
+    const okRes = await handleSkillRoutes(new Request(okUrl), okUrl, deps);
+    expect(okRes?.status).toBe(200);
+    expect(await okRes!.json()).toEqual({ path: "references/api.md", content: "# API ref" });
+
+    const badUrl = new URL("http://x/api/skills/file?name=tdd&agent=claude-code&path=..%2Fx.md");
+    const badRes = await handleSkillRoutes(new Request(badUrl), badUrl, deps);
+    expect(badRes?.status).toBe(400);
   });
 });
 
@@ -542,6 +654,7 @@ describe("project scope skills", () => {
     expect(matchProjectSkillPath("/api/projects/proj1/skills/uninstall")?.action).toBe("uninstall");
     expect(matchProjectSkillPath("/api/projects/proj1/skills/update")?.action).toBe("update");
     expect(matchProjectSkillPath("/api/projects/proj1/skills/preview")?.action).toBe("preview");
+    expect(matchProjectSkillPath("/api/projects/proj1/skills/file")?.action).toBe("file");
     // disable/enable 分发（security review 批6：tail 曾漏分支 → 端点 404 死代码）
     expect(matchProjectSkillPath("/api/projects/proj1/skills/disable")?.action).toBe("disable");
     expect(matchProjectSkillPath("/api/projects/proj1/skills/enable")?.action).toBe("enable");
@@ -742,6 +855,28 @@ describe("project scope skills", () => {
     const res = await handleSkillRoutes(req, url, { settingsStore: store, projectsRoot });
     expect(res?.status).toBe(404);
     expect(runSkillsCommand).not.toHaveBeenCalled();
+  });
+
+  it("handleSkillRoutes project /skills/file 读项目技能文本文件（越界 400）", async () => {
+    await makeProject("proj1");
+    await writeProjectSkill("proj1", "tdd");
+    const dir = join(projectsRoot, "proj1", ".claude", "skills", "tdd");
+    await mkdir(join(dir, "references"), { recursive: true });
+    await writeFile(join(dir, "references", "api.md"), "# API");
+    const deps = { settingsStore: store, projectsRoot };
+
+    const okUrl = new URL(
+      "http://x/api/projects/proj1/skills/file?name=tdd&agent=claude-code&path=references%2Fapi.md",
+    );
+    const okRes = await handleSkillRoutes(new Request(okUrl), okUrl, deps);
+    expect(okRes?.status).toBe(200);
+    expect(await okRes!.json()).toEqual({ path: "references/api.md", content: "# API" });
+
+    const badUrl = new URL(
+      "http://x/api/projects/proj1/skills/file?name=tdd&agent=claude-code&path=..%2Fx.md",
+    );
+    const badRes = await handleSkillRoutes(new Request(badUrl), badUrl, deps);
+    expect(badRes?.status).toBe(400);
   });
 
   it("handleSkillRoutes project 路由但 deps 缺 projectsRoot → undefined（不处理）", async () => {

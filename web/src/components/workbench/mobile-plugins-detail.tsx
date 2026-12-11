@@ -1,9 +1,15 @@
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import type { AddMcpServerRequest, McpServerType } from "@agents-remote/shared";
+import {
+  isSkillTextPath,
+  type AddMcpServerRequest,
+  type McpServerType,
+} from "@agents-remote/shared";
 import { Button, Modal as GlisseModal } from "glisse";
 
+import { ApiClientError } from "../../api/client";
 import { useT } from "../../i18n";
+import { formatBytes } from "../../lib/format";
 import { cn } from "../../lib/utils";
 import { useIsMobile } from "../../lib/use-is-mobile";
 import { DEFAULT_SKILL_AGENT, parseEnvLines } from "../../routes/plugins-shared";
@@ -12,6 +18,7 @@ import { useSwipeBack } from "../../hooks/use-swipe-back";
 import { toggleSwitchKnobClasses, toggleSwitchTrackClasses } from "../shell/shell-primitives";
 import {
   useAddMcpServer,
+  useMcpMarketDetail,
   useMcpServers,
   useRemoveMcpServer,
   useSetMcpDisabled,
@@ -22,6 +29,7 @@ import {
   useInstalledSkills,
   useMarketSkillPreview,
   useSetSkillDisabled,
+  useSkillFile,
   useSkillPreview,
   useUninstallSkill,
   useUpdateSkill,
@@ -29,8 +37,8 @@ import {
 import { MarkdownString } from "../markdown/MarkdownString";
 import { useConfirm } from "../shell/confirm-dialog";
 import { MobileSheet } from "../shell/mobile-sheet";
-import { ListGroup, LoadingBlock } from "../shell/shell-primitives";
-import { InstallAuditSheet, PluginNav } from "./mobile-plugins-market";
+import { ListGroup, ListRow, LoadingBlock, SectionTitle } from "../shell/shell-primitives";
+import { InstallAuditSheet, McpInstallAuditSheet, PluginNav } from "./mobile-plugins-market";
 
 /**
  * 12 技能详情移动页（v2 M6，spec §3.5）：nav（‹ 已安装技能 / mono 名 = name 单点展示）→
@@ -78,7 +86,8 @@ export function MobileSkillDetail({
   // 市场态 = 市场入口但本地未装。installed 加载窗（data 未到）按「已装可能」渲染骨架，
   // 防市场卡点入已装技能时先闪市场态（远端预览 + 安装 CTA）再跳回已装态。
   const installedResolving = Boolean(marketId) && installed.isPending;
-  const marketMode = Boolean(marketId) && !installedResolving && !skillEntry;
+  // isError 同样不算「未装」——查询失败 ≠ 该技能不存在，不落市场态（误显安装 CTA）。
+  const marketMode = Boolean(marketId) && !installedResolving && !skillEntry && !installed.isError;
   const updates = useAutoCheckSkillUpdates(DEFAULT_SKILL_AGENT, projectName, {
     enabled: !marketMode,
   });
@@ -132,6 +141,26 @@ export function MobileSkillDetail({
   const previewData = marketMode ? marketPreview.data : preview.data;
   const previewLoading = marketMode ? marketPreview.isLoading : preview.isLoading;
   const previewError = marketMode ? marketPreview.error : preview.error;
+  // 预览失败按错误码分流：UNSUPPORTED = 该来源无可预览内容（市场域名 / 仓内无 SKILL.md），
+  // 中性提示 + 保留安装入口；其余（网络/大小超限）维持 error 样式便于排障。
+  const previewUnsupported =
+    previewError instanceof ApiClientError && previewError.code === "SKILL_PREVIEW_UNSUPPORTED";
+  // 技能文件清单（两态同形）：除 SKILL.md 外还有文件才渲染（单文件技能零额外噪音）。
+  const skillFiles = previewData?.files ?? [];
+  const hasExtraSkillFiles = skillFiles.some((f) => f.path.toLowerCase() !== "skill.md");
+  const [openFilePath, setOpenFilePath] = useState<string | null>(null);
+  // 展开态以「当前清单里仍存在的路径」为准：同一路由实例切到另一个技能（或预览重载）后，
+  // 旧路径不在新清单里 → 自动收起，避免残留卡对错目标发请求。
+  const openSkillFile =
+    openFilePath && skillFiles.some((f) => f.path === openFilePath) ? openFilePath : null;
+  const skillFile = useSkillFile(
+    previewData
+      ? marketMode
+        ? { kind: "market", source: marketSource ?? "", skillDir: previewData.skillDir }
+        : { kind: "installed", name, agent: DEFAULT_SKILL_AGENT, projectName }
+      : null,
+    openSkillFile,
+  );
   // 市场态 meta 行：来源 + 全局作用域（无版本/作用域 toggle/检测——能力边界见 spec §3.5）。
   const marketSourceLabel = marketSource
     ? t("plugins.skillSource", { source: marketSource })
@@ -170,13 +199,57 @@ export function MobileSkillDetail({
   const skillMdBody = previewLoading ? (
     <LoadingBlock className="py-4" label={t("skills.previewLoading")} />
   ) : previewError ? (
-    <p className="rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
-      {previewError.message}
-    </p>
+    previewUnsupported ? (
+      <p className="rounded-input border border-sep bg-elevated px-3 py-2 text-footnote text-ink-2">
+        {t("skills.previewUnsupported")}
+      </p>
+    ) : (
+      <p className="rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+        {previewError.message}
+      </p>
+    )
   ) : previewData ? (
     <div className="rounded-input border border-sep bg-elevated p-3">
       <MarkdownString frontmatterExclude={["name", "description"]} text={previewData.content} />
     </div>
+  ) : null;
+
+  /** 技能文件清单（多目录技能展示）：扁平行（mono 路径 + 大小），文本文件点开在列表下方
+   *  内联预览（单文件互斥展开），二进制只报大小不可点（诚实能力边界）。 */
+  const skillFilesBody = hasExtraSkillFiles ? (
+    <>
+      <ListGroup className="mx-0" variant="grouped">
+        {skillFiles.map((file) => {
+          const text = isSkillTextPath(file.path);
+          const expanded = openSkillFile === file.path;
+          return (
+            <ListRow
+              key={file.path}
+              aria-disabled={!text}
+              chevron={text}
+              mono
+              selected={expanded}
+              title={file.path}
+              value={formatBytes(file.size)}
+              onClick={text ? () => setOpenFilePath(expanded ? null : file.path) : undefined}
+            />
+          );
+        })}
+      </ListGroup>
+      {openSkillFile ? (
+        <div className="mt-2 rounded-input border border-sep bg-elevated p-3">
+          {skillFile.isLoading ? (
+            <LoadingBlock className="py-2" label={t("skills.previewLoading")} />
+          ) : skillFile.error ? (
+            <p className="text-footnote text-error">{skillFile.error.message}</p>
+          ) : (
+            <pre className="max-h-[320px] overflow-y-auto font-mono text-footnote whitespace-pre-wrap text-ink-1">
+              {skillFile.data?.content}
+            </pre>
+          )}
+        </div>
+      ) : null}
+    </>
   ) : null;
 
   const description = previewData?.description;
@@ -248,7 +321,7 @@ export function MobileSkillDetail({
             <div className="mt-3 flex items-stretch gap-2">
               {marketMode ? (
                 <button
-                  className="cta m-0 min-w-0 flex-1 cursor-pointer"
+                  className="cta m-0 min-w-0 flex-1"
                   disabled={install.isPending}
                   onClick={() => setInstallOpen(true)}
                   type="button"
@@ -264,7 +337,7 @@ export function MobileSkillDetail({
                       </div>
                     ) : (
                       <button
-                        className="cta m-0 min-w-0 flex-1 cursor-pointer"
+                        className="cta m-0 min-w-0 flex-1"
                         disabled={update.isPending}
                         onClick={updateSkill}
                         type="button"
@@ -332,8 +405,16 @@ export function MobileSkillDetail({
               </p>
             ) : null}
 
-            <div className="sect mx-0">{t("skills.skillMdSection")}</div>
+            {/* 桌面段标题走 SectionTitle（15/600 桌面档 + 24/8 节奏）；px-0 让位给列的
+                px-5 单层内距（design review 2026-12-12：原 .sect 13/400 反而低移动一档）。 */}
+            <SectionTitle className="px-0">{t("skills.skillMdSection")}</SectionTitle>
             {skillMdBody}
+            {hasExtraSkillFiles ? (
+              <>
+                <SectionTitle className="px-0">{t("skills.filesSection")}</SectionTitle>
+                {skillFilesBody}
+              </>
+            ) : null}
           </div>
         </div>
         {installOpen && marketMode ? (
@@ -414,7 +495,7 @@ export function MobileSkillDetail({
           {marketMode ? (
             // 市场态：唯一动作 = 安装（审计 sheet 单源信任说明）；无更新/停用/卸载。
             <button
-              className="cta m-0 min-w-0 flex-1 cursor-pointer"
+              className="cta m-0 min-w-0 flex-1"
               disabled={install.isPending}
               onClick={() => setInstallOpen(true)}
               type="button"
@@ -430,7 +511,7 @@ export function MobileSkillDetail({
                   </div>
                 ) : (
                   <button
-                    className="cta m-0 min-w-0 flex-1 cursor-pointer"
+                    className="cta m-0 min-w-0 flex-1"
                     disabled={update.isPending}
                     onClick={updateSkill}
                     type="button"
@@ -516,6 +597,14 @@ export function MobileSkillDetail({
           <span>{t("skills.skillMdSection")}</span>
         </div>
         <div className="mx-4 mb-2">{skillMdBody}</div>
+        {hasExtraSkillFiles ? (
+          <>
+            <div className="dsect plain">
+              <span>{t("skills.filesSection")}</span>
+            </div>
+            <div className="mx-4 mb-2">{skillFilesBody}</div>
+          </>
+        ) : null}
       </div>
       {installOpen && marketMode ? (
         <InstallAuditSheet
@@ -553,133 +642,398 @@ export function mcpTypeLabel(s: { type: McpServerType }, t: ReturnType<typeof us
 }
 
 /**
- * 13 MCP 服务器详情移动页（v2 M6，spec §3.5）：nav（‹ 插件 / mono 名）→ 配置段（cfg 键值行：
- * 类型/命令/参数/URL/环境变量脱敏）→ 注入范围 → 移除 → 移除确认 Alert(spec §5:删除类确认走 useConfirm,不走 sheet)。
+ * 13 MCP 服务器详情页（v2 M6，spec §3.5）：已装态 nav（‹ 插件 / mono 名）→ 配置段（cfg 键值行：
+ * 类型/命令/URL/环境变量脱敏）→ 注入范围 → 启停 toggle → 移除 → 移除确认 Alert(spec §5:删除类
+ * 确认走 useConfirm,不走 sheet)。
+ *
+ * 市场未装态（2026-12-11 反馈②，?marketRegistryName 非空）：meta（版本 · 官方 Registry 章）→
+ * 描述 → 配置卡 → 必填变量 → 安装 CTA（审计浮层）。同名已安装直接落已装态（installed 加载窗按
+ * 「已装可能」渲染骨架防闪变，同 MobileSkillDetail 市场态；安装成功 invalidate 自动翻回已装态）。
+ *
+ * 桌面档（mainPage）：不渲染内层 PluginNav（MainPageShell 已承担返回 + mono 名，防双头），
+ * 主体走限宽 720 单滚动列（同 MobileSkillDetail）；市场态审计浮层 / 已装态确认 Alert 双端同源。
  *
  * 能力边界（§6.6 摊牌）：原型 13 的 stcard（● 已连接/重启/启动时间）与工具清单 trow 不画——
  * 后端不 connect、无运行时状态与工具列表（McpServerEntry 只有静态配置）。env 值脱敏回显
  *（原型编号③「密钥存服务器、脱敏回显」：•••• 不出真值）。编辑走桌面/后续（⋯ 菜单本页不画，
  * 原型编号③的「修改走编辑」入口无移动容器，记档）。
  */
-export function MobileMcpDetail({ name }: { name: string }) {
+export function MobileMcpDetail({
+  marketRegistryName,
+  name,
+}: {
+  /** 市场未装条目的 registry 全名（reverse-domain）。非空 = 市场入口（未装态预览 + 安装 CTA）。 */
+  marketRegistryName?: string;
+  name: string;
+}) {
   const { t } = useT();
   const navigate = useNavigate();
   const servers = useMcpServers("user");
   const removeServer = useRemoveMcpServer("user");
   const setMcpDisabled = useSetMcpDisabled("user");
   const { confirm, holder } = useConfirm();
+  const [installOpen, setInstallOpen] = useState(false);
 
   const entry = (servers.data?.servers ?? []).find((s) => s.name === name);
+  // 市场态判定（同 MobileSkillDetail）：市场入口且本地未装同名服务器；installed 加载窗按
+  // 「已装可能」渲染骨架，防市场卡点入已装服务器时先闪市场态再跳回。
+  const installedResolving = Boolean(marketRegistryName) && servers.isPending;
+  // isError 不算「未装」——已装查询失败 ≠ 服务器不存在，不落市场态（同 MobileSkillDetail）。
+  const marketMode =
+    Boolean(marketRegistryName) && !installedResolving && !entry && !servers.isError;
+  // 已装判定窗过后仍是市场态才拉 registry 详情（已装态零请求）。
+  const marketDetail = useMcpMarketDetail(marketMode ? marketRegistryName : undefined);
+  const marketServer = marketDetail.data?.server;
+  const installable = Boolean(
+    marketServer && (marketServer.remote !== null || marketServer.package !== null),
+  );
+  // registry 必填变量名（安装审计浮层里输入；详情页只列名，不预填、不伪造默认值）。
+  const requiredNames = marketServer
+    ? [
+        ...(marketServer.package?.requiredEnv ?? []).map((v) => v.name),
+        ...(marketServer.remote?.requiredHeaders ?? []).map((h) => h.name),
+      ]
+    : [];
+  // 市场态 meta（name 已在标题单点展示）：版本 · 官方 Registry 章。
+  const marketMeta = marketServer
+    ? [marketServer.version ? `v${marketServer.version}` : null, t("mcp.marketRegistryBadge")]
+        .filter(Boolean)
+        .join(" · ")
+    : null;
+
   // back pop 优先（同 MobileSkillDetail）；深链直达无来路时 push /plugins 兜底。
   const backNav = useWorkbenchBack();
   const back = () => backNav(() => void navigate({ to: "/plugins" }));
   // iOS 边缘手势返回（design_spec §7.6）：push 深页整页热区，与 PluginNav back 同语义。
   const [swipeBackNode, setSwipeBackNode] = useState<HTMLDivElement | null>(null);
   useSwipeBack(swipeBackNode, back);
+  // 桌面 /plugins/mcp/$（mainPage，spec §3.5）：不渲染内层 PluginNav（否则 MainPageShell 44 +
+  // PluginNav 52 = 双层头 104px），主体走限宽单滚动列（720）。
+  const isDesktop = useIsDesktopViewport();
+
+  // 市场态安装审计浮层（双端同源；不可一键安装时 CTA disabled，浮层永不打开）。
+  const installSheetNode =
+    installOpen && marketServer ? (
+      <McpInstallAuditSheet entry={marketServer} onCancel={() => setInstallOpen(false)} />
+    ) : null;
+
+  // —— 市场态主体（两端共用内容块；desktop 仅改容器边距 utility——`.cfg/.ddesc` 的 16px
+  // 移动边距在限宽列内让位给 px-5，`.cta` 全宽 margin 让位给 flex 行）。 ——
+  const renderMarketBody = (desktop: boolean) => {
+    if (marketDetail.isLoading) {
+      return <LoadingBlock className="px-4 py-4" label={t("mcp.loading")} />;
+    }
+    if (marketDetail.error) {
+      return (
+        <p
+          className={`rounded-lg bg-error/10 px-3 py-2 text-footnote text-error ${
+            desktop ? "mx-0" : "mx-4 mt-2"
+          }`}
+        >
+          {marketDetail.error.message}
+        </p>
+      );
+    }
+    if (!marketServer) return null;
+    const cfgCls = desktop ? "cfg mx-0" : "cfg";
+    return (
+      <>
+        {desktop ? (
+          /* 身份卡（同桌面技能详情头部卡形制）：mono 名 + Registry 章 + 版本 meta。 */
+          <div className="rounded-card border border-sep bg-elevated px-4 py-3">
+            <div className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 truncate font-mono text-subhead font-semibold text-ink-1">
+                {name}
+              </span>
+              {/* .dchip 基类无底色（只有 .dchip.up 补色）——Registry 章补中性底
+                  （同 sheet 版本 pill 档），否则渲染成裸文字（design review 2026-12-12）。 */}
+              <span className="dchip bg-elevated2 text-ink-2">{t("mcp.marketRegistryBadge")}</span>
+            </div>
+            {marketServer.version ? (
+              <div className="mt-1.5 text-footnote text-ink-2">v{marketServer.version}</div>
+            ) : null}
+          </div>
+        ) : (
+          <div className="dmeta">{marketMeta}</div>
+        )}
+        {marketServer.description ? (
+          desktop ? (
+            <p className="mt-3 px-0.5 text-footnote text-ink-1">{marketServer.description}</p>
+          ) : (
+            <div className="ddesc">{marketServer.description}</div>
+          )
+        ) : null}
+        {desktop ? (
+          <SectionTitle className="px-0">{t("mcp.detailConfig")}</SectionTitle>
+        ) : (
+          <div className="dsect">
+            <span>{t("mcp.detailConfig")}</span>
+          </div>
+        )}
+        <div className={cfgCls}>
+          {marketServer.remote ? (
+            <>
+              <div className="krow">
+                <span className="k">{t("mcp.type")}</span>
+                <span className="v">{marketServer.remote.transport}</span>
+              </div>
+              <div className="krow">
+                <span className="k">{t("mcp.url")}</span>
+                <span className="v">{marketServer.remote.url}</span>
+              </div>
+            </>
+          ) : marketServer.package ? (
+            <div className="krow">
+              <span className="k">{t("mcp.command")}</span>
+              <span className="v">npx -y {marketServer.package.identifier}</span>
+            </div>
+          ) : null}
+        </div>
+        {requiredNames.length > 0 ? (
+          <p className={`mt-2 text-footnote text-ink-2 ${desktop ? "" : "mx-4"}`}>
+            {t("mcp.marketRequiredFields", { names: requiredNames.join(", ") })}
+          </p>
+        ) : null}
+        <div className={desktop ? "mt-3 flex items-stretch gap-2" : undefined}>
+          <button
+            className={desktop ? "cta m-0 min-w-0 flex-1" : "cta"}
+            disabled={!installable}
+            onClick={() => setInstallOpen(true)}
+            type="button"
+          >
+            {t("skills.install")}
+          </button>
+        </div>
+        {/* 桌面列已有 px-5，说明行去掉自身 16px 横距以免与卡缘错位（design review 2026-12-12）。 */}
+        <div className={desktop ? "ctanote mx-0" : "ctanote"}>
+          {installable ? t("mcp.addConfirmBody") : t("plugins.mcpManualConfigNote")}
+        </div>
+      </>
+    );
+  };
+
+  // —— 已装配置 krows（桌面/移动共用）——
+  const installedConfigRows = entry ? (
+    <>
+      <div className="krow">
+        <span className="k">{t("mcp.type")}</span>
+        <span className="v">{mcpTypeLabel(entry, t)}</span>
+      </div>
+      {entry.command ? (
+        <div className="krow">
+          <span className="k">{t("mcp.command")}</span>
+          <span className="v">{[entry.command, ...(entry.args ?? [])].join(" ")}</span>
+        </div>
+      ) : null}
+      {entry.url ? (
+        <div className="krow">
+          <span className="k">{t("mcp.url")}</span>
+          <span className="v">{entry.url}</span>
+        </div>
+      ) : null}
+      {entry.env
+        ? Object.keys(entry.env).map((key) => (
+            <div className="krow" key={key}>
+              <span className="k">{key}</span>
+              <span className="v">{t("mcp.envMasked")}</span>
+            </div>
+          ))
+        : null}
+    </>
+  ) : null;
+
+  // 移除确认 Alert（spec §5：删除类确认走 useConfirm，双端同源）。
+  const removeWithConfirm = () => {
+    void confirm({
+      cancelLabel: t("cancel"),
+      confirmLabel: t("mcp.removeConfirmCta"),
+      message: t("mcp.removeConfirmBody"),
+      title: t("mcp.removeConfirmTitle"),
+      tone: "danger",
+    }).then((ok) => {
+      if (!ok) return;
+      void removeServer
+        .mutateAsync(name)
+        .then(() => back())
+        .catch(() => {
+          // 失败:error 行显示在 rmnote 下方,可重试。
+        });
+    });
+  };
+
+  if (isDesktop) {
+    // 桌面 = 单滚动列（限宽 720 居中）：市场态（meta/描述/配置/CTA）或已装态（配置/范围/
+    // 启停/移除）。频次分组同桌面技能详情：身份/动作高频在前，长配置次之。
+    return (
+      <div className="flex h-full min-h-0 flex-col" ref={setSwipeBackNode}>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto w-full max-w-[720px] px-5 pt-3 pb-8">
+            {installedResolving ? (
+              <LoadingBlock className="py-4" label={t("mcp.loading")} />
+            ) : marketMode ? (
+              renderMarketBody(true)
+            ) : (
+              <>
+                {/* 身份卡：mono 名 + 状态章 + 注入范围 meta（同桌面技能详情头部卡形制）。 */}
+                <div className="rounded-card border border-sep bg-elevated px-4 py-3">
+                  <div className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate font-mono text-subhead font-semibold text-ink-1">
+                      {name}
+                    </span>
+                    {entry ? (
+                      <span
+                        className={cn(
+                          "dchip",
+                          entry.disabled
+                            ? "bg-tint-orange text-warning-text"
+                            : "bg-tint-green text-success-text",
+                        )}
+                      >
+                        {entry.disabled ? t("plugins.disabledChip") : t("plugins.enabledToggle")}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="mt-1.5 text-footnote text-ink-2">{t("mcp.scopeGlobalValue")}</div>
+                </div>
+
+                <SectionTitle className="px-0">{t("mcp.detailConfig")}</SectionTitle>
+                {servers.isLoading ? (
+                  <LoadingBlock className="py-4" label={t("mcp.loading")} />
+                ) : servers.isLoadingError ? (
+                  <p className="rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+                    {t("api.mcpListFailed")}
+                  </p>
+                ) : entry ? (
+                  <div className="cfg mx-0">{installedConfigRows}</div>
+                ) : (
+                  <p className="text-caption text-ink-2">{t("mcp.empty")}</p>
+                )}
+
+                {entry ? (
+                  <>
+                    <ListGroup className="mx-0" variant="grouped">
+                      <button
+                        aria-checked={!entry.disabled}
+                        className="setrow w-full cursor-pointer text-left disabled:cursor-default disabled:opacity-60"
+                        disabled={setMcpDisabled.isPending}
+                        onClick={() => setMcpDisabled.mutate({ name, disabled: !entry.disabled })}
+                        role="switch"
+                        type="button"
+                      >
+                        <span className="tx">
+                          <span className="tt">{t("plugins.enabledToggle")}</span>
+                          <span className="st">{t("plugins.enabledToggleNote")}</span>
+                        </span>
+                        <span className={toggleSwitchTrackClasses(!entry.disabled)}>
+                          <span className={toggleSwitchKnobClasses(!entry.disabled)} />
+                        </span>
+                      </button>
+                    </ListGroup>
+                    {setMcpDisabled.error ? (
+                      <p className="mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+                        {setMcpDisabled.error.message}
+                      </p>
+                    ) : null}
+
+                    <button
+                      className="rm m-0 cursor-pointer"
+                      disabled={removeServer.isPending}
+                      onClick={removeWithConfirm}
+                      type="button"
+                    >
+                      {t("mcp.remove")}…
+                    </button>
+                    <div className="rmnote mx-0">{t("mcp.removeNote")}</div>
+                    {removeServer.error ? (
+                      <p className="mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+                        {removeServer.error.message}
+                      </p>
+                    ) : null}
+                  </>
+                ) : null}
+              </>
+            )}
+          </div>
+        </div>
+        {installSheetNode}
+        {holder}
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col" ref={setSwipeBackNode}>
       <PluginNav backLabel={t("plugins.title")} mono onBack={back} title={name} />
       <div className="min-h-0 flex-1 overflow-y-auto pb-[max(16px,var(--shell-mobile-bottom-nav-space,0px))]">
-        <div className="dsect">
-          <span>{t("mcp.detailConfig")}</span>
-        </div>
-        {servers.isLoading ? (
-          // 详情层（§6.12o）单源 LoadingBlock，替换「…」残留（桌面 mainPage 复用本组件同愈）。
+        {installedResolving ? (
           <LoadingBlock className="px-4 py-4" label={t("mcp.loading")} />
-        ) : servers.isLoadingError ? (
-          // 错误态（批 2 收敛）：原落「暂无服务器」伪空态（深链直达时失败被当成没配置）。
-          <p className="mx-4 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
-            {t("api.mcpListFailed")}
-          </p>
-        ) : entry ? (
-          <div className="cfg">
-            <div className="krow">
-              <span className="k">{t("mcp.type")}</span>
-              <span className="v">{mcpTypeLabel(entry, t)}</span>
-            </div>
-            {entry.command ? (
-              <div className="krow">
-                <span className="k">{t("mcp.command")}</span>
-                <span className="v">{[entry.command, ...(entry.args ?? [])].join(" ")}</span>
-              </div>
-            ) : null}
-            {entry.url ? (
-              <div className="krow">
-                <span className="k">{t("mcp.url")}</span>
-                <span className="v">{entry.url}</span>
-              </div>
-            ) : null}
-            {entry.env
-              ? Object.keys(entry.env).map((key) => (
-                  <div className="krow" key={key}>
-                    <span className="k">{key}</span>
-                    <span className="v">{t("mcp.envMasked")}</span>
-                  </div>
-                ))
-              : null}
-          </div>
+        ) : marketMode ? (
+          renderMarketBody(false)
         ) : (
-          <p className="px-4 py-2 text-caption text-ink-2">{t("mcp.empty")}</p>
+          <>
+            <div className="dsect">
+              <span>{t("mcp.detailConfig")}</span>
+            </div>
+            {servers.isLoading ? (
+              // 详情层（§6.12o）单源 LoadingBlock，替换「…」残留（桌面 mainPage 复用本组件同愈）。
+              <LoadingBlock className="px-4 py-4" label={t("mcp.loading")} />
+            ) : servers.isLoadingError ? (
+              // 错误态（批 2 收敛）：原落「暂无服务器」伪空态（深链直达时失败被当成没配置）。
+              <p className="mx-4 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+                {t("api.mcpListFailed")}
+              </p>
+            ) : entry ? (
+              <div className="cfg">{installedConfigRows}</div>
+            ) : (
+              <p className="px-4 py-2 text-caption text-ink-2">{t("mcp.empty")}</p>
+            )}
+
+            <div className="dsect">
+              <span>{t("mcp.detailScope")}</span>
+            </div>
+            <div className="scope">{t("mcp.scopeGlobalValue")}</div>
+
+            {/* 已启用 toggle（v1.4 批6，09b）：停用 = CLI remove + stash 保留配置；启用 = 取回重加。 */}
+            <button
+              aria-checked={!entry?.disabled}
+              className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-4 py-1 text-left transition hover:bg-surface-inset/40 disabled:cursor-default disabled:opacity-60"
+              disabled={setMcpDisabled.isPending}
+              onClick={() => setMcpDisabled.mutate({ name, disabled: !entry?.disabled })}
+              role="switch"
+              type="button"
+            >
+              <span className="min-w-0">
+                {/* 行主标题 subhead 15 regular（2026-12-02 反馈③：text-sm 14 非 iOS 档 +
+                   600 过粗——iOS 列表行标题不加重，层次靠字号与颜色拉开）。 */}
+                <span className="block text-subhead text-ink-1">{t("plugins.enabledToggle")}</span>
+                {/* 行副标题 footnote 13（caption 12 升档贴 Apple 副标题）。 */}
+                <span className="block text-footnote text-ink-2">
+                  {t("plugins.enabledToggleNote")}
+                </span>
+              </span>
+              <span className={toggleSwitchTrackClasses(!entry?.disabled, "primary")}>
+                <span className={toggleSwitchKnobClasses(!entry?.disabled)} />
+              </span>
+            </button>
+
+            <button
+              className="rm cursor-pointer"
+              disabled={removeServer.isPending}
+              onClick={removeWithConfirm}
+              type="button"
+            >
+              {t("mcp.remove")}…
+            </button>
+            <div className="rmnote">{t("mcp.removeNote")}</div>
+            {removeServer.error ? (
+              <p className="mx-4 mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+                {removeServer.error.message}
+              </p>
+            ) : null}
+          </>
         )}
-
-        <div className="dsect">
-          <span>{t("mcp.detailScope")}</span>
-        </div>
-        <div className="scope">{t("mcp.scopeGlobalValue")}</div>
-
-        {/* 已启用 toggle（v1.4 批6，09b）：停用 = CLI remove + stash 保留配置；启用 = 取回重加。 */}
-        <button
-          aria-checked={!entry?.disabled}
-          className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-4 py-1 text-left transition hover:bg-surface-inset/40 disabled:cursor-default disabled:opacity-60"
-          disabled={setMcpDisabled.isPending}
-          onClick={() => setMcpDisabled.mutate({ name, disabled: !entry?.disabled })}
-          role="switch"
-          type="button"
-        >
-          <span className="min-w-0">
-            {/* 行主标题 subhead 15 regular（2026-12-02 反馈③：text-sm 14 非 iOS 档 +
-               600 过粗——iOS 列表行标题不加重，层次靠字号与颜色拉开）。 */}
-            <span className="block text-subhead text-ink-1">{t("plugins.enabledToggle")}</span>
-            {/* 行副标题 footnote 13（caption 12 升档贴 Apple 副标题）。 */}
-            <span className="block text-footnote text-ink-2">{t("plugins.enabledToggleNote")}</span>
-          </span>
-          <span className={toggleSwitchTrackClasses(!entry?.disabled, "primary")}>
-            <span className={toggleSwitchKnobClasses(!entry?.disabled)} />
-          </span>
-        </button>
-
-        <button
-          className="rm cursor-pointer"
-          disabled={removeServer.isPending}
-          onClick={() => {
-            void confirm({
-              cancelLabel: t("cancel"),
-              confirmLabel: t("mcp.removeConfirmCta"),
-              message: t("mcp.removeConfirmBody"),
-              title: t("mcp.removeConfirmTitle"),
-              tone: "danger",
-            }).then((ok) => {
-              if (!ok) return;
-              void removeServer
-                .mutateAsync(name)
-                .then(() => back())
-                .catch(() => {
-                  // 失败:error 行显示在 rmnote 下方,可重试。
-                });
-            });
-          }}
-          type="button"
-        >
-          {t("mcp.remove")}…
-        </button>
-        <div className="rmnote">{t("mcp.removeNote")}</div>
-        {removeServer.error ? (
-          <p className="mx-4 mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
-            {removeServer.error.message}
-          </p>
-        ) : null}
       </div>
+      {installSheetNode}
       {holder}
     </div>
   );

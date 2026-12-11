@@ -15,6 +15,8 @@ export type McpErrorCode = Extract<
   | "MCP_UPDATE_FAILED"
   | "MCP_DISABLE_FAILED"
   | "MCP_ENABLE_FAILED"
+  | "MCP_MARKET_INVALID"
+  | "MCP_MARKET_NOT_FOUND"
   | "MCP_MARKET_FETCH_FAILED"
 >;
 

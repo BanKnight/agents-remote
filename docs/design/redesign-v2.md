@@ -2937,3 +2937,76 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 - **桌面主体复用共享原语**：`ListGroup variant="grouped"`（开关行）、`SectionTitle`（SKILL.md 段）、`toggleSwitch*Classes`、`PluginTile`、`MarkdownString`、`LoadingBlock`——不在 page 里手写一套。
 
 **验证**：`probe-files-download-crumb`（crumb 内距后 ratio 仍 > 0.85，且左右各留 20px）；源卡 DOM 几何 topGap/botGap ≈ 8/8（修复前 0/0 与 0/22 混合）；`probe-v2-m6-plugins` Part 2/8 按新布局同步——桌面 D2 断 mhead 描边胶囊返回钮、D3 断 h1 = mono 技能名（不再有 .dmeta）、D4 断长正文可滚、D10 断限宽列 ≤ 720+40、D11 断动作钮在列顶（距列顶 < 200px）、D11b 断开关在滚动列内；Part 5/7 新增市场卡与搜索融合行点入详情（复合键 URL + 市场态来源 + 安装 CTA → 审计 sheet）+ 同名跨源不误判（review 查询只出 acme-tools 行）+ 源卡 padding 8/8 断言。探针实测 155/155。
+
+### §6.54 技能市场预览 404 修复 + 多目录技能文件展示（2026-12-11 真机反馈续）
+
+**用户反馈**：「插件中搜索技能，例如 apple-design 出来的结果点击查看详情，会看到提示『加载技能预览失败: 404』。另外，考虑到有些技能是多个目录组成的，这种又该怎么展示」。
+
+**① 404 三类根因（skills.sh 搜索首页全量实测）**：A 类 `SKILL.md` 在仓库根、repo 即技能（`bowen31337/apple-design` 根 8957B）——旧候选只匹配 `<...>/<skillId>/SKILL.md` 漏掉；B 类仓内根本没有 SKILL.md（`davidhdev/react-bits` 0 个）——无从预览；C 类非 GitHub 源（`smithery.ai/apple-design`）——`SOURCE_RE` 放行 owner 含 `.`，GitHub API 全挂后错误码泄漏成 500。成功案例（`emilkowalski/skills` 等 7 个）证实现有链路本身可用。
+
+**修复口径**：定位候选 = `<...>/<skillId>/SKILL.md` 最浅 → 仓库根 `SKILL.md` → 全仓唯一 `*/SKILL.md`；非 GitHub 源零网络判定（GitHub owner 禁止 `.`，`owner.includes(".")` 即非 GitHub）；repo 不可达 / 无 SKILL.md 统一 `SKILL_PREVIEW_UNSUPPORTED`（**不把 update-check 的 `SKILL_UPDATE_CHECK_FAILED` 泄漏给预览面**——预览是只读降级面，错误语义独立）。
+
+**② 多目录技能展示（用户三项拍板）**：扁平文件列表 + 文本文件可点开内联预览（不建目录树）；已装详情与市场详情两端都加；无法预览时友好降级 + 保留安装入口。
+
+- **协议**：`SkillPreviewResponse.files?: SkillFileEntry[]`（相对技能目录路径 + 字节数）；`SkillFileResponse = { path, content }`；`SKILL_TEXT_EXTENSIONS` + `isSkillTextPath` **shared 单源**（api 拉取校验与 web 是否可点开同一判据）。
+- **已装侧**：`previewInstalledSkill` 递归收集（跳 `.git`/`node_modules`/symlink，深度 ≤5、≤200 条）；单文件读取 = `resolve(dir, rel)` + `startsWith(dir + sep)` 双闸 + 扩展名白名单 + 512KB 上限。
+- **市场侧**：`GET /api/skills/market-file?source&path` 走 `raw.githubusercontent.com/{o}/{r}/HEAD/<path>`——HEAD ref 省掉分支解析，**0 次 GitHub API 调用、不吃 60/h 限流**；段级 `sanitizeSkillFilePath`（拒 `..`/绝对/反斜杠/控制字符）。限流风险仍在预览本身（2 次 API/条），缓解 = 前端 staleTime 缓存 + `GITHUB_TOKEN` 通道。
+- **UI**：仅当「除 SKILL.md 外还有文件」才渲染「技能文件」段（布局解释原则）；行 = `ListRow mono`（路径 + `formatBytes`），文本 chevron 可点、二进制只报大小（诚实能力边界）；展开 = 清单下方内联预览卡（`<pre>` 320px 可滚，单文件互斥）。
+- **降级**：`SKILL_PREVIEW_UNSUPPORTED` → 中性提示卡（ink-2 文案），安装 CTA 原样保留；其余错误维持 error 样式。
+
+**安全审查（security-reviewer，P0/P1 零）**：P2-1 已修——错误消息不再回传 fs 原始错误（含服务器绝对路径），改固定文案；P2-2 已修——raw 响应限长改**流式字节计数**（`readBodyCapped`：declared Content-Length 预检 + 读流累计超限即 `cancel()`），防 Content-Length 缺失/伪造时整体读入内存；路径闸补 `realpath` 双闸（已装侧文件/目录 symlink 逃逸均判 `SKILL_SOURCE_INVALID`，单测覆盖）。P2-3 接受风险并记录：raw 代理跟随重定向、无调用节流——限定固定主机、仅公开仓库、无 token、单文件 512KB、端点需认证，market-file 作为公开 GitHub 文本代理判定可接受。
+
+**验证**：api 单测 87 pass（含根/唯一 fallback、非 GitHub 零网络、market-file HEAD URL 精确断言、穿越/绝对/反斜杠 400、symlink 逃逸、项目级 `file` action 路由）；`probe-v2-m6-plugins` 168 pass（Part 2 移动已装文件段 + Part 7 市场文件段与 UNSUPPORTED 降级 + Part 8 桌面文件段）。
+
+### §6.55 插件搜索专用结果布局 + MCP 市场详情 + 桌面安装浮层（2026-12-11 真机反馈）
+
+**用户反馈（5 点）**：①「搜索出来的技能列表，会显示在已安装列表，这明显不合理」；②「在桌面端中，点击列表项，出来的是询问是否安装提示框，而进不去详情页面」；③「这个提示框位置还偏下」；④「搜索之后的页面布局，看起来是重用原来的布局」；⑤「搜索后清空关键字，列表同时包含搜索内容和安装内容，数据管理没做好」。
+
+**根因**：
+
+- **融合渲染**：`MobilePluginsOverview` 把市场命中 `.mrow` 追加进「MCP 服务器 / 已安装技能」两个 `.sgroup` 尾部，组头计数仍取已装数（实测「MCP 服务器 · 0」下挂 20 条市场行）。
+- **数据门控缺失**：`useSkillSearch`/`useMcpMarketSearch` 的 `enabled` 只在 query ≥2 时请求，但配了 `keepPreviousData`；query 清空后 `enabled=false`、`.data` 仍是上次结果，组件无门控直接消费 → 清空后残留 40 条市场行。
+- **桌面复用移动容器 + MCP 无详情**：两个安装确认都包 `MobileSheet`（桌面贴底，实测 y=525 / 视口 900）；概览 MCP 市场行 onClick 直接开安装 sheet，市场页 MCP 行完全不可点；`MobileMcpDetail` 只有已装态且桌面保留内层 `PluginNav`（双层头 44+52）。
+
+**修复口径**：
+
+- **搜索态 = 同页专用结果分组**：`searching`（trim>0）时主体替换为「搜索结果」——已安装技能 / MCP 服务器 / 技能市场 / MCP 市场四个独立 `.sgroup`，只渲染非空组、计数=结果数；隐藏市场段、快捷 chips、组头动作按钮；<2 字符出提示行，无命中出空态。浏览态彻底不渲染市场行。
+- **数据结构性门控**：市场命中仅在 `marketReady`（trim≥2）且 `isSuccess && !isPlaceholderData` 时计算，清空/缩词立即归零；query 变化期间显示骨架而非上一查询占位。
+- **MCP 市场详情**：`GET /api/mcp/market-detail?name=` → registry `/v0/servers/{encoded}/versions/latest`（单对象 `{server}`，与列表 `{servers}` 不同）；`marketRegistryName` search 维度 + `/plugins/mcp/$` 同一组件市场态；桌面与技能详情同款（MainPageShell 返回 + mono 名、不渲染内层 nav、限宽 720 列）。
+- **桌面安装浮层按复杂度分流**：技能安装确认 = glisse `Dialog`（简单一问一答）；MCP 安装表单 = glisse `Modal`（复杂表单，仿 `AddMcpServerDialog`）；移动保持 `MobileSheet`。几何取 glisse 默认，不覆写。
+
+**验证**：`probe-v2-m6-plugins` 更新 Part 1（搜索态四分组 / 市场段隐藏 / 清空归位 / <2 字符提示）+ Part 5b（MCP 市场段 + 移动市场详情/审计 sheet）+ Part 11（桌面市场详情 + 技能 Dialog / MCP Modal 居中几何）；api 单测补 market-detail URL/解析/400/502。初跑 206 断言全绿。
+
+**实施补充（2026-12-12 探针排障实证）**：①`marketRegistryName` 在 `WorkbenchRoute` 的 `<MobileWorkbench>` 调用处漏传（桌面 `MainPageShell` 分支传了、移动分支漏了）——两端 props 均 optional，**TS 对可选 prop 漏传零报错**，移动市场态恒落已装分支；补传后修复。凡「两端共用组件 + 可选 prop」的分流维度，需在探针里各端各断一次（Part 1/5b 移动 + Part 11 桌面）。②返回 `/plugins` 后搜索词保留（`/plugins` → `/plugins/mcp/$` 是同一 `MobileWorkbench` 树内分支切换，`MobilePluginsOverview` 不卸载）——「pop 即重挂载复位搜索态」是探针过期假设（§29 家族），探针改为显式点搜索行 ✕（`onClose` 同时清词）回浏览态。产品语义（返回保留搜索上下文）不变。
+
+**design review 修订（2026-12-12，9 条全部落地）**：
+
+- **技能安装确认改为双端 glisse Dialog**（原口径「桌面 Dialog / 移动保持 sheet」修正）：简单一问一答按**内容复杂度**选容器、不按设备（rules/frontend.md）；MCP 安装表单仍是移动 sheet / 桌面 Modal（复杂表单才分流）。探针 Part 5/7 三处审计断言从 `.lg-sheet-panel` 改 `dialog.lg-dialog[open]`。
+- **搜索态层级降一档**：伞形「搜索结果」保留 `.psect`（20/600 页面段标题），四个结果组头改 `.sect`（13/400 GroupLabel）——搜索层级只有两层。
+- **桌面详情标题统一 SectionTitle**：MCP 已装配置段 / 技能文件段从 `.sect`（13/400，比移动 `.dsect` 20/600 低一档）改共享 `<SectionTitle className="px-0">`（桌面紧凑档 + 24/8 节奏）；市场 Registry 章 chip 补 `bg-elevated2 text-ink-2` 中性底（`.dchip` 基类无底色，否则裸文字）；说明行 `.ctanote`/`.rmnote` 桌面加 `mx-0`（列已有 px-5，避免 16px 错位）。
+- **`.cta:disabled` 补禁用视觉**：opacity .45 + cursor default（与 `.cbtn:disabled` 同档）——不可安装的 Registry 条目此前与可用态同观感。
+- **项目段恢复市场搜索**：本批复构一度加了 `projectName ? "" : query` 门控（市场条目本身是全局的，项目段同样可搜、命中行进市场详情），与 HEAD 行为不符，已恢复无条件。
+- **`MobileMcpDetail` 加复合 key**（`name:marketRegistryName`）：同名已装 ↔ 市场条目互切时强制重挂载，避免本地 hooks 的 enabled 切换残留上一次 entry 派生态。
+- **市场卡键盘嵌套守卫**：内嵌安装钮的 Enter/Space 冒泡到卡会「既开浮层又导航」，`onKeyDown` 首行加 `target !== currentTarget` 守卫。
+- **验证**：`probe-v2-m6-plugins` 207 断言全绿（新增「技能安装确认无底部 sheet」）；全门禁 + token/CSS 机检通过。
+
+**实测反馈补正（2026-12-12，用户二次实测两条）**：
+
+- **「搜索中加载骨架和已安装技能列表重叠」**：根因是市场加载态借用了 `.pcard` 卡骨架（图标列 + 双行，与已安装卡逐层同形），且已安装的两段（技能/MCP）各自 pending 各渲一组骨架——观感上像已安装列表重复出现。修复：①新增文件内局部 `MarketRowsSkeleton`，骨架行 = 单行 `.mrow setrow` + `skeleton-shimmer` 文本条（与真实市场行逐层同形，spec §7.9），无图标列、不带 `.pcard` 结构；**`setrow` 必带**——出血几何（width +32 / margin-inline -16）只由 `.sgroup:not(.plain) .setrow` 提供，裸 `.mrow` 会因水平 16px 外边距比真实行窄 32px；②已装两段合并为**单组**骨架（`installed.isPending || servers.isPending` 只渲一次），避免两段各出骨架造成的重复观感；③市场两段（技能/MCP）加载态各自在**本组组头下**渲染 `MarketRowsSkeleton`，组头计数显示「· …」。
+- **「未安装技能列表不显示来源，同名多源无法辨别」**：`.mrow` 行此前只有名称 + 「市场 · 安装」标签（标签纯语义，无辨别信息）。修复：行尾渲染 **`.src` 来源 chip**（`mcpMarketSource()` 把 `io.github.acme/docs-server` 截成命名空间 `io.github.acme`；技能用 `entry.source`），与 `.mcard .src` 同族（11px pill / `bg-elevated2` 底 / `ink-2` 字色），`margin-left:auto` 右对齐 + `max-width:45%` 单行省略。「市场 · 安装」标签因此退役（语义已由所在分组承担）。`mcpMarketSource` 落 `plugins-shared.tsx` 单源——市场页 MCP 卡原来显示 `repositorySource`（几乎恒为 `github`，无辨别力），现与搜索命中行同值（同一对象两个入口的辨别标识必须一致）。
+- **验证**：探针 Part 1 新增断言——市场行 `.src` 文本（技能 `anthropics/skills` / MCP `io.github.acme`）、市场加载骨架形态（`.mrow .skeleton-shimmer` 在场且 `cardRows === 0`、无 `.sicon`、挂在「技能市场」组头下、**行宽 = 组宽 ±1**）；Part 5b 新增市场页 MCP 卡 `.src` = `io.github.acme`（两个入口同值）。骨架断言须在**首次**查询触发（同 key 缓存命中时 React Query 走后台刷新、不进 pending，骨架不出现）——用此前未搜过的关键字观测。`probe-v2-m6-plugins` 213 断言全绿。
+
+**code review 消化（2026-12-12，两份 reviewer 报告合并，本批修 10 项）**：
+
+- **P1 市场技能文件预览路径基准错位**：`previewMarketSkill` 返回的 `files` 是**相对技能目录**的路径（`references/x.md`），而 `previewMarketSkillFile` 按**仓库根**拼 raw URL —— 多目录技能点开非 SKILL.md 文件会 404 或取到仓库根同名文件。修法：`SkillPreviewResponse` 加 `skillDir`（技能目录相对仓库根，仓库根技能为空）；`previewMarketSkill` 返回它；`previewMarketSkillFile(source, filePath, dir)` 先 `sanitizeSkillFilePath(dir)` 再拼 `${dir}/${path}`；`/api/skills/market-file` 收 `dir` 查询参数；web `client`/`hooks`（`SkillFileTarget.market` 加 `skillDir`，随 target 进 queryKey —— 同仓多技能同名相对路径不串缓存）/detail 全链透传。测试改真实调用形状（相对路径 + dir），并补「无 skillDir = 仓库根」分支。
+- **`marketReady` 口径**：改用 `query.trim().length >= 2`（原 `q.length` 是 toLowerCase 后的派生值；`q` 只管过滤）。
+- **1 字符段提示与空态互斥**：`searchEmpty` 条件加 `marketReady`，否则 <2 字符同时出「继续输入」提示和「无匹配结果」。
+- **市场命中去重口径 = user scope**：项目段搜索时已装过滤改用 user scope 名单（市场条目本身是全局的；与详情页/市场 tab 同口径——此前项目已装会吞掉市场命中）。全局段与既有查询同 key，缓存复用零额外请求。
+- **路由派生 cast 补 `marketRegistryName`**：`deriveWorkbenchRouteContext` 的 `leaf.search` 形状漏该字段（白名单已支持，cast 漏 = TS 层静默丢维度）。
+- **`.cta` cursor 层叠**：`.cta:disabled { cursor: default }` 在 `@layer components`，调用点的 `cursor-pointer` utility 恒胜（layered 恒输 utilities）→ 重点删调用点 `cursor-pointer`（`.cta` 基类已自带）。
+- **已装查询失败不落空态**：搜索态 `installed`/`servers` `isError` 渲染错误行（与 `marketError` 同款），不显示「无匹配结果」。
+- **详情市场态判定加 `!isError`**：技能与 MCP 的 `marketMode` 都要求已装查询成功——查询失败 ≠ 未安装，否则误显安装 CTA。
+- **已装文件清单截断顺序**：`collectSkillFiles` 原本在 FS 遍历中途按 `SKILL_FILES_LIMIT` 提前截断、再排序——FS 顺序非字母序，可能截丢 SKILL.md 首行位。改为收集完整集，排序与截断统一交给 `finalizeSkillFiles`（市场侧同口径）。
+- **死 CSS 清理**：删 `.mrow .c`（`.kbtns .c` 是另一条规则；`.mrow` 内已无 `.c` 消费点）。
+- **记档不修**：①全局 `retry: 1` 对确定性 404 也会重试（既有全局策略，本批不单独收窄）；②市场 tab 安装浮层按 project scope 安装后，详情页仍按 user scope 判定已装（语义困惑非崩溃，改动面大，记档）。
+- **验证**：探针新增 `market-file 请求携带 dir=skillDir`（拦截请求断言查询参数）；`probe-v2-m6-plugins` **214 断言全绿**；全门禁（format/lint/typecheck、api 1572 + shared 19 + web 1119 单测）+ `ar-verify-css` + token strict 通过。

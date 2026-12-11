@@ -889,6 +889,9 @@ export type McpMarketSearchResponse = {
   servers: McpMarketEntry[];
   count: number;
 };
+export type McpMarketDetailResponse = {
+  server: McpMarketEntry;
+};
 
 /**
  * 市场条目 → 既有 /api/mcp/add 请求体。remote 优先；两者皆无 → null（不可一键安装，
@@ -944,13 +947,77 @@ export type InstalledSkill = {
 };
 export type InstalledSkillsResponse = { skills: InstalledSkill[] };
 
-// 已装 skill 的 SKILL.md 预览（读本地 path/SKILL.md，零网络）。
+// 技能目录内的一个文件（相对技能目录路径，含 SKILL.md；size = 字节数）。
+export type SkillFileEntry = { path: string; size: number };
+
+// 已装 skill 的 SKILL.md 预览（读本地 path/SKILL.md，零网络）；市场态走远端同形返回。
 export type SkillPreviewResponse = {
   name: string;
   description?: string;
   content: string;
   source: string;
+  /**
+   * 技能目录文件清单（相对路径 + 字节数，按「SKILL.md 首行 + 路径升序」，上限 200）。
+   * 多目录技能（references/ scripts/ assets/）用它展示完整结构；单文件技能通常只有 SKILL.md。
+   */
+  files?: SkillFileEntry[];
+  /**
+   * 市场态：技能目录相对仓库根的路径（如 `skills/review`）；仓库根就是技能时为空。
+   * 文件清单与 market-file 预览都相对技能目录——端点拼 raw URL 需要这层前缀还原仓库真实路径。
+   */
+  skillDir?: string;
 };
+
+// 技能单文件内容（文本文件按需内联预览；二进制不进此通道）。
+export type SkillFileResponse = { path: string; content: string };
+
+/**
+ * 可内联预览的文本扩展名（api 拉取校验与 web 是否可点开共用单源）。不含无扩展名文件——
+ * 技能包里的无扩展名件多为可执行/二进制，按不可预览处理（诚实能力边界）。
+ */
+export const SKILL_TEXT_EXTENSIONS: readonly string[] = [
+  "md",
+  "markdown",
+  "txt",
+  "json",
+  "yaml",
+  "yml",
+  "toml",
+  "js",
+  "mjs",
+  "cjs",
+  "ts",
+  "tsx",
+  "jsx",
+  "py",
+  "sh",
+  "bash",
+  "zsh",
+  "rb",
+  "go",
+  "rs",
+  "java",
+  "c",
+  "h",
+  "cc",
+  "cpp",
+  "hpp",
+  "css",
+  "html",
+  "xml",
+  "ini",
+  "conf",
+  "csv",
+  "sql",
+];
+
+/** 路径是否文本文件（按最后一段扩展名判定，大小写不敏感）。 */
+export function isSkillTextPath(path: string): boolean {
+  const base = path.slice(path.lastIndexOf("/") + 1);
+  const dot = base.lastIndexOf(".");
+  if (dot <= 0) return false;
+  return SKILL_TEXT_EXTENSIONS.includes(base.slice(dot + 1).toLowerCase());
+}
 
 export type InstallSkillRequest = { source: string; skillId: string; agent: SkillAgent };
 // POST /api/skills/install 立即返 202（异步任务，git clone 在后台跑）；完成态走 SSE SkillTaskFrame。
@@ -3736,6 +3803,7 @@ export type ApiErrorCode =
   | "SKILL_INSTALL_FAILED"
   | "SKILL_UNINSTALL_FAILED"
   | "SKILL_PREVIEW_FAILED"
+  | "SKILL_PREVIEW_UNSUPPORTED"
   | "SKILL_LIST_FAILED"
   | "SKILL_SOURCE_INVALID"
   | "SKILL_UPDATE_CHECK_FAILED"
@@ -3750,6 +3818,8 @@ export type ApiErrorCode =
   | "MCP_UPDATE_FAILED"
   | "MCP_DISABLE_FAILED"
   | "MCP_ENABLE_FAILED"
+  | "MCP_MARKET_INVALID"
+  | "MCP_MARKET_NOT_FOUND"
   | "MCP_MARKET_FETCH_FAILED"
   | "WIKI_SLUG_INVALID"
   | "CHECKPOINT_NOT_FOUND"

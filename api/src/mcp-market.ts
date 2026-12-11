@@ -1,4 +1,4 @@
-import { type McpMarketSearchResponse } from "@agents-remote/shared";
+import { type McpMarketDetailResponse, type McpMarketSearchResponse } from "@agents-remote/shared";
 import { jsonError } from "./http-auth.js";
 import { sanitizeMcpName } from "./mcp-management.js";
 import { McpError } from "./mcp-validate.js";
@@ -45,80 +45,81 @@ type RegistryServer = {
  * 跳过）；remotes[0] 优先（streamable-http→http）；package 只保留首个 npm 包；
  * requiredEnv/requiredHeaders 只收必填项（安装时需用户填写）。
  */
+export function normalizeMcpMarketEntry(server: RegistryServer): McpMarketEntryShape | null {
+  if (!server || typeof server.name !== "string") return null;
+  let name: string;
+  try {
+    name = sanitizeMcpName(server.name.split("/").pop() ?? "");
+  } catch {
+    return null; // 安装名不合法（claude mcp add 拒绝），整条不进列表
+  }
+
+  const remotes = Array.isArray(server.remotes) ? server.remotes : [];
+  const remoteRaw = remotes[0];
+  const remote =
+    remoteRaw &&
+    (remoteRaw.type === "streamable-http" || remoteRaw.type === "sse") &&
+    typeof remoteRaw.url === "string" &&
+    remoteRaw.url.length > 0
+      ? {
+          transport: remoteRaw.type === "streamable-http" ? ("http" as const) : ("sse" as const),
+          url: remoteRaw.url,
+          requiredHeaders: (remoteRaw.headers ?? [])
+            .filter(
+              (h) => h?.isRequired === true && typeof h.name === "string" && h.name.length > 0,
+            )
+            .map((h) => ({
+              name: h.name as string,
+              ...(h.isSecret ? { isSecret: true } : {}),
+            })),
+        }
+      : null;
+
+  const packages = Array.isArray(server.packages) ? server.packages : [];
+  const pkgRaw = packages.find((p) => p?.registryType === "npm");
+  const pkgIdentifier = pkgRaw?.identifier;
+  const pkg =
+    pkgRaw && typeof pkgIdentifier === "string" && pkgIdentifier.length > 0
+      ? {
+          registryType: "npm",
+          identifier: pkgIdentifier,
+          ...(typeof pkgRaw.version === "string" && pkgRaw.version.length > 0
+            ? { version: pkgRaw.version }
+            : {}),
+          requiredEnv: (pkgRaw.environmentVariables ?? [])
+            .filter((v) => v?.required === true && typeof v.name === "string" && v.name.length > 0)
+            .map((v) => ({
+              name: v.name as string,
+              ...(v.isSecret ? { isSecret: true } : {}),
+            })),
+        }
+      : null;
+
+  return {
+    registryName: server.name,
+    name,
+    ...(typeof server.title === "string" && server.title.length > 0 ? { title: server.title } : {}),
+    ...(typeof server.description === "string" && server.description.length > 0
+      ? { description: server.description }
+      : {}),
+    ...(typeof server.version === "string" && server.version.length > 0
+      ? { version: server.version }
+      : {}),
+    ...(typeof server.repository?.source === "string" && server.repository.source.length > 0
+      ? { repositorySource: server.repository.source }
+      : {}),
+    remote,
+    package: pkg,
+  };
+}
+
 export function normalizeMcpMarketEntries(raw: unknown): McpMarketEntryShape[] {
   if (!Array.isArray(raw)) return [];
   const entries: McpMarketEntryShape[] = [];
   for (const item of raw) {
     const server = (item as { server?: RegistryServer } | null)?.server;
-    if (!server || typeof server.name !== "string") continue;
-    let name: string;
-    try {
-      name = sanitizeMcpName(server.name.split("/").pop() ?? "");
-    } catch {
-      continue; // 安装名不合法（claude mcp add 拒绝），整条不进列表
-    }
-
-    const remotes = Array.isArray(server.remotes) ? server.remotes : [];
-    const remoteRaw = remotes[0];
-    const remote =
-      remoteRaw &&
-      (remoteRaw.type === "streamable-http" || remoteRaw.type === "sse") &&
-      typeof remoteRaw.url === "string" &&
-      remoteRaw.url.length > 0
-        ? {
-            transport: remoteRaw.type === "streamable-http" ? ("http" as const) : ("sse" as const),
-            url: remoteRaw.url,
-            requiredHeaders: (remoteRaw.headers ?? [])
-              .filter(
-                (h) => h?.isRequired === true && typeof h.name === "string" && h.name.length > 0,
-              )
-              .map((h) => ({
-                name: h.name as string,
-                ...(h.isSecret ? { isSecret: true } : {}),
-              })),
-          }
-        : null;
-
-    const packages = Array.isArray(server.packages) ? server.packages : [];
-    const pkgRaw = packages.find((p) => p?.registryType === "npm");
-    const pkgIdentifier = pkgRaw?.identifier;
-    const pkg =
-      pkgRaw && typeof pkgIdentifier === "string" && pkgIdentifier.length > 0
-        ? {
-            registryType: "npm",
-            identifier: pkgIdentifier,
-            ...(typeof pkgRaw.version === "string" && pkgRaw.version.length > 0
-              ? { version: pkgRaw.version }
-              : {}),
-            requiredEnv: (pkgRaw.environmentVariables ?? [])
-              .filter(
-                (v) => v?.required === true && typeof v.name === "string" && v.name.length > 0,
-              )
-              .map((v) => ({
-                name: v.name as string,
-                ...(v.isSecret ? { isSecret: true } : {}),
-              })),
-          }
-        : null;
-
-    entries.push({
-      registryName: server.name,
-      name,
-      ...(typeof server.title === "string" && server.title.length > 0
-        ? { title: server.title }
-        : {}),
-      ...(typeof server.description === "string" && server.description.length > 0
-        ? { description: server.description }
-        : {}),
-      ...(typeof server.version === "string" && server.version.length > 0
-        ? { version: server.version }
-        : {}),
-      ...(typeof server.repository?.source === "string" && server.repository.source.length > 0
-        ? { repositorySource: server.repository.source }
-        : {}),
-      remote,
-      package: pkg,
-    });
+    const entry = server ? normalizeMcpMarketEntry(server) : null;
+    if (entry) entries.push(entry);
   }
   return entries;
 }
@@ -155,20 +156,69 @@ export async function searchMcpMarket(query: string): Promise<McpMarketSearchRes
   return { query: q, servers, count: servers.length };
 }
 
+/** 单条市场详情：registry `/v0/servers/{encoded}/versions/latest` 响应 `{ server }`（非列表）。 */
+export async function getMcpMarketDetail(registryName: string): Promise<McpMarketDetailResponse> {
+  const name = (registryName ?? "").trim();
+  if (name.length === 0) {
+    throw new McpError("MCP_MARKET_INVALID", "registryName is required");
+  }
+  const url = `${MCP_REGISTRY_URL}/${encodeURIComponent(name)}/versions/latest`;
+  let res: Response;
+  try {
+    res = await fetch(url, { headers: { Accept: "application/json" } });
+  } catch (error) {
+    throw new McpError("MCP_MARKET_FETCH_FAILED", `Failed to reach MCP registry: ${errMsg(error)}`);
+  }
+  if (res.status === 404) {
+    throw new McpError("MCP_MARKET_NOT_FOUND", `MCP registry has no server ${name}`);
+  }
+  if (!res.ok) {
+    throw new McpError("MCP_MARKET_FETCH_FAILED", `MCP registry detail returned ${res.status}`);
+  }
+  let parsed: { server?: RegistryServer };
+  try {
+    parsed = (await res.json()) as { server?: RegistryServer };
+  } catch (error) {
+    throw new McpError(
+      "MCP_MARKET_FETCH_FAILED",
+      `Invalid JSON from MCP registry: ${errMsg(error)}`,
+    );
+  }
+  const server = parsed.server ? normalizeMcpMarketEntry(parsed.server) : null;
+  if (!server) {
+    throw new McpError("MCP_MARKET_NOT_FOUND", `MCP registry has no installable server ${name}`);
+  }
+  return { server };
+}
+
+const MARKET_ERROR_STATUS: Record<string, number> = {
+  MCP_MARKET_INVALID: 400,
+  MCP_MARKET_NOT_FOUND: 404,
+  MCP_MARKET_FETCH_FAILED: 502,
+};
+
 /**
- * GET /api/mcp/search?q=（唯一路由，零 deps；/api/mcp 精确匹配是 list，无碰撞）。
- * registry 不可达/坏响应 → MCP_MARKET_FETCH_FAILED / 502（上游失败语义）。
+ * GET /api/mcp/search?q= 与 GET /api/mcp/market-detail?name=<registryName>。
+ * registry 不可达/坏响应 → MCP_MARKET_FETCH_FAILED / 502（上游失败语义）；
+ * 缺参数 → 400；registry 无此条 → 404。
  */
 export async function handleMcpMarketRoutes(
   request: Request,
   url: URL,
 ): Promise<Response | undefined> {
-  if (url.pathname !== "/api/mcp/search" || request.method !== "GET") return undefined;
+  if (request.method !== "GET") return undefined;
+  const isSearch = url.pathname === "/api/mcp/search";
+  const isDetail = url.pathname === "/api/mcp/market-detail";
+  if (!isSearch && !isDetail) return undefined;
   try {
-    return Response.json(await searchMcpMarket(url.searchParams.get("q") ?? ""));
+    return Response.json(
+      isSearch
+        ? await searchMcpMarket(url.searchParams.get("q") ?? "")
+        : await getMcpMarketDetail(url.searchParams.get("name") ?? ""),
+    );
   } catch (error) {
     if (error instanceof McpError) {
-      return jsonError(error.code, error.message, 502);
+      return jsonError(error.code, error.message, MARKET_ERROR_STATUS[error.code] ?? 502);
     }
     throw error;
   }

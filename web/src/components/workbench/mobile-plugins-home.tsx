@@ -11,7 +11,11 @@ import type {
 
 import { useT } from "../../i18n";
 import { workbenchLastProjectAtom } from "../../routes/workbench-model";
-import { DEFAULT_SKILL_AGENT, isMarketEntryInstalled } from "../../routes/plugins-shared";
+import {
+  DEFAULT_SKILL_AGENT,
+  isMarketEntryInstalled,
+  mcpMarketSource,
+} from "../../routes/plugins-shared";
 import { useIsMobile } from "../../lib/use-is-mobile";
 import {
   useMcpMarketSearch,
@@ -41,16 +45,15 @@ import { useConfirm } from "../shell/confirm-dialog";
 import { ActionMenu, useLongPressActions, useRowContextMenu } from "../ui/action-menu";
 import type { ActionMenuItem } from "../ui/action-menu";
 import { mcpTypeLabel, AddMcpServerDialog } from "./mobile-plugins-detail";
-import { McpInstallAuditSheet } from "./mobile-plugins-market";
 import { PluginTile } from "./plugin-tile";
 import { MobileProjectSwitchSheet } from "./mobile-sheets";
 import { pluginsMobileScopeAtom, ScopeSwitchPopover } from "./mobile-plugins-scope-popover";
 
 /**
- * v2 09 插件 Tab 移动形态（L1 一级页，spec §3.5，v1.4 批6 重排）：大标题 → 搜索（已装本地过滤
- * + 市场远端搜索融合，编号①：未安装项以「市场 · 安装」行出现）→ 作用域分段（全局 / 本项目 ·
- * <名> ▾）→ 市场组顶部化（组头「市场」+「管理源 ›」→ quick chips：MCP 市场｜技能市场）→
- * MCP 服务器组 → 已安装技能组。
+ * v2 09 插件 Tab 移动形态（L1 一级页，spec §3.5，v1.4 批6 重排）：大标题 → 搜索（浏览态 =
+ * 已装本地过滤；输入后 = 专用结果分组：已安装技能 / MCP 服务器 / 技能市场 / MCP 市场）→
+ * 作用域分段（全局 / 本项目 · <名> ▾）→ 市场组顶部化（组头「市场」+「管理源 ›」→ quick
+ * chips：MCP 市场｜技能市场）→ MCP 服务器组 → 已安装技能组。
  *
  * 作用域规则（§3.5）：「本项目」= 全局记忆的当前项目（workbenchLastProjectAtom，与工作台标题 ▾
  * 同一份记忆）；▾ 分流收进 PluginsScopeSegmented 单源（文件末）：移动 = 03l 半屏 sheet
@@ -104,6 +107,27 @@ function PluginRowsSkeleton({ count }: { count: number }) {
   );
 }
 
+/**
+ * 市场命中行骨架：与真实 `.mrow` 逐层同形（单行 44 / 无图标列 / 右端短条，spec §7.9）。
+ * 此前市场加载态借用上方的 `.pcard` 卡骨架（双行 + 图标列），视觉上像「已安装列表又出现
+ * 一遍」压在上面（用户 2026-12-12 反馈「加载态和已安装技能列表重叠」）——骨架必须投影
+ * 将要替换的那一行，而不是别的行。
+ */
+function MarketRowsSkeleton({ count }: { count: number }) {
+  return (
+    <div aria-hidden="true" className="sgroup">
+      {Array.from({ length: count }, (_, i) => (
+        /* setrow 必带：真实市场行是 `.mrow setrow`，出血几何（width +32 / margin-inline -16）
+           由 `.sgroup:not(.plain) .setrow` 提供；裸 .mrow 会保留水平 16px 外边距，骨架比真实
+           行窄 32px（同形断言探针已覆盖宽度 ±1）。 */
+        <div className="mrow setrow" key={i}>
+          <span className="skeleton-shimmer block h-4 w-28 rounded" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boolean }) {
   const { t } = useT();
   const navigate = useNavigate();
@@ -132,7 +156,7 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
     });
   // 市场命中行进详情（2026-12-11 反馈③：此前点行进安装审计 sheet，无法先看内容）。
   // 带 composite 维度——详情按「来源 + skillId」判定是否已装（同名跨源不误判），未装走
-  // 远端 SKILL.md 只读预览 + 安装 CTA。项目段不渲染市场命中行，market 维度恒为全局态。
+  // 远端 SKILL.md 只读预览 + 安装 CTA。
   const openMarketSkillDetail = (entry: SkillMarketEntry) =>
     void navigate({
       to: "/plugins/skill/$",
@@ -142,13 +166,17 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
   const mcpScope = projectName ? ("project" as const) : ("user" as const);
   const servers = useMcpServers(mcpScope, projectName);
   const installed = useInstalledSkills(DEFAULT_SKILL_AGENT, projectName);
+  // 市场命中去重的已装名单 = user scope（市场条目本身是全局的——项目 scope 已装不吞市场
+  // 命中，与详情页/市场 tab 同口径）。全局段与上面两查询同 key，缓存复用零额外请求。
+  const userInstalled = useInstalledSkills(DEFAULT_SKILL_AGENT);
+  const userServers = useMcpServers("user");
   // 更新检测手动触发（全局 scope 才有；避 GitHub API 限速，与 ManageTab 同纪律）。
   const updates = useCheckSkillUpdates(DEFAULT_SKILL_AGENT);
-  // 搜索融合（编号①）：query ≥2 字符并行搜市场（hooks 内部 enabled 门控），已装过滤后
-  // 各组尾插市场行（技能行点击 → 详情，2026-12-11 起不再直开审计 sheet；MCP 行仍走 sheet 安装）。
+  // 搜索结果专用分组（2026-12-11 重构）：query ≥2 字符并行搜市场（hooks 内部 enabled
+  // 门控），两段 scope 同口径（市场条目本身是全局的，项目段同样可搜、命中行进市场详情）。
+  // 市场命中单列一组，不再混进已装列表。
   const skillSearch = useSkillSearch(query);
   const mcpSearch = useMcpMarketSearch(query);
-  const [mcpPending, setMcpPending] = useState<McpMarketEntry | null>(null);
   const uninstall = useUninstallSkill(projectName);
   const setSkillDisabled = useSetSkillDisabled(projectName);
   const removeMcp = useRemoveMcpServer(mcpScope, projectName);
@@ -158,6 +186,10 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
   const longPress = useLongPressActions(ctx.openAt);
 
   const q = query.trim().toLowerCase();
+  const searching = q.length > 0;
+  // 市场搜索门槛 = 2 字符（hooks 同口径）；结构性门控：不 ready 就不消费 .data，
+  // 规避 keepPreviousData 在清空/缩词后继续返回上次结果的残留（用户反馈⑤）。
+  const marketReady = query.trim().length >= 2;
   const mcpList = (servers.data?.servers ?? []).filter(
     (s) => !q || s.name.toLowerCase().includes(q),
   );
@@ -168,16 +200,24 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
   const hasUpdateNames = new Set(
     (updates.data?.updates ?? []).filter((u) => u.hasUpdate).map((u) => u.name),
   );
-  // 搜索融合去重：已装过滤后的市场命中（编号①），空查询时不显示（hooks 内 enabled 门控）。
-  const installedMcpNames = new Set((servers.data?.servers ?? []).map((s) => s.name));
+  const installedMcpNames = new Set((userServers.data?.servers ?? []).map((s) => s.name));
   // 已装过滤走复合键（来源 + skillId，plugins-shared 单源）：同名跨源条目在其中一个已装后
-  // 仍保留在市场命中里（此前后者被裸 name 一并吞掉，用户反馈③）。
-  const skillMarketHits = (skillSearch.data?.skills ?? []).filter(
-    (e) => !isMarketEntryInstalled(installed.data?.skills, e),
-  );
-  const mcpMarketHits = (mcpSearch.data?.servers ?? []).filter(
-    (e) => !installedMcpNames.has(e.name),
-  );
+  // 仍保留在市场命中里（此前后者被裸 name 一并吞掉，用户反馈③）。placeholderData（上一次
+  // 查询的占位结果）不渲染——query 变化期间显示骨架，避免“旧结果挂在新关键字下”。
+  const skillMarketReady = marketReady && skillSearch.isSuccess && !skillSearch.isPlaceholderData;
+  const mcpMarketReady = marketReady && mcpSearch.isSuccess && !mcpSearch.isPlaceholderData;
+  const skillMarketHits = skillMarketReady
+    ? (skillSearch.data?.skills ?? []).filter(
+        (e) => !isMarketEntryInstalled(userInstalled.data?.skills, e),
+      )
+    : [];
+  const mcpMarketHits = mcpMarketReady
+    ? (mcpSearch.data?.servers ?? []).filter((e) => !installedMcpNames.has(e.name))
+    : [];
+  const skillMarketLoading =
+    marketReady && (skillSearch.isPending || skillSearch.isPlaceholderData);
+  const mcpMarketLoading = marketReady && (mcpSearch.isPending || mcpSearch.isPlaceholderData);
+  const marketError = (skillSearch.error ?? mcpSearch.error)?.message ?? null;
 
   /** MCP 卡副行（有据字段）：传输类型 + 命令（含参数）/ URL。类型文案复用 detail 的单一实现。 */
   const describeMcpTarget = (s: McpServerEntry) => {
@@ -261,6 +301,145 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
     return items;
   };
 
+  /** MCP 已装行（浏览态与搜索态共用，防两套行样式漂移）。 */
+  const renderMcpRow = (s: McpServerEntry) =>
+    projectName ? (
+      /* project scope MCP 行暂无详情容器（/plugins/mcp/$ 只承载 global），记档 M6-b。 */
+      <div className="pcard setrow h-auto" key={s.name}>
+        <PluginTile kind="mcp" />
+        <div className="pbody">
+          <div className="r1">
+            {s.name}
+            {s.disabled ? <span className="upd">{t("plugins.disabledChip")}</span> : null}
+          </div>
+          <div className="d2">{describeMcpTarget(s)}</div>
+        </div>
+      </div>
+    ) : (
+      /* 可点行 = role=button：行盒由 .sgroup .setrow 接管（出血贴卡缘，按压高亮
+        edge-to-edge）。勿加 `block`——Tailwind utility 胜 @layer components 的
+       .pcard{display:flex}，行变 block 后 .sicon 图标方块独占一行（2026-12-03 真机反馈②）。 */
+      <div
+        className="pcard setrow h-auto cursor-pointer text-left"
+        key={s.name}
+        role="button"
+        tabIndex={0}
+        onClick={(e) => {
+          // §4:portal fiber 冒泡守卫（frontend-notes §4）——菜单 sheet/popover
+          // dismiss click 冒泡到卡会误导航；contains 只接受卡内真实 click。
+          if (e.target !== e.currentTarget && !e.currentTarget.contains(e.target as Node)) return;
+          if (longPress.guardClick()) return;
+          void navigate({ to: "/plugins/mcp/$", params: { _splat: s.name } });
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" && e.key !== " ") return;
+          void navigate({ to: "/plugins/mcp/$", params: { _splat: s.name } });
+        }}
+        onContextMenu={(e) => ctx.openAt(`mcp:${s.name}`, e)}
+        {...longPress.bind(`mcp:${s.name}`)}
+      >
+        <PluginTile kind="mcp" />
+        <div className="pbody">
+          <div className="r1">
+            {s.name}
+            {s.disabled ? <span className="upd off">{t("plugins.disabledChip")}</span> : null}
+          </div>
+          <div className="d2">{describeMcpTarget(s)}</div>
+          <ActionMenu
+            items={mcpMenuItems(s)}
+            trigger={<button aria-hidden="true" className="hidden" tabIndex={-1} type="button" />}
+            contextMenuPoint={ctx.pointFor(`mcp:${s.name}`)}
+            onContextMenuClose={ctx.close}
+          />
+        </div>
+      </div>
+    );
+
+  /** 已装技能行（浏览态与搜索态共用）。 */
+  const renderSkillRow = (s: InstalledSkill) => (
+    <div
+      className="pcard setrow h-auto cursor-pointer text-left"
+      key={s.name}
+      role="button"
+      tabIndex={0}
+      onClick={(e) => {
+        if (e.target !== e.currentTarget && !e.currentTarget.contains(e.target as Node)) return;
+        if (longPress.guardClick()) return;
+        openSkillDetail(s.name);
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        openSkillDetail(s.name);
+      }}
+      onContextMenu={(e) => ctx.openAt(`skill:${s.name}`, e)}
+      {...longPress.bind(`skill:${s.name}`)}
+    >
+      <PluginTile kind="skill" />
+      <div className="pbody">
+        <div className="r1">
+          {s.name}
+          {/* project 技能与全局同名撞名时 updates 缓存会误报——chip 收敛全局段。 */}
+          {!projectName && hasUpdateNames.has(s.name) ? (
+            <span className="upd">{t("skills.hasUpdate")}</span>
+          ) : null}
+          {s.disabled ? <span className="upd off">{t("plugins.disabledChip")}</span> : null}
+          {/* 来源 chip（2026-10-04 用户拍板「右上角标注来源」）：skills 锁记录
+          slug，手写（无锁记录）= 本地；中性灰变体——元信息不与「有更新」
+          蓝 tint 抢注意力。副行 d2 回归纯描述：line-clamp 2 下长描述占满
+          副行会截掉「描述 · 来源」里的来源段，chip 位始终可见。
+          2026-12-05 用户反馈：chip 里「来源」两字不需要，直接展示值。 */}
+          <span className="upd off">
+            {s.source
+              ? t("plugins.skillSourceChip", { source: s.source })
+              : t("plugins.skillLocalChip")}
+          </span>
+        </div>
+        {/* 副行 = 纯描述（frontmatter；来源已挪右上角 chip）。path 不上列表
+        （原型语义；长路径串换行即用户反馈的观感差异，字段保留给调试/深度页）。 */}
+        {s.description ? <div className="d2">{s.description}</div> : null}
+        <ActionMenu
+          items={skillMenuItems(s)}
+          trigger={<button aria-hidden="true" className="hidden" tabIndex={-1} type="button" />}
+          contextMenuPoint={ctx.pointFor(`skill:${s.name}`)}
+          onContextMenuClose={ctx.close}
+        />
+      </div>
+    </div>
+  );
+
+  /** 市场命中行（无图标行 → 分隔线更长，画满文字列）：一律进详情，不在行内开安装框。 */
+  const renderMcpMarketRow = (e: McpMarketEntry) => (
+    <button
+      className="mrow setrow cursor-pointer"
+      key={`market:${e.registryName}`}
+      onClick={() =>
+        void navigate({
+          to: "/plugins/mcp/$",
+          params: { _splat: e.name },
+          search: { marketRegistryName: e.registryName },
+        })
+      }
+      type="button"
+    >
+      <span className="n">{e.name}</span>
+      <span className="src">{mcpMarketSource(e.registryName)}</span>
+      <span className="ar">›</span>
+    </button>
+  );
+
+  const renderSkillMarketRow = (e: SkillMarketEntry) => (
+    <button
+      className="mrow setrow cursor-pointer"
+      key={`market:${e.id}`}
+      onClick={() => openMarketSkillDetail(e)}
+      type="button"
+    >
+      <span className="n">{e.name}</span>
+      <span className="src">{e.source}</span>
+      <span className="ar">›</span>
+    </button>
+  );
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* iOS 26 顶部导航（design_spec §7.6）：移动分支大标题入滚动内容，滚过导航行后
@@ -329,6 +508,99 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
               <p className="text-title font-semibold text-ink-1">{t("plugins.pickProject")}</p>
               <p className="text-footnote text-ink-2">{t("plugins.pickProjectHint")}</p>
             </div>
+          ) : searching ? (
+            /* 搜索态 = 同页专用结果分组（2026-12-11）：已装与市场分列，市场段 / 快捷
+               chips / 组头动作一律隐藏；清空关键字立即回浏览态（数据门控见上方）。 */
+            <>
+              <div className="psect">
+                <span>{t("plugins.searchResults")}</span>
+              </div>
+              {/* 已装两段共用一次加载骨架：此前两段各自 isPending 各渲一组 .pcard 骨架，
+                  「已安装技能 / MCP 服务器」观感上叠成一份重复列表（用户 2026-12-12 反馈①）。 */}
+              {installed.isPending || servers.isPending ? (
+                <PluginRowsSkeleton count={2} />
+              ) : skillList.length > 0 ? (
+                <>
+                  {/* 四组头 = GroupLabel（.sect 13/400），伞形「搜索结果」才是页级段标题
+                      （.psect 20/600）——搜索层级只允许两层（design review P2-8）。 */}
+                  <div className="sect">
+                    <span>{t("plugins.skillsGroup", { n: skillList.length })}</span>
+                  </div>
+                  <div className="sgroup">{skillList.map(renderSkillRow)}</div>
+                </>
+              ) : null}
+              {installed.isPending || servers.isPending ? null : mcpList.length > 0 ? (
+                <>
+                  <div className="sect">
+                    <span>{t("plugins.mcpGroup", { n: mcpList.length })}</span>
+                  </div>
+                  <div className="sgroup">{mcpList.map(renderMcpRow)}</div>
+                </>
+              ) : null}
+              {installed.isPending || servers.isPending ? null : installed.isError ||
+                servers.isError ? (
+                /* 已装查询失败 ≠ 空结果：渲染错误行（marketError 同款），不落「无匹配结果」。 */
+                <p className="mx-4 mb-1 break-all rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+                  {(installed.error ?? servers.error)?.message}
+                </p>
+              ) : null}
+              {!marketReady ? (
+                <p className="px-4 py-2 text-caption text-ink-2">{t("plugins.searchMarketHint")}</p>
+              ) : (
+                <>
+                  {skillMarketLoading ? (
+                    /* 市场加载态只画本组骨架：组头 + 将要替换的 .mrow 单行（spec §7.9 逐层
+                       同形）。此前借用 .pcard 卡骨架（图标列 + 双行），观感上像已安装列表
+                       又出现一遍（用户 2026-12-12 反馈①）。 */
+                    <>
+                      <div className="sect">
+                        <span>{t("plugins.skillMarketGroup", { n: "…" })}</span>
+                      </div>
+                      <MarketRowsSkeleton count={2} />
+                    </>
+                  ) : skillMarketHits.length > 0 ? (
+                    <>
+                      <div className="sect">
+                        <span>{t("plugins.skillMarketGroup", { n: skillMarketHits.length })}</span>
+                      </div>
+                      <div className="sgroup">{skillMarketHits.map(renderSkillMarketRow)}</div>
+                    </>
+                  ) : null}
+                  {mcpMarketLoading ? (
+                    <>
+                      <div className="sect">
+                        <span>{t("plugins.mcpMarketGroup", { n: "…" })}</span>
+                      </div>
+                      <MarketRowsSkeleton count={2} />
+                    </>
+                  ) : mcpMarketHits.length > 0 ? (
+                    <>
+                      <div className="sect">
+                        <span>{t("plugins.mcpMarketGroup", { n: mcpMarketHits.length })}</span>
+                      </div>
+                      <div className="sgroup">{mcpMarketHits.map(renderMcpMarketRow)}</div>
+                    </>
+                  ) : null}
+                  {marketError ? (
+                    <p className="mx-4 mb-1 break-all rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+                      {marketError}
+                    </p>
+                  ) : null}
+                </>
+              )}
+              {!installed.isPending &&
+              !servers.isPending &&
+              marketReady && // 1 字符段已有 searchMarketHint，与空态互斥（冗余双提示）
+              !skillMarketLoading &&
+              !mcpMarketLoading &&
+              !marketError &&
+              skillList.length === 0 &&
+              mcpList.length === 0 &&
+              skillMarketHits.length === 0 &&
+              mcpMarketHits.length === 0 ? (
+                <p className="px-4 py-2 text-caption text-ink-2">{t("plugins.searchEmpty")}</p>
+              ) : null}
+            </>
           ) : (
             <>
               {/* 市场组顶部化（v1.4 批6，编号③）：组头「市场」+「管理源 ›」（仅全局，恒显——
@@ -395,93 +667,8 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
                   {mcpList.length === 0 ? (
                     <p className="px-4 py-2 text-caption text-ink-2">{t("plugins.emptyMcp")}</p>
                   ) : null}
-                  {mcpList.length > 0 || (!projectName && mcpMarketHits.length > 0) ? (
-                    <div className="sgroup">
-                      {mcpList.map((s) =>
-                        projectName ? (
-                          /* project scope MCP 行暂无详情容器（/plugins/mcp/$ 只承载 global），记档 M6-b。 */
-                          <div className="pcard setrow h-auto" key={s.name}>
-                            <PluginTile kind="mcp" />
-                            <div className="pbody">
-                              <div className="r1">
-                                {s.name}
-                                {s.disabled ? (
-                                  <span className="upd">{t("plugins.disabledChip")}</span>
-                                ) : null}
-                              </div>
-                              <div className="d2">{describeMcpTarget(s)}</div>
-                            </div>
-                          </div>
-                        ) : (
-                          /* 可点行 = role=button：行盒由 .sgroup .setrow 接管（出血贴卡缘，
-                           按压高亮 edge-to-edge）。勿加 `block`——Tailwind utility 胜
-                           @layer components 的 .pcard{display:flex}，行变 block 后 .sicon
-                           图标方块独占一行（2026-12-03 真机反馈②）。 */
-                          <div
-                            className="pcard setrow h-auto cursor-pointer text-left"
-                            key={s.name}
-                            role="button"
-                            tabIndex={0}
-                            onClick={(e) => {
-                              // §4:portal fiber 冒泡守卫（frontend-notes §4）——菜单 sheet/popover
-                              // dismiss click 冒泡到卡会误导航；contains 只接受卡内真实 click。
-                              if (
-                                e.target !== e.currentTarget &&
-                                !e.currentTarget.contains(e.target as Node)
-                              )
-                                return;
-                              if (longPress.guardClick()) return;
-                              void navigate({ to: "/plugins/mcp/$", params: { _splat: s.name } });
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key !== "Enter" && e.key !== " ") return;
-                              void navigate({ to: "/plugins/mcp/$", params: { _splat: s.name } });
-                            }}
-                            onContextMenu={(e) => ctx.openAt(`mcp:${s.name}`, e)}
-                            {...longPress.bind(`mcp:${s.name}`)}
-                          >
-                            <PluginTile kind="mcp" />
-                            <div className="pbody">
-                              <div className="r1">
-                                {s.name}
-                                {s.disabled ? (
-                                  <span className="upd off">{t("plugins.disabledChip")}</span>
-                                ) : null}
-                              </div>
-                              <div className="d2">{describeMcpTarget(s)}</div>
-                              <ActionMenu
-                                items={mcpMenuItems(s)}
-                                trigger={
-                                  <button
-                                    aria-hidden="true"
-                                    className="hidden"
-                                    tabIndex={-1}
-                                    type="button"
-                                  />
-                                }
-                                contextMenuPoint={ctx.pointFor(`mcp:${s.name}`)}
-                                onContextMenuClose={ctx.close}
-                              />
-                            </div>
-                          </div>
-                        ),
-                      )}
-                      {/* 市场命中行 = 无图标行 → 分隔线更长（画满文字列），符合 iOS 行规则。 */}
-                      {!projectName && mcpMarketHits.length > 0
-                        ? mcpMarketHits.map((e) => (
-                            <button
-                              className="mrow setrow cursor-pointer"
-                              key={`market:${e.name}`}
-                              onClick={() => setMcpPending(e)}
-                              type="button"
-                            >
-                              <span className="n">{e.name}</span>
-                              <span className="c">{t("plugins.installFromMarket")}</span>
-                              <span className="ar">›</span>
-                            </button>
-                          ))
-                        : null}
-                    </div>
+                  {mcpList.length > 0 ? (
+                    <div className="sgroup">{mcpList.map(renderMcpRow)}</div>
                   ) : null}
                 </>
               )}
@@ -562,87 +749,8 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
                   {skillList.length === 0 ? (
                     <p className="px-4 py-2 text-caption text-ink-2">{t("plugins.emptySkills")}</p>
                   ) : null}
-                  {skillList.length > 0 || (!projectName && skillMarketHits.length > 0) ? (
-                    <div className="sgroup">
-                      {skillList.map((s) => (
-                        <div
-                          className="pcard setrow h-auto cursor-pointer text-left"
-                          key={s.name}
-                          role="button"
-                          tabIndex={0}
-                          onClick={(e) => {
-                            if (
-                              e.target !== e.currentTarget &&
-                              !e.currentTarget.contains(e.target as Node)
-                            )
-                              return;
-                            if (longPress.guardClick()) return;
-                            openSkillDetail(s.name);
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key !== "Enter" && e.key !== " ") return;
-                            openSkillDetail(s.name);
-                          }}
-                          onContextMenu={(e) => ctx.openAt(`skill:${s.name}`, e)}
-                          {...longPress.bind(`skill:${s.name}`)}
-                        >
-                          <PluginTile kind="skill" />
-                          <div className="pbody">
-                            <div className="r1">
-                              {s.name}
-                              {/* project 技能与全局同名撞名时 updates 缓存会误报——chip 收敛全局段。 */}
-                              {!projectName && hasUpdateNames.has(s.name) ? (
-                                <span className="upd">{t("skills.hasUpdate")}</span>
-                              ) : null}
-                              {s.disabled ? (
-                                <span className="upd off">{t("plugins.disabledChip")}</span>
-                              ) : null}
-                              {/* 来源 chip（2026-10-04 用户拍板「右上角标注来源」）：skills 锁记录
-                              slug，手写（无锁记录）= 本地；中性灰变体——元信息不与「有更新」
-                              蓝 tint 抢注意力。副行 d2 回归纯描述：line-clamp 2 下长描述占满
-                              副行会截掉「描述 · 来源」里的来源段，chip 位始终可见。
-                              2026-12-05 用户反馈：chip 里「来源」两字不需要，直接展示值。 */}
-                              <span className="upd off">
-                                {s.source
-                                  ? t("plugins.skillSourceChip", { source: s.source })
-                                  : t("plugins.skillLocalChip")}
-                              </span>
-                            </div>
-                            {/* 副行 = 纯描述（frontmatter；来源已挪右上角 chip）。path 不上列表
-                           （原型语义；长路径串换行即用户反馈的观感差异，字段保留给调试/深度页）。 */}
-                            {s.description ? <div className="d2">{s.description}</div> : null}
-                            <ActionMenu
-                              items={skillMenuItems(s)}
-                              trigger={
-                                <button
-                                  aria-hidden="true"
-                                  className="hidden"
-                                  tabIndex={-1}
-                                  type="button"
-                                />
-                              }
-                              contextMenuPoint={ctx.pointFor(`skill:${s.name}`)}
-                              onContextMenuClose={ctx.close}
-                            />
-                          </div>
-                        </div>
-                      ))}
-                      {/* 市场命中行 = 无图标行 → 分隔线更长（同 MCP 组）。 */}
-                      {!projectName && skillMarketHits.length > 0
-                        ? skillMarketHits.map((e) => (
-                            <button
-                              className="mrow setrow cursor-pointer"
-                              key={`market:${e.id}`}
-                              onClick={() => openMarketSkillDetail(e)}
-                              type="button"
-                            >
-                              <span className="n">{e.name}</span>
-                              <span className="c">{t("plugins.installFromMarket")}</span>
-                              <span className="ar">›</span>
-                            </button>
-                          ))
-                        : null}
-                    </div>
+                  {skillList.length > 0 ? (
+                    <div className="sgroup">{skillList.map(renderSkillRow)}</div>
                   ) : null}
                 </>
               )}
@@ -658,11 +766,6 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
         projectName={projectName}
         scope={mcpScope}
       />
-      {/* 搜索融合安装：技能命中行已改「点进详情」（详情内 CTA 安装，2026-12-11），本页只留
-          MCP 审计 sheet（MCP 走 sheet 内 stabseg 自管 scope）。 */}
-      {mcpPending ? (
-        <McpInstallAuditSheet entry={mcpPending} onCancel={() => setMcpPending(null)} />
-      ) : null}
       {confirmHolder}
     </div>
   );

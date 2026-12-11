@@ -2888,19 +2888,25 @@
     font-weight: 600;
     color: var(--ink-1);
   }
-  /* 副标签「市场 · 安装」（2026-12-02 反馈③补规则：此前无 CSS 落到继承 16px——比
-     14.5px 主标题还大的层次倒挂）；13 footnote + ink-2 归位副行档。
-     margin-left:auto 按原型 09 承担右推（名称与副标签之间因此天然留空，不与 .ar 抢位）。 */
-  .mrow .c {
+  /* 市场命中行来源 chip（2026-12-12 用户反馈：同名多源时无从分辨）：与 .mcard .src
+     同族（chip 11 pill / elevated2 底 / ink-2），margin-left:auto 承担右推。 */
+  .mrow .src {
     margin-left: auto;
-    font-size: 13px;
+    max-width: 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档） */
     line-height: var(--line-height-ui);
     color: var(--ink-2);
+    background: var(--bg-elevated2);
+    border-radius: var(--radius-pill);
+    padding: 3px 10px;
   }
   .mrow .ar {
     /* chevron 是字形不是正文：iOS 披露指示 = tertiaryLabel（本调色板 ink-3），
-       字号 13 贴 footnote 档、与 .c 间距 6px（原型 09 同值）。 */
+       字号 13 贴 footnote 档。 */
     margin-left: 6px;
     font-size: 13px;
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
@@ -3195,6 +3201,12 @@
     font-weight: 600;
     color: var(--on-accent);
     cursor: pointer;
+  }
+  /* 禁用态与 .cbtn:disabled 同档（design review P1-3：不可安装时 CTA 曾与可用态同观感，
+     只剩 cursor 无变化；opacity .45 是仓内既有禁用惯例）。 */
+  .cta:disabled {
+    opacity: 0.45;
+    cursor: default;
   }
   .ctanote {
     margin: 8px 16px 0;

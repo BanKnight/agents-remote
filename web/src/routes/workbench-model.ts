@@ -534,6 +534,11 @@ export function validateWorkbenchSearch(search: Record<string, unknown>): {
    */
   marketSource?: string;
   marketSkillId?: string;
+  /**
+   * 市场未装 MCP 详情（/plugins/mcp/$?marketRegistryName=<reverse-domain 全名>）：市场卡 /
+   * 搜索结果的「未安装」条目点入 = registry 只读详情；省略 = 已装 MCP 详情。
+   */
+  marketRegistryName?: string;
   /** 主区视图形态：`view=preview` = 全局文件推入预览（省略 = 工作台，见 isFilePushPreview）。 */
   view?: "preview";
 } {
@@ -550,6 +555,7 @@ export function validateWorkbenchSearch(search: Record<string, unknown>): {
     pluginProject?: string;
     marketSource?: string;
     marketSkillId?: string;
+    marketRegistryName?: string;
     view?: "preview";
   } = {};
   if (search.approvals === "1" || search.approvals === true) {
@@ -566,6 +572,9 @@ export function validateWorkbenchSearch(search: Record<string, unknown>): {
   }
   if (typeof search.marketSkillId === "string" && search.marketSkillId.length > 0) {
     result.marketSkillId = search.marketSkillId;
+  }
+  if (typeof search.marketRegistryName === "string" && search.marketRegistryName.length > 0) {
+    result.marketRegistryName = search.marketRegistryName;
   }
   if (
     search.rightTab === "files" ||
@@ -707,6 +716,11 @@ export type WorkbenchRouteContext = {
    */
   marketSource?: string;
   marketSkillId?: string;
+  /**
+   * 市场未装 MCP 详情维度（/plugins/mcp/$?marketRegistryName=<全名>）：非空 = registry 市场态，
+   * 省略 = 已装 MCP 详情。仅 pluginView="mcp" 消费。
+   */
+  marketRegistryName?: string;
   rightTab?: WorkbenchInspectionTab;
   tab?: WorkbenchMiddleTab;
   gitScope?: GitDiffScope;
@@ -750,6 +764,7 @@ export function deriveWorkbenchRouteContext(leaf: AnyRouteMatch): WorkbenchRoute
     pluginProject?: string;
     marketSource?: string;
     marketSkillId?: string;
+    marketRegistryName?: string;
     leftMode?: "auto" | "files" | "plugins" | "settings";
     mode?: WorkbenchMode;
     view?: "preview";

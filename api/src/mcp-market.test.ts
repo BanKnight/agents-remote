@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import { mcpMarketEntryToInstallRequest } from "@agents-remote/shared";
 import type { McpMarketEntry } from "@agents-remote/shared";
 
-const { normalizeMcpMarketEntries, searchMcpMarket, handleMcpMarketRoutes } =
+const { normalizeMcpMarketEntries, searchMcpMarket, getMcpMarketDetail, handleMcpMarketRoutes } =
   await import("./mcp-market");
 
 let originalFetch: typeof globalThis.fetch;
@@ -151,6 +151,52 @@ describe("searchMcpMarket", () => {
   });
 });
 
+describe("getMcpMarketDetail", () => {
+  it("URL 编码 registryName 并解析单对象 { server }", async () => {
+    const fetchMock = mock(() =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          server: {
+            name: "io.github.x/some-server",
+            description: "detail",
+            version: "2.0.0",
+          },
+        }),
+      }),
+    );
+    globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
+    const res = await getMcpMarketDetail("io.github.x/some-server");
+    expect(res.server).toMatchObject({
+      registryName: "io.github.x/some-server",
+      name: "some-server",
+      description: "detail",
+      version: "2.0.0",
+    });
+    const url = (fetchMock.mock.calls[0]?.[0] as string) ?? "";
+    expect(url).toBe(
+      "https://registry.modelcontextprotocol.io/v0/servers/io.github.x%2Fsome-server/versions/latest",
+    );
+  });
+
+  it("缺参数 → MCP_MARKET_INVALID；404 → MCP_MARKET_NOT_FOUND；坏响应 → FETCH_FAILED", async () => {
+    await expect(getMcpMarketDetail("  ")).rejects.toMatchObject({ code: "MCP_MARKET_INVALID" });
+    setFetch({ ok: false, status: 404, json: async () => ({}) });
+    await expect(getMcpMarketDetail("missing/server")).rejects.toMatchObject({
+      code: "MCP_MARKET_NOT_FOUND",
+    });
+    setFetch({ ok: true, status: 200, json: async () => ({ server: null }) });
+    await expect(getMcpMarketDetail("broken/server")).rejects.toMatchObject({
+      code: "MCP_MARKET_NOT_FOUND",
+    });
+    setFetch({ ok: false, status: 500, json: async () => ({}) });
+    await expect(getMcpMarketDetail("error/server")).rejects.toMatchObject({
+      code: "MCP_MARKET_FETCH_FAILED",
+    });
+  });
+});
+
 describe("handleMcpMarketRoutes", () => {
   it("仅匹配 GET /api/mcp/search；fetch 失败映射 502", async () => {
     expect(
@@ -175,6 +221,21 @@ describe("handleMcpMarketRoutes", () => {
     expect(res?.status).toBe(502);
     const body = (await res?.json()) as { error: { code: string } };
     expect(body.error.code).toBe("MCP_MARKET_FETCH_FAILED");
+  });
+
+  it("GET /api/mcp/market-detail：缺 name → 400，无此条 → 404", async () => {
+    const missing = await handleMcpMarketRoutes(
+      new Request("https://x/api/mcp/market-detail"),
+      new URL("https://x/api/mcp/market-detail"),
+    );
+    expect(missing?.status).toBe(400);
+
+    setFetch({ ok: false, status: 404, json: async () => ({}) });
+    const notFound = await handleMcpMarketRoutes(
+      new Request("https://x/api/mcp/market-detail?name=io.github.x/none"),
+      new URL("https://x/api/mcp/market-detail?name=io.github.x/none"),
+    );
+    expect(notFound?.status).toBe(404);
   });
 });
 

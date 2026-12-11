@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { readFile, readdir, realpath, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 import {
+  isSkillTextPath,
   SKILL_AGENTS,
   type AddSkillSourceRequest,
   type AddSkillSourceResponse,
@@ -12,6 +13,8 @@ import {
   type InstalledSkillsResponse,
   type RemoveSkillSourceResponse,
   type SkillAgent,
+  type SkillFileEntry,
+  type SkillFileResponse,
   type SkillMarketEntry,
   type SkillMarketSearchResponse,
   type SkillPreviewResponse,
@@ -536,12 +539,92 @@ export async function uninstallSkill(
 
 // ── 预览层：已装 skill 本地 SKILL.md（FS 直读，零网络、零 rate-limit、零 npx spawn） ──
 
-export async function previewInstalledSkill(
+/** 技能文件清单上限：数量 / 递归深度 / 单文件字节（技能包实际远低于此；超限截断/拒绝防大包灌内存）。 */
+const SKILL_FILES_LIMIT = 200;
+const SKILL_FILES_MAX_DEPTH = 5;
+const SKILL_FILE_MAX_BYTES = 512 * 1024;
+/** 目录遍历跳过项（.git 是 clone 残留，node_modules 是脚本依赖——都不是技能内容）。 */
+const SKILL_FILES_SKIP = new Set([".git", "node_modules"]);
+
+/**
+ * 文件清单统一排序：SKILL.md 首行 + 路径升序，截断到上限。市场侧（GitHub 树）与已装侧（FS 遍历）
+ * 共用，保证两态展示顺序一致。
+ */
+export function finalizeSkillFiles(entries: SkillFileEntry[]): SkillFileEntry[] {
+  const isSkillMd = (p: string) => /^SKILL\.md$/i.test(p);
+  return [...entries]
+    .sort((a, b) => {
+      const aTop = isSkillMd(a.path);
+      const bTop = isSkillMd(b.path);
+      if (aTop !== bTop) return aTop ? -1 : 1;
+      return a.path.localeCompare(b.path);
+    })
+    .slice(0, SKILL_FILES_LIMIT);
+}
+
+/**
+ * 递归列技能目录文件（相对路径 + 字节数）。跳 .git/node_modules/symlink（防跳出目录与环）。
+ * 收集完整集合，排序与截断统一走 finalizeSkillFiles（截断发生在排序后——按 FS 顺序提前截断
+ * 会丢 SKILL.md 首行位与字母序前缀，市场侧同口径）。
+ */
+async function collectSkillFiles(dir: string): Promise<SkillFileEntry[]> {
+  const entries: SkillFileEntry[] = [];
+  const walk = async (abs: string, rel: string, depth: number): Promise<void> => {
+    if (depth > SKILL_FILES_MAX_DEPTH) return;
+    let dirents;
+    try {
+      dirents = await readdir(abs, { withFileTypes: true });
+    } catch {
+      return; // 子目录读取失败（权限/竞态删除）→ 该子树跳过，不拖垮清单
+    }
+    for (const dirent of dirents) {
+      if (SKILL_FILES_SKIP.has(dirent.name)) continue;
+      const childRel = rel ? `${rel}/${dirent.name}` : dirent.name;
+      const childAbs = join(abs, dirent.name);
+      if (dirent.isDirectory()) {
+        await walk(childAbs, childRel, depth + 1);
+      } else if (dirent.isFile()) {
+        try {
+          const info = await stat(childAbs);
+          entries.push({ path: childRel, size: info.size });
+        } catch {
+          // stat 竞态失败 → 跳过该文件
+        }
+      }
+      // symlink（含指向文件的）一律跳过：避免跳出技能目录与遍历环。
+    }
+  };
+  await walk(dir, "", 1);
+  return finalizeSkillFiles(entries);
+}
+
+/**
+ * 技能单文件相对路径校验（市场/已装共用）：拒空段 / dot-segment / 绝对路径 / 反斜杠 / 控制字符。
+ * 已装侧另有 resolve + startsWith 双闸兜底；市场侧靠逐段 encodeURIComponent 拼接。
+ */
+export function sanitizeSkillFilePath(input: string): string {
+  const value = input.trim();
+  if (!value || value.length > 512 || value.startsWith("/") || value.includes("\\")) {
+    throw new SkillError("SKILL_SOURCE_INVALID", "Invalid skill file path");
+  }
+  const segments = value.split("/");
+  if (
+    segments.some(
+      (s) => s.length === 0 || s === "." || s === ".." || s.length > 255 || /\p{Cc}/u.test(s),
+    )
+  ) {
+    throw new SkillError("SKILL_SOURCE_INVALID", `Invalid skill file path: ${value}`);
+  }
+  return segments.join("/");
+}
+
+/** 已装技能目录解析（项目 scope / 全局 scope 共用；预览与单文件读取同一口径）。 */
+async function resolveInstalledSkillDir(
   name: string,
   agent: SkillAgent,
   deps?: SkillMarketDeps,
   projectCtx?: ProjectSkillCtx,
-): Promise<SkillPreviewResponse> {
+): Promise<{ dir: string; safeName: string }> {
   // sanitize 拒绝 dot-segment/`/`/null byte，锁死在 agent skills 目录内（路径穿越不可达）。
   const safeName = sanitizeSkillName(name);
   // 项目 scope：读 <projectRoot>/.<agentHome>/skills/<name>；全局 scope：读 ~/.<agentHome>/skills/<name>。
@@ -551,13 +634,23 @@ export async function previewInstalledSkill(
   const skillsDir = cwd
     ? join(cwd, AGENT_SKILLS_HOME_DIR[agent], "skills")
     : agentGlobalSkillsDir(agent, resolveSkillsHome(deps));
-  const dir = join(skillsDir, safeName);
+  return { dir: join(skillsDir, safeName), safeName };
+}
+
+export async function previewInstalledSkill(
+  name: string,
+  agent: SkillAgent,
+  deps?: SkillMarketDeps,
+  projectCtx?: ProjectSkillCtx,
+): Promise<SkillPreviewResponse> {
+  const { dir, safeName } = await resolveInstalledSkillDir(name, agent, deps, projectCtx);
   let content: string;
   try {
     content = await readFile(join(dir, SKILL_MD), "utf8"); // 跟随 symlink 读 canonical SKILL.md
-  } catch (error) {
+  } catch {
     // 直读指定 name：文件缺失 = 该 skill 未为该 agent 安装（ENOENT），或读取失败。
-    throw new SkillError("SKILL_PREVIEW_FAILED", `Skill not found: ${safeName}: ${errMsg(error)}`);
+    // 对外固定文案：不把 fs 原始错误（含服务器绝对路径）回传客户端（project-boundary 规则）。
+    throw new SkillError("SKILL_PREVIEW_FAILED", `Skill not found: ${safeName}`);
   }
   const fm = parseFrontmatter(content);
   let source: string;
@@ -571,7 +664,59 @@ export async function previewInstalledSkill(
     description: fm.description || undefined,
     content,
     source,
+    files: await collectSkillFiles(dir),
   };
+}
+
+/** 已装技能单文件正文（详情页文件清单点开预览；只读文本、路径锁死在技能目录内）。 */
+export async function readInstalledSkillFile(
+  name: string,
+  agent: SkillAgent,
+  filePath: string,
+  deps?: SkillMarketDeps,
+  projectCtx?: ProjectSkillCtx,
+): Promise<SkillFileResponse> {
+  const { dir } = await resolveInstalledSkillDir(name, agent, deps, projectCtx);
+  const rel = sanitizeSkillFilePath(filePath);
+  if (!isSkillTextPath(rel)) {
+    throw new SkillError("SKILL_PREVIEW_FAILED", `Not a previewable text file: ${rel}`);
+  }
+  let base: string;
+  try {
+    base = await realpath(dir);
+  } catch {
+    throw new SkillError("SKILL_PREVIEW_FAILED", `Skill not found: ${name}`);
+  }
+  const target = resolve(base, rel);
+  // 双闸：rel 已拒 dot-segment；resolve 后再断言仍在本目录内（防平台差异）。
+  if (!target.startsWith(`${base}${sep}`)) {
+    throw new SkillError("SKILL_SOURCE_INVALID", `Invalid skill file path: ${filePath}`);
+  }
+  let real: string;
+  try {
+    // realpath 会展开任意层级符号链接——技能目录里被塞进来的 symlink 指向外部时，真实
+    // 路径越出 base，按无效路径拒绝（collectSkillFiles 已跳 symlink，此处防手拼路径直达）。
+    real = await realpath(target);
+  } catch {
+    throw new SkillError("SKILL_PREVIEW_FAILED", `File not found: ${rel}`);
+  }
+  if (!real.startsWith(`${base}${sep}`)) {
+    throw new SkillError("SKILL_SOURCE_INVALID", `Invalid skill file path: ${filePath}`);
+  }
+  let info;
+  try {
+    info = await stat(real);
+  } catch {
+    throw new SkillError("SKILL_PREVIEW_FAILED", `File not found: ${rel}`);
+  }
+  if (!info.isFile()) {
+    throw new SkillError("SKILL_PREVIEW_FAILED", `File not found: ${rel}`);
+  }
+  if (info.size > SKILL_FILE_MAX_BYTES) {
+    throw new SkillError("SKILL_PREVIEW_FAILED", `File too large (${info.size} bytes)`);
+  }
+  const content = await readFile(real, "utf8");
+  return { path: rel, content };
 }
 
 // ── 源存储层：SettingsStore.skills.sources（optional 字段，缺失即 []） ──
@@ -674,7 +819,15 @@ const readJson = async <T>(request: Request): Promise<T> => {
 export function matchProjectSkillPath(pathname: string):
   | {
       projectName: string;
-      action: "list" | "install" | "uninstall" | "update" | "preview" | "disable" | "enable";
+      action:
+        | "list"
+        | "install"
+        | "uninstall"
+        | "update"
+        | "preview"
+        | "file"
+        | "disable"
+        | "enable";
     }
   | undefined {
   const prefix = "/api/projects/";
@@ -698,6 +851,7 @@ export function matchProjectSkillPath(pathname: string):
   if (tail === "/uninstall") return { projectName, action: "uninstall" };
   if (tail === "/update") return { projectName, action: "update" };
   if (tail === "/preview") return { projectName, action: "preview" };
+  if (tail === "/file") return { projectName, action: "file" };
   // disable/enable 交 handleSkillDisableRoutes（skill-disable.ts，镜像 update 的独立 handler）。
   if (tail === "/disable") return { projectName, action: "disable" };
   if (tail === "/enable") return { projectName, action: "enable" };
@@ -725,6 +879,14 @@ export async function handleSkillRoutes(
     const name = url.searchParams.get("name") ?? "";
     const agent = parseAgent(url.searchParams.get("agent"));
     return runSkillHandler(() => previewInstalledSkill(name, agent, deps));
+  }
+
+  // 已装技能单文件正文（详情页文件清单点开预览；只读文本、路径锁死在技能目录内）。
+  if (url.pathname === "/api/skills/file" && isGet) {
+    const name = url.searchParams.get("name") ?? "";
+    const agent = parseAgent(url.searchParams.get("agent"));
+    const filePath = url.searchParams.get("path") ?? "";
+    return runSkillHandler(() => readInstalledSkillFile(name, agent, filePath, deps));
   }
 
   if (url.pathname === "/api/skills/install" && isPost) {
@@ -779,6 +941,12 @@ export async function handleSkillRoutes(
       const name = url.searchParams.get("name") ?? "";
       const agent = parseAgent(url.searchParams.get("agent"));
       return runSkillHandler(() => previewInstalledSkill(name, agent, deps, projectCtx));
+    }
+    if (projectMatch.action === "file" && isGet) {
+      const name = url.searchParams.get("name") ?? "";
+      const agent = parseAgent(url.searchParams.get("agent"));
+      const filePath = url.searchParams.get("path") ?? "";
+      return runSkillHandler(() => readInstalledSkillFile(name, agent, filePath, deps, projectCtx));
     }
     if (projectMatch.action === "install" && isPost) {
       const body = await readJson<InstallSkillRequest>(request);

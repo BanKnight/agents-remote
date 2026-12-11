@@ -32,6 +32,17 @@ export function isMarketEntryInstalled(
   return (installed ?? []).some((s) => s.source === entry.source && s.name === skillId);
 }
 
+/**
+ * 市场 MCP 条目的来源标识（来源 chip 单源，2026-12-12 用户反馈「同名技能很多，根本不知道
+ * 哪个才是想要的」）：取 registry 全名的命名空间段——`io.github.acme/docs-server` →
+ * `io.github.acme`（registry 的发布者标识）。**不用 `repositorySource`**（几乎恒为 `github`，
+ * 无辨别力）。市场页卡与搜索命中行共用本函数，同一对象两个入口呈现同一标识。
+ */
+export function mcpMarketSource(registryName: string): string {
+  const slash = registryName.indexOf("/");
+  return slash > 0 ? registryName.slice(0, slash) : registryName;
+}
+
 /** MCP 新增表单 env 文本域解析：每行 `KEY=value`，忽略空行与无 `=` 行（取首个 `=` 切分，值保留 `=`）。 */
 export function parseEnvLines(text: string): Record<string, string> | undefined {
   const out: Record<string, string> = {};

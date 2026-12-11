@@ -1,12 +1,19 @@
 import { useState } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useAtom } from "jotai";
+import { Button, Dialog as GlisseDialog, Modal as GlisseModal } from "glisse";
 import type { McpMarketEntry, SkillMarketEntry } from "@agents-remote/shared";
 import { mcpMarketEntryToInstallRequest } from "@agents-remote/shared";
 
 import { useT } from "../../i18n";
-import { DEFAULT_SKILL_AGENT, isMarketEntryInstalled } from "../../routes/plugins-shared";
+import { useIsMobile } from "../../lib/use-is-mobile";
+import {
+  DEFAULT_SKILL_AGENT,
+  isMarketEntryInstalled,
+  mcpMarketSource,
+} from "../../routes/plugins-shared";
 import { useWorkbenchBack, workbenchLastProjectAtom } from "../../routes/workbench-model";
+import { glisseDialogBodyClassName } from "../shell/shell-primitives";
 import { useSwipeBack } from "../../hooks/use-swipe-back";
 import {
   useAddSkillSource,
@@ -246,6 +253,9 @@ function SkillMarketTab() {
                   key={e.id}
                   onClick={() => openMarketDetail(e)}
                   onKeyDown={(event) => {
+                    // 内嵌安装钮的 Enter/Space 冒泡到卡：不守卫会「既开安装浮层又导航进详情」
+                    //（nested-interactive，design review 2026-12-12）。
+                    if (event.target !== event.currentTarget) return;
                     if (event.key !== "Enter" && event.key !== " ") return;
                     event.preventDefault();
                     openMarketDetail(e);
@@ -337,6 +347,7 @@ function SkillMarketTab() {
  */
 function McpMarketTab() {
   const { t } = useT();
+  const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const search = useMcpMarketSearch(query);
   const installed = useMcpServers("user");
@@ -346,6 +357,13 @@ function McpMarketTab() {
   const servers = search.data?.servers ?? [];
   const installedNames = new Set((installed.data?.servers ?? []).map((s) => s.name));
   const showHint = trimmed.length < 2;
+  // 市场条目详情单点（2026-12-11 反馈②：卡壳点击 = 进详情，不再直接弹安装框）。
+  const openMarketDetail = (e: McpMarketEntry) =>
+    void navigate({
+      to: "/plugins/mcp/$",
+      params: { _splat: e.name },
+      search: { marketRegistryName: e.registryName },
+    });
 
   return (
     <>
@@ -378,14 +396,30 @@ function McpMarketTab() {
               const isInstalled = installedNames.has(e.name);
               const installable = e.remote !== null || e.package !== null;
               return (
-                <div className="mcard setrow h-auto" key={e.registryName}>
+                /* 卡壳可点入详情（同技能 tab）；安装钮 stopPropagation，点它只开审计浮层不导航。 */
+                <div
+                  className="mcard setrow h-auto cursor-pointer"
+                  key={e.registryName}
+                  onClick={() => openMarketDetail(e)}
+                  onKeyDown={(event) => {
+                    // 内嵌安装钮的 Enter/Space 冒泡到卡：不守卫会「既开安装浮层又导航进详情」
+                    //（nested-interactive，design review 2026-12-12）。
+                    if (event.target !== event.currentTarget) return;
+                    if (event.key !== "Enter" && event.key !== " ") return;
+                    event.preventDefault();
+                    openMarketDetail(e);
+                  }}
+                  role="button"
+                  tabIndex={0}
+                >
                   <PluginTile kind="market" />
                   <div className="pbody">
                     <div className="r1">
                       {e.name}
-                      {e.repositorySource ? (
-                        <span className="src">{e.repositorySource}</span>
-                      ) : null}
+                      {/* 来源 chip = 注册表命名空间（mcpMarketSource 单源）：与搜索命中行进
+                          同一详情，两个入口的辨别标识必须一致（`repositorySource` 恒为
+                          github，无辨别力）。 */}
+                      <span className="src">{mcpMarketSource(e.registryName)}</span>
                     </div>
                     {e.description || e.version ? (
                       <div className="d2">
@@ -403,7 +437,10 @@ function McpMarketTab() {
                         <button
                           className="btn2 cursor-pointer disabled:opacity-45"
                           disabled={!installable}
-                          onClick={() => setPending(e)}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setPending(e);
+                          }}
                           type="button"
                         >
                           {t("skills.install")}
@@ -428,13 +465,17 @@ function McpMarketTab() {
 }
 
 /**
- * 17→16 同款安装审计 sheet（MCP 版）：条目行（mono 名 + v 章）→ 目标只读行（remote 传输+URL /
+ * 17→16 安装审计浮层（MCP 版）：条目行（mono 名 + v 章）→ 目标只读行（remote 传输+URL /
  * npm 包 npx 命令）→ 作用域 stabseg（全局｜本项目=workbenchLastProjectAtom；无记忆项目时
  * 本项目段 disabled）→ registry 必填 env/headers 输入行（isSecret → password；无必填项整段
- * 不渲染 = 一键提交）→ error 行 → kbtns → 信任 snote。
+ * 不渲染 = 一键提交）→ error 行 → 提交/取消 → 信任 snote。
+ *
+ * 容器按设备分流（同 AddMcpServerDialog，2026-12-11 反馈③：桌面底部 sheet 位置偏下）：
+ * 移动 = MobileSheet（长表单一屏合手）；桌面 = glisse Modal（表单/面板语义，footer 承载动作）。
+ * 字段本体双端同一份。
  *
  * 提交 = shared mcpMarketEntryToInstallRequest 翻译（remote 优先 / npm→npx -y；只并入实填键）
- * 走既有 useAddMcpServer；成功关 sheet（invalidate 自动转 ✓ 已安装），失败保留 sheet 重试。
+ * 走既有 useAddMcpServer；成功关浮层（invalidate 自动转 ✓ 已安装），失败保留重试。
  * 作用域切换在 pending 中禁用（mutation 实例随 scope 参数重建，防 mid-flight 错位）。
  */
 export function McpInstallAuditSheet({
@@ -445,6 +486,7 @@ export function McpInstallAuditSheet({
   onCancel: () => void;
 }) {
   const { t } = useT();
+  const isMobile = useIsMobile();
   const [lastProject] = useAtom(workbenchLastProjectAtom);
   const [scope, setScope] = useState<"user" | "project">("user");
   const projectName = scope === "project" ? lastProject || undefined : undefined;
@@ -471,133 +513,169 @@ export function McpInstallAuditSheet({
     onCancel();
   };
 
+  const dismiss = (next: boolean) => {
+    // busy 守卫：pending 中禁关（scrim/Esc），防迟到 settle 的 error 残留到下次打开。
+    if (!next && !add.isPending) close();
+  };
+
+  const submit = () => {
+    if (!request) return;
+    void add
+      .mutateAsync(request)
+      .then(() => close())
+      .catch(() => {
+        // 失败保留浮层（error 文案显示），用户可修正后重试。
+      });
+  };
+
+  // 字段本体单源：双端容器共用（移动 sheet 与桌面 Modal.Body 都自带容器内距）。
+  const fields = (
+    <>
+      <div className="flex items-center gap-2">
+        <span className="truncate font-mono text-subhead font-semibold text-ink-1">
+          {entry.name}
+        </span>
+        {entry.version ? (
+          <span className="shrink-0 rounded-full bg-elevated2 px-2.5 py-0.5 text-micro font-semibold text-ink-2">
+            v{entry.version}
+          </span>
+        ) : null}
+      </div>
+
+      {/* 目标只读行（有据字段：remote 传输/URL 或 npm 包命令） */}
+      {entry.remote ? (
+        <>
+          <div className="skrow">
+            <span>{t("mcp.type")}</span>
+            <span className="v">{entry.remote.transport}</span>
+          </div>
+          <div className="skrow">
+            <span>{t("mcp.url")}</span>
+            <span className="v">{entry.remote.url}</span>
+          </div>
+        </>
+      ) : entry.package ? (
+        <div className="skrow">
+          <span>{t("mcp.command")}</span>
+          <span className="v">npx -y {entry.package.identifier}</span>
+        </div>
+      ) : null}
+
+      <div className="klabel">{t("plugins.scopeField")}</div>
+      <div className="stabseg">
+        <button
+          className={`cursor-pointer${scope === "user" ? " on" : ""}`}
+          disabled={add.isPending}
+          onClick={() => setScope("user")}
+          type="button"
+        >
+          {t("mcp.scopeGlobalValue")}
+        </button>
+        <button
+          className={`cursor-pointer${scope === "project" ? " on" : ""}`}
+          disabled={add.isPending || !lastProject}
+          onClick={() => setScope("project")}
+          type="button"
+        >
+          {lastProject
+            ? t("mcp.scopeProjectValue", { name: lastProject })
+            : t("mcp.scopeProjectValue", { name: "—" })}
+        </button>
+      </div>
+
+      {requiredEnv.map((v) => (
+        <div key={`env-${v.name}`}>
+          <div className="klabel">{t("mcp.marketEnvField", { name: v.name })}</div>
+          <input
+            aria-label={t("mcp.marketEnvField", { name: v.name })}
+            autoComplete="off"
+            className="kfield mono cursor-text"
+            onChange={(event) =>
+              setEnvValues((prev) => ({ ...prev, [v.name]: event.target.value }))
+            }
+            type={v.isSecret ? "password" : "text"}
+            value={envValues[v.name] ?? ""}
+          />
+        </div>
+      ))}
+      {requiredHeaders.map((h) => (
+        <div key={`header-${h.name}`}>
+          <div className="klabel">{t("mcp.marketHeaderField", { name: h.name })}</div>
+          <input
+            aria-label={t("mcp.marketHeaderField", { name: h.name })}
+            autoComplete="off"
+            className="kfield mono cursor-text"
+            onChange={(event) =>
+              setHeaderValues((prev) => ({ ...prev, [h.name]: event.target.value }))
+            }
+            type={h.isSecret ? "password" : "text"}
+            value={headerValues[h.name] ?? ""}
+          />
+        </div>
+      ))}
+
+      {add.error ? (
+        <p className="mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+          {add.error.message}
+        </p>
+      ) : null}
+    </>
+  );
+
+  if (isMobile) {
+    return (
+      <MobileSheet onOpenChange={dismiss} open title={t("skills.auditTitle")}>
+        <div className="pb-2 pt-2">
+          {fields}
+          <div className="kbtns">
+            <button
+              className="c cursor-pointer"
+              disabled={add.isPending}
+              onClick={close}
+              type="button"
+            >
+              {t("cancel")}
+            </button>
+            <button
+              className="p solid cursor-pointer"
+              disabled={add.isPending || !request || !complete}
+              onClick={submit}
+              type="button"
+            >
+              {add.isPending ? t("mcp.adding") : `${t("mcp.add")} ›`}
+            </button>
+          </div>
+          <div className="snote">{t("mcp.addConfirmBody")}</div>
+        </div>
+      </MobileSheet>
+    );
+  }
+
   return (
-    <MobileSheet
-      onOpenChange={(next) => {
-        // busy 守卫：pending 中禁关（scrim/Esc），防迟到 settle 的 error 残留到下次打开。
-        if (!next && !add.isPending) close();
-      }}
+    <GlisseModal
+      closeButton={false}
+      footer={
+        <>
+          <Button disabled={add.isPending} onClick={close}>
+            {t("cancel")}
+          </Button>
+          <Button
+            disabled={add.isPending || !request || !complete}
+            onClick={submit}
+            tint="var(--primary)"
+            variant="filled"
+          >
+            {add.isPending ? t("mcp.adding") : `${t("mcp.add")} ›`}
+          </Button>
+        </>
+      }
+      onOpenChange={dismiss}
       open
       title={t("skills.auditTitle")}
     >
-      <div className="pb-2">
-        <div className="flex items-center gap-2 pt-2">
-          <span className="truncate font-mono text-subhead font-semibold text-ink-1">
-            {entry.name}
-          </span>
-          {entry.version ? (
-            <span className="shrink-0 rounded-full bg-elevated2 px-2.5 py-0.5 text-micro font-semibold text-ink-2">
-              v{entry.version}
-            </span>
-          ) : null}
-        </div>
-
-        {/* 目标只读行（有据字段：remote 传输/URL 或 npm 包命令） */}
-        {entry.remote ? (
-          <>
-            <div className="skrow">
-              <span>{t("mcp.type")}</span>
-              <span className="v">{entry.remote.transport}</span>
-            </div>
-            <div className="skrow">
-              <span>{t("mcp.url")}</span>
-              <span className="v">{entry.remote.url}</span>
-            </div>
-          </>
-        ) : entry.package ? (
-          <div className="skrow">
-            <span>{t("mcp.command")}</span>
-            <span className="v">npx -y {entry.package.identifier}</span>
-          </div>
-        ) : null}
-
-        <div className="klabel">{t("plugins.scopeField")}</div>
-        <div className="stabseg">
-          <button
-            className={`cursor-pointer${scope === "user" ? " on" : ""}`}
-            disabled={add.isPending}
-            onClick={() => setScope("user")}
-            type="button"
-          >
-            {t("mcp.scopeGlobalValue")}
-          </button>
-          <button
-            className={`cursor-pointer${scope === "project" ? " on" : ""}`}
-            disabled={add.isPending || !lastProject}
-            onClick={() => setScope("project")}
-            type="button"
-          >
-            {lastProject
-              ? t("mcp.scopeProjectValue", { name: lastProject })
-              : t("mcp.scopeProjectValue", { name: "—" })}
-          </button>
-        </div>
-
-        {requiredEnv.map((v) => (
-          <div key={`env-${v.name}`}>
-            <div className="klabel">{t("mcp.marketEnvField", { name: v.name })}</div>
-            <input
-              aria-label={t("mcp.marketEnvField", { name: v.name })}
-              autoComplete="off"
-              className="kfield mono cursor-text"
-              onChange={(event) =>
-                setEnvValues((prev) => ({ ...prev, [v.name]: event.target.value }))
-              }
-              type={v.isSecret ? "password" : "text"}
-              value={envValues[v.name] ?? ""}
-            />
-          </div>
-        ))}
-        {requiredHeaders.map((h) => (
-          <div key={`header-${h.name}`}>
-            <div className="klabel">{t("mcp.marketHeaderField", { name: h.name })}</div>
-            <input
-              aria-label={t("mcp.marketHeaderField", { name: h.name })}
-              autoComplete="off"
-              className="kfield mono cursor-text"
-              onChange={(event) =>
-                setHeaderValues((prev) => ({ ...prev, [h.name]: event.target.value }))
-              }
-              type={h.isSecret ? "password" : "text"}
-              value={headerValues[h.name] ?? ""}
-            />
-          </div>
-        ))}
-
-        {add.error ? (
-          <p className="mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
-            {add.error.message}
-          </p>
-        ) : null}
-        <div className="kbtns">
-          <button
-            className="c cursor-pointer"
-            disabled={add.isPending}
-            onClick={close}
-            type="button"
-          >
-            {t("cancel")}
-          </button>
-          <button
-            className="p solid cursor-pointer"
-            disabled={add.isPending || !request || !complete}
-            onClick={() => {
-              if (!request) return;
-              void add
-                .mutateAsync(request)
-                .then(() => close())
-                .catch(() => {
-                  // 失败保留 sheet（error 文案显示），用户可修正后重试。
-                });
-            }}
-            type="button"
-          >
-            {add.isPending ? t("mcp.adding") : `${t("mcp.add")} ›`}
-          </button>
-        </div>
-        <div className="snote">{t("mcp.addConfirmBody")}</div>
-      </div>
-    </MobileSheet>
+      {fields}
+      <div className="snote">{t("mcp.addConfirmBody")}</div>
+    </GlisseModal>
   );
 }
 
@@ -830,55 +908,56 @@ export function InstallAuditSheet({
   onConfirm: () => void;
 }) {
   const { t } = useT();
+  // 主体双端单源：名称 + 来源章 + 安装量 + 作用域 + 错误行；按钮统一落 Dialog actions。
+  const body = (
+    <>
+      <div className="flex items-center gap-2">
+        <span className="truncate font-mono text-subhead font-semibold text-ink-1">
+          {entry.name}
+        </span>
+        <span className="shrink-0 rounded-full bg-elevated2 px-2.5 py-0.5 text-micro font-semibold text-ink-2">
+          {entry.source}
+        </span>
+      </div>
+      {typeof entry.installs === "number" ? (
+        <div className="mt-1.5 text-footnote text-ink-2">
+          {t("skills.installs", { n: entry.installs })}
+        </div>
+      ) : null}
+      <div className="skrow">
+        <span>{t("plugins.scopeField")}</span>
+        <span className="v">{t("plugins.scopeGlobal")}</span>
+      </div>
+      {error ? (
+        <p className="mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">{error}</p>
+      ) : null}
+    </>
+  );
+
+  // 简单一问一答（确认安装）= 双端 glisse Dialog（iOS 居中 alert 语义）。按内容复杂度选
+  // 容器（rules/frontend.md：简单确认禁止 sheet），移动端同样居中——本组件无设备分支。
   return (
-    <MobileSheet
+    <GlisseDialog
+      actions={
+        <>
+          <Button disabled={installing} onClick={onCancel}>
+            {t("cancel")}
+          </Button>
+          <Button disabled={installing} onClick={onConfirm} tint="var(--primary)" variant="filled">
+            {installing ? t("skills.installing") : t("skills.installConfirmCta")}
+          </Button>
+        </>
+      }
       onOpenChange={(open) => {
         if (!open && !installing) onCancel();
       }}
       open
       title={t("skills.auditTitle")}
     >
-      <div className="pb-2">
-        <div className="flex items-center gap-2 pt-2">
-          <span className="truncate font-mono text-subhead font-semibold text-ink-1">
-            {entry.name}
-          </span>
-          <span className="shrink-0 rounded-full bg-elevated2 px-2.5 py-0.5 text-micro font-semibold text-ink-2">
-            {entry.source}
-          </span>
-        </div>
-        {typeof entry.installs === "number" ? (
-          <div className="mt-1.5 text-footnote text-ink-2">
-            {t("skills.installs", { n: entry.installs })}
-          </div>
-        ) : null}
-        <div className="skrow">
-          <span>{t("plugins.scopeField")}</span>
-          <span className="v">{t("plugins.scopeGlobal")}</span>
-        </div>
-        {error ? (
-          <p className="mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">{error}</p>
-        ) : null}
-        <div className="kbtns">
-          <button
-            className="c cursor-pointer"
-            disabled={installing}
-            onClick={onCancel}
-            type="button"
-          >
-            {t("cancel")}
-          </button>
-          <button
-            className="p solid cursor-pointer"
-            disabled={installing}
-            onClick={onConfirm}
-            type="button"
-          >
-            {installing ? t("skills.installing") : t("skills.installConfirmCta")}
-          </button>
-        </div>
-        <div className="snote">{t("skills.installConfirmBody")}</div>
+      <div className={glisseDialogBodyClassName}>
+        {body}
+        <p className="snote">{t("skills.installConfirmBody")}</p>
       </div>
-    </MobileSheet>
+    </GlisseDialog>
   );
 }
