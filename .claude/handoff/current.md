@@ -1,6 +1,6 @@
 # 当前状态（current.md — 滚动更新）
 
-> 最后更新：2026-12-12 01:00（搜索态跨导航保活已修，主批已 push，待提交小批）
+> 最后更新：2026-12-12 02:10（市场行换行增高修复完成、验证全绿，待用户确认提交）
 
 ## 一句话状态
 
@@ -52,10 +52,17 @@ token strict 全过，CSS content-type `text/css` 已核。
 
 ### 待办 / 遗留
 
-1. **主批已提交并 push**（`9741fd07`，26 文件）。**小批未提交**：搜索态跨一级导航保活
-   （`searchExpanded` 惰性初值跟 query 走）+ 探针 3 处交互假设修正 + spec/redesign 文档。
+1. **已提交并 push**：主批 `9741fd07`（26 文件）、搜索保活小批 `22bb1d3a`。**本小批未提交**
+   （市场行换行增高：`v2-primitives.css` `.sgroup:not(.plain) .setrow.mrow` auto 高 +
+   `.mrow/.n` 收缩换行；探针长名 fixture + 4 断言；spec §3.5 / redesign §6.55 文档）——
+   用户确认后 `git add && git commit`。
+2. **2026-12-12 用户第四次实测已修**：搜索结果市场行（`.mrow`）长标题换行时行框恒 44、
+   内容溢出拥挤 → grouped 覆盖改 auto + 44 下限 + 8 内距，单行仍恰 44。探针 221 断言全绿；
+   全门禁 + CSS/token 机检通过。`probe-grouped-list-seps` 在项目页 Part 2 有**基线即有**的
+   超时（`span.truncate.text-subhead` 不可见，stash 对照复现，与本批无关）。
 2. 真机移交清单待交用户（双主题观感 / 桌面滚动 / iPad Dialog / 骨架与来源 chip / 禁用 CTA /
-   1–2 字符边界 / WebKit 关闭回焦蓝环 / 多目录技能文件预览 / 跨一级导航搜索保活）。
+   1–2 字符边界 / WebKit 关闭回焦蓝环 / 多目录技能文件预览 / 跨一级导航搜索保活 /
+   长标题市场行换行增高）。
 3. 记档不修（reviews 提出）：全局 `retry: 1` 对确定性 404 重试；市场 tab 安装浮层
    project scope 安装后详情页仍按 user scope 判定已装；项目段市场搜索无探针覆盖
    （需真实项目 + 项目技能 fixture）。
@@ -74,4 +81,4 @@ token strict 全过，CSS content-type `text/css` 已核。
 - 提交：`git add <paths> && git commit`；禁 `--git-dir` / `git commit <paths>`。
 - 改 web 包内文件后 `ar-verify-css` + `ar-verify-tokens`（strict 硬闸）。
 
-最后更新：2026-12-12 00:05 / 触发原因：code review 消化完成、全验证绿，进入提交前收尾。
+最后更新：2026-12-12 02:10 / 触发原因：市场行换行增高修复完成、全验证绿，待用户确认提交。

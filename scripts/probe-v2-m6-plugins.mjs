@@ -98,6 +98,16 @@ const MARKET_SKILLS = [
     installs: 1234,
     source: "anthropics/skills",
   },
+  // 长标题市场条目（仅 "long" 查询命中）：搜索结果行（.mrow）标题换行时行高必须跟随内容
+  // 增长、不溢出行框（2026-12-12 用户反馈：标题换行但列表项恒 44 高、文字拥挤）。390px
+  // 视口下此名必换行，断言行高 > 44；短名行（docs-writer 等）仍恰 44（零视觉回归）。
+  {
+    id: "anthropics/skills/very-long-market-skill-name-that-wraps-across-several-lines-inside-the-market-row",
+    skillId: "very-long-market-skill-name-that-wraps-across-several-lines-inside-the-market-row",
+    name: "very-long-market-skill-name-that-wraps-across-several-lines-inside-the-market-row",
+    installs: 3,
+    source: "anthropics/skills",
+  },
   {
     id: "anthropics/skills/code-style",
     skillId: "code-style",
@@ -207,13 +217,16 @@ async function setupM6Mocks(page) {
       await new Promise((resolve) => setTimeout(resolve, skillSearchDelayMs));
     }
     const q = new URL(r.request().url()).searchParams.get("q") ?? "";
-    // review → 同名跨源条目（Part 7 复合键断言）；style → code-style；docs → docs-writer。
+    // review → 同名跨源条目（Part 7 复合键断言）；style → code-style；docs → docs-writer；
+    // long → 长标题条目（Part 1 搜索行换行增高断言）。
     const hits = MARKET_SKILLS.filter((s) =>
       q.includes("review")
         ? s.id === "acme-tools/skills/code-review"
         : q.includes("style")
           ? s.name === "code-style"
-          : s.name === "docs-writer",
+          : q.includes("long")
+            ? s.name.startsWith("very-long-market-skill")
+            : s.name === "docs-writer",
     );
     return r.fulfill(json({ query: q, skills: hits, count: hits.length }));
   });
@@ -591,9 +604,38 @@ ok(
   (await page.getByText("继续输入至少 2 个字符以搜索市场").count()) === 1,
   "1 字符提示行「继续输入至少 2 个字符以搜索市场」在场",
 );
+// 长标题市场行：标题换行 → 行高随内容增长且不溢出行框（2026-12-12 用户反馈「标题换行但
+// 列表项没有自动增长高度、非常拥挤」；回归锁：`.sgroup:not(.plain) .setrow.mrow` 的 auto 高）。
+await page.getByRole("searchbox").first().fill("long");
+await page
+  .locator(".mrow .n", { hasText: "very-long-market-skill-name" })
+  .waitFor({ timeout: 5000 });
+const wrapGeo = await page.evaluate(() => {
+  const row = [...document.querySelectorAll(".mrow")].find((r) =>
+    r.querySelector(".n")?.textContent?.includes("very-long-market-skill-name"),
+  );
+  if (!row) return null;
+  const n = row.querySelector(".n");
+  return {
+    rowH: row.getBoundingClientRect().height,
+    nameH: n?.getBoundingClientRect().height ?? 0,
+    overflow: row.scrollHeight > row.clientHeight + 1,
+  };
+});
+ok(wrapGeo !== null && wrapGeo.nameH > 22, "长标题市场行标题换行（名称高 > 单行 22）");
+ok(wrapGeo !== null && wrapGeo.rowH > 44, `长标题市场行行高随内容增长（实测 ${wrapGeo?.rowH}px）`);
+ok(wrapGeo !== null && !wrapGeo.overflow, "长标题市场行内容不溢出行框");
 // MCP 市场行点入详情（2026-12-11 反馈②：行点击不再开安装框，一律进详情）。
 await page.getByRole("searchbox").first().fill("tdd");
 await page.locator(".mrow", { hasText: "docs-server" }).waitFor({ timeout: 5000 });
+// 短名单行零视觉回归：单行市场行仍恰 44（自适应高只作用于换行行）。
+ok(
+  (await page
+    .locator(".mrow")
+    .first()
+    .evaluate((el) => el.getBoundingClientRect().height)) === 44,
+  "单行市场行行高仍恰 44（零视觉回归）",
+);
 await page.locator(".mrow", { hasText: "docs-server" }).click();
 await page.waitForSelector(".cfg", { timeout: 5000 });
 ok(

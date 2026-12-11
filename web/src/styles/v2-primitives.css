@@ -2874,7 +2874,9 @@
     background: var(--bg-elevated);
     border: 1px solid var(--sep);
     border-radius: var(--radius-card);
-    height: 44px;
+    /* 自适应高（2026-12-12 用户反馈：长标题换行后列表项不增高、文字拥挤）：44 是单行下限，
+       多行标题由内容撑高；grouped 档的固定 height 覆盖见 `.sgroup:not(.plain) .setrow.mrow`。 */
+    min-height: 44px;
     display: flex;
     align-items: center;
     padding: 0 16px;
@@ -2887,6 +2889,10 @@
     line-height: var(--line-height-ui);
     font-weight: 600;
     color: var(--ink-1);
+    /* flex item 可收缩换行（min-width:auto 会以 min-content 顶住不缩）；长无空格串断行
+       （与 .pcard .r1 anywhere 同族防溢出）。 */
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   /* 市场命中行来源 chip（2026-12-12 用户反馈：同名多源时无从分辨）：与 .mcard .src
      同族（chip 11 pill / elevated2 底 / ink-2），margin-left:auto 承担右推。 */
@@ -4106,6 +4112,15 @@
   .sgroup:not(.plain) .setrow:has(.sk-title) {
     height: auto;
     min-height: var(--size-row-subtitle, 60px);
+    padding-block: var(--size-row-pad-subtitle, 8px);
+  }
+  /* 市场命中行（搜索结果单行 .mrow）：上面 grouped 规则把 .setrow 钉死 height 44 /
+     min-height 0 / padding-block 0——长标题换行时行高不跟随、文字压挤出框（实测标题
+     4 行时行恒 44、内容 scrollHeight 70）。改 auto + 44 下限 + 双行同款 8 内距：
+     单行高仍 44（视觉零变化），换行按内容增高。2026-12-12 用户反馈。 */
+  .sgroup:not(.plain) .setrow.mrow {
+    height: auto;
+    min-height: var(--row-min-h);
     padding-block: var(--size-row-pad-subtitle, 8px);
   }
   /* 插件「管理源」源卡（.scard setrow h-auto）与技能详情骨架 + 源行：副行是 `.d` 描述 /

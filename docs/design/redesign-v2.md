@@ -3017,3 +3017,10 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 - **根因**：`query` 存 jotai atom（`pluginsMobileQueryAtom`，跨卸载保留 = 设计语义，返回保留搜索上下文），而搜索行**展开态是组件内 `useState`**——`MobilePluginsOverview` 卸载重挂时 state 复位 `false`、query 还在，于是「有搜索结果、无搜索框」。两个状态源生命周期不一致。
 - **修复**：展开态初值跟 query 走——`useState(() => query.trim().length > 0)`。**不用渲染期派生**（`expanded || query非空`）：那会让清空关键字顺带收起搜索行，改变既有语义（收起只由 ✕ 触发）。收起仍只走 ✕（`onClose` 同时清空关键字）。
 - **验证**：探针 Part 1 新增段——搜索 `tdd` → 切 [文件] → 切回 [插件]，断言搜索框在场（非收缩钮）、词仍在、主体仍是搜索结果分组（`probe-v2-m6-plugins` **217 断言全绿**）。同批修正三处旧探针交互假设：清空/返回后搜索行可能已展开，`.obtn.srch` 在展开态下是 ✕（点击会清词收行），改为「searchbox 不在场时才点放大镜」。
+
+**市场命中行长标题换行增高（2026-12-12，用户第四次实测）**：
+
+- **现象**：「插件中的列表，当标题太长时会换行（合理），但所在列表项也没有自动增长高度，看起来非常拥挤。」
+- **根因**：搜索结果的市场命中行是 `.mrow setrow`——`.sgroup:not(.plain) .setrow` 把 grouped 行钉死 `height: var(--row-min-h)`（44）/ `min-height: 0` / `padding-block: 0`，而 `.mrow` 没有 `.d2` 副行、不进双行 `:has()` 例外 → 标题换行时行框恒 44，实测标题 4 行（95px）时内容 `scrollHeight 70 > clientHeight 44`，文字互压溢出行框。已装 `.pcard` 行（`h-auto` utility + `:has(.d2)` 60/8 规则）不受影响，诊断实测长名已自然增高（126/174px）。
+- **修复**：新增 grouped 覆盖 `.sgroup:not(.plain) .setrow.mrow { height: auto; min-height: var(--row-min-h); padding-block: var(--size-row-pad-subtitle, 8px) }`——单行仍恰 44（44 下限 > 22+16 内容，视觉零变化），换行按内容增高；`.mrow` 基类 `height: 44px` → `min-height: 44px`（非 grouped 上下文同语义）；`.mrow .n` 补 `min-width: 0`（flex item 可收缩换行）+ `overflow-wrap: anywhere`（长无空格串断行，与 `.pcard .r1` 同族）。骨架行（同 `.mrow setrow`）单行条不换行，44 不变。
+- **验证**：探针新增长名市场 fixture（仅 `long` 查询命中，不动既有查询计数）+ 4 条断言——标题换行（名称高 > 22）、行高 > 44、内容不溢出行框（`scrollHeight ≤ clientHeight`）、短名单行仍恰 44（零视觉回归）；`probe-v2-m6-plugins` **221 断言全绿**。全门禁 + `ar-verify-css` + token strict 通过。
