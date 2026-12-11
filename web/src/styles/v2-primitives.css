@@ -3097,7 +3097,9 @@
     padding: 12px 16px 0;
     font-size: 13px;
     color: var(--term-ink);
-    line-height: 1.7;
+    /* 1.7 原型直译退役（2026-12-11 用户拍板）：desc 统一 footnote 档 13/18，与 .dmeta
+       同源 --line-height-ui（移动端 text-footnote 同值，两端一致）。 */
+    line-height: var(--line-height-ui);
     overflow-wrap: anywhere;
   }
 

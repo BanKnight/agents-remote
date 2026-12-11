@@ -219,7 +219,7 @@ export function MobileSkillDetail({
             </div>
 
             {description ? (
-              <p className="mt-3 px-0.5 text-body-compact text-ink-1">{description}</p>
+              <p className="mt-3 px-0.5 text-footnote text-ink-1">{description}</p>
             ) : null}
 
             {marketMode ? null : (
