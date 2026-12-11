@@ -38,6 +38,12 @@ echo "▶ lint"
 bun run lint
 
 echo ""
+echo "▶ token 机检"
+# 散落 token 机检（默认 strict 硬闸，2026-12-11 收紧并集成）：散落 HEX / 裸色阶 / 字号与
+# 圆角散值，有违例脚本自身 exit 1 挡 commit（verification.md「散落 token 机检」）。
+bun scripts/ar-verify-tokens.mjs
+
+echo ""
 echo "▶ typecheck"
 bun run typecheck
 

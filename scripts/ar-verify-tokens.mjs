@@ -20,9 +20,10 @@
 // 资产非 UI token，2026-11-02 品牌件批）、行级 `token-ok` 后缀注释（合法字面色：
 // PWA theme-color meta、terminal 256 色调色板映射等「数据非 UI 样式」场景，v1.4 批2 起）。
 //
-// 模式（默认 report，M1 换底完成后收紧）：
-//   bun scripts/ar-verify-tokens.mjs           # report：打印违例，exit 0（M0-M1 过渡期）
-//   bun scripts/ar-verify-tokens.mjs --strict  # strict：有违例 exit 1（硬闸，M1 后启用）
+// 模式（2026-12-11 默认收紧为硬闸：M1 换底早已完成，strict 试跑全仓 0 违例后翻转默认；
+// 并集成进 pre-commit 全门禁分支，verification.md 同步）：
+//   bun scripts/ar-verify-tokens.mjs            # strict：有违例 exit 1（硬闸，默认）
+//   bun scripts/ar-verify-tokens.mjs --report   # report：打印违例 exit 0（排查/过渡用）
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -182,7 +183,7 @@ function scan() {
   return { scanned, violations };
 }
 
-const strict = process.argv.includes("--strict");
+const strict = !process.argv.includes("--report");
 if (!existsSync(WEB_SRC)) {
   console.error(`✗ 未找到 ${WEB_SRC}——请在仓库根目录运行（或检查 web/src 是否存在）`);
   process.exit(1);
@@ -210,7 +211,7 @@ for (const [file, list] of byFile) {
   for (const v of list) console.log(`    :${v.line} [${v.kind}] ${v.text} — ${v.snippet}`);
 }
 if (violations.length && !strict) {
-  console.log("  ⚠️ report 模式不计 fail；M1 换底完成后用 --strict 收紧为硬闸。");
+  console.log("  ⚠️ --report 排查模式不计 fail；默认 strict 将以此清单 exit 1（硬闸）。");
   console.log(
     "  → 修复方向：改用 tokens.json 语义 var / @theme inline utility（见 redesign-v2.md 附录映射表）。",
   );

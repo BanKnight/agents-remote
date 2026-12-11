@@ -59,7 +59,7 @@ bun scripts/ar-verify-tokens.mjs
 
 - 触发：UI v2 重构（`docs/design/redesign-v2.md` M1 换底后）改 web 包内任何 UI 文件后跑；M0 落地脚本，落地前此条 pending。
 - 检查：web/src 中散落 HEX（`#0A84FF` 等）与裸 Tailwind 色阶（`bg-cyan-300`、`text-slate-400`）——UI 样式只能走 tokens.json 语义 token；白名单限 `styles/index.css`（token 物化层）等声明文件。
-- 模式：M0–M1 过渡期 report-only（报告不计 fail），M1 换底完成后收紧为硬闸（有违例即 fail）。
+- 模式：**默认 strict 硬闸**（有违例即 fail，2026-12-11 收紧——M1 换底完成后全仓 0 违例试跑验证再翻转），`--report` 仅排查/过渡用；已集成 pre-commit 全门禁分支（快速通道 docs-only 不跑）。
 
 ## 验证证据
 
