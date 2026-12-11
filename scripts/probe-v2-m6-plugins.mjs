@@ -551,6 +551,38 @@ ok((await page.locator(".pcard").count()) === 4, "浏览态 pcard = 4（数据�
   await page.getByRole("searchbox").first().fill("");
   await page.waitForTimeout(400);
 }
+// 搜索态跨「一级导航切换」保活（2026-12-12 用户反馈）：query 存 jotai atom、组件卸载不丢，
+// 但搜索行展开态原是组件内 state——切去别的 Tab 回来，结果是搜索态、搜索框却是收缩按钮。
+// 展开态必须由 query 派生，二者恒同现。
+{
+  // 上一段结尾清空后搜索行仍展开（展开态 = 手动展开 || query 非空；清空不收）——searchbox
+  // 已不在场时才点放大镜（此时 .obtn.srch 才是打开钮，展开态下它是 ✕）。
+  if ((await page.getByRole("searchbox").count()) === 0) {
+    await page.locator(".obtn.srch").click();
+  }
+  await page.getByRole("searchbox").first().fill("tdd");
+  await page.waitForSelector(".mrow", { timeout: 5000 });
+  const bottomNav = page.getByRole("navigation", { name: /primary|项目|主/i });
+  await bottomNav.getByRole("link", { name: /文件|Files/ }).click();
+  await page.waitForURL(/\/files$/, { timeout: 5000 });
+  await bottomNav.getByRole("link", { name: /插件|Plugins/ }).click();
+  await page.waitForURL(/\/plugins$/, { timeout: 5000 });
+  await page.waitForSelector(".sgroup", { timeout: 5000 });
+  ok(
+    (await page.getByRole("searchbox").count()) === 1,
+    "切一级导航再回插件页：搜索框保持展开（结果与搜索框同现，非收缩按钮）",
+  );
+  ok(
+    (await page.getByRole("searchbox").first().inputValue()) === "tdd",
+    "回来时搜索词仍在（跨卸载保活）",
+  );
+  ok(
+    (await page.locator(".psect").first().textContent())?.includes("搜索结果") === true,
+    "回来时主体仍是搜索结果分组（与展开的搜索框一致）",
+  );
+  await page.getByRole("searchbox").first().fill("");
+  await page.waitForTimeout(400);
+}
 // 1 字符：市场查询结构性关闭（<2 门槛）→ 无市场行 + 明确提示行。
 await page.getByRole("searchbox").first().fill("t");
 await page.waitForTimeout(400);
@@ -575,9 +607,8 @@ ok(
 await page.locator("[data-nav-bar] button[aria-label]").first().click();
 await page.waitForTimeout(500);
 // back 回 /plugins 后搜索词保留（同一 MobileWorkbench 树内分支切换，MobilePluginsOverview
-// 不卸载；「pop 即重挂载复位」是过期假设，§29 实测纠正）——点搜索行 ✕ 关闭（onClose
-// 同时清空关键字）回浏览态再进后续段。
-await page.locator(".obtn.srch").click();
+// 不卸载；「pop 即重挂载复位」是过期假设，§29 实测纠正）。返回后搜索行已处展开态（展开态
+// 初值跟 query 走，2026-12-12）——直接点行内 ✕ 关闭（onClose 同时清空关键字）回浏览态。
 await page.locator('button[aria-label="关闭搜索"]').click();
 await page.waitForTimeout(400);
 ok((await page.locator(".pcard").count()) === 4, "返回后关闭搜索回浏览态（pcard = 4）");
@@ -1263,8 +1294,11 @@ await page.waitForTimeout(500);
 
 // 反馈③ 复合键（同名跨源不误判）：搜 review → 市场命中行出现 acme-tools/skills/code-review
 // （本地已装的是 anthropics/skills/code-review——裸名过滤会把它一并吞掉）。点行进详情 =
-// 市场态（远端预览），而非误判已装。
-await page.locator(".obtn.srch").click();
+// 市场态（远端预览），而非误判已装。搜索行从详情页返回后已展开（展开态初值跟 query 走，
+// 2026-12-12）——此时 .obtn.srch 是行内 ✕，click 会清词收行，故在场时直接填。
+if ((await page.getByRole("searchbox").count()) === 0) {
+  await page.locator(".obtn.srch").click();
+}
 await page.getByRole("searchbox").first().fill("review");
 // 搜索有防抖：上一查询（code-style）的行可能仍在场，直接数会抢跑——等行内容换成新结果。
 // （MCP 市场命中行同样是 .mrow 且走真实后端，不能要求「全部行都是 code-review」——只等

@@ -139,7 +139,12 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
   const [addMcpOpen, setAddMcpOpen] = useState(false);
   // v1.6 搜索收缩（plugins-tab ①：收缩钮落域行右端，独立常驻搜索行退役——03x 同模式；
   // 桌面 mainPage（hideTitle）保持常驻 AppSearchField 不变）。
-  const [searchOpen, setSearchOpen] = useState(false);
+  // 展开态初值跟 query 走：query 是跨卸载保留的 atom（返回/切导航后搜索上下文不丢），
+  // 重挂载时若仍有搜索词，搜索行必须直接以展开态起步——否则出现「内容是搜索结果、搜索框
+  // 却是收缩按钮」的错位（用户 2026-12-12）。用惰性初值而非渲染期派生：清空关键字不应
+  // 顺带收起搜索行（与清空前语义一致，收起只由 ✕ 触发）。
+  const [searchExpanded, setSearchExpanded] = useState(() => query.trim().length > 0);
+  const searchOpen = searchExpanded;
   // iOS 26 顶部导航（design_spec §7.6）：移动分支大标题入滚动内容，滚过导航行后收缩。
   // 桌面 mainPage（hideTitle）不渲染导航行，hook 仍安全（结果不被消费）。双阈值同 projects。
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -482,7 +487,7 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
               <CollapsibleSearchRow
                 onChange={setQuery}
                 onClose={() => {
-                  setSearchOpen(false);
+                  setSearchExpanded(false);
                   setQuery("");
                 }}
                 placeholder={t("plugins.searchPlaceholder")}
@@ -495,7 +500,7 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
               <button
                 aria-label={t("plugins.searchPlaceholder")}
                 className="obtn srch cursor-pointer"
-                onClick={() => setSearchOpen(true)}
+                onClick={() => setSearchExpanded(true)}
                 type="button"
               >
                 <ShellIcon aria-hidden="true" name="magnifyingglass" />

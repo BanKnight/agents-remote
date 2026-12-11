@@ -3010,3 +3010,10 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 - **死 CSS 清理**：删 `.mrow .c`（`.kbtns .c` 是另一条规则；`.mrow` 内已无 `.c` 消费点）。
 - **记档不修**：①全局 `retry: 1` 对确定性 404 也会重试（既有全局策略，本批不单独收窄）；②市场 tab 安装浮层按 project scope 安装后，详情页仍按 user scope 判定已装（语义困惑非崩溃，改动面大，记档）。
 - **验证**：探针新增 `market-file 请求携带 dir=skillDir`（拦截请求断言查询参数）；`probe-v2-m6-plugins` **214 断言全绿**；全门禁（format/lint/typecheck、api 1572 + shared 19 + web 1119 单测）+ `ar-verify-css` + token strict 通过。
+
+**搜索态跨一级导航保活（2026-12-12，用户第三次实测）**：
+
+- **现象**：搜索状态下切到别的一级 Tab 再切回插件页——主体仍是搜索结果，搜索框却是收缩按钮。
+- **根因**：`query` 存 jotai atom（`pluginsMobileQueryAtom`，跨卸载保留 = 设计语义，返回保留搜索上下文），而搜索行**展开态是组件内 `useState`**——`MobilePluginsOverview` 卸载重挂时 state 复位 `false`、query 还在，于是「有搜索结果、无搜索框」。两个状态源生命周期不一致。
+- **修复**：展开态初值跟 query 走——`useState(() => query.trim().length > 0)`。**不用渲染期派生**（`expanded || query非空`）：那会让清空关键字顺带收起搜索行，改变既有语义（收起只由 ✕ 触发）。收起仍只走 ✕（`onClose` 同时清空关键字）。
+- **验证**：探针 Part 1 新增段——搜索 `tdd` → 切 [文件] → 切回 [插件]，断言搜索框在场（非收缩钮）、词仍在、主体仍是搜索结果分组（`probe-v2-m6-plugins` **217 断言全绿**）。同批修正三处旧探针交互假设：清空/返回后搜索行可能已展开，`.obtn.srch` 在展开态下是 ✕（点击会清词收行），改为「searchbox 不在场时才点放大镜」。
