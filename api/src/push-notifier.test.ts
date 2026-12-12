@@ -191,6 +191,30 @@ test("payload 缺省：无 sessionName → title 回落 projectName；done/error
   expect(calls[2].payload.body).toBe("等待审批：Write");
 });
 
+test("blocked 文案分流：auto 分类器不可用 / 复杂审批（计划确认、提问）各有专用 body", async () => {
+  const subscriptions = await makeSubscriptions();
+  await subscriptions.upsert({
+    endpoint: "https://push.example/ep-1",
+    p256dh: "k",
+    auth: "a",
+  });
+  const { send, calls } = makeSend();
+  const notifier = makeNotifier({ subscriptions, settings: makeSettings(), send });
+
+  const bare = { projectName: "demo-app", sessionId: "agent_1" };
+  await notifier.notify("blocked", { ...bare, reason: "auto_unavailable" });
+  await notifier.notify("blocked", {
+    ...bare,
+    toolName: "ExitPlanMode",
+    inputSummary: 'ExitPlanMode {"plan":"..."}',
+  });
+  await notifier.notify("blocked", { ...bare, toolName: "AskUserQuestion" });
+
+  expect(calls[0].payload.body).toBe("自动审批暂不可用，工具调用被拒绝，请稍后重试或查看会话");
+  expect(calls[1].payload.body).toBe("等待你确认计划");
+  expect(calls[2].payload.body).toBe("等待你的回答");
+});
+
 test("404/410（subscription gone）→ 订阅被清理（removeMany 收到 endpoint）；其他错误码不清", async () => {
   const subscriptions = await makeSubscriptions();
   await subscriptions.upsert({

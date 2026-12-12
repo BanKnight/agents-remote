@@ -2763,6 +2763,27 @@ export const startApi = async () => {
       inputSummary: record.inputSummary,
     });
   };
+  // auto 分类器不可达 → 工具被 CLI 自行拒绝：会话继续 working，没有任何状态迁移会
+  // 发通知，用户只能发现「任务莫名没做」。补一条「需要关注」推送（与审批推送同 kind，
+  // 受同一个 blocked 开关管）。分类器故障常连拒多次 → 同会话冷却窗内只推一次。
+  const AUTO_UNAVAILABLE_PUSH_COOLDOWN_MS = 5 * 60 * 1000;
+  const autoUnavailableNotifiedAt = new Map<string, number>();
+  claudeRuntime.setOnAutoModeUnavailable((info) => {
+    const now = Date.now();
+    const last = autoUnavailableNotifiedAt.get(info.sessionId) ?? 0;
+    if (now - last < AUTO_UNAVAILABLE_PUSH_COOLDOWN_MS) return;
+    autoUnavailableNotifiedAt.set(info.sessionId, now);
+    void (async () => {
+      const described = await sessionRegistry.describeSessionById(info.sessionId);
+      if (!described) return;
+      void pushNotifier.notify("blocked", {
+        projectName: described.projectName,
+        sessionId: info.sessionId,
+        ...(described.displayName ? { sessionName: described.displayName } : {}),
+        reason: "auto_unavailable",
+      });
+    })();
+  });
   // PWA 通知出口（GUI 与 terminal 两条采集源共用，统一管道）：done/error/blocked 即
   // 「需要人关注」；sessionName 异步回填，payload 深链服务端拼好。fire-and-forget，
   // 失败仅告警。gate 放行 blocked 是 terminal 采集源所需；**GUI 采集源（下方

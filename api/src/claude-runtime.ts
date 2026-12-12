@@ -565,6 +565,9 @@ export class ClaudeRuntime implements RuntimeResources {
     | ((info: ClaudeApprovalRequestInfo, request: ClaudeControlRequest) => void)
     | null = null;
   private onApprovalRuntimeSettled: ((runtimeKey: string) => void) | null = null;
+  // auto 模式分类器不可达 → 工具被 CLI 自行拒绝（无审批请求、无状态迁移）。这里只广播
+  // 事实，通知策略（去重/文案）归 index.ts 装配层。
+  private onAutoModeUnavailable: ((info: ClaudeApprovalRequestInfo) => void) | null = null;
   // turn 状态迁移出口：metadata 落盘（session-registry，跨重启权威）+ REST 快照。
   // 广播在 applyStatusSignal 内直接 injectLine（与 context_usage 同款 broadcast-only）。
   private onSessionStatusChange: ((sessionId: string, status: AgentSessionStatus) => void) | null =
@@ -660,6 +663,10 @@ export class ClaudeRuntime implements RuntimeResources {
 
   setOnApprovalRuntimeSettled(cb: (runtimeKey: string) => void) {
     this.onApprovalRuntimeSettled = cb;
+  }
+
+  setOnAutoModeUnavailable(cb: (info: ClaudeApprovalRequestInfo) => void) {
+    this.onAutoModeUnavailable = cb;
   }
 
   setOnSessionStatusChange(cb: (sessionId: string, status: AgentSessionStatus) => void) {
@@ -1685,6 +1692,7 @@ export class ClaudeRuntime implements RuntimeResources {
     if (parsed?.type === "result") this.refreshContextUsageFromControl(sessionName);
     this.captureApprovalRequestFromLine(sessionName, parsed);
     this.captureApprovalSettledFromLine(sessionName, parsed);
+    this.captureAutoModeUnavailableFromLine(sessionName, parsed);
     this.captureTurnActivityFromLine(sessionName, parsed);
     // checkpoint 截断锚采集：stdout 每条带 uuid 的真实消息（live echo 不经此处，无
     // synthetic 污染）。result 帧无 uuid 不影响——锚取最后一个带 uuid 的。
@@ -1788,6 +1796,32 @@ export class ClaudeRuntime implements RuntimeResources {
     parsed: Record<string, unknown> | null,
   ): void {
     if (parsed?.type === "result") this.onApprovalRuntimeSettled?.(sessionName);
+  }
+
+  // auto 模式分类器不可达（上游超时等）时，CLI 以 reject 收掉工具调用：顶层 user 行带
+  // tool_result_meta[].non_execution_kind = "automode-unavailable"。这不是审批请求——
+  // 没有 control_request，会话也仍在 working，只是模型拿到的错误；没有任何状态迁移能
+  // 让用户得知「卡过了」，故单独广播一条关注信号（去重/文案归装配层）。
+  private captureAutoModeUnavailableFromLine(
+    sessionName: string,
+    parsed: Record<string, unknown> | null,
+  ): void {
+    const meta = parsed?.tool_result_meta;
+    if (!Array.isArray(meta)) return;
+    const unavailable = meta.some(
+      (entry) =>
+        entry !== null &&
+        typeof entry === "object" &&
+        (entry as Record<string, unknown>).non_execution_kind === "automode-unavailable",
+    );
+    if (!unavailable) return;
+    const state = this.processes.get(sessionName);
+    if (!state) return;
+    this.onAutoModeUnavailable?.({
+      runtimeKey: sessionName,
+      projectName: state.projectName,
+      sessionId: state.sessionId,
+    });
   }
 
   // CLI 自启 turn 的活跃证据：task-notification 消费/subagent hand-back 等开的新 turn

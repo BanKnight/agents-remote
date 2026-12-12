@@ -20,6 +20,9 @@ export type PushNotifyInfo = {
   sessionName?: string;
   toolName?: string;
   inputSummary?: string;
+  /** blocked 族内细分：auto_unavailable = auto 分类器不可达导致工具被 CLI 拒绝
+   *  （没有审批请求可答，但用户需要知道这次调用没执行）。 */
+  reason?: "auto_unavailable";
 };
 
 export type PushSendFn = (
@@ -52,8 +55,19 @@ const clampToolName = (name: string): string =>
 export const pushTitle = (info: { projectName: string; sessionName?: string }): string =>
   info.sessionName ? `${info.projectName} · ${info.sessionName}` : info.projectName;
 
+/** 复杂审批（非一键可答）：会话内专用 UI 应答，文案直接说等什么，不走「等待审批：工具名」。 */
+const COMPLEX_APPROVAL_BODY: Record<string, string> = {
+  ExitPlanMode: "等待你确认计划",
+  AskUserQuestion: "等待你的回答",
+};
+
 export const pushBody = (kind: PushNotificationKind, info: PushNotifyInfo): string => {
   if (kind === "blocked") {
+    if (info.reason === "auto_unavailable") {
+      return "自动审批暂不可用，工具调用被拒绝，请稍后重试或查看会话";
+    }
+    const complex = info.toolName ? COMPLEX_APPROVAL_BODY[info.toolName] : undefined;
+    if (complex) return complex;
     const summary = info.inputSummary ? ` · ${info.inputSummary}` : "";
     return `等待审批：${info.toolName ? clampToolName(info.toolName) : "工具调用"}${summary}`;
   }

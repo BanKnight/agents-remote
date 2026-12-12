@@ -1085,9 +1085,42 @@ Skill 调用产生三条消息的序列，后两条关联同一个 `tool_use_id`
 
 **处理方法**：用于 UI 中的层级展示和关联追踪。
 
-#### 消息级 `session_id`
+#### `tool_result_meta` — 工具结果元数据（auto 分类器不可用的唯一结构化信号）
 
-**含义**：消息所属的 CLI session UUID。与 `system.init` 中的 `session_id` 值相同，但出现在多种消息的顶层。
+**含义**：`user` 消息顶层的数组，逐条给出该消息内 `tool_result` 的机器可读元数据（与文本 `content` 互补）。核心字段 `non_execution_kind` 表明工具**为什么没有执行**。
+
+**字段**：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | string | 对应的 `tool_use_id` |
+| `non_execution_kind` | string | 未执行类别；已知取值 `"automode-unavailable"` |
+| `permission_decision` | object | `{decision, source, reason_type}`，如 `{decision:"reject", source:"config", reason_type:"classifier"}` |
+
+**示例**（auto 模式分类器上游超时，CLI 自行拒绝工具调用）：
+
+```json
+{
+  "type": "user",
+  "message": {
+    "role": "user",
+    "content": [
+      { "type": "tool_result", "is_error": true, "tool_use_id": "call-...", "content": "claude-sonnet-5[1m] is temporarily unavailable (timed out), so auto mode cannot determine the safety of Bash right now. ..." }
+    ]
+  },
+  "tool_result_meta": [
+    { "id": "call-...", "non_execution_kind": "automode-unavailable", "permission_decision": { "decision": "reject", "source": "config", "reason_type": "classifier" } }
+  ]
+}
+```
+
+**处理方法**：
+
+1. 判断「auto 分类器不可用」**只读 `non_execution_kind`**，不要解析 `tool_result.content` 文案（会漂移）。
+2. 该事件**没有** `control_request`（不是审批请求），会话状态也不迁移（仍 working）——它是「模型收到工具错误、用户无从得知」的静默失败。需要「有人来处理」的通知时，以此为触发信号（本项目推送按会话冷却去重，见 `api/src/index.ts`）。
+3. 属于**实时流信号**；历史回放不重放（回放只读 JSONL 对话内容），重连不会补推通知。
+
+
 
 **出现位置**：大多数 stdout 消息的顶层。
 

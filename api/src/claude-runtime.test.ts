@@ -1013,6 +1013,39 @@ test("captureApprovalRequestFromLine：登记 can_use_tool，input 非对象/为
   expect(calls).toHaveLength(1);
 });
 
+test("captureAutoModeUnavailableFromLine：tool_result_meta 标记 automode-unavailable 时广播，其余行忽略", () => {
+  const runtime = new ClaudeRuntime(tmpdir());
+  const calls: Array<{ runtimeKey: string; sessionId: string; projectName: string }> = [];
+  runtime.setOnAutoModeUnavailable((info) => calls.push(info));
+  const internal = runtime as unknown as {
+    processes: Map<string, { sessionId: string; projectName: string }>;
+    captureAutoModeUnavailableFromLine: (
+      name: string,
+      parsed: Record<string, unknown> | null,
+    ) => void;
+  };
+  internal.processes.set("rt-key", { projectName: "demo", sessionId: "agent_1" });
+
+  internal.captureAutoModeUnavailableFromLine("rt-key", {
+    type: "user",
+    message: { role: "user", content: [{ type: "tool_result", is_error: true }] },
+    tool_result_meta: [{ id: "call-1", non_execution_kind: "automode-unavailable" }],
+  });
+  expect(calls).toEqual([{ runtimeKey: "rt-key", projectName: "demo", sessionId: "agent_1" }]);
+
+  // 其他 non_execution_kind / 无 meta / 未知 runtime 一律忽略。
+  internal.captureAutoModeUnavailableFromLine("rt-key", {
+    type: "user",
+    tool_result_meta: [{ id: "call-2", non_execution_kind: "permission-denied" }],
+  });
+  internal.captureAutoModeUnavailableFromLine("rt-key", { type: "user" });
+  internal.captureAutoModeUnavailableFromLine("gone", {
+    type: "user",
+    tool_result_meta: [{ id: "call-3", non_execution_kind: "automode-unavailable" }],
+  });
+  expect(calls).toHaveLength(1);
+});
+
 test("close 路径显式收口审批（exited 回调被 generation 守卫挡下）", async () => {
   const runtime = new ClaudeRuntime(tmpdir());
   const settled: string[] = [];

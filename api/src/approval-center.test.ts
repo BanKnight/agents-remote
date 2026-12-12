@@ -94,9 +94,10 @@ test("onApprovalRegistered: 多卡逐张触发；回调未挂（null）不炸", 
 
 // ── 复杂审批两类（2026-11-03 起）：登记进 registry（registry 是「CLI 在等什么」的
 // 权威事实源，会话 composer blocked 门禁消费快照——入口排除会把活请求误判成幽灵），
-// 但不进中心投影（snapshot 过滤）且不触发 push：respond 的通用 allow 对其语义错误。──
+// 不进中心投影（snapshot 过滤：respond 的通用 allow 对其语义错误），但**触发 push**
+// （2026-12-12：推送只要求「有人来看会话」，与会话内专用应答 UI 无关）。──
 
-test("registerFromRuntime: ExitPlanMode / AskUserQuestion 登记但不触发 onApprovalRegistered", () => {
+test("registerFromRuntime: ExitPlanMode / AskUserQuestion 登记并触发 onApprovalRegistered", () => {
   const center = makeCenter();
   const registered: string[] = [];
   center.onApprovalRegistered = (record) => registered.push(record.controlRequestId);
@@ -113,8 +114,8 @@ test("registerFromRuntime: ExitPlanMode / AskUserQuestion 登记但不触发 onA
 
   // registry 保留全部事实（blocked 门禁的事实源；会话内专用 UI 应答走 WS 转发注销）。
   expect(center.registry.list().map((r) => r.controlRequestId)).toEqual(["req-plan", "req-ask"]);
-  // push 只面向中心卡。
-  expect(registered).toEqual([]);
+  // 推送不按工具过滤（文案分流在 push-notifier）。
+  expect(registered).toEqual(["req-plan", "req-ask"]);
 });
 
 test("snapshot: 复杂审批卡过滤——中心只投影一键可答卡，registry 事实不受影响", async () => {

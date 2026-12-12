@@ -110,8 +110,9 @@ export class ApprovalCenter {
   ): void {
     // 全部 can_use_tool 都登记（2026-11-03）：registry 是「CLI 在等什么」的权威事实源，
     // 会话 composer 的 blocked 门禁消费快照——ExitPlanMode / AskUserQuestion 若在入口
-    // 被排除，活请求反被客户端判成幽灵（composer 不再置灰）。它们仍不进审批中心 UI：
-    // 排除上移到投影层（snapshot 过滤 + push 回调过滤），registry 保留全部事实。
+    // 被排除，活请求反被客户端判成幽灵（composer 不再置灰）。它们不进审批中心 UI：
+    // 排除在投影层（snapshot 过滤）。但推送不排除（2026-12-12）：推送只要求「有人来
+    // 看会话」，与会话内专用应答 UI 无关——触发 push 的判定与初始权限模式无关。
     const record: ApprovalRecord = {
       runtimeKey: info.runtimeKey,
       projectName: info.projectName,
@@ -123,8 +124,9 @@ export class ApprovalCenter {
       createdAt: new Date().toISOString(),
     };
     this.registry.register(record);
-    // push 只面向中心卡（respond 的通用 allow 对复杂工具语义错误，快照也已过滤）。
-    if (isOneClickApprovable(record.toolName)) this.onApprovalRegistered?.(record);
+    // 全部登记件都推送「需要人处理」——复杂审批同样在等用户（会话内应答 UI），
+    // 推送文案在 push-notifier 按工具名分流（2026-12-12）。
+    this.onApprovalRegistered?.(record);
   }
 
   /** §6.4 快照：判活（多 transport 并集）+ 显示名回填。中心投影只含一键可答卡
