@@ -104,6 +104,7 @@ const ICONS = [
   { name: "pencil-simple", weight: "regular" }, // ShellIcon edit（重命名 / 编辑）
   { name: "play", weight: "regular" }, // 插件菜单「启用」
   { name: "plus", weight: "regular" },
+  { name: "plus-circle", weight: "fill" }, // 实例切换菜单钉底动作格（iOS activity action row = fill symbols；plus-fill 实为圆角方块挖空加号，与圆形 clock 失衡）
   { name: "push-pin", weight: "regular" }, // ShellIcon pin（固定）
   { name: "shapes", weight: "regular" }, // 画布卡（几何形状组）
   { name: "shield-check", weight: "regular" }, // 权限模式图标

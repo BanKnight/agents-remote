@@ -2,10 +2,12 @@
 //
 // 覆盖单测验不到的真实浏览器行为（DOM 几何硬数据，禁截图）：
 //   Part 1 ▾ 实例切换菜单：nav 标题（= 实例名）点击 → DropdownMenu 锚定浮卡（组头「切换
-//     实例」+ 实例行状态/✓ + 钉底 ＋新建/⟲恢复历史）+ 点实例行切换导航；03l sheet 退役。
+//     实例」+ 实例行状态/✓ + 钉底 Apple activity 动作格「＋ 新建实例 / ⟲ 恢复历史」：
+//     实心 symbols 24px + 15/400 同色标签、图标上文字下、等高 72 等宽并列）+ 点实例行
+//     切换导航；03l sheet 退役。
 //   Part 2 03n 会话历史 sheet：nav ⋯ →「会话历史」→ filters 三态（全部 on）+ hrow 列表 +
 //     「已结束」过滤空态。
-//   Part 3 03j 新建实例 sheet：▾ 菜单钉底「＋ 新建实例…」→ .lg-sheet-panel + srow/tile 36×36 +
+//   Part 3 03j 新建实例 sheet：▾ 菜单钉底「＋ 新建实例」→ .lg-sheet-panel + srow/tile 36×36 +
 //     Claude 行点击 → 命名 prompt 弹窗（row2 ＋ 已退役）。
 //   Part 4 ⋯ 菜单动作区（置顶/重命名/关闭 destructive）+ 实例信息 = 纯信息面板（.acts
 //     footer 随 v1.6 动作上收退役）。
@@ -306,11 +308,126 @@ const currentCount = await page.evaluate(() => {
   return [...(menu?.querySelectorAll('[role="menuitem"][aria-current="true"]') ?? [])].length;
 });
 ok(currentCount >= 1, `当前行 aria-current 至少 1（最近/本项目分组各一；实际 ${currentCount}）`);
-// 钉底两行动作。
+// 钉底两格动作。
 const pinNew = page.getByRole("menuitem", { name: /新建实例/ });
-const pinResume = page.getByRole("menuitem", { name: /恢复历史会话/ });
-ok((await pinNew.count()) === 1, "钉底「＋ 新建实例…」");
-ok((await pinResume.count()) === 1, "钉底「⟲ 恢复历史会话…」");
+const pinResume = page.getByRole("menuitem", { name: /恢复历史/ });
+ok((await pinNew.count()) === 1, "钉底「＋ 新建实例」");
+ok((await pinResume.count()) === 1, "钉底「⟲ 恢复历史」");
+// 2026-12-12 钉底横排动作格（iOS 分享面板 action row）：两格同排、等宽等高 72、fill 图标
+// 24px 在上、15/400 同色标签在下且水平居中、动作区为菜单末分区（位置在末尾）。
+const tileGeo = await page.evaluate(() => {
+  const menu = [...document.querySelectorAll('[role="menu"]')].at(-1);
+  const items = [...(menu?.querySelectorAll('[role="menuitem"]') ?? [])].filter((el) =>
+    /新建实例|恢复历史/.test(el.textContent ?? ""),
+  );
+  // en 标签截断风险预算：用当前标签的 computed 字体量 en 文案宽度（探针跑 zh，测不到 en）。
+  const ctx = document.createElement("canvas").getContext("2d");
+  const measure = (cs, text) => {
+    if (!cs || !ctx) return null;
+    ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    return +ctx.measureText(text).width.toFixed(1);
+  };
+  return {
+    items: items.map((el) => {
+      const r = el.getBoundingClientRect();
+      const iconEl = el.querySelector("svg");
+      const icon = iconEl?.getBoundingClientRect();
+      const labelEl = el.querySelector("span:last-child");
+      const label = labelEl?.getBoundingClientRect();
+      const iconCs = iconEl ? getComputedStyle(iconEl) : null;
+      const labelCs = labelEl ? getComputedStyle(labelEl) : null;
+      return {
+        text: (el.textContent ?? "").trim(),
+        top: +r.top.toFixed(1),
+        w: +r.width.toFixed(1),
+        h: +r.height.toFixed(1),
+        radius: getComputedStyle(el).borderRadius,
+        iconW: icon ? +icon.width.toFixed(1) : null,
+        iconBottom: icon ? +icon.bottom.toFixed(1) : null,
+        iconCx: icon ? +(icon.left + icon.width / 2).toFixed(1) : null,
+        labelTop: label ? +label.top.toFixed(1) : null,
+        labelCx: label ? +(label.left + label.width / 2).toFixed(1) : null,
+        iconFill: iconCs?.fill ?? null,
+        iconStroke: iconCs?.stroke ?? null,
+        labelSize: labelCs?.fontSize ?? null,
+        labelWeight: labelCs?.fontWeight ?? null,
+        labelColor: labelCs?.color ?? null,
+        enWidth: Math.max(
+          measure(labelCs, "New instance") ?? 0,
+          measure(labelCs, "Resume history") ?? 0,
+        ),
+      };
+    }),
+    columnGap: items[0] ? getComputedStyle(items[0].parentElement).columnGap : null,
+    atEnd: items.length > 0 && menu?.lastElementChild === items[0].parentElement,
+  };
+});
+const tiles = tileGeo.items;
+ok(tiles.length === 2, `钉底动作格 2 格（实际 ${tiles.length}）`);
+ok(
+  tiles.length === 2 && Math.abs(tiles[0].top - tiles[1].top) <= 1,
+  `两格同排（top ${tiles.map((t) => t.top).join(" / ")}）`,
+);
+ok(
+  tiles.every((t) => t.h >= 71 && t.h <= 73),
+  `两格等高 72（实测 ${tiles.map((t) => t.h).join(" / ")}）`,
+);
+ok(
+  tiles.length === 2 && Math.abs(tiles[0].w - tiles[1].w) <= 1,
+  `两格等宽（实测 ${tiles.map((t) => t.w).join(" / ")}）`,
+);
+ok(
+  tiles.every((t) => t.iconW === 24),
+  `动作格图标 24px（实测 ${tiles.map((t) => t.iconW).join(" / ")}）`,
+);
+ok(
+  tiles.every(
+    (t) => t.iconBottom !== null && t.labelTop !== null && t.iconBottom <= t.labelTop + 0.5,
+  ),
+  `图标在文字上方（icon bottom ${tiles.map((t) => t.iconBottom).join(" / ")} / label top ${tiles
+    .map((t) => t.labelTop)
+    .join(" / ")}）`,
+);
+ok(
+  tiles.every(
+    (t) => t.iconCx !== null && t.labelCx !== null && Math.abs(t.iconCx - t.labelCx) <= 1,
+  ),
+  `图标与文字水平居中（${tiles.map((t) => `${t.iconCx}/${t.labelCx}`).join(" / ")}）`,
+);
+// Apple activity 形态（2026-12-12 用户反馈后修正）：实心 symbols（fill≠none、stroke=none）、
+// 标签 15/400、标签与图标同色（中性 label 色，非主色蓝）、标签不带省略号（简短动词短语）。
+ok(
+  tiles.every((t) => t.iconFill !== "none" && t.iconStroke === "none"),
+  `图标为实心 symbols（fill ${tiles.map((t) => t.iconFill).join(" / ")} / stroke ${tiles
+    .map((t) => t.iconStroke)
+    .join(" / ")}）`,
+);
+ok(
+  tiles.every((t) => t.labelSize === "15px" && t.labelWeight === "400"),
+  `标签 15/400 subhead（实测 ${tiles.map((t) => `${t.labelSize}/${t.labelWeight}`).join(" / ")}）`,
+);
+ok(
+  tiles.every((t) => t.labelColor === t.iconFill),
+  `标签与图标同色（${tiles.map((t) => `${t.labelColor} vs ${t.iconFill}`).join(" / ")}）`,
+);
+ok(
+  tiles.every((t) => !t.text.includes("…")),
+  `标签无省略号（${tiles.map((t) => t.text).join(" / ")}）`,
+);
+// 活动格语义半径 10（rounded-thumb，非 input 档 14）+ 列间距 4（与原型 `.iacts` gap 对齐）。
+ok(
+  tiles.every((t) => t.radius === "10px"),
+  `动作格圆角 10px（实测 ${tiles.map((t) => t.radius).join(" / ")}）`,
+);
+ok(tileGeo.columnGap === "4px", `动作格列间距 4px（实测 ${tileGeo.columnGap}）`);
+// en 标签截断预算：px-0 后格内宽 = 格宽，en 文案量度必须留余量（zh 探针测不到 en 截断）。
+ok(
+  tiles.every((t) => t.enWidth > 0 && t.enWidth <= t.w - 2),
+  `en 标签不截断（量度 ${tiles.map((t) => t.enWidth).join(" / ")} vs 格宽 ${tiles
+    .map((t) => t.w)
+    .join(" / ")}）`,
+);
+ok(tileGeo.atEnd, "钉底动作格为菜单末分区（位置在末尾）");
 // 点实例行 B → 导航切换（保活层语义由 probe-mobile-project-header 覆盖）。
 await page
   .getByRole("menuitem", { name: /Probe Agent B/ })

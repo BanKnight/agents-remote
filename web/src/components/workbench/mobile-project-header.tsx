@@ -201,9 +201,10 @@ type InstanceSwitchMenuProps = {
  * 标题 ▾ 实例切换菜单（v1.6 workspace-instance-switch，族A 锚定浮卡点按型）：组头「切换实例」
  * + 跨项目分组活跃实例列表（**项目组头 .mh.g** + 行形 = §4.8 统一槽位：类型图标 + 名 +
  * 状态点 + 时间，无状态文字、无置顶标识（2026-11-02 补拍板）；当前行 =
- * 背景高亮 fill-selected，✓ 记号退役）+ 钉底「＋ 新建实例… · 当前项目」「⟲ 恢复历史会话…
- * · 当前项目」（与列表间分隔线，永不挤压）；空态（无活跃实例且无历史）= 列表区空提示 +
- * 仅新建（spec §4.1-1）。活跃实例切换零销毁（保活层语义，铁律 2）。
+ * 背景高亮 fill-selected，✓ 记号退役）+ 钉底横排动作格「＋ 新建实例」「⟲ 恢复历史」
+ * （iOS 分享面板 action row：实心 symbols + 同色 15/400 短标签、图标上文字下、等宽并列，
+ * 与列表间分隔线，永不挤压；作用域 = 当前项目由菜单上下文承担）；空态（无活跃实例且无
+ * 历史）= 列表区空提示 + 仅新建（spec §4.1-1）。活跃实例切换零销毁（保活层语义，铁律 2）。
  *
  * 分组（v1.6 图例② + 2026-11-05 拍板）：「最近」组置顶 = **会话列表的最近视图**——唯一
  * 数据源 = foreignCandidates 全集（/api/overview 单源管道，与项目组/foreign 组同源），
@@ -506,26 +507,34 @@ function InstanceSwitchMenu({
             })
           )}
         </div>
-        {/* 钉底两行动作（主色 600，与列表间分隔线，永不挤压；空态仅新建。⟲ 恢复历史是本项目
-          动作——本项目无活跃实例时不渲染，保持「空态菜单仅新建」spec §4.1-1 语义。后缀
-          「· 当前项目」= v1.6 原型 iact 逐字，标动作作用域） */}
-        <div className="border-t border-sep-row pb-1">
+        {/* 钉底横排动作格（用户 2026-12-12 参考 iOS 分享面板动作排：图标在上、文字在下、等宽
+          并列；位置钉在浮层末尾，与列表间分隔线，永不挤压）。Apple 形态三要点：① 动作图标用
+          fill 字重（分享面板 activity 图标是实心 symbols；§7.4「控件位用 regular」在本语义下
+          让步——这里表达的是动作身份而非工具钮）；② 图标与标签同色（ink-title），标签 15/400
+          subhead（不是主色/600——分享面板动作标签是次要权重的中性字）；③ 标签为简短动词短语、
+          不带省略号（activity-views：prefer a single verb or a brief verb phrase）。空态仅
+          新建格（占半宽左格，同 iOS 网格）。⟲ 恢复历史是本项目动作——本项目无活跃实例时不渲染，
+          保持「空态菜单仅新建」spec §4.1-1 语义。作用域 = 当前项目，由菜单上下文承担。
+          图标用 PhosphorIcon 直传尺寸：DropdownMenuItem 基类的 [data-shell-icon]:size-17
+          兜底会压掉 ShellIcon 尺寸，裸 svg 的 size- 类可绕过 [&_svg] 兜底。新建图标取
+          plus-circle-fill（SF plus.circle.fill 对应物）：plus-fill 实为圆角方块挖空加号，
+          与圆形 clock-counter-clockwise-fill 填色面积失衡。格圆角 rounded-thumb（10px，
+          活动格语义；14px 是 input 档），列间距 4px 与原型对齐。 */}
+        <div className="grid grid-cols-2 gap-1 border-t border-sep-row p-2">
           <DropdownMenuItem
-            className="h-[42px] min-h-[42px] justify-start gap-[9px] rounded-none px-3.5 text-footnote font-semibold text-primary focus:bg-on-surface/5"
+            className="h-18 min-h-18 flex-col justify-center gap-2 rounded-thumb px-0 py-0 font-normal text-subhead text-ink-title focus:bg-on-surface/5 focus:text-ink-title"
             onSelect={onCreateInstance}
           >
-            <span className="w-4 shrink-0 text-center text-subhead font-bold leading-none">＋</span>
-            {t("workbench.menuNewInstance")}
+            <PhosphorIcon className="size-6" name="plus-circle-fill" />
+            <span className="max-w-full truncate">{t("workbench.menuNewInstance")}</span>
           </DropdownMenuItem>
           {projectCandidates.length === 0 ? null : (
             <DropdownMenuItem
-              className="h-[42px] min-h-[42px] justify-start gap-[9px] rounded-none px-3.5 text-footnote font-semibold text-primary focus:bg-on-surface/5"
+              className="h-18 min-h-18 flex-col justify-center gap-2 rounded-thumb px-0 py-0 font-normal text-subhead text-ink-title focus:bg-on-surface/5 focus:text-ink-title"
               onSelect={onOpenHistory}
             >
-              <span className="w-4 shrink-0 text-center text-subhead font-bold leading-none">
-                ⟲
-              </span>
-              {t("workbench.resumeHistory")}
+              <PhosphorIcon className="size-6" name="clock-counter-clockwise-fill" />
+              <span className="max-w-full truncate">{t("workbench.resumeHistory")}</span>
             </DropdownMenuItem>
           )}
         </div>

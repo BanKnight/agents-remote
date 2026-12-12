@@ -3032,3 +3032,64 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 - **查询重试判据（a）**：全局 `retry: 1` → `shouldRetryQuery`——网络错误/超时/5xx 重试一次，**4xx 不重试**（确定性结果重试只会重复同一响应、把错误呈现推迟一次往返）。`ApiClientError` 补 `status` 字段供判据消费；单测覆盖 4xx/5xx/网络错/上限/异形 status。
 - **分组分隔探针修复（c）**：`probe-grouped-list-seps` 三处过期假设（全为重构后基线存量，与本批功能无关）：①项目页就绪等待 `span.truncate.text-subhead`——那是活动行标题，两段默认收起时 `visibility:hidden`，`waitForSelector` 只判**首个**匹配置可见 → 恒超时；改为先等折叠控件、**两段都展开**再等可见分隔线。②搜索框 `.app-search input`——AppSearchField 迁 glisse 后原生 input 无类名，改 `getByRole("searchbox")`。③市场 mock fixture 是已装 server 形状、缺 `registryName` → 新市场行 `mcpMarketSource(registryName)` 崩页；换成 `McpMarketEntry` 形状。另：分隔伪元素只挂 `.setrow + .setrow`（搜索分组后每组首行无分隔），市场 mock 给两条、断第二行（按内容过滤定位）。
 - **验证**：`probe-v2-m6-plugins` 新增 Part 5c（project scope 安装后详情翻已装：审计浮层「本项目」段带项目名 → POST 落到 `/api/projects/proj1/mcp/add` 且 user 端点零新增 → 详情无 `.cta` 有 `.rm`、作用域行含 proj1）+ **5c-0**（project 列表 404 时市场详情仍渲染安装 CTA，锁 P1 修复），**228 断言全绿**；`probe-grouped-list-seps` **14/14 全绿**；全门禁（api 1572 / shared 19 / web 1123，0 fail）+ `ar-verify-css` + token strict 通过。
+
+### §6.57 ▾ 实例切换菜单钉底动作改横排图标格（2026-12-12 用户参考 iOS 分享面板）
+
+- **反馈与参考**：用户提供 iOS 分享面板截图（顶部横向动作排：图标在上、文字在下、等宽并列），
+  要求把工作台会话切换浮层（标题 ▾ 实例切换菜单）末尾钉底的「新建实例 / 恢复历史会话」两行
+  改成同款横排布局，**位置仍钉在浮层末尾**。
+- **拍板**：短标签去后缀——「新建实例」「恢复历史」（横排格宽约 115px：250 菜单宽 −
+  16 容器内距 − 4 列间距后对半；原「· 当前项目」后缀会挤；作用域语义不变，由菜单上下文
+  承担）。
+- **Apple 形态修正（同日用户反馈「样式不符合苹果规范」）**：首版做成「主色 13/600 标签 +
+  22px 线性图标 + 64px 格」，与参考图三处不符，逐项修正——
+  ① **图标字重**：分享面板 action row 用实心 symbols（`sf-symbols.md › Choosing a symbol
+  variant`：fill 变体给动作视觉强调），不是菜单控件位的 linear 钮；这是 §7.4「控件位用
+  regular」的语义例外——这里表达的是动作身份而非工具钮。`plus-fill` /
+  `clock-counter-clockwise-fill`（24px）。
+  ② **用色**：活动排标签是**中性 label 色**（`text-ink-title`），不抢主色蓝；图标与标签
+  同色（`currentColor` 继承），焦点态 `focus:text-ink-title` 防被基类 accent 文本色覆盖。
+  ③ **标签字阶**：15/400 `text-subhead`（参考图标签高度约为列表行 17px 的 0.85），
+  不是 13/600；省略号撤除——`activity-views.md`：prefer a single verb or a brief verb
+  phrase（iOS 活动视图标签不带省略号）。
+- **几何**：钉底容器 `grid grid-cols-2 gap-1`（等分两列、列间距 4px 与原型 `.iacts`
+  一致，空态单格自然占左半）+ `border-t border-sep-row` + `p-2`（8px，参考图动作块
+  上下留白 ~17-21pt 的紧凑转译）；格内纵向居中（图标 24px 在上、标签在下、gap 8）、
+  格高 72、`rounded-thumb`（10px 活动格语义；14px 是 input 档，原型亦 10px）、
+  `px-0`（标签可用宽拉满 —— `Resume history` 在 15px 下约 100-104px，格内 115px 才不
+  截断）。历史格仍随「本项目无活跃实例」条件显隐；空态仅新建格（占半宽左格，同 iOS 网格）。
+- **图标**：`PhosphorIcon` 直传 `size-6`（fill 字重）——不用 `ShellIcon`：
+  `DropdownMenuItem` 基类 `[&_[data-shell-icon]]:size-[17px]` 会压掉其尺寸，PhosphorIcon
+  渲染裸 svg，`size-` 类可绕过基类 `[&_svg:not([class*='size-'])]` 兜底。新建 =
+  `plus-circle-fill`（SF `plus.circle.fill` 对应物）：`plus-fill` 实为**圆角方块挖空
+  加号**（等价 plus.square.fill），24px 下是深色实心方块，与圆形
+  `clock-counter-clockwise-fill` 填色面积失衡、也偏离 tokens `icon.mapping` 的
+  `plus = 新建`。历史 = `clock-counter-clockwise-fill`。
+- **结构不变**：两格仍是 `DropdownMenuItem`（roving focus / 键盘可达），菜单三分区
+  （标题 / 滚动列表 / 钉底）与 `partBorders` 断言不受影响。
+- **文档**：`workspace-instance-switch.html` 原型同步（`.iact` 纵向格、实心 symbols 路径与
+  生成物同源、15/400 ink-title 标签）；`design_spec.md` §4.2 / §9 清单同步 + §7.4 补记
+  activity action row 用 fill 的例外。
+- **review 收敛（design-reviewer，2026-12-12）**：无 P0；P1 = `plus-fill` 实为圆角方块
+  挖空加号（plus.square.fill 观感），与圆形时钟图标填色失衡且偏离 tokens `icon.mapping`
+  → 换 `plus-circle-fill`（同 SF plus.circle.fill）。P2 三条全采纳：格圆角 `rounded-lg`
+  14px（input 档）→ `rounded-thumb` 10px（原型同值）；补列间距 `gap-1` 4px（原型有、
+  实现漏）；`px-2` → `px-0` 消除 en `Resume history` 截断风险（15px 下约 100-104px，
+  格内 115px）。另采纳：§7.4 补记 activity action row 用 fill 的例外。未采纳（判断项）：
+  「动作标签 15px > 列表行 13px」——保留 15/400 的绝对 Apple 活动排字阶（参考图量纲
+  15pt），活动排是独立动作区、不与紧凑菜单行共用行内字阶。
+- **验证**：`probe-v2-m5-sheets` **108/108**（几何断言：同排 / 等高 72 / 等宽 / 图标在
+  文字上方且水平居中 / 图标 24px / 圆角 10px / 列间距 4px / 钉底为菜单末子元素；Apple
+  形态断言：图标实心 fill≠none 且 stroke=none / 标签 15px/400 / 标签与图标同色 / 标签
+  无省略号 / en 文案量度不超格宽）；`probe-mobile-project-header` **56/0**、
+  `probe-sheet-focus-policy` **6/6** 回归；全门禁（format / lint 0 warning / web
+  typecheck / web 1123 pass）+ CSS 落盘（content-type text/css）+ token strict 0 违例。
+- **踩坑记档**：改 zh i18n 值后 watch 只重 emit 了 WorkbenchRoute chunk（类名已新），入口
+  chunk 的 i18n 字典未重 emit——探针读到旧标签「新建实例…」假 FAIL（frontend-notes §10
+  JS 变体）。`touch web/src/main.tsx` 完整重建后复绿。
+- **探针存量修复（同批发现）**：`probe-mobile-project-header` 的导航选择器自 94294da0
+  （MobileNavBar 单源换代）起未迁移——`.nav/.back/.nv-t` 已退役，探针 2026-12-01 起即不可
+  运行（该 commit 迁移了 5 个探针、漏了本文件）。本批顺势迁到 `data-nav-bar` 契约
+  （back = `button[aria-label="项目"]` + chevron 20×20、标题 = h1 17/600、tticn 断 fill
+  字形），56/0 复绿。其余探针（m10-feedback-fixes / retry-config / files-cwd-memory /
+  files-live-refresh）仍有同款 `.nav` 存量选择器，未在本批范围内，记档待后续统一迁移。

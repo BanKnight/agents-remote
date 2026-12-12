@@ -27,9 +27,9 @@
 .irow .st{margin-left:auto;font-size:11px;display:flex;align-items:center;gap:3px;white-space:nowrap}
 .irow .st.run{color:var(--c-success-text);font-weight:600}
 .irow .st.idle{color:var(--ink-2)}
-.iacts{border-top:1px solid var(--sep-row);padding:0 0 4px}  /* 钉底两行动作：与列表间分隔线，永不挤压 */
-.iact{display:flex;align-items:center;gap:9px;height:42px;padding:0 14px;font-size:13.5px;font-weight:600;color:var(--c-primary);cursor:pointer;position:relative}
-.iact .aic{width:16px;height:16px;flex:none;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700;line-height:1}
+.iacts{display:grid;grid-template-columns:1fr 1fr;gap:4px;border-top:1px solid var(--sep-row);padding:8px}  /* 钉底横排动作格（iOS 分享面板动作排式：图标在上、文字在下）：与列表间分隔线，永不挤压 */
+.iact{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;height:72px;border-radius:10px;font-size:15px;font-weight:400;color:var(--ink-title);cursor:pointer;position:relative}  /* Apple activity 形态：标签 = 中性 ink-title、15/400 简短动词短语；图标与标签同色 */
+.iact svg{width:24px;height:24px;fill:currentColor;stroke:none;display:block}  /* 实心 symbols（fill 字重）—分享面板动作图标是 fill 观感，与内容区的线性工具钮不同 */
 .ring{position:absolute;border:1.8px dashed var(--c-primary);border-radius:50%;pointer-events:none;z-index:15}
 </style>
 <script src="assets/theme.js"></script>
@@ -89,14 +89,15 @@
         </div>
       </div>
 
-      <!-- 钉底两行动作（当前项目作用域，与列表间分隔线） -->
+      <!-- 钉底横排动作格（iOS 分享面板动作排式：图标在上、文字在下、等宽并列；当前项目作用域，
+           与列表间分隔线；作用域由菜单上下文承担，格子内不带后缀文字） -->
       <div class="iacts">
-        <div class="iact"><span class="aic">＋</span>新建实例… · 当前项目<span class="pin" style="right:-11px;top:50%;transform:translateY(-50%)">3</span></div>
-        <div class="iact"><span class="aic">⟲</span>恢复历史会话… · 当前项目<span class="pin" style="right:-11px;top:50%;transform:translateY(-50%)">4</span></div>
+        <div class="iact"><svg viewBox="0 0 256 256"><path d="M128,24A104,104,0,1,0,232,128,104.13,104.13,0,0,0,128,24Zm40,112H136v32a8,8,0,0,1-16,0V136H88a8,8,0,0,1,0-16h32V88a8,8,0,0,1,16,0v32h32a8,8,0,0,1,0,16Z"/></svg>新建实例<span class="pin" style="right:-6px;top:-6px">3</span></div>
+        <div class="iact"><svg viewBox="0 0 256 256"><path d="M224,128A96,96,0,0,1,62.11,197.82a8,8,0,1,1,11-11.64A80,80,0,1,0,71.43,71.43C67.9,75,64.58,78.51,61.35,82L77.66,98.34A8,8,0,0,1,72,112H32a8,8,0,0,1-8-8V64a8,8,0,0,1,13.66-5.66L50,70.7c3.22-3.49,6.54-7,10.06-10.55A96,96,0,0,1,224,128ZM128,72a8,8,0,0,0-8,8v48a8,8,0,0,0,3.88,6.86l40,24a8,8,0,1,0,8.24-13.72L136,123.47V80A8,8,0,0,0,128,72Z"/></svg>恢复历史<span class="pin" style="right:-6px;top:-6px">4</span></div>
       </div>
     </div>
 
-    <!-- 编号 pin 已锚定到目标元素：① 标题 ▾ ② 实例列表 ③ ＋ 新建实例 ④ ⟲ 恢复历史会话 ⑤ 行1 右端 [面板][⋯] -->
+    <!-- 编号 pin 已锚定到目标元素：① 标题 ▾ ② 实例列表 ③ ＋ 新建实例 ④ ⟲ 恢复历史 ⑤ 行1 右端 [面板][⋯] -->
   </div>
 </div>
 
@@ -104,9 +105,9 @@
   <h4>编号说明（与图内 pin 一一对应）</h4>
   <ol>
     <li><b>①</b><span><b>实例切换菜单</b>（标题 ▾ 锚定，族A 浮卡点按型·无压暗，点外部收起）：单会话展示——并行实例能力保留，pills 常驻撤除，切换走此菜单；切换零销毁，各实例现场保留不销毁；行1 标题行首 sparkles = Agent 会话类型标（区别于项目 folder）</span></li>
-    <li><b>②</b><span><b>列表区（跨项目分组）</b>：组头 = 项目名，当前项目置顶、其余按最近活动排序；只列<strong>活跃实例</strong>（运行中/空闲），一步直达切换（行1 标题与 ‹项目 随之更新，返回落点仍为项目 Tab）；<strong>当前行 = 背景高亮</strong>（fill-selected，与 Sidebar 选中行同款，不用 ✓ 记号）；已关闭会话不在本列表；列表区固定最大高度：实例多时区内滚动，钉底两行永不挤压</span></li>
-    <li><b>③</b><span><b>＋ 新建实例… · 当前项目</b>（→ 新建 sheet，纯空白起步）：钉底动作维持当前项目作用域，跨项目建新实例走项目 Tab</span></li>
-    <li><b>④</b><span><b>⟲ 恢复历史会话… · 当前项目</b>（捷径直通 ⋯ 会话历史 sheet；恢复 = resume agent 会话历史，非新建实例）；其他项目的历史 = 项目 Tab 正规路径</span></li>
+    <li><b>②</b><span><b>列表区（跨项目分组）</b>：组头 = 项目名，当前项目置顶、其余按最近活动排序；只列<strong>活跃实例</strong>（运行中/空闲），一步直达切换（行1 标题与 ‹项目 随之更新，返回落点仍为项目 Tab）；<strong>当前行 = 背景高亮</strong>（fill-selected，与 Sidebar 选中行同款，不用 ✓ 记号）；已关闭会话不在本列表；列表区固定最大高度：实例多时区内滚动，钉底动作格永不挤压</span></li>
+    <li><b>③</b><span><b>＋ 新建实例</b>（→ 新建 sheet，纯空白起步）：钉底动作格维持当前项目作用域（作用域由菜单上下文承担，格子内不带后缀文字），跨项目建新实例走项目 Tab</span></li>
+    <li><b>④</b><span><b>⟲ 恢复历史</b>（捷径直通 ⋯ 会话历史 sheet；恢复 = resume agent 会话历史，非新建实例）；其他项目的历史 = 项目 Tab 正规路径。钉底两格 = iOS 分享面板动作排式：实心 symbols（fill 字重）+ 同色 15/400 简短动词标签（不带省略号）、图标在上文字在下、等宽并列，位置钉在浮层末尾</span></li>
     <li><b>⑤</b><span><b>行1 右端 [面板][⋯]</b>：检视面板入口（文件树 / Git / Wiki）+ 低频操作菜单（⋯ › 会话历史 / 实例信息 / 置顶 / 重命名 / 自动重试 / 关闭会话）</span></li>
   </ol>
 </div>

@@ -1,13 +1,13 @@
 // 移动项目工作台行1 导航探针（v1.5 批1 单会话化，对标 workspace.html / workspace-instance-
 // switch.html；v2 M3-b 旧三行头部探针随行2 退役全面改写；v1.6 批 v6.3 同步三区/组头化/
-// tticn）。
+// tticn；2026-12-12 迁移 94294da0 的 MobileNavBar 契约——`.nav/.back/.nv-t` → data-nav-bar）。
 //   保活纪律（2026-08-17「全保活 + 聚焦过即可」）：▾ 菜单切实例不卸载（WS 不断）
-//   行1（44px 唯一常驻行）：.back「项目」主色 15px + ::before 箭头 + .nv-t 标题 = 实例名
-//     17/600 + 行首 .tticn 类型标（agent=sparkles/terminal=terminal/空态=folder）+
-//     runct ●n（running 实例数）+ 右端 [面板][⋯]
+//   行1（52px 唯一常驻行）：back = icon-only 胶囊（aria-label「项目」+ chevron 20×20）+
+//     h1 标题 = 实例名 17/600 + 行首 .tticn 类型标（agent=sparkles/terminal=terminal/
+//     空态=folder）+ runct ●n（running 实例数）+ 右端 [面板][⋯]
 //   ▾ 实例切换菜单（DropdownMenu 锚定浮卡）：组头「切换实例」+ 项目组头 .mh.g（当前项目
-//     置顶、其余按最近活动）+ 实例行 + 当前行背景高亮（✓ 记号退役）+ 钉底 ＋新建/⟲恢复
-//     （· 当前项目 后缀）
+//     置顶、其余按最近活动）+ 实例行 + 当前行背景高亮（✓ 记号退役）+ 钉底横排动作格
+//     （＋ 新建实例 / ⟲ 恢复历史，实心 symbols + 15/400 同色标签、图标上文字下等宽并列）
 //   ⋯ 菜单 = v1.6 三区（导航 会话历史›/实例信息› → 动作 置顶✓/重命名/自动重试✓ → 销毁
 //     关闭红）
 //   退役断言：row2/pills/chips/＋/mini 恒不渲染（防回归）
@@ -291,7 +291,7 @@ async function waitPanelVisible(page, tabId, visible) {
 
 /** 打开 ▾ 实例切换菜单（等 menuitem 在场）。 */
 async function openSwitchMenu(page) {
-  await page.locator(".nav h1 button").click();
+  await page.locator("[data-nav-bar] h1 button").click();
   await page.getByRole("menuitem").first().waitFor({ timeout: 5000 });
 }
 
@@ -339,12 +339,12 @@ async function run() {
     );
     // 标题 = 实例名；probe-1 是 running → 聚焦会话状态点 .dot.run（2026-10-19 拍板：标题
     // 圆点跟聚焦对象类型走，会话聚焦 = 会话状态点，runct 项目指示让位）；非项目名。
-    const navBtn = page.locator(".nav h1 button");
+    const navBtn = page.locator("[data-nav-bar] h1 button");
     const navText = await navBtn.textContent();
     ok(navText?.includes("Probe Agent A") === true, `标题 = 实例名（「${navText?.trim()}」）`);
     ok(navText?.includes("proj1") === false, "标题非项目名");
-    const focusDotCount = await page.locator(".nav h1 .dot.run").count();
-    const runctCount = await page.locator(".nav .runct").count();
+    const focusDotCount = await page.locator("[data-nav-bar] h1 .dot.run").count();
+    const runctCount = await page.locator("[data-nav-bar] .runct").count();
     ok(
       focusDotCount === 1 && runctCount === 0,
       `聚焦 running 会话 → 状态点 .dot.run（count ${focusDotCount}）+ runct 让位（count ${runctCount}）`,
@@ -430,12 +430,12 @@ async function run() {
 
     console.log("\n===== Part 6. 检视面板语境（v1.5：行1 面板钮）=====");
     // 行1 右端 [面板] ticon 开面板（aria-label 检视面板）。
-    await page.locator('.nav button[aria-label="检视面板"]').click({ timeout: 5000 });
+    await page.locator('[data-nav-bar] button[aria-label="检视面板"]').click({ timeout: 5000 });
     await page.waitForSelector('[data-inspection-panel="open"]', { timeout: 8000 });
     // 面板全屏覆盖：行1 的面板钮被面板盖住（elementFromPoint 落面板子树）——实例切换
     // = 关面板（‹ 工作台）→ ▾ 菜单（面板 closed 时行1 才可点）。
     const panelCovers = await page.evaluate(() => {
-      const ticon = document.querySelector('.nav button[aria-label="检视面板"]');
+      const ticon = document.querySelector('[data-nav-bar] button[aria-label="检视面板"]');
       if (!ticon) return false;
       const r = ticon.getBoundingClientRect();
       const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
@@ -443,7 +443,9 @@ async function run() {
       return hit !== null && panel != null && panel.contains(hit);
     });
     ok(panelCovers, "面板 open 时覆盖行1（面板钮不可点，实例切换经面板 back）");
-    await page.locator('[data-inspection-panel="open"] .nav .back').click({ timeout: 5000 });
+    await page
+      .locator('[data-inspection-panel="open"] [data-nav-bar] button[aria-label="工作台"]')
+      .click({ timeout: 5000 });
     await page.waitForSelector('[data-inspection-panel="closed"]', {
       state: "attached",
       timeout: 5000,
@@ -552,14 +554,17 @@ async function run() {
     const geo = await page2.evaluate(() => {
       const px = (v) => parseFloat(v);
       const rgbStr = (el) => getComputedStyle(el).color;
-      const back = document.querySelector(".nav .back");
-      const navTitle = document.querySelector(".nav .nv-t");
-      const titleBtn = document.querySelector(".nav .nv-t button");
-      const panelTicon = document.querySelector('.nav button[aria-label="检视面板"]');
-      const moreBtn = document.querySelector('.nav button[aria-label="更多操作"]');
+      // 94294da0 起导航原语换代：`.nav/.back/.nv-t` 退役 → `[data-nav-bar]` 契约
+      // （back = icon-only 胶囊 + aria-label；标题 = h1 内 text-title）。
+      const nav = document.querySelector("[data-nav-bar]");
+      const back = nav?.querySelector('button[aria-label="项目"]');
+      const navTitle = nav?.querySelector("h1");
+      const titleBtn = navTitle?.querySelector("button");
+      const panelTicon = nav?.querySelector('button[aria-label="检视面板"]');
+      const moreBtn = nav?.querySelector('button[aria-label="更多操作"]');
       // 聚焦会话 → 标题状态点 .dot（2026-10-19 拍板：runct 只服务非会话聚焦）。
-      const focusDot = document.querySelector(".nav h1 .dot");
-      const runct = document.querySelector(".nav .runct");
+      const focusDot = nav?.querySelector("h1 .dot");
+      const runct = nav?.querySelector(".runct");
       const rootStyle = getComputedStyle(document.documentElement);
       const svgRect = (el) => {
         const svg = el?.querySelector("svg");
@@ -567,10 +572,10 @@ async function run() {
         return r ? `${Math.round(r.width)}x${Math.round(r.height)}` : null;
       };
       return {
-        backText: back?.textContent.trim(),
+        backText: back?.getAttribute("aria-label") ?? null,
         backColor: back ? rgbStr(back) : null,
         backFontSize: back ? getComputedStyle(back).fontSize : null,
-        backArrow: back ? getComputedStyle(back, "::before").width !== "0px" : false,
+        backSvg: svgRect(back),
         navTitleFont: navTitle
           ? `${px(getComputedStyle(navTitle).fontSize)}/${getComputedStyle(navTitle).fontWeight}`
           : null,
@@ -582,14 +587,9 @@ async function run() {
         primary: rootStyle.getPropertyValue("--c-primary").trim(),
       };
     });
-    ok(
-      geo.backText === "项目" &&
-        geo.backColor === hexToRgb(geo.primary) &&
-        geo.backFontSize === "15px",
-      `nav .back「项目」主色 15px（color=${geo.backColor}）`,
-    );
-    ok(geo.backArrow, "nav .back ::before 返回箭头（border 画笔）存在");
-    ok(geo.navTitleFont === "17/600", `.nv-t 标题 17px/600（实际 ${geo.navTitleFont}）`);
+    ok(geo.backText === "项目", `nav back aria-label「项目」（实际 ${geo.backText}）`);
+    ok(geo.backSvg === "20x20", `nav back chevron svg 20×20（实际 ${geo.backSvg}）`);
+    ok(geo.navTitleFont === "17/600", `h1 标题 17px/600（实际 ${geo.navTitleFont}）`);
     ok(
       geo.titleBtnText?.includes("Probe Agent E") === true,
       `标题 = 聚焦实例名（「${geo.titleBtnText}」）`,
@@ -611,9 +611,12 @@ async function run() {
     await setupMocks(page3, { sessionIds: ["agent_probe-1"] });
     await login(page3);
     await page3.goto(`${ORIGIN}/projects/proj1/session/agent_probe-1`);
-    await page3.waitForSelector(".nav .back", { timeout: 8000 });
+    await page3.waitForSelector('[data-nav-bar] button[aria-label="项目"]', { timeout: 8000 });
     // v1.4 批2：InspectionPanel 常驻挂载（closed 时 DOM 仍在）——header nav 是文档序第一个。
-    await page3.locator(".nav .back").first().click({ timeout: 5000 });
+    await page3
+      .locator('[data-nav-bar] button[aria-label="项目"]')
+      .first()
+      .click({ timeout: 5000 });
     await page3.waitForURL(/\/projects\/?$/, { timeout: 8000 });
     ok(
       /\/projects\/?$/.test(new URL(page3.url()).pathname),
@@ -682,9 +685,9 @@ async function run() {
     await page4.waitForSelector('[data-tab-id="agent_probe-1"]', { timeout: 8000 });
     // 标题钮内：行首 .tticn 类型标（v1.6 workspace.html h1：agent 聚焦 = sparkles）+ 切换锚
     //（批 12 反馈⑤：CSS 手绘 .sw 退役 → Lucide 管线 svg；size-3.5 显式尺寸防 WebKit 收缩
-    // 隐形 §15⑤）。tticn 几何 15×15 + strokeWidth 1.8（svg 自身显式，attribute 压继承）。
+    // 隐形 §15⑤）。tticn 几何 15×15；Phosphor 身份位 = fill 字形（非描边，2026-12-03 换代）。
     const swGeo = await page4.evaluate(() => {
-      const svg = document.querySelector(".nav h1 button svg.size-3\\.5");
+      const svg = document.querySelector("[data-nav-bar] h1 button svg.size-3\\.5");
       if (!svg) return null;
       const r = svg.getBoundingClientRect();
       return { w: r.width, h: r.height, cls: svg.getAttribute("class") ?? "" };
@@ -699,11 +702,11 @@ async function run() {
       `切换锚 svg 几何 14px 区间（实际 ${swGeo ? `${swGeo.w}x${swGeo.h}` : "null"}）`,
     );
     const tt = await page4.evaluate(() => {
-      const span = document.querySelector(".nav h1 button .tticn");
+      const span = document.querySelector("[data-nav-bar] h1 button .tticn");
       const svg = span?.querySelector("svg");
       if (!span || !svg) return null;
       const r = svg.getBoundingClientRect();
-      return { w: r.width, h: r.height, sw: getComputedStyle(svg).strokeWidth };
+      return { w: r.width, h: r.height, fill: getComputedStyle(svg).fill };
     });
     ok(tt !== null, "行1 类型标 .tticn 在场（v1.6 h1 行首）");
     ok(
@@ -711,8 +714,8 @@ async function run() {
       `tticn svg 几何 15×15（实际 ${tt ? `${tt.w}x${tt.h}` : "null"}）`,
     );
     ok(
-      tt !== null && tt.sw === "1.8px",
-      `tticn svg strokeWidth 1.8（实际 ${tt ? tt.sw : "null"}）`,
+      tt !== null && tt.fill !== "none",
+      `tticn svg 为 fill 字形（fill=${tt ? tt.fill : "null"}）`,
     );
     await openSwitchMenu(page4);
     const cross = await page4.evaluate(() => {
@@ -774,7 +777,7 @@ async function run() {
     // auto-retry/pinned mock 是全局 URL 正则，跨项目同样命中，但 SESSIONS 取值按 sid）。
     await page4.goto(`${ORIGIN}/projects/proj1/session/agent_probe-1`, { timeout: 8000 });
     await page4.waitForSelector('[data-tab-id="agent_probe-1"]', { timeout: 8000 });
-    await page4.locator('.nav button[aria-label="更多操作"]').click({ timeout: 5000 });
+    await page4.locator('[data-nav-bar] button[aria-label="更多操作"]').click({ timeout: 5000 });
     await page4.getByRole("menuitem").first().waitFor({ timeout: 5000 });
     const zones = await page4.evaluate(() => {
       const menu = [...document.querySelectorAll('[role="menu"]')].at(-1);
@@ -894,7 +897,7 @@ async function run() {
     await login(page5);
     await page5.goto(`${ORIGIN}/projects/proj1/session/terminal_probe-term-1`, { timeout: 8000 });
     await page5.waitForSelector('[data-tab-id="terminal_probe-term-1"]', { timeout: 8000 });
-    await page5.locator('.nav button[aria-label="更多操作"]').click({ timeout: 5000 });
+    await page5.locator('[data-nav-bar] button[aria-label="更多操作"]').click({ timeout: 5000 });
     await page5.getByRole("menuitem").first().waitFor({ timeout: 5000 });
     const termLabels = await page5.evaluate(() => {
       const menu = [...document.querySelectorAll('[role="menu"]')].at(-1);

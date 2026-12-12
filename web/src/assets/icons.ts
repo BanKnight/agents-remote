@@ -73,6 +73,7 @@ export type PhosphorIconName =
   | "pencil-simple"
   | "play"
   | "plus"
+  | "plus-circle-fill"
   | "push-pin"
   | "shapes"
   | "shield-check"
@@ -345,6 +346,10 @@ export const PHOSPHOR_ICONS = {
   plus: {
     viewBox: "0 0 256 256",
     body: '<path d="M224,128a8,8,0,0,1-8,8H136v80a8,8,0,0,1-16,0V136H40a8,8,0,0,1,0-16h80V40a8,8,0,0,1,16,0v80h80A8,8,0,0,1,224,128Z"/>',
+  },
+  "plus-circle-fill": {
+    viewBox: "0 0 256 256",
+    body: '<path d="M128,24A104,104,0,1,0,232,128,104.13,104.13,0,0,0,128,24Zm40,112H136v32a8,8,0,0,1-16,0V136H88a8,8,0,0,1,0-16h32V88a8,8,0,0,1,16,0v32h32a8,8,0,0,1,0,16Z"/>',
   },
   "push-pin": {
     viewBox: "0 0 256 256",
