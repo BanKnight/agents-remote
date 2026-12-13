@@ -88,6 +88,18 @@ export function phosphorKey(name: string, weight: PhosphorWeight): PhosphorIconN
   return (weight === "fill" ? `${name}-fill` : name) as PhosphorIconName;
 }
 
+/**
+ * 控件位（regular）笔画校准（2026-12-13 真机反馈「胶囊图标比苹果细、线条不够圆润」）。
+ * 真机并排对照四档样张（site/icon-compare/）后用户拍板「regular 路径 + 圆头描边」：
+ * 在 256 网格填充路径外加 7 单位描边——笔画 16 → 16+7 = 23 单位，20px 下 ≈1.25px → ≈1.80px，
+ * 转角由 round join 带圆；fill 字重（身份位实心 glyph）不加（实心形加描边会整体涨大变形）。
+ * 与加粗（bold，24 单位）观感相近，但保留 regular 的字形比例与圆转角。
+ */
+export const PHOSPHOR_CONTROL_STROKE_WIDTH = 7;
+
+/** ShellIcon 注入 svg 用的描边属性串（单位 = 256 网格用户单位）。 */
+const PLAIN_SVG_STROKE_ATTRS = ` stroke="currentColor" stroke-width="${PHOSPHOR_CONTROL_STROKE_WIDTH}" stroke-linejoin="round" stroke-linecap="round"`;
+
 export function ShellIcon({
   className = "size-4",
   name,
@@ -106,8 +118,10 @@ export function ShellIcon({
   // `[&_[data-shell-icon]]:size-[17px]`）：内嵌 svg 的 size-full class 会绕过 svg 兜底，
   // 裸传（默认 size-4=16px）在菜单里需靠 span 锚点被提升到 17px 标准档（批 14）。
   const entry = TO_PHOSPHOR[name];
-  const icon = PHOSPHOR_ICONS[phosphorKey(entry.name, weight ?? entry.weight)];
-  const html = `<svg viewBox="${icon.viewBox}" fill="currentColor" aria-hidden="true" class="size-full">${icon.body}</svg>`;
+  const resolved = weight ?? entry.weight;
+  const icon = PHOSPHOR_ICONS[phosphorKey(entry.name, resolved)];
+  const stroke = resolved === "regular" ? PLAIN_SVG_STROKE_ATTRS : "";
+  const html = `<svg viewBox="${icon.viewBox}" fill="currentColor" aria-hidden="true" class="size-full"${stroke}>${icon.body}</svg>`;
   return (
     <span
       className={"inline-flex items-center justify-center " + className}

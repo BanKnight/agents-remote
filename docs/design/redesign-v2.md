@@ -3093,3 +3093,28 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
   （back = `button[aria-label="项目"]` + chevron 20×20、标题 = h1 17/600、tticn 断 fill
   字形），56/0 复绿。其余探针（m10-feedback-fixes / retry-config / files-cwd-memory /
   files-live-refresh）仍有同款 `.nav` 存量选择器，未在本批范围内，记档待后续统一迁移。
+
+### §6.58 控件位图标笔画校准：regular 路径 + 7 单位圆头描边（2026-12-14 真机选型定案）
+
+- **反馈**：用户真机对比 Apple 系统导航栏，顶部动作胶囊（项目页 ＋/⚙、工作台 ℹ/✕）的图标
+  「线条比苹果细、不够圆润」。先试换图标集（Tabler / Remix / Hugeicons），真机并排样张后
+  用户判定「没一个适配，反而是目前的方案看起来更好」——方向收回到同族字重调整。
+- **选型**：四档真机并排（`site/icon-compare/`：Light / Regular / Regular + 圆头描边 /
+  Bold），用户拍板第三档。机制：regular 笔画 16/256（20px 约 1.25px），SF Symbols 实测
+  约 7.66% em（≈1.53px）；bold 的 24/256（≈1.88px）是**按字重重画的几何**（比例、转角
+  半径都变）。合成档 = **同一 regular 路径外加 7 单位描边**：笔画 16+7 = 23 单位
+  （20px 约 1.80px，落在 SF 与 bold 之间的偏重侧），`stroke-linejoin/linecap: round`
+  把转角带圆，同时保留 regular 的字形比例。
+- **落点（渲染层单点）**：`ShellIcon` 注入的 svg 在解析字重为 regular 时加
+  `stroke="currentColor" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"`
+  （常量 `PHOSPHOR_CONTROL_STROKE_WIDTH = 7`，icons/index.tsx 单源导出）；
+  `PhosphorIcon` 同口径——`name.endsWith("-fill")` 不加描边，其余 regular 加。121 个
+  ShellIcon + 38 个 PhosphorIcon 调用点零改动；**fill 身份位不加**（实心面加描边会整体
+  涨大变形），导航 / tab / 行首身份图标不受影响。
+- **验证**：`icons.test.ts` 4 pass（regular 带三属性 / fill 与 weight 覆写 fill 不带）；
+  `probe-icon-pipeline` **31/31**（真实 DOM：regular svg 属性命中 + 内层 path computed
+  stroke-width 7px 且 stroke 着色，fill 图标无 stroke，所有图标几何尺寸不变）。
+- **样张数字更正**：样张页与首轮报告曾算作「1.52px ≈ SF」，属算术错误（只算了单侧外扩
+  0.27px 未计两侧）——实际 16+7 = 23 单位 ≈1.80px，已随本批更正并标注「已采用」。
+- **真机移交**：Chromium 探针只证属性与几何接线；观感（粗细 / 圆润度 vs Apple）以用户
+  真机确认为准。

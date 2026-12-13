@@ -166,7 +166,9 @@
 
 **2026-12-03 换代 = 单族双字重 Phosphor（Lucide 全量退役）**：用户真机反馈「项目页/文件页图标样式和苹果不一致」——根因是 Lucide 全站单字重 stroke-2 线性，而 Apple 在**导航 / 身份位用实心 symbols**、只在控件位用线性。现管线：`scripts/build-icons.mjs` 从 `@phosphor-icons/core@2.1.1`（`assets/<weight>/<name>.svg`，viewBox 0 0 256 256）按 `{ name, weight }` 白名单抽取 → `web/src/assets/icons.ts`（生成物进 git，运行时零依赖）；`ShellIcon` 仍收 SF 名，经 `TO_PHOSPHOR` 映射（值含字重：身份位 `fill`、控件位 `regular`）。**判据是「表达什么」不是「多大」**：表示「这是什么」（tab bar / 侧栏 nav / 会话类型 / 文件树行首 / 设置行）用 fill；表示「按它会怎样」（工具按钮 / 菜单项 / composer / 终端 aux / 折叠）用 regular。品牌件仍走 brand-icons.ts + ProviderIcon，不动。回退粒度 = `TO_PHOSPHOR` 单行（某个字形观感差只改那一行，不动管线）。渲染 svg 的 `fill`/`stroke` 由生成物按字重决定（fill 件 `fill=currentColor stroke=none`，regular 件 `fill=none stroke=currentColor`），消费方只给颜色（currentColor）与尺寸。
 
-**来源**：v1.4 拍板④（§6.13）；批1（`62cb980`）管线落地；第四批反馈②全量换代（`f93b2b6`，§6.13）；⑤（2026-10-05）composer 发图批真机反馈——PWA 里 + 图标隐形而按钮可点（Chromium 探针全绿测不出，WebKit flex 收缩差异）；品牌件批（2026-11-02）：用户拍板彩色 + 全面接入，会话行标 v1.5 §6.2 去品牌化决策同日推翻（接入扩容后身份辨识价值反超抽象纯度），tokens 机检生成物白名单（品牌原色是品牌资产非 UI token）；Phosphor 双字重换代（2026-12-03，redesign-v2 §6.29，真机反馈⑥之⑤）；frontend-notes §N 编号契约。
+**2026-12-14 笔画校准 = regular 路径 + 7 单位圆头描边**：真机反馈胶囊图标「比苹果细、不够圆润」，换图标集（Tabler / Remix / Hugeicons）真机否证后回到同族字重。Phosphor regular 是 16/256 填充路径（20px 约 1.25px），SF 约 7.66% em（≈1.53px）。合成档 = **同一 regular 路径外加 7 单位描边**：笔画 16+7 = 23 单位（20px 约 1.80px），round join/linecap 带圆转角，保留 regular 比例（bold 24/256 是按字重重画的几何，比例会变）。落点 = 渲染层单点：`ShellIcon` 解析字重为 regular 时给注入 svg 加三属性（常量 `PHOSPHOR_CONTROL_STROKE_WIDTH = 7` 在 icons/index.tsx 单源导出），`PhosphorIcon` 按 `name.endsWith("-fill")` 同口径；**fill 身份位不加**（实心面加描边整体涨大变形）。**算术提醒**：描边两侧各外扩 stroke/2，笔画增量 = 整个 stroke-width（16+7），不是单侧 3.5——算线宽别只加一侧。
+
+**来源**：v1.4 拍板④（§6.13）；批1（`62cb980`）管线落地；第四批反馈②全量换代（`f93b2b6`，§6.13）；⑤（2026-10-05）composer 发图批真机反馈——PWA 里 + 图标隐形而按钮可点（Chromium 探针全绿测不出，WebKit flex 收缩差异）；品牌件批（2026-11-02）：用户拍板彩色 + 全面接入，会话行标 v1.5 §6.2 去品牌化决策同日推翻（接入扩容后身份辨识价值反超抽象纯度），tokens 机检生成物白名单（品牌原色是品牌资产非 UI token）；Phosphor 双字重换代（2026-12-03，redesign-v2 §6.29，真机反馈⑥之⑤）；笔画校准（2026-12-14，redesign-v2 §6.58，真机选型样张 `site/icon-compare/`）；frontend-notes §N 编号契约。
 
 ## 16. tw-animate-css 的 timing 只能靠自定义属性注入（shorthand 会重置长属性）
 

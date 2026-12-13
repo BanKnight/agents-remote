@@ -47,6 +47,8 @@ function readShellIcons() {
       .replace(/\s+/g, "");
   return [...document.querySelectorAll("[data-shell-icon] svg")].map((s) => {
     const r = s.getBoundingClientRect();
+    const path = s.querySelector("path");
+    const pcs = path ? getComputedStyle(path) : null;
     return {
       w: Math.round(r.width),
       h: Math.round(r.height),
@@ -54,6 +56,12 @@ function readShellIcons() {
       viewBox: s.getAttribute("viewBox"),
       head: head(s),
       size: Number.parseFloat(getComputedStyle(s.parentElement).fontSize) || 0,
+      // regular 笔画校准（2026-12-13）：svg 属性 + 内层 path 的继承实况。
+      strokeWidthAttr: s.getAttribute("stroke-width"),
+      strokeLinejoinAttr: s.getAttribute("stroke-linejoin"),
+      strokeLinecapAttr: s.getAttribute("stroke-linecap"),
+      strokeWidthComputed: pcs ? Math.round(Number.parseFloat(pcs.strokeWidth) * 100) / 100 : null,
+      strokeComputed: pcs ? pcs.stroke : null,
     };
   });
 }
@@ -101,6 +109,29 @@ ok(tabIcons.includes("puzzle-piece-fill"), "tab「插件」= puzzle-piece fill")
 
 // 项目页头 ⚙ 是控件位（regular）。
 ok(icons.map((i) => bodies[i.head]).includes("gear"), "项目页头设置按钮 = gear regular（控件位）");
+
+// regular（控件位）统一「regular 路径 + 7 单位圆头描边」笔画校准；fill（身份位）不加。
+// 2026-12-13 真机并排对照后拍板（site/icon-compare/ 样张第三行）。
+const fillIcons = icons.filter((i) => bodies[i.head]?.endsWith("-fill"));
+const regularIcons = icons.filter((i) => bodies[i.head] && !bodies[i.head].endsWith("-fill"));
+ok(regularIcons.length > 0, `存在 regular 控件位图标（${regularIcons.length} 个）`);
+ok(
+  regularIcons.every(
+    (i) =>
+      i.strokeWidthAttr === "7" &&
+      i.strokeLinejoinAttr === "round" &&
+      i.strokeLinecapAttr === "round",
+  ),
+  "regular 图标带 7 单位圆头描边（stroke-width / linejoin / linecap 全命中）",
+);
+ok(
+  regularIcons.every((i) => i.strokeWidthComputed === 7 && i.strokeComputed !== "none"),
+  `regular 图标描边实际落到内层 path（computed ${[...new Set(regularIcons.map((i) => `${i.strokeWidthComputed}/${i.strokeComputed}`))].join(",")}）`,
+);
+ok(
+  fillIcons.every((i) => i.strokeWidthAttr === null),
+  `fill 图标不带描边（${fillIcons.length} 个）`,
+);
 
 // ── C. 桌面 1440：侧栏 footnav 身份位 ───────────────────────────────────────
 console.log("Part 2: 桌面 1440 · 侧栏 footnav 身份位");
