@@ -3182,3 +3182,52 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 3. **缩放锚点是左上角、反直觉**：原 `transform-origin: 0 0`。定案：锚点改为**捏合两指中点**
    （按钮 = 舞台中心），手势起始冻结锚点为元素坐标、位移按 `pan = 中点 − zoom × 锚点` 反解
    ——缩放围绕手指进行且页面随手指平移。
+
+**真机反馈第二轮（2026-12-14）**
+
+1. **缩放中心仍不对 + 内容缩放中忽大忽小**：两半根因，同一处实现。① 手势间距按子文档
+   client 坐标比——缩放后同一物理点的 child 间距按 1/zoom 收缩，比例失真 → zoom 被拉回
+   起点/来回跳；修法：间距换算到**舞台视觉坐标**（`× currentZoom`）再比。② 每帧改
+   iframe `width/height` = 每帧整页重排，响应式断点跳变 + 坐标系漂移；修法：**手势期只写
+   `transform`（纯视觉缩放），松手落最近档才切回 reflow 几何**。探针改为物理手指跨帧
+   模拟（每帧按当前视图把物理坐标换算回 child 坐标），锁「手势中布局宽不变 / 停住不回退 /
+   松手重排」三条。
+2. **⋯ 菜单点页面空白关不掉**：iframe 是独立 browsing context，页面内 pointerdown 不冒泡
+   到父 document，glisse `Menu` 的 outside 判定收不到。定案：舞台加 `.pages-preview-dismiss`
+   接管层——默认 `pointer-events: none`，`.lg-menu-card` 在场时 `:has()` 打开，点按落回父
+   文档即正常 dismiss。
+3. **菜单弹出动画要全站统一（glisse 优先）**：见 §6.61。
+
+### §6.61 菜单弹出动画全站统一：审计与待拍板（2026-12-14 真机反馈③）
+
+- **用户反馈**：pages 预览右上 ⋯（项目首次用 glisse `Menu`）的弹出动画「非常接近苹果」，
+  而其他 ⋯ / 呼出菜单没有这个动画；要求统一，且「如果是 glisse 提供的，就要基于 glisse 来做」，
+  并怀疑「相当一部分可以用 glisse 承担却用了自研」。
+- **审计（2026-12-14，`rg` 全仓）**：
+  - glisse `Menu`：**1 处**（pages 预览 ⋯）；glisse `ContextMenu`：**0 处**。
+  - `ActionMenu`（Radix DropdownMenu / 移动 action sheet 双形态）：**26 处 / 13 文件**。
+    其中锚定动作菜单约 15、右击坐标菜单约 9（hidden trigger + `contextMenuPoint`）、
+    其余为移动底部 action sheet（默认形态，从底滑上不属于「弹出」动画）。
+  - `OptionMenu`（桌面 Radix / 移动 sheet）：选择器菜单（模型 / 权限 / 设置项等）。
+  - 直连 Radix `DropdownMenu`：移动项目页头部 ▾ 菜单 1 处。
+- **glisse Menu 的能力缺口**（不能直接接管这些菜单的原因，均为 API 硬限制）：
+  1. **触发器不可自定义**：glisse Menu 自带 40px 圆玻璃 Button（`icon` 只换图标）；本仓
+     触发器有 24/28px 紧凑型、hover 显隐、文字胶囊（模型/权限）、hidden 坐标触发。
+  2. **无受控 open / onOpenChange**：⌘N 程序化打开（`open` prop）、坐标触发、长按触发
+     无法表达。
+  3. **行能力缺 trailing（✓ / ›）与 keepOpen**：置顶 / 自动重试是「即点即改、菜单不关」
+     （2026-10-15 已拍板的行为），glisse Menu 选择后必关。
+  4. **行度量不同**：glisse 菜单 32px 行 / 固定 200px 宽；本仓菜单 45px 行 / min-w 10rem
+     （v1.5 §5.0）。
+  5. **移动端底部 action sheet** 形态无对应（glisse `Sheet` 可以承载，但那是另一条迁移线）。
+- **候选方向**（待用户拍板，选定后本条补「定案」）：
+  - **A｜glisse Menu 接管可兼容的锚定 ⋯ 菜单**：导航栏 40px ⋯ 这类触发器/形态本就接近
+    glisse 的面先迁；行级紧凑触发器、keepOpen、受控打开的面保留 Radix。优点 = 真 glisse；
+    缺点 = 「统一」只能覆盖一部分，且行度量需覆写或接受 32px。
+  - **B｜在共享 `DropdownMenuContent` 上实现 glisse 同款形变动画（算法取自 glisse，MIT）**：
+    触发器 / 行能力 / 受控开合 / 坐标触发全部保留，动画与 pages ⋯ 一致。优点 = 真正全站统一、
+    零功能回退；缺点 = 自研动画层（glisse 未把该动画作为独立能力暴露，属能力缺口内的自研）。
+  - **C｜仅统一弹簧参数**（现状 `--spring-snappy` + zoom-95）：成本最低，但用户已判「没这个
+    动画」，不足。
+- **倾向**：B 是唯一能做到「全站一致且不回退既有行为」的路径；A 可作为 B 的先行子集
+  （pages 已用 glisse Menu，继续保留）。待用户确认后实施。

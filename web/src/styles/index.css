@@ -624,6 +624,17 @@ body {
 .pages-preview-sheet .lg-sheet-panel[data-top] .lg-sheet-body {
   overflow: hidden;
 }
+/* ⋯ 菜单打开期间的页面区点击接管层：iframe 是独立 browsing context，页面里的点击
+   冒泡不到父文档，glisse Menu 注册在父 document 上的 outside pointerdown 永远收不到，
+   点空白关不掉菜单（2026-12-14 真机反馈②）。菜单卡片在场（`.lg-menu-card`，open 与
+   leaving 期间都在）时把接管层的 pointer-events 打开：点击落到父文档 → glisse 正常
+   dismiss；卡片卸载即恢复透传，页面交互不受影响。 */
+.pages-preview-sheet .pages-preview-dismiss {
+  pointer-events: none;
+}
+.pages-preview-sheet:has(.lg-menu-card) .pages-preview-dismiss {
+  pointer-events: auto;
+}
 
 /* ===== glisse Button 校到终端键条形制（.qkey / .xbtn；2026-12-10 反馈③④）=====
    快捷键与展开钮改用 glisse `Button`——玻璃材质只有 glisse 能提供（2026-12-10 用户

@@ -132,14 +132,21 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
   const displayUrl = window.location.origin + addressBarUrl;
 
   // 手势直写 DOM 与 React style 写同一组属性——落档时 setState 让两者汇合（同值幂等）。
-  const applyView = (next: ZoomView) => {
+  // 手势期只写 transform、**不改 width/height**：每帧改宽高 = 页面逐帧重排，响应式断点
+  // 来回跳（真机「内容忽大忽小」）且元素坐标系随重排漂移（锚点失准）；松手落档才切回
+  // reflow 几何，文字重新排版变清晰（§7.12）。
+  const writeFrame = (next: ZoomView, reflow: boolean) => {
     viewRef.current = next;
     const el = frameRef.current;
     if (!el) return;
-    el.style.width = `${100 / next.zoom}%`;
-    el.style.height = `${100 / next.zoom}%`;
+    if (reflow) {
+      el.style.width = `${100 / next.zoom}%`;
+      el.style.height = `${100 / next.zoom}%`;
+    }
     el.style.transform = `translate(${next.panX}px, ${next.panY}px) scale(${next.zoom})`;
   };
+  const applyView = (next: ZoomView) => writeFrame(next, true);
+  const applyGestureView = (next: ZoomView) => writeFrame(next, false);
   const commitView = (next: ZoomView) => {
     applyView(next);
     setView(next);
@@ -171,7 +178,7 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
     pinchCleanupRef.current?.();
     const doc = win.document;
     const points = new Map<number, { x: number; y: number }>();
-    let startDistance = 0;
+    let startVisualDistance = 0;
     let startZoom = 1;
     let anchorX = 0;
     let anchorY = 0;
@@ -191,7 +198,7 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
     };
     const flush = () => {
       raf = 0;
-      if (pending) applyView(pending);
+      if (pending) applyGestureView(pending);
       pending = null;
     };
     const onDown = (event: PointerEvent) => {
@@ -201,8 +208,11 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
       points.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (points.size === 2) {
         pinching = true;
-        startDistance = distance();
         startZoom = viewRef.current.zoom;
+        // 间距必须在**舞台视觉坐标**里比：子文档 client 坐标随 iframe 缩放/重排变化
+        // （同一手指在 z 变大后 client 间距按 1/z 缩小），直接比会把 zoom 拉回起点——
+        // 真机「缩放过程中内容忽大忽小」即此（2026-12-14 第二轮）。
+        startVisualDistance = distance() * startZoom;
         const mid = midpoint();
         anchorX = mid.x;
         anchorY = mid.y;
@@ -214,16 +224,16 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
     const onMove = (event: PointerEvent) => {
       if (!points.has(event.pointerId)) return;
       points.set(event.pointerId, { x: event.clientX, y: event.clientY });
-      if (!pinching || startDistance <= 0) return;
-      const zoom = clampZoom(startZoom * (distance() / startDistance));
-      // 指中点用「已应用」视图换算成舞台视觉坐标（与 iframe 重排无关：映射恒成立），
-      // 再反解 pan 让冻结锚点跟随手指。
-      const mid = midpoint();
+      if (!pinching || startVisualDistance <= 0) return;
       const current = viewRef.current;
+      // 指中点用「已应用」视图换算成舞台视觉坐标（与重排无关：映射恒成立），再反解
+      // pan 让冻结锚点跟随手指；zoom 用视觉间距比（见 onDown 注释）。
+      const mid = midpoint();
       midX = current.zoom * mid.x + current.panX;
       midY = current.zoom * mid.y + current.panY;
+      const zoom = clampZoom(startZoom * ((distance() * current.zoom) / startVisualDistance));
       pending = { zoom, panX: midX - zoom * anchorX, panY: midY - zoom * anchorY };
-      // 每帧重排一次 iframe（rAF 节流）；落档前不碰 React state。
+      // rAF 节流直写 DOM；手势期不重排，落档前不碰 React state。
       if (!raf) raf = requestAnimationFrame(flush);
     };
     const onUp = (event: PointerEvent) => {
@@ -235,10 +245,10 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
         raf = 0;
       }
       if (pending) {
-        applyView(pending);
+        applyGestureView(pending);
         pending = null;
       }
-      // 落最近一档，锚点视觉位置不动（zoom 变了，pan 按同一中点重解）。
+      // 落最近一档并切回 reflow 几何（页面按新视口宽重排、文字清晰）；锚点视觉位置不动。
       const zoom = nearestZoom(viewRef.current.zoom);
       commitView({ zoom, panX: midX - zoom * anchorX, panY: midY - zoom * anchorY });
     };
@@ -424,6 +434,14 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
           }}
           title={displayUrl}
         />
+
+        {/* ⋯ 菜单的「点空白关闭」接管层：iframe 是独立 browsing context，页面内的
+            pointerdown 冒泡不到父 document，glisse Menu 注册在父 document 的
+            outside 判定永远收不到 → 真机点页面空白关不掉菜单（2026-12-14 第二轮）。
+            默认 pointer-events:none 完全透传（页面交互/捏合不受影响）；`.lg-menu-card`
+            在场（打开与退场期都在）时由 `:has()` 打开接管，点击落到父文档 → glisse
+            正常 dismiss；卡片卸载即恢复透传。 */}
+        <div className="pages-preview-dismiss absolute inset-0" />
 
         {/* 顶部 chrome：容器 pointer-events-none，只有控件本身接管触摸——空白处
             的触摸与拖拽落到下面的页面（sheet 拖拽收起从 chrome 条起手）。 */}

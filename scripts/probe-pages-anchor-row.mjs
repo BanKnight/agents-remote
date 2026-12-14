@@ -370,13 +370,26 @@ try {
     JSON.stringify({ stepped, stepPanX, stepPanY }),
   );
 
-  // 捏合：起始两指中点 = 子文档坐标 (150, 300)（冻结为锚点），第二指 100 → 300 即 2×，
-  // 中点跟随到 (200, 300)。预期 pan = 旧 pan + (1.25 × 200 − 2.5 × 150) 等（同一锚点公式）。
+  // 捏合：按**物理手指**跨帧模拟（真机等价）——手指固定在舞台视觉坐标上，每一帧把
+  // 物理点按**当前已应用视图**换算回子文档 client 坐标再派发。子文档坐标随缩放收缩
+  // （同一物理点 = child × zoom），因此捏合实现必须用视觉间距比，用原生 child 间距比
+  // 会把 zoom 拉回起点（真机「内容忽大忽小」的回归锁，2026-12-14 第二轮）。
+  // 手势期还必须**不重排**（width 保持 80%），松手落档才切回 reflow 几何。
   await page.evaluate(() => {
     const doc = document.querySelector("[data-pages-preview] iframe")?.contentDocument;
     const win = doc?.defaultView;
     if (!doc || !win) return;
-    const fire = (type, id, x, y) =>
+    const view = () => {
+      const f = document.querySelector("[data-pages-preview] iframe");
+      const stage = document.querySelector("[data-pages-preview]");
+      const m = /translate\((-?[\d.]+)px, (-?[\d.]+)px\) scale\(([\d.]+)\)/.exec(f.style.transform);
+      const r = stage.getBoundingClientRect();
+      return { zoom: Number(m[3]), panX: Number(m[1]), panY: Number(m[2]), r };
+    };
+    window.__pinch = (type, id, px, py) => {
+      const v = view();
+      const x = (px - v.r.left - v.panX) / v.zoom;
+      const y = (py - v.r.top - v.panY) / v.zoom;
       doc.body.dispatchEvent(
         new win.PointerEvent(type, {
           bubbles: true,
@@ -387,23 +400,60 @@ try {
           clientY: y,
         }),
       );
-    fire("pointerdown", 1, 100, 300);
-    fire("pointerdown", 2, 200, 300);
-    fire("pointermove", 2, 300, 300); // 100 → 200px = 2×
-    fire("pointerup", 1, 100, 300);
-    fire("pointerup", 2, 300, 300);
+    };
   });
-  await page.waitForTimeout(300);
-  const pinched = await readZoom();
-  const pinchPanX = (stepped.panX ?? 0) + (1.25 * 200 - 2.5 * 150);
-  const pinchPanY = (stepped.panY ?? 0) + (1.25 * 300 - 2.5 * 300);
+  const stageBox = await page.locator("[data-pages-preview]").boundingBox();
+  const cx = stageBox.x + stageBox.width / 2;
+  const cy = stageBox.y + stageBox.height / 2;
+  // 起始两指：中心左右各 100（物理间距 200，视觉中点 = 舞台中心）。
+  await page.evaluate(
+    ({ x1, y1, x2, y2 }) => {
+      window.__pinch("pointerdown", 1, x1, y1);
+      window.__pinch("pointerdown", 2, x2, y2);
+    },
+    { x1: cx - 100, y1: cy, x2: cx + 100, y2: cy },
+  );
+  await page.waitForTimeout(80);
+  // 第二指外移到中心右 300 → 物理间距 400 = 2× → zoom 应由 1.25 变 2.5。
+  await page.evaluate(({ x, y }) => window.__pinch("pointermove", 2, x, y), { x: cx + 300, y: cy });
+  await page.waitForTimeout(80); // 等 rAF flush 落 DOM
+  const midGesture = await readZoom();
+  // 锚点 = 起始两指中点（元素坐标 stageW/2）；zoom 2.5 时锚点视觉位置钉在当前手指
+  // 中点 = stageW/2 + 100（第二指外移 200 使中点右移 100）。pan = 中点视觉 − 2.5 × 锚点。
+  const gesturePanX = midGesture.stageW / 2 + 100 - 2.5 * (midGesture.stageW / 2);
+  const gesturePanY = midGesture.stageH / 2 - 2.5 * (midGesture.stageH / 2);
   record(
-    "pinch keeps the frozen midpoint anchored (1.25 → 2.5, pan follows fingers)",
-    pinched.width === "40%" &&
-      pinched.zoom === 2.5 &&
-      Math.abs((pinched.panX ?? NaN) - pinchPanX) <= 1 &&
-      Math.abs((pinched.panY ?? NaN) - pinchPanY) <= 1,
-    JSON.stringify({ pinched, pinchPanX, pinchPanY }),
+    "pinch-zoom applies visual-distance ratio (1.25 → 2.5) without per-frame reflow",
+    midGesture.zoom === 2.5 &&
+      midGesture.width === "80%" && // 手势期布局宽未变 = 不重排
+      Math.abs((midGesture.panX ?? NaN) - gesturePanX) <= 1 &&
+      Math.abs((midGesture.panY ?? NaN) - gesturePanY) <= 1,
+    JSON.stringify({ midGesture, gesturePanX, gesturePanY }),
+  );
+  // 停住：同一物理点再报一次 move——child 间距已随 zoom 收缩，若按 child 间距比
+  // 计算 zoom 会回落到 1.25（旧 bug）；正确实现应保持 2.5。
+  await page.evaluate(({ x, y }) => window.__pinch("pointermove", 2, x, y), { x: cx + 300, y: cy });
+  await page.waitForTimeout(80);
+  const held = await readZoom();
+  record(
+    "pinch holds steady while fingers rest (no zoom oscillation)",
+    held.zoom === 2.5 && held.width === "80%",
+    JSON.stringify(held),
+  );
+  // 松手：落最近档 2.5 并切回 reflow 几何（width 40%）。
+  await page.evaluate(
+    ({ x1, y1, x2, y2 }) => {
+      window.__pinch("pointerup", 1, x1, y1);
+      window.__pinch("pointerup", 2, x2, y2);
+    },
+    { x1: cx - 100, y1: cy, x2: cx + 300, y2: cy },
+  );
+  await page.waitForTimeout(200);
+  const pinched = await readZoom();
+  record(
+    "pinch release snaps to the nearest rung and reflows the page",
+    pinched.width === "40%" && pinched.zoom === 2.5 && (pinched.panY ?? NaN) <= 0,
+    JSON.stringify({ pinched }),
   );
 
   await page.locator("[data-pages-preview] button[aria-label='更多操作']").click();
@@ -430,6 +480,29 @@ try {
       reset.transform === "translate(0px, 0px) scale(1)",
     JSON.stringify(reset),
   );
+
+  // 2c4) ⋯ 菜单「点页面空白关闭」（2026-12-14 真机反馈②）：iframe 是独立 browsing
+  //      context，页面里的 pointerdown 到不了父 document——靠 `.pages-preview-dismiss`
+  //      接管层（`:has(.lg-menu-card)` 时打开 pointer-events）把点击落到父文档，
+  //      glisse Menu 的 outside 判定才收得到。点舞台中心（页面空白，不在菜单上）。
+  await page.locator("[data-pages-preview] button[aria-label='更多操作']").click();
+  await page.waitForTimeout(400);
+  const menuOpenBeforeDismiss = await page.evaluate(
+    () => !!document.querySelector(".lg-menu-card"),
+  );
+  const dismissBox = await page.locator("[data-pages-preview]").boundingBox();
+  await page.mouse.click(dismissBox.x + dismissBox.width / 2, dismissBox.y + dismissBox.height / 2);
+  const menuDismissed = await page
+    .waitForFunction(() => !document.querySelector(".lg-menu-card"), { timeout: 3000 })
+    .then(() => true)
+    .catch(() => false);
+  record(
+    "tapping the page area closes the ⋯ menu (dismiss overlay)",
+    menuOpenBeforeDismiss && menuDismissed,
+    JSON.stringify({ menuOpenBeforeDismiss, menuDismissed }),
+  );
+  await page.waitForTimeout(200);
+
   await page.locator("[data-pages-preview] button[aria-label='更多操作']").click();
   await page.waitForTimeout(400);
   const actualSizeDisabled = await page.evaluate(() => {
