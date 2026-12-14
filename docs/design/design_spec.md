@@ -563,10 +563,11 @@ Apple 设置页每行以「彩色圆角方块 + 白色实心字形」起头，�
 | 容器 | glisse `Sheet` + `fullWidth`（`MobileSheet fullWidth handle={false}`）：自下弹起、贴边近全屏、radius 28（glisse 全宽值，不覆写，§46）、底边贴物理缘（内容延伸进 home indicator 区，浮动工具条自行让位） |
 | 面板顶 | `max(calc(var(--shell-safe-area-top) + 8px), 36px)`——standalone iOS 落在系统状态栏/模糊带之下（§51），其余环境保底 36px 露出 scrim |
 | 内容区 | `.lg-sheet-body` 覆写为无内距、无 max-width、不滚动；iframe 铺满整块（`data-pages-preview` 锚点在此） |
-| 顶部 chrome | 左 40 圆玻璃关闭钮（44 热区，`MobileNavBackButton` 同形制；✕）；中 玻璃地址胶囊（h-10、mono caption、截断、`title` = 完整 URL；点按变输入框，Enter 提交 / Esc·blur 取消）；右 glisse `Menu`（⋯，40 圆；内联非 portal——`<dialog>` top layer 内 body portal 会被压在下面） |
-| 底部工具条 | `NavActionGroup` + 5 × `NavActionButton`（后退 / 前进 / 缩小 / 放大 / 刷新），玻璃胶囊居中浮于页面之上，`bottom: var(--shell-floating-bottom-inset)`（21px，固定值不叠 env，§36）；前进后退无历史、缩放至档位边界时 `disabled` |
+| 顶部 chrome | 左 40 圆关闭钮（44 热区，`MobileNavBackButton` 同形制；✕）；中 地址胶囊（h-10、mono caption、截断、`title` = 完整 URL；点按变输入框，Enter 提交 / Esc·blur 取消）；右 glisse `Menu`（⋯，40 圆；内联非 portal——`<dialog>` top layer 内 body portal 会被压在下面）。**材质 = 平铺实底 `--fill-search`（字段类，§42 同族）**：应用深色主题时半透明玻璃叠浅色网页 = 白对白不可读（2026-12-14 真机实锤），实底 + 双态前景 token 在任何页面底色上都可辨 |
+| 底部工具条 | `NavActionGroup` + 5 × `NavActionButton`（后退 / 前进 / 缩小 / 放大 / 刷新），胶囊居中浮于页面之上，`bottom: var(--shell-floating-bottom-inset)`（21px，固定值不叠 env，§36）；前进后退无历史、缩放至档位边界时 `disabled`；材质同 chrome = 平铺实底 `--fill-search` |
 | ⋯ 菜单 | 分享（`navigator.share`，取消静默；不可用降级复制）/ 复制链接（`useCopyFeedback`，成功后标签变「已复制」）/ 实际大小（`zoom === 1` 时 disabled） |
-| 缩放 | 档位 `[0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3]`；双指捏合 + 按钮步进同一档位表；几何 = iframe `width/height = 100/zoom %` + `transform: scale(zoom)`、origin `0 0`（内部 viewport 随宽度真实 reflow，缩放后文字清晰）；手势期 rAF 节流直写 DOM，松手对最近档落 state |
+| 缩放 | 档位 `[0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3]`；双指捏合 + 按钮步进同一档位表；几何 = iframe `width/height = 100/zoom %` + `transform: translate(pan) scale(zoom)`（origin `0 0`；内部 viewport 随宽度真实 reflow，缩放后文字清晰）。**缩放锚点 = 捏合两指中点**（按钮 = 舞台中心）：舞台坐标映射恒为 `视觉点 = zoom × 元素点 + pan`，手势起始把两指中点换算成元素坐标 `p` 冻结，任意帧按 `pan = 中点视觉坐标 − zoom × p` 反解——缩放围绕手指处进行且页面随手指平移（只 `scale` 不反解 pan 会变成「总往左上角缩」，真机判为反直觉，2026-12-14 修正）；手势期 rAF 节流直写 DOM，松手对最近档落 state 并保持锚点 |
+| 面板材质 | **平铺实底（`--lg-surface`）+ 关 backdrop-filter**：iframe 铺满面板后玻璃只剩开销，而 16px 全屏 backdrop blur 参与入场弹簧动画是 iOS 卡顿源（2026-12-14 真机实锤）；圆角/scrim/阴影仍取 glisse 值 |
 | 捏合条件 | 手势只挂**同源** iframe 文档（pointer events 驱动 + non-passive `touchmove` preventDefault，§14 范式）；跨源时仅按钮可用。standalone PWA 无原生双指缩放，必须自实现 |
 | 导航 | 地址跟随同源 `hashchange` / `popstate` / `navigation.currententrychange`；前进后退走 Navigation API（不可用时按钮恒 disabled）；刷新 `contentWindow.location.reload()`，跨源降级重挂 iframe |
 | 手势边界 | iframe 内指针事件不冒泡到父面板 → sheet 拖拽收起只能从顶部 chrome 区起手；父层 `touch-action: none` 不跨文档约束 iframe 内滚动（子文档自有滚动器） |

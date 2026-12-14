@@ -3169,3 +3169,16 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
   `frameUrl` / `addressBarUrl` 双 state 单向分流、`SHEET_UNMOUNT_DELAY_MS` 关闭桥。
 - **真机移交**：捏合手感（iOS 唯一有效组合）、chrome 区拖拽收起、系统分享面板、顶部让开、
   iframe 内滚动惯性（父 `touch-action: none` 不跨文档）、glisse Menu 关闭回焦蓝环观察。
+
+**真机反馈第一轮（2026-12-14，截图实证）**
+
+1. **四角组件融在背景里看不清**：应用处于**深色主题**、内嵌网页是白底——glisse 玻璃深色态
+   是 ~35–62% 灰 + 白色前景，叠白页面 = 白对白。定案：chrome / 工具条玻璃全部拉平成
+   **平铺实底 `--fill-search`**（字段类材质，§6.28 搜索框同族先例），前景继续用双态 token
+   （深色主题深灰底白字 / 浅色主题浅灰底黑字），在任何页面底色上可辨。菜单卡片不在此列。
+2. **弹起动画卡顿**：面板本身是 `.lg-glass`（`--lg-blur: 16px`），960px 高面板在入场弹簧
+   动画期每帧对整屏做 backdrop blur。iframe 铺满后面板玻璃无视觉价值——定案：面板
+   `--lg-glass: var(--lg-surface)` + `backdrop-filter: none`，圆角/scrim/阴影仍取 glisse 值。
+3. **缩放锚点是左上角、反直觉**：原 `transform-origin: 0 0`。定案：锚点改为**捏合两指中点**
+   （按钮 = 舞台中心），手势起始冻结锚点为元素坐标、位移按 `pan = 中点 − zoom × 锚点` 反解
+   ——缩放围绕手指进行且页面随手指平移。

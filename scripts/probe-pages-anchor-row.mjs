@@ -231,11 +231,20 @@ try {
             bottom: Math.round(r.bottom),
           }
         : null;
+    const glassStyle = (el) => (el ? getComputedStyle(el.querySelector(".lg-glass") ?? el) : null);
+    const closeGlassEl = closeBtn?.querySelector(".lg-glass") ?? null;
+    const addressGlassEl = addressBtn?.parentElement ?? null;
     return {
       vw: window.innerWidth,
       vh: window.innerHeight,
       panel: round(rect(panel)),
       panelRadius: panel ? getComputedStyle(panel).borderTopLeftRadius : "",
+      // 材质（2026-12-14 真机反馈①②）：面板关 backdrop-filter；chrome/工具条平铺实底。
+      panelBackdrop: panel ? getComputedStyle(panel).backdropFilter : "",
+      closeGlassBg: closeGlassEl ? getComputedStyle(closeGlassEl).backgroundColor : "",
+      closeGlassBackdrop: closeGlassEl ? getComputedStyle(closeGlassEl).backdropFilter : "",
+      addressGlassBg: addressGlassEl ? getComputedStyle(addressGlassEl).backgroundColor : "",
+      groupGlassBg: glassStyle(group) ? glassStyle(group).backgroundColor : "",
       stageBottom: stage ? Math.round(stage.getBoundingClientRect().bottom) : null,
       close: round(rect(closeBtn)),
       closeGlass: round(rect(closeBtn?.querySelector(".lg-glass"))),
@@ -299,23 +308,70 @@ try {
       Math.abs(chrome.vh - chrome.group.bottom - 21) <= 1,
     JSON.stringify({ buttons: chrome.buttons, groupBottom: chrome.group?.bottom, vh: chrome.vh }),
   );
+  // 2c2b) 材质（2026-12-14 真机反馈①②）：面板不跑 backdrop blur（入场弹簧卡顿），
+  //      chrome / 工具条是平铺实底（不透明），不靠半透明玻璃叠在任意页面底色上。
+  const isOpaque = (color) => {
+    const m = /^rgba?\(([^)]+)\)$/.exec(color ?? "");
+    if (!m) return false;
+    const parts = m[1].split(/[,/]/).map((part) => part.trim());
+    return parts.length >= 3 && (parts[3] == null || Number(parts[3]) === 1);
+  };
+  record(
+    "panel glass disabled + chrome/toolbar are flat opaque fills",
+    chrome.panelBackdrop === "none" &&
+      chrome.closeGlassBackdrop === "none" &&
+      isOpaque(chrome.closeGlassBg) &&
+      isOpaque(chrome.addressGlassBg) &&
+      isOpaque(chrome.groupGlassBg),
+    JSON.stringify({
+      panelBackdrop: chrome.panelBackdrop,
+      closeBg: chrome.closeGlassBg,
+      closeBackdrop: chrome.closeGlassBackdrop,
+      addressBg: chrome.addressGlassBg,
+      groupBg: chrome.groupGlassBg,
+    }),
+  );
 
   // 2c3) 缩放：按钮按档步进 → 捏合（同源子文档内合成双指 pointer 序列）→ 菜单「实际
-  //      大小」复位并验 disabled 态。几何 = width 100/zoom % + scale(zoom)（§7.12）。
+  //      大小」复位并验 disabled 态。几何 = width 100/zoom % + translate(pan) scale(zoom)
+  //      （origin 0 0，pan 按锚点反解——§7.12；真机反馈③「缩放中心朝左上角」的回归锁）。
   const readZoom = () =>
     page.evaluate(() => {
       const f = document.querySelector("[data-pages-preview] iframe");
-      return { width: f?.style.width ?? "", transform: f?.style.transform ?? "" };
+      const stage = document.querySelector("[data-pages-preview]");
+      const m = /translate\((-?[\d.]+)px, (-?[\d.]+)px\) scale\(([\d.]+)\)/.exec(
+        f?.style.transform ?? "",
+      );
+      const r = stage?.getBoundingClientRect();
+      return {
+        width: f?.style.width ?? "",
+        transform: f?.style.transform ?? "",
+        panX: m ? Number(m[1]) : null,
+        panY: m ? Number(m[2]) : null,
+        zoom: m ? Number(m[3]) : null,
+        stageW: r?.width ?? 0,
+        stageH: r?.height ?? 0,
+      };
     });
   await page.locator("[data-pages-preview] button[aria-label='放大']").click();
   await page.waitForTimeout(200);
   const stepped = await readZoom();
+  // 锚点 = 舞台中心：pan = 中心 − 1.25 × 中心 = −0.25 × 中心（容差 1px 收布局取整）。
+  const stepPanX = -0.25 * (stepped.stageW / 2);
+  const stepPanY = -0.25 * (stepped.stageH / 2);
   record(
-    "zoom-in steps to 1.25 (80% layout + scale)",
-    stepped.width === "80%" && stepped.transform === "scale(1.25)",
-    JSON.stringify(stepped),
+    "zoom-in steps to 1.25 and anchors at stage center (not top-left)",
+    stepped.width === "80%" &&
+      stepped.zoom === 1.25 &&
+      Math.abs((stepped.panX ?? NaN) - stepPanX) <= 1 &&
+      Math.abs((stepped.panY ?? NaN) - stepPanY) <= 1 &&
+      stepPanX < 0 &&
+      stepPanY < 0,
+    JSON.stringify({ stepped, stepPanX, stepPanY }),
   );
 
+  // 捏合：起始两指中点 = 子文档坐标 (150, 300)（冻结为锚点），第二指 100 → 300 即 2×，
+  // 中点跟随到 (200, 300)。预期 pan = 旧 pan + (1.25 × 200 − 2.5 × 150) 等（同一锚点公式）。
   await page.evaluate(() => {
     const doc = document.querySelector("[data-pages-preview] iframe")?.contentDocument;
     const win = doc?.defaultView;
@@ -339,10 +395,15 @@ try {
   });
   await page.waitForTimeout(300);
   const pinched = await readZoom();
+  const pinchPanX = (stepped.panX ?? 0) + (1.25 * 200 - 2.5 * 150);
+  const pinchPanY = (stepped.panY ?? 0) + (1.25 * 300 - 2.5 * 300);
   record(
-    "pinch gesture scales to next rung (1.25 → 2.5)",
-    pinched.width === "40%" && pinched.transform === "scale(2.5)",
-    JSON.stringify(pinched),
+    "pinch keeps the frozen midpoint anchored (1.25 → 2.5, pan follows fingers)",
+    pinched.width === "40%" &&
+      pinched.zoom === 2.5 &&
+      Math.abs((pinched.panX ?? NaN) - pinchPanX) <= 1 &&
+      Math.abs((pinched.panY ?? NaN) - pinchPanY) <= 1,
+    JSON.stringify({ pinched, pinchPanX, pinchPanY }),
   );
 
   await page.locator("[data-pages-preview] button[aria-label='更多操作']").click();
@@ -362,7 +423,11 @@ try {
   const reset = await readZoom();
   record(
     "actual-size menu item resets zoom to 100%",
-    reset.width === "100%" && reset.transform === "scale(1)",
+    reset.width === "100%" &&
+      reset.zoom === 1 &&
+      reset.panX === 0 &&
+      reset.panY === 0 &&
+      reset.transform === "translate(0px, 0px) scale(1)",
     JSON.stringify(reset),
   );
   await page.locator("[data-pages-preview] button[aria-label='更多操作']").click();

@@ -31,6 +31,23 @@ const nearestZoom = (zoom: number) =>
     ZOOM_LADDER[0] as number,
   );
 
+/**
+ * 缩放视图：zoom + 平移（**舞台视觉坐标**，px）。`transform-origin` 恒为 `0 0`，所以舞台
+ * 坐标映射恒为 `视觉点 = zoom × iframe 元素点 + pan`——任意锚点都能用
+ * `pan = 锚点视觉坐标 − zoom × 锚点元素坐标` 精确反解，缩放围绕手指 / 舞台中心进行
+ * （2026-12-14 真机反馈③：原先 origin 恒 0 0 且 pan 恒 0，缩放永远朝左上角）。
+ */
+type ZoomView = { zoom: number; panX: number; panY: number };
+const IDENTITY_VIEW: ZoomView = { zoom: 1, panX: 0, panY: 0 };
+const viewIsIdentity = (view: ZoomView) => view.zoom === 1 && view.panX === 0 && view.panY === 0;
+
+/** 以舞台视觉点 (x, y) 为锚把视图缩放到 zoom（该点下的内容保持不动）。 */
+const zoomAround = (view: ZoomView, x: number, y: number, zoom: number): ZoomView => {
+  const anchorX = (x - view.panX) / view.zoom;
+  const anchorY = (y - view.panY) / view.zoom;
+  return { zoom, panX: x - zoom * anchorX, panY: y - zoom * anchorY };
+};
+
 /** 同源 iframe 的 Navigation API 句柄（前进/后退态与跳转）；跨源访问抛 SecurityError。 */
 type FrameNavigation = EventTarget & {
   canGoBack?: boolean;
@@ -78,8 +95,9 @@ function frameNavigation(win: Window | null | undefined): FrameNavigation | null
  * contentWindow.location）；非 / 开头输入按站点根相对解析。
  *
  * 缩放（2026-12-14）：standalone PWA 禁原生双指缩放，必须自实现——iframe 布局盒
- * `100/zoom %` + `transform: scale(zoom)`（origin 0 0）→ 内部 viewport 随宽度真实
- * reflow（文字清晰），视觉恰好铺满舞台（frontend-notes §53）。捏合手势挂在**同源**
+ * `100/zoom %` + `transform: translate(pan) scale(zoom)`（origin 0 0）→ 内部 viewport
+ * 随宽度真实 reflow（文字清晰），视觉恰好铺满舞台（frontend-notes §53）；平移量按锚点
+ * 反解（捏合 = 两指中点、按钮 = 舞台中心），缩放不往左上角跑。捏合手势挂在**同源**
  * iframe 文档（pointer events + non-passive touchmove，§14 范式）；跨源降级为按钮档位。
  */
 export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewLayerProps) {
@@ -99,31 +117,32 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
   // input 在胶囊里全是输入框形态，视觉噪音大于价值。
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
-  const [zoom, setZoomState] = useState(1);
+  const [view, setView] = useState<ZoomView>(IDENTITY_VIEW);
   const [reloadKey, setReloadKey] = useState(0);
   const [canGoBack, setCanGoBack] = useState(false);
   const [canGoForward, setCanGoForward] = useState(false);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const frameNavRef = useRef<FrameNavigation | null>(null);
-  // 手势期当前缩放（state 只在落档时更新，避免 60fps 重渲染）。
-  const zoomRef = useRef(1);
+  // 手势期当前视图（state 只在落档时更新，避免 60fps 重渲染）。
+  const viewRef = useRef<ZoomView>(IDENTITY_VIEW);
   const pinchCleanupRef = useRef<(() => void) | null>(null);
   // 顶栏展示完整地址（含域名，2026-11-10 用户反馈「地址没有域名部分，看起来很奇怪」）；
   // iframe src 用相对 frameUrl（同源语义不变）。
   const displayUrl = window.location.origin + addressBarUrl;
 
   // 手势直写 DOM 与 React style 写同一组属性——落档时 setState 让两者汇合（同值幂等）。
-  const applyZoom = (next: number) => {
-    zoomRef.current = next;
+  const applyView = (next: ZoomView) => {
+    viewRef.current = next;
     const el = frameRef.current;
     if (!el) return;
-    el.style.width = `${100 / next}%`;
-    el.style.height = `${100 / next}%`;
-    el.style.transform = `scale(${next})`;
+    el.style.width = `${100 / next.zoom}%`;
+    el.style.height = `${100 / next.zoom}%`;
+    el.style.transform = `translate(${next.panX}px, ${next.panY}px) scale(${next.zoom})`;
   };
-  const setZoom = (next: number) => {
-    applyZoom(next);
-    setZoomState(next);
+  const commitView = (next: ZoomView) => {
+    applyView(next);
+    setView(next);
   };
 
   // 地址栏提交：非 / 开头按站点根相对解析（浏览器地址栏根相对直觉；./ ../ 相对解析
@@ -146,21 +165,34 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
 
   // 捏合缩放：挂在**同源** iframe 文档上（跨源抛 SecurityError → 只留按钮档位）。文档
   // 每次重建（站内整页跳转 / 刷新）都由 onLoad 重挂，旧监听随旧文档销亡。
+  // 锚点 = 手势起始两指中点（iframe **元素坐标**，冻结）；每帧把手指中点换算成舞台
+  // 视觉坐标后反解 pan，让锚点内容始终跟着手指（2026-12-14 真机反馈③）。
   const installPinch = (win: Window) => {
     pinchCleanupRef.current?.();
     const doc = win.document;
     const points = new Map<number, { x: number; y: number }>();
-    let pinchStartDistance = 0;
-    let pinchStartZoom = 1;
+    let startDistance = 0;
+    let startZoom = 1;
+    let anchorX = 0;
+    let anchorY = 0;
+    // 最近一次手指中点的**舞台视觉坐标**（松手落档据此保持锚点不动）。
+    let midX = 0;
+    let midY = 0;
+    let pending: ZoomView | null = null;
     let pinching = false;
     let raf = 0;
     const distance = () => {
       const [a, b] = [...points.values()];
       return Math.hypot(a.x - b.x, a.y - b.y);
     };
+    const midpoint = () => {
+      const [a, b] = [...points.values()];
+      return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    };
     const flush = () => {
       raf = 0;
-      applyZoom(zoomRef.current);
+      if (pending) applyView(pending);
+      pending = null;
     };
     const onDown = (event: PointerEvent) => {
       if (event.pointerType !== "touch") return;
@@ -169,15 +201,28 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
       points.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (points.size === 2) {
         pinching = true;
-        pinchStartDistance = distance();
-        pinchStartZoom = zoomRef.current;
+        startDistance = distance();
+        startZoom = viewRef.current.zoom;
+        const mid = midpoint();
+        anchorX = mid.x;
+        anchorY = mid.y;
+        // 元素点 → 舞台视觉坐标：`视觉 = zoom × 元素 + pan`（当前已应用视图）。
+        midX = startZoom * mid.x + viewRef.current.panX;
+        midY = startZoom * mid.y + viewRef.current.panY;
       }
     };
     const onMove = (event: PointerEvent) => {
       if (!points.has(event.pointerId)) return;
       points.set(event.pointerId, { x: event.clientX, y: event.clientY });
-      if (!pinching || pinchStartDistance <= 0) return;
-      zoomRef.current = clampZoom(pinchStartZoom * (distance() / pinchStartDistance));
+      if (!pinching || startDistance <= 0) return;
+      const zoom = clampZoom(startZoom * (distance() / startDistance));
+      // 指中点用「已应用」视图换算成舞台视觉坐标（与 iframe 重排无关：映射恒成立），
+      // 再反解 pan 让冻结锚点跟随手指。
+      const mid = midpoint();
+      const current = viewRef.current;
+      midX = current.zoom * mid.x + current.panX;
+      midY = current.zoom * mid.y + current.panY;
+      pending = { zoom, panX: midX - zoom * anchorX, panY: midY - zoom * anchorY };
       // 每帧重排一次 iframe（rAF 节流）；落档前不碰 React state。
       if (!raf) raf = requestAnimationFrame(flush);
     };
@@ -189,7 +234,13 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
         cancelAnimationFrame(raf);
         raf = 0;
       }
-      setZoom(nearestZoom(zoomRef.current));
+      if (pending) {
+        applyView(pending);
+        pending = null;
+      }
+      // 落最近一档，锚点视觉位置不动（zoom 变了，pan 按同一中点重解）。
+      const zoom = nearestZoom(viewRef.current.zoom);
+      commitView({ zoom, panX: midX - zoom * anchorX, panY: midY - zoom * anchorY });
     };
     // 捏合期间必须挡下原生滚动（同一手势的第二指位移会被当成页面滚动）。
     const onTouchMove = (event: TouchEvent) => {
@@ -303,7 +354,16 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
       if (!(error instanceof DOMException && error.name === "AbortError")) copyLink();
     }
   };
-  const resetZoom = () => setZoom(1);
+  // 按钮档位以舞台中心为锚（捏合以两指中点为锚）；「实际大小」回无平移的原点。
+  const stageCenter = () => {
+    const rect = stageRef.current?.getBoundingClientRect();
+    return { x: (rect?.width ?? 0) / 2, y: (rect?.height ?? 0) / 2 };
+  };
+  const setZoomLevel = (zoom: number) => {
+    const center = stageCenter();
+    commitView(zoomAround(viewRef.current, center.x, center.y, zoom));
+  };
+  const resetZoom = () => commitView(IDENTITY_VIEW);
 
   const menuItems: MenuEntry[] = [
     { label: t("pages.share"), icon: <ShellIcon name="share" />, onSelect: share },
@@ -315,18 +375,18 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
     {
       label: t("pages.actualSize"),
       icon: <ShellIcon name="restore" />,
-      disabled: zoom === 1,
+      disabled: viewIsIdentity(view),
       onSelect: resetZoom,
     },
   ];
 
   const zoomIn = () => {
-    const next = ZOOM_LADDER.find((value) => value > zoomRef.current);
-    if (next != null) setZoom(next);
+    const next = ZOOM_LADDER.find((value) => value > viewRef.current.zoom);
+    if (next != null) setZoomLevel(next);
   };
   const zoomOut = () => {
-    const next = [...ZOOM_LADDER].reverse().find((value) => value < zoomRef.current);
-    if (next != null) setZoom(next);
+    const next = [...ZOOM_LADDER].reverse().find((value) => value < viewRef.current.zoom);
+    if (next != null) setZoomLevel(next);
   };
 
   return (
@@ -342,9 +402,14 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
     >
       {/* data-pages-preview = 探针锚点（作用域内全部断言基于它）。舞台铺满面板内容区；
           absolute 子元素（chrome/工具条）的定位基准就是它（padding box 到物理底缘）。 */}
-      <div className="absolute inset-0 overflow-hidden bg-white" data-pages-preview="">
-        {/* 缩放几何：布局盒 100/zoom% × scale(zoom)（origin 0 0）→ 内部 viewport 真实
-            变窄重排，视觉恰好铺满舞台。手势期由 applyZoom 直写同三个属性。 */}
+      <div
+        className="absolute inset-0 overflow-hidden bg-white"
+        data-pages-preview=""
+        ref={stageRef}
+      >
+        {/* 缩放几何：布局盒 100/zoom% + translate(pan) scale(zoom)（origin 0 0）→ 内部
+            viewport 真实变窄重排，视觉恰好铺满舞台；pan 按锚点反解。手势期由 applyView
+            直写同三个属性。 */}
         <iframe
           className="border-0 bg-white"
           key={reloadKey}
@@ -352,9 +417,9 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
           ref={frameRef}
           src={frameUrl}
           style={{
-            width: `${100 / zoom}%`,
-            height: `${100 / zoom}%`,
-            transform: `scale(${zoom})`,
+            width: `${100 / view.zoom}%`,
+            height: `${100 / view.zoom}%`,
+            transform: `translate(${view.panX}px, ${view.panY}px) scale(${view.zoom})`,
             transformOrigin: "0 0",
           }}
           title={displayUrl}
@@ -445,7 +510,7 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
             <NavActionButton
               aria-label={t("pages.zoomOut")}
               className={NAV_DISABLED_CLASS}
-              disabled={zoom <= MIN_ZOOM}
+              disabled={view.zoom <= MIN_ZOOM}
               onClick={zoomOut}
             >
               <ShellIcon className="size-5 shrink-0" name="zoom-out" />
@@ -453,7 +518,7 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
             <NavActionButton
               aria-label={t("pages.zoomIn")}
               className={NAV_DISABLED_CLASS}
-              disabled={zoom >= MAX_ZOOM}
+              disabled={view.zoom >= MAX_ZOOM}
               onClick={zoomIn}
             >
               <ShellIcon className="size-5 shrink-0" name="zoom-in" />
