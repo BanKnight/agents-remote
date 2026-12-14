@@ -570,7 +570,7 @@
 
 **机制**：`registerSW({ onNeedReload() {} })`（main.tsx，2026-11-10 决定）拦截了 autoUpdate 的自动整页刷新（避免抹掉会话输入/预览/终端）；新 SW 照常 `skipWaiting + clientsClaim` 立即接管、precache 已换新，但**正在运行的页面继续跑已加载的旧 JS**。iOS 主屏 PWA 从挂起态恢复通常不发生导航（tap 图标 = 恢复进程），所以旧代码可以无限期存活；只有进程被杀后的冷启动才会从新 precache 取 index.html + 新 chunk。样张页（`/p/...`）被 SW 的 NavigationRoute denylist 排除、每次走网络，永远是新版——「样张能分辨、产品没变」正是此机制的指纹。
 
-**标准做法**：① 排查口径：先 `curl -s <origin>/ | grep 'name="app-build"'` 看服务端构建号，再让用户在设置页底部看「构建 xxx」——两号不一致 = 设备侧旧 precache；修复 = 彻底杀进程重开（必要时连开两次：第一次让新 SW 接管，第二次冷启动换构建），兜底删掉主屏图标重装。② 构建标识单源 = `web/vite.config.ts` 插件 `appBuildStamp` 在 `transformIndexHtml` 注入 `<meta name="app-build" content="<commit> · MM-DD HH:mm">`（每次 build 现算），`lib/build-info.ts readBuildStamp()` 读取、设置页底部 caption 行展示；**不要用 virtual module**——bun 单测不经过 vite，虚拟模块会破坏测试解析。③ 改 `vite.config.ts` 后必须 `respawn-pane -k` 重启 ar-dev:web（watch 只在启动时读一次 config）。
+**标准做法**：① 排查口径：先 `curl -s <origin>/ | grep 'name="app-build"'` 看服务端构建号，再让用户在设置页底部看「构建 xxx」——两号不一致 = 设备侧旧 precache；修复 = 彻底杀进程重开（必要时连开两次：第一次让新 SW 接管，第二次冷启动换构建），兜底删掉主屏图标重装。② 构建标识单源 = `web/vite.config.ts` 插件 `appBuildStamp` 在 `transformIndexHtml` 注入 `<meta name="app-build" content="<commit> · MM-DD HH:mm">`（每次 build 现算），`lib/build-info.ts readBuildStamp()` 读取、设置页底部 caption 行展示；**不要用 virtual module**——bun 单测不经过 vite，虚拟模块会破坏测试解析。③ 改 `vite.config.ts` 后必须 `respawn-pane -k` 重启 ar-dev:web（watch 只在启动时读一次 config）。④ **构建号 = 构建时刻的 `git HEAD`，不是「现在部署的 commit」**：dev 交付前先 commit 再重建（`touch web/src/main.tsx` 触发全量 rebuild）才有意义；反过来，向用户宣布「构建号应为 X」之前必须确认重建已发生且 `curl` 出来就是 X——否则会看到「内容已是新的、构建号还停在上一 commit」的假异常（2026-12-14 pages 预览批实证：16:28 构建、17:00 提交，用户按说明核对时构建号少一个 commit）。
 
 **来源**：2026-12-14 图标笔画校准排障（redesign-v2 §6.59）；`web/src/main.tsx` registerSW 注释；与 §35（旧 SW precache 毒化）、§10（watch 配置只读一次）同链。
 
