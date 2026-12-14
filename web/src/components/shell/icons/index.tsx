@@ -90,12 +90,14 @@ export function phosphorKey(name: string, weight: PhosphorWeight): PhosphorIconN
 
 /**
  * 控件位（regular）笔画校准（2026-12-13 真机反馈「胶囊图标比苹果细、线条不够圆润」）。
- * 真机并排对照四档样张（site/icon-compare/）后用户拍板「regular 路径 + 圆头描边」：
- * 在 256 网格填充路径外加 7 单位描边——笔画 16 → 16+7 = 23 单位，20px 下 ≈1.25px → ≈1.80px，
- * 转角由 round join 带圆；fill 字重（身份位实心 glyph）不加（实心形加描边会整体涨大变形）。
- * 与加粗（bold，24 单位）观感相近，但保留 regular 的字形比例与圆转角。
+ * 真机并排对照四档样张（site/icon-compare/）后用户拍板「regular 路径 + 圆头描边」。
+ * 2026-12-14 第二轮：7 单位（16+7 = 23 单位，20px ≈1.80px）真机孤立比较无感
+ *（差 0.55px 逼近感知阈值），用户要求直接看最重档——13 单位：16+13 = 29 单位，
+ * 20px ≈2.27px（比 bold 的 24 单位还重，但保留 regular 字形比例 + round join 圆转角）。
+ * fill 字重（身份位实心 glyph）不加描边（实心形加描边会整体涨大变形）。
+ * 观感回退粒度 = 只改本常量（样张页第 3 节有 7/10/13 三档）。
  */
-export const PHOSPHOR_CONTROL_STROKE_WIDTH = 7;
+export const PHOSPHOR_CONTROL_STROKE_WIDTH = 13;
 
 /** ShellIcon 注入 svg 用的描边属性串（单位 = 256 网格用户单位）。 */
 const PLAIN_SVG_STROKE_ATTRS = ` stroke="currentColor" stroke-width="${PHOSPHOR_CONTROL_STROKE_WIDTH}" stroke-linejoin="round" stroke-linecap="round"`;

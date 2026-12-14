@@ -368,7 +368,7 @@ tokens.json：`light.$value` + `$extensions["mode.dark"]`；语义名两态同�
 | `regular`（线性） | 控件位：工具按钮、菜单项、composer 附件与发送、终端 aux、折叠栏 | plus、x、caret-*、dots-three、magnifying-glass |
 
 - **判据是「它在表达什么」，不是「它多大」**：表示「这是什么」用 fill；表示「按它会怎样」用 regular。同一语义跨端同字重（移动 / 桌面共用组件层）。Apple 的 SF Symbols 同理：导航栏与 tab bar 默认 filled 变体，工具按钮用默认（线性）变体。
-- **regular 笔画校准（2026-12-14 真机选型定案）**：regular 字形在 256 网格填充路径上统一加 **7 单位圆头描边**（`stroke-width:7` + round join/linecap，由 `ShellIcon` / `PhosphorIcon` 渲染层单点注入，常量 `PHOSPHOR_CONTROL_STROKE_WIDTH`）——笔画 16 → 23 单位，20px 下约 1.80px，比 Phosphor 原生 regular（1.25px）更接近 Apple 导航字形的量感，round join 兼带转角圆润，保留 regular 字形比例。**fill 字形不加描边**（实心面加描边会整体涨大变形）。选型样张见 `site/icon-compare/`，决策与验证见 redesign-v2 §6.58。
+- **regular 笔画校准（2026-12-14 真机选型定案）**：regular 字形在 256 网格填充路径上统一加**圆头描边**（round join/linecap，由 `ShellIcon` / `PhosphorIcon` 渲染层单点注入，常量 `PHOSPHOR_CONTROL_STROKE_WIDTH`；当前 **13 单位**——第一版 7 单位（16+7=23 单位 ≈1.80px）真机孤立比较无感，用户要求直接看最重档：16+13 = 29 单位，20px 下约 2.27px）。描边比 Phosphor 原生 regular（1.25px）更有 Apple 导航字形的量感，round join 兼带转角圆润，保留 regular 字形比例。**fill 字形不加描边**（实心面加描边会整体涨大变形）。选型样张见 `site/icon-compare/`（第 3 节有 7/10/13 三档真实尺寸微调），决策与验证见 redesign-v2 §6.58。
 - **例外：activity action row 用 fill**（2026-12-12 用户参考 iOS 分享面板拍板）：▾ 实例切换菜单钉底横排动作格这类「活动排」图标表达的是**动作身份**（与分享面板的 activity 图标同构），不是工具钮——用 fill 字重（plus-circle-fill / clock-counter-clockwise-fill），与同排圆形图标观感一致。行内普通菜单项（如 ⋯ 动作区）仍是 regular。
 - 单色 `currentColor`；颜色永远由消费方文本色决定，不在 svg 内写死。
 - Provider 品牌件（Claude / Codex / Pi）不走 Phosphor，见 `ProviderIcon` 管线（frontend-notes §15）。

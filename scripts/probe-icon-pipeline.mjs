@@ -118,14 +118,14 @@ ok(regularIcons.length > 0, `存在 regular 控件位图标（${regularIcons.len
 ok(
   regularIcons.every(
     (i) =>
-      i.strokeWidthAttr === "7" &&
+      i.strokeWidthAttr === "13" &&
       i.strokeLinejoinAttr === "round" &&
       i.strokeLinecapAttr === "round",
   ),
-  "regular 图标带 7 单位圆头描边（stroke-width / linejoin / linecap 全命中）",
+  "regular 图标带 13 单位圆头描边（stroke-width / linejoin / linecap 全命中）",
 );
 ok(
-  regularIcons.every((i) => i.strokeWidthComputed === 7 && i.strokeComputed !== "none"),
+  regularIcons.every((i) => i.strokeWidthComputed === 13 && i.strokeComputed !== "none"),
   `regular 图标描边实际落到内层 path（computed ${[...new Set(regularIcons.map((i) => `${i.strokeWidthComputed}/${i.strokeComputed}`))].join(",")}）`,
 );
 ok(
