@@ -59,6 +59,7 @@ export const TO_PHOSPHOR = {
   rotate: { name: "arrow-clockwise", weight: "regular" }, // 重开
   // 侧栏 nav 用 fill（weight 覆写），工具栏齿轮按钮保持 regular
   settings: { name: "gear", weight: "regular" },
+  share: { name: "export", weight: "regular" }, // pages 预览 ⋯ 菜单「分享」（iOS 分享字形）
   shrink: { name: "arrows-in-line-vertical", weight: "regular" }, // 终端「收回输入」
   sparkles: { name: "sparkle", weight: "regular" }, // 模型标识 / 工具图标
   split: { name: "columns", weight: "regular" }, // 分屏按钮
@@ -66,6 +67,8 @@ export const TO_PHOSPHOR = {
   trash: { name: "trash", weight: "regular" },
   upload: { name: "upload-simple", weight: "regular" },
   "warning-triangle": { name: "warning", weight: "regular" },
+  "zoom-in": { name: "magnifying-glass-plus", weight: "regular" }, // pages 预览工具条
+  "zoom-out": { name: "magnifying-glass-minus", weight: "regular" }, // pages 预览工具条
   // 设置 / 插件行图标方块（design_spec §7.10：身份位 fill，白色字形浮于彩色底）
   palette: { name: "palette", weight: "fill" }, // 外观
   translate: { name: "translate", weight: "fill" }, // 语言

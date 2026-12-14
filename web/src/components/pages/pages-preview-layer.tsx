@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { Glass, Menu, type MenuEntry } from "glisse";
 
+import { useCopyFeedback } from "../../hooks/use-copy-feedback";
 import { useT } from "../../i18n";
-import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
 import { ShellIcon } from "../shell/icons";
-import { SHEET_UNMOUNT_DELAY_MS } from "../shell/mobile-sheet";
+import { MobileSheet, SHEET_UNMOUNT_DELAY_MS } from "../shell/mobile-sheet";
+import { NavActionButton, NavActionGroup } from "../shell/mobile-nav-bar";
 
 type PagesPreviewLayerProps = {
   /** 站点 serve URL（/p/{project}/…），预览层入口地址（iframe 初始加载）。 */
@@ -11,36 +13,78 @@ type PagesPreviewLayerProps = {
   onClose: () => void;
 };
 
+/** 缩放档位（design_spec §7.12）：捏合落档与按钮步进共用同一张表。 */
+const ZOOM_LADDER = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3] as const;
+const MIN_ZOOM = ZOOM_LADDER[0];
+const MAX_ZOOM = ZOOM_LADDER[ZOOM_LADDER.length - 1];
+
+const clampZoom = (zoom: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
+
+/** 工具条按钮的不可用态（档位边界 / 无历史）：压暗 + 不可点（HIG：不可用不是隐藏）。 */
+const NAV_DISABLED_CLASS =
+  "disabled:pointer-events-none disabled:cursor-default disabled:opacity-40";
+
+/** 手势结束落最近一档（捏合是连续的，档位表是离散的）。 */
+const nearestZoom = (zoom: number) =>
+  ZOOM_LADDER.reduce(
+    (best, value) => (Math.abs(value - zoom) < Math.abs(best - zoom) ? value : best),
+    ZOOM_LADDER[0] as number,
+  );
+
+/** 同源 iframe 的 Navigation API 句柄（前进/后退态与跳转）；跨源访问抛 SecurityError。 */
+type FrameNavigation = EventTarget & {
+  canGoBack?: boolean;
+  canGoForward?: boolean;
+  back?: () => void;
+  forward?: () => void;
+};
+
+function frameNavigation(win: Window | null | undefined): FrameNavigation | null {
+  try {
+    if (!win) return null;
+    const nav = (win as Window & { navigation?: FrameNavigation }).navigation;
+    return nav ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * pages 站点 app 内预览层（全屏 Dialog + iframe，双端同构零分支——全屏形态在桌面/移动
- * 本就是同一容器，iframe 也不跨容器移动）。**只在「移动安装的 PWA」打开**：行点击的
- * gate 在 pages-panel（isMobileStandaloneDisplay = standalone + 触屏 primary pointer）
- * ——其他一切平台（桌面/移动浏览器、桌面安装的 Chrome/Edge PWA）点行放行原生
- * target=_blank 新标签（2026-11-10 用户拍板两段式：「pwa 才是内嵌 iframe 方案」→ 追加
- * 「桌面端跳出浏览器更合适」——Chromium 的 _blank 正常开浏览器新标签）；进层的动机是
- * iOS/Android WebKit standalone 同源链接开不了新窗口是平台硬限制（target=_blank /
- * window.open 都降级成当前视图导航，2026-11-09 真机报障三轮定案）。
+ * pages 站点 app 内预览层（应用内浏览器语义，design_spec §7.12）。**只在「移动安装的
+ * PWA」打开**：行点击的 gate 在 pages-panel（isMobileStandaloneDisplay = standalone +
+ * 触屏 primary pointer）——其他一切平台（桌面/移动浏览器、桌面安装的 Chrome/Edge PWA）
+ * 点行放行原生 target=_blank 新标签（2026-11-10 用户拍板两段式；iOS/Android WebKit
+ * standalone 同源链接开不了新窗口是平台硬限制，2026-11-09 真机报障三轮定案）。
+ *
+ * 容器 = glisse Sheet `fullWidth`（贴边近全屏，2026-12-14 用户参考 bestlinks.ai 应用内
+ * 浏览器截图拍板）：顶部 chrome（左 ✕ 圆钮 / 中地址胶囊 / 右 ⋯ 菜单）+ iframe 舞台 +
+ * 底部浮动玻璃工具条（后退·前进·缩小·放大·刷新）。
  *
  * 三个刻意取舍（后续维护易误改，记档）：
  * ① iframe 不加 sandbox——技术前提：allow-scripts+allow-same-origin 等价于无隔离；
  *   opaque origin 丢 cookie（SameSite=Strict 视其为 cross-site）→ token 根 401。信任
  *   边界（诚实模型，security review 2026-11-10）：项目目录内容可能被 Agent 工作流污染
- *  （prompt injection / 拉取的模板 / CDN 脚本），同源 iframe 内 JS 可骑 HttpOnly cookie
+ *   （prompt injection / 拉取的模板 / CDN 脚本），同源 iframe 内 JS 可骑 HttpOnly cookie
  *   调 /api 全量（无需读 token）、可达 parent DOM 与本地存储——该暴露与顶层新开 /p/
  *   相同（既有基线，非本层新增），本层增量仅 parent 可达一层；单用户控制平面下接受。
- * ② 不设 z-[100]（区别于 FullscreenReader/image-lightbox）：预览层开着时 token 过期 →
- *   AuthGate（z-50 按需挂载 portal）必须靠 portal DOM 序压上；本层无 route 局部 elevated
- *   chrome 需要压（FullscreenReader 的 z-[100] 是 chat route 场景）。
- * ③ modal focus trap 只管宿主 document：iframe 文档内 Tab 不可达（跨 document），指针/
- *   触摸可用（本层动机场景就是 iOS PWA 触摸）；焦点在 iframe 内时 Esc 落 iframe document
- *   不关层，需点关闭钮。换 modal=false 会丢 body pointer-lock ghost-click 防线，不值。
+ * ② ⋯ 菜单用 glisse 内联 `Menu` 而非 Radix——`<dialog>` 在 top layer，任何 body portal
+ *   的浮层都会被压在它下面（frontend-notes §53）。sheet 基座同样接管「关闭不回焦」
+ *   （WebKit 蓝环，frontend-notes §33）。
+ * ③ 模态焦点只管宿主 document：iframe 文档内 Tab 不可达（跨 document），指针/触摸可用
+ *   （本层动机场景就是 iOS PWA 触摸）。
  *
  * 地址栏（2026-11-10 用户反馈「非 PWA 下可以自由输入地址」）：点击变输入框可改路径
  * 导航（内置浏览器语义），iframe 内点站内链接时顶栏地址跟随（同源读
  * contentWindow.location）；非 / 开头输入按站点根相对解析。
+ *
+ * 缩放（2026-12-14）：standalone PWA 禁原生双指缩放，必须自实现——iframe 布局盒
+ * `100/zoom %` + `transform: scale(zoom)`（origin 0 0）→ 内部 viewport 随宽度真实
+ * reflow（文字清晰），视觉恰好铺满舞台（frontend-notes §53）。捏合手势挂在**同源**
+ * iframe 文档（pointer events + non-passive touchmove，§14 范式）；跨源降级为按钮档位。
  */
 export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewLayerProps) {
   const { t } = useT();
+  const { copied, copy } = useCopyFeedback();
   // 两个导航 state 单向分流（display state 不得回流驱动 state——回流曾致「双导航」：
   // syncFromFrame 把 iframe 自主导航到的新地址写回 src prop，React diff 到 src 变化
   // 再导航一次，页面加载两遍。2026-11-10 探针 2h 实抓）：
@@ -52,13 +96,35 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
   const [frameUrl, setFrameUrl] = useState(entryUrl);
   const [addressBarUrl, setAddressBarUrl] = useState(entryUrl);
   // 地址栏编辑态：默认只读展示（点击变输入框，Enter 提交 / Esc·blur 取消）——常驻
-  // input 在窄顶栏里全是输入框形态，视觉噪音大于价值。
+  // input 在胶囊里全是输入框形态，视觉噪音大于价值。
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
+  const [zoom, setZoomState] = useState(1);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [canGoBack, setCanGoBack] = useState(false);
+  const [canGoForward, setCanGoForward] = useState(false);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const frameNavRef = useRef<FrameNavigation | null>(null);
+  // 手势期当前缩放（state 只在落档时更新，避免 60fps 重渲染）。
+  const zoomRef = useRef(1);
+  const pinchCleanupRef = useRef<(() => void) | null>(null);
   // 顶栏展示完整地址（含域名，2026-11-10 用户反馈「地址没有域名部分，看起来很奇怪」）；
   // iframe src 用相对 frameUrl（同源语义不变）。
   const displayUrl = window.location.origin + addressBarUrl;
+
+  // 手势直写 DOM 与 React style 写同一组属性——落档时 setState 让两者汇合（同值幂等）。
+  const applyZoom = (next: number) => {
+    zoomRef.current = next;
+    const el = frameRef.current;
+    if (!el) return;
+    el.style.width = `${100 / next}%`;
+    el.style.height = `${100 / next}%`;
+    el.style.transform = `scale(${next})`;
+  };
+  const setZoom = (next: number) => {
+    applyZoom(next);
+    setZoomState(next);
+  };
 
   // 地址栏提交：非 / 开头按站点根相对解析（浏览器地址栏根相对直觉；./ ../ 相对解析
   // 不做——magic 步骤多、404 自然呈现已够用）。不 clamp 路径：输什么加载什么，失败态
@@ -69,6 +135,80 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
     const next = value.startsWith("/") ? value : `/${value}`;
     setFrameUrl(next);
     setAddressBarUrl(next);
+  };
+
+  const refreshHistoryState = () => {
+    const nav = frameNavigation(frameRef.current?.contentWindow);
+    frameNavRef.current = nav;
+    setCanGoBack(Boolean(nav?.canGoBack));
+    setCanGoForward(Boolean(nav?.canGoForward));
+  };
+
+  // 捏合缩放：挂在**同源** iframe 文档上（跨源抛 SecurityError → 只留按钮档位）。文档
+  // 每次重建（站内整页跳转 / 刷新）都由 onLoad 重挂，旧监听随旧文档销亡。
+  const installPinch = (win: Window) => {
+    pinchCleanupRef.current?.();
+    const doc = win.document;
+    const points = new Map<number, { x: number; y: number }>();
+    let pinchStartDistance = 0;
+    let pinchStartZoom = 1;
+    let pinching = false;
+    let raf = 0;
+    const distance = () => {
+      const [a, b] = [...points.values()];
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    };
+    const flush = () => {
+      raf = 0;
+      applyZoom(zoomRef.current);
+    };
+    const onDown = (event: PointerEvent) => {
+      if (event.pointerType !== "touch") return;
+      // 新手势的第一指清掉可能残留的旧点（指针失联时 map 会留 stale 项）。
+      if (event.isPrimary) points.clear();
+      points.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (points.size === 2) {
+        pinching = true;
+        pinchStartDistance = distance();
+        pinchStartZoom = zoomRef.current;
+      }
+    };
+    const onMove = (event: PointerEvent) => {
+      if (!points.has(event.pointerId)) return;
+      points.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (!pinching || pinchStartDistance <= 0) return;
+      zoomRef.current = clampZoom(pinchStartZoom * (distance() / pinchStartDistance));
+      // 每帧重排一次 iframe（rAF 节流）；落档前不碰 React state。
+      if (!raf) raf = requestAnimationFrame(flush);
+    };
+    const onUp = (event: PointerEvent) => {
+      if (!points.delete(event.pointerId)) return;
+      if (!pinching || points.size >= 2) return;
+      pinching = false;
+      if (raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
+      setZoom(nearestZoom(zoomRef.current));
+    };
+    // 捏合期间必须挡下原生滚动（同一手势的第二指位移会被当成页面滚动）。
+    const onTouchMove = (event: TouchEvent) => {
+      if (pinching) event.preventDefault();
+    };
+    doc.addEventListener("pointerdown", onDown, true);
+    doc.addEventListener("pointermove", onMove, true);
+    doc.addEventListener("pointerup", onUp, true);
+    doc.addEventListener("pointercancel", onUp, true);
+    doc.addEventListener("touchmove", onTouchMove, { capture: true, passive: false });
+    pinchCleanupRef.current = () => {
+      if (raf) cancelAnimationFrame(raf);
+      doc.removeEventListener("pointerdown", onDown, true);
+      doc.removeEventListener("pointermove", onMove, true);
+      doc.removeEventListener("pointerup", onUp, true);
+      doc.removeEventListener("pointercancel", onUp, true);
+      doc.removeEventListener("touchmove", onTouchMove, { capture: true });
+      pinchCleanupRef.current = null;
+    };
   };
 
   // 地址跟随（同源红利）：iframe 内导航 → 同步顶栏。两条路径：
@@ -92,6 +232,7 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
         } catch {
           // 跨源——顶栏保持原值。
         }
+        refreshHistoryState();
       };
       win.addEventListener("hashchange", sync);
       win.addEventListener("popstate", sync);
@@ -100,8 +241,10 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
       const nav = (win as Window & { navigation?: EventTarget }).navigation;
       nav?.addEventListener("currententrychange", sync);
       setAddressBarUrl(loc.pathname + loc.search + loc.hash);
+      refreshHistoryState();
+      installPinch(win);
     } catch {
-      // 跨源文档 location/事件面不可触——顶栏保持原值。
+      // 跨源文档 location/事件面不可触——顶栏保持原值，按钮档位兜底。
     }
   };
 
@@ -114,6 +257,7 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
   useEffect(
     () => () => {
       if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+      pinchCleanupRef.current?.();
     },
     [],
   );
@@ -123,82 +267,203 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
     closeTimerRef.current = setTimeout(() => onClose(), SHEET_UNMOUNT_DELAY_MS);
   };
 
+  const goBack = () => {
+    try {
+      frameNavRef.current?.back?.();
+    } catch {
+      // 跨源 / 引擎无 Navigation API——按钮本应 disabled，兜底静默。
+    }
+  };
+  const goForward = () => {
+    try {
+      frameNavRef.current?.forward?.();
+    } catch {
+      // 同上。
+    }
+  };
+  const reload = () => {
+    try {
+      frameRef.current?.contentWindow?.location.reload();
+    } catch {
+      // 跨源读不到 location——重挂 iframe（等价 reload）。
+      setReloadKey((key) => key + 1);
+    }
+  };
+
+  const copyLink = () => copy(displayUrl);
+  const share = async () => {
+    if (typeof navigator.share !== "function") {
+      copyLink();
+      return;
+    }
+    try {
+      await navigator.share({ url: displayUrl });
+    } catch (error) {
+      // 用户取消（AbortError）静默；其他失败降级为复制链接。
+      if (!(error instanceof DOMException && error.name === "AbortError")) copyLink();
+    }
+  };
+  const resetZoom = () => setZoom(1);
+
+  const menuItems: MenuEntry[] = [
+    { label: t("pages.share"), icon: <ShellIcon name="share" />, onSelect: share },
+    {
+      label: copied === displayUrl ? t("pages.copied") : t("pages.copyLink"),
+      icon: <ShellIcon name="doc.on.doc" />,
+      onSelect: copyLink,
+    },
+    {
+      label: t("pages.actualSize"),
+      icon: <ShellIcon name="restore" />,
+      disabled: zoom === 1,
+      onSelect: resetZoom,
+    },
+  ];
+
+  const zoomIn = () => {
+    const next = ZOOM_LADDER.find((value) => value > zoomRef.current);
+    if (next != null) setZoom(next);
+  };
+  const zoomOut = () => {
+    const next = [...ZOOM_LADDER].reverse().find((value) => value < zoomRef.current);
+    if (next != null) setZoom(next);
+  };
+
   return (
-    <Dialog onOpenChange={(o) => !o && requestClose()} open={open}>
-      <DialogContent
-        aria-describedby={undefined}
-        // 拦关闭回焦（frontend-notes §33 同族预判）：关闭后 Radix 焦点还原到预览前的
-        // 行根 <a>，iOS WebKit 对 tap 后脚本 focus 判 :focus-visible → 整行浏览器蓝环
-        // ——本层动机平台（iOS PWA touch）必然复现，故桌面 Dialog 政策在此让位；代价
-        // = 桌面键盘用户关闭后焦点落 body（轻微，可 Tab 恢复）。
-        onCloseAutoFocus={(e) => e.preventDefault()}
-        // 全屏三件套照 gen-ui 全屏卡（inset-0/twMerge/safe-area）；不设 z-[100]（见头
-        // 注释②）。data-pages-preview = 探针锚点。
-        className="fixed inset-0 max-w-none sm:max-w-none w-full translate-x-0 translate-y-0 flex flex-col border-0 bg-surface-inset/95 backdrop-blur-sm"
-        data-pages-preview=""
-        style={{
-          paddingBottom: "max(env(safe-area-inset-bottom, 0px), 0.75rem)",
-          paddingLeft: "max(env(safe-area-inset-left, 0px), 0.75rem)",
-          paddingRight: "max(env(safe-area-inset-right, 0px), 0.75rem)",
-          paddingTop: "max(env(safe-area-inset-top, 0px), 0.75rem)",
-        }}
-      >
-        <DialogTitle className="sr-only">{t("pages.previewTitle")}</DialogTitle>
-        <div className="flex items-center gap-2 rounded-t-lg border-b border-neutral-line/60 bg-surface-raised/60 px-3 py-2 sm:px-5">
-          {editing ? (
-            <input
-              aria-label={t("pages.addressBar")}
-              autoFocus
-              className="min-w-0 flex-1 rounded-md border border-neutral-line/60 bg-surface-raised/60 px-2 py-1 font-mono text-caption text-on-surface outline-none focus:border-primary/60"
-              onBlur={() => setEditing(false)}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  navigate(draft);
-                  setEditing(false);
-                } else if (e.key === "Escape") {
-                  setEditing(false);
-                }
-              }}
-              spellCheck={false}
-              value={draft}
-            />
-          ) : (
-            // 只读地址（cursor-text 提示可点进编辑）；title = 完整地址（truncate 后
-            // 悬停可读全文）。
-            <button
-              className="min-w-0 flex-1 cursor-text truncate text-left font-mono text-caption text-on-surface-soft transition hover:text-on-surface"
-              onClick={() => {
-                setDraft(addressBarUrl);
-                setEditing(true);
-              }}
-              title={displayUrl}
-              type="button"
-            >
-              {displayUrl}
-            </button>
-          )}
+    <MobileSheet
+      ariaLabel={t("pages.previewTitle")}
+      className="pages-preview-sheet"
+      fullWidth
+      handle={false}
+      onOpenChange={(next) => {
+        if (!next) requestClose();
+      }}
+      open={open}
+    >
+      {/* data-pages-preview = 探针锚点（作用域内全部断言基于它）。舞台铺满面板内容区；
+          absolute 子元素（chrome/工具条）的定位基准就是它（padding box 到物理底缘）。 */}
+      <div className="absolute inset-0 overflow-hidden bg-white" data-pages-preview="">
+        {/* 缩放几何：布局盒 100/zoom% × scale(zoom)（origin 0 0）→ 内部 viewport 真实
+            变窄重排，视觉恰好铺满舞台。手势期由 applyZoom 直写同三个属性。 */}
+        <iframe
+          className="border-0 bg-white"
+          key={reloadKey}
+          onLoad={syncFromFrame}
+          ref={frameRef}
+          src={frameUrl}
+          style={{
+            width: `${100 / zoom}%`,
+            height: `${100 / zoom}%`,
+            transform: `scale(${zoom})`,
+            transformOrigin: "0 0",
+          }}
+          title={displayUrl}
+        />
+
+        {/* 顶部 chrome：容器 pointer-events-none，只有控件本身接管触摸——空白处
+            的触摸与拖拽落到下面的页面（sheet 拖拽收起从 chrome 条起手）。 */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 px-2.5 pt-2.5">
           <button
             aria-label={t("session.close")}
-            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-on-surface-muted transition hover:bg-neutral-line/60 hover:text-on-surface"
+            className="pointer-events-auto inline-flex h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center"
             onClick={requestClose}
             type="button"
           >
-            <ShellIcon className="h-4 w-4" name="close" />
+            <Glass
+              className="flex size-10 shrink-0 items-center justify-center rounded-full"
+              variant="regular"
+            >
+              <ShellIcon className="size-5 shrink-0" name="close" />
+            </Glass>
           </button>
-        </div>
-        <div className="min-h-0 flex-1">
-          {/* bg-white = 站点渲染面缺省底色（iframe 承载用户 HTML 页，instance-area 先例
-              同款），非 UI token 面——tokens 机检 strict 收紧时勿改这里。 */}
-          <iframe
-            className="h-full w-full border-0 bg-white"
-            onLoad={syncFromFrame}
-            ref={frameRef}
-            src={frameUrl}
-            title={displayUrl}
+          <Glass
+            className="pointer-events-auto flex h-10 min-w-0 flex-1 items-center rounded-full px-4"
+            variant="regular"
+          >
+            {editing ? (
+              <input
+                aria-label={t("pages.addressBar")}
+                autoFocus
+                className="h-full w-full min-w-0 bg-transparent text-center font-mono text-caption text-on-surface outline-none"
+                onBlur={() => setEditing(false)}
+                onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    navigate(draft);
+                    setEditing(false);
+                  } else if (event.key === "Escape") {
+                    setEditing(false);
+                  }
+                }}
+                spellCheck={false}
+                value={draft}
+              />
+            ) : (
+              // 只读地址（cursor-text 提示可点进编辑）；title = 完整地址（truncate 后
+              // 悬停可读全文）。探针按 title^='http' 定位（data-pages-preview 作用域内）。
+              <button
+                className="h-full w-full min-w-0 cursor-text truncate text-center font-mono text-caption text-on-surface"
+                onClick={() => {
+                  setDraft(addressBarUrl);
+                  setEditing(true);
+                }}
+                title={displayUrl}
+                type="button"
+              >
+                {displayUrl}
+              </button>
+            )}
+          </Glass>
+          {/* glisse 内联 Menu（dialog top layer 内不能用 body portal 的 Radix 浮层）。 */}
+          <Menu
+            align="end"
+            aria-label={t("workbench.moreActions")}
+            className="pointer-events-auto shrink-0"
+            items={menuItems}
           />
         </div>
-      </DialogContent>
-    </Dialog>
+
+        {/* 底部工具条：玻璃胶囊浮在页面之上（fixed 21px 底距 token，不叠 env——§36）。 */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-[var(--shell-floating-bottom-inset)] flex justify-center px-3">
+          <NavActionGroup className="pointer-events-auto">
+            <NavActionButton
+              aria-label={t("pages.back")}
+              className={NAV_DISABLED_CLASS}
+              disabled={!canGoBack}
+              onClick={goBack}
+            >
+              <ShellIcon className="size-5 shrink-0" name="chevron-left" />
+            </NavActionButton>
+            <NavActionButton
+              aria-label={t("pages.forward")}
+              className={NAV_DISABLED_CLASS}
+              disabled={!canGoForward}
+              onClick={goForward}
+            >
+              <ShellIcon className="size-5 shrink-0" name="chevron-right" />
+            </NavActionButton>
+            <NavActionButton
+              aria-label={t("pages.zoomOut")}
+              className={NAV_DISABLED_CLASS}
+              disabled={zoom <= MIN_ZOOM}
+              onClick={zoomOut}
+            >
+              <ShellIcon className="size-5 shrink-0" name="zoom-out" />
+            </NavActionButton>
+            <NavActionButton
+              aria-label={t("pages.zoomIn")}
+              className={NAV_DISABLED_CLASS}
+              disabled={zoom >= MAX_ZOOM}
+              onClick={zoomIn}
+            >
+              <ShellIcon className="size-5 shrink-0" name="zoom-in" />
+            </NavActionButton>
+            <NavActionButton aria-label={t("pages.reload")} onClick={reload}>
+              <ShellIcon className="size-5 shrink-0" name="refresh" />
+            </NavActionButton>
+          </NavActionGroup>
+        </div>
+      </div>
+    </MobileSheet>
   );
 }

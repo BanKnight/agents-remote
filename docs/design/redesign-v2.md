@@ -3141,3 +3141,31 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
   12px/居中）；公网 index.html 与本地同为 `bca3f98d · 12-14 09:39`（三窗口部署一致）。
 - **真机口径**：设备上打开设置 root 看底行——若构建号 ≠ 最新 commit，说明 PWA 尚未冷启动；
   彻底杀进程重开一次（必要时再开一次，让新 SW 先接管再冷启动）即应更新。
+
+### §6.60 pages 查看页：移动端换成应用内浏览器 sheet（2026-12-14）
+
+- **用户需求**：① 桌面端点行直接跳出、用本地浏览器打开；② 移动端按参考截图（bestlinks.ai
+  应用内浏览器：左上 ✕ 圆钮 / 顶部居中域名 / 右上 ⋯ 圆钮 / 底部浮动玻璃工具条）重做——
+  「从下往上弹起、占据几乎全页面的 sheet，页面内容支持缩放，注意四角的组件」。
+- **拍板（AskUserQuestion）**：容器 = **贴边近全屏 sheet**（glisse `fullWidth`）；
+  缩放 = **双指捏合 + 菜单档位**；底部工具条 = **后退 · 前进 · 缩小 · 放大 · 刷新**
+  （分享收进右上 ⋯；「在 Safari 打开」因 standalone PWA `_blank` 降级为当前视图导航，不做）。
+- **桌面需求已满足、零改动**：pages 行本就是原生 `<a target="_blank">`，只有
+  `isMobileStandaloneDisplay()`（standalone + 触屏）才拦成内嵌预览——`pages-panel.tsx`
+  的 gate 不动，`probe-pages-anchor-row` 段 3 继续守「桌面 PWA 点行开原生新标签」。
+- **几何**：`MobileSheet` 扩 `fullWidth` / `handle` / `className` 三个可选透传 prop（默认等于
+  现状，24 消费点零改动）；面板顶 `max(calc(var(--shell-safe-area-top) + 8px), 36px)`
+  （standalone iOS 让开系统状态栏/模糊带，§6.47；其余环境保底 36 露出 scrim）；
+  radius 28 = glisse 全宽值不覆写（§6.48 同族）；底边贴物理缘（覆写 padding-bottom 去 env，
+  工具条 21px 固定浮动自理，§6.21）；body 覆写为无内距 / 无 max-width / 不滚动，iframe 铺满。
+- **缩放**：档位 `[0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3]`；几何 = iframe
+  `width/height = 100/zoom %` + `transform: scale(zoom)` origin `0 0`——Chromium 实测内部
+  viewport 随宽度真实 reflow（跨引擎确定），缩放后文字清晰；手势期 rAF 节流直写 DOM、松手
+  对最近档落 state。捏合只挂**同源** iframe 文档（pointer events + non-passive touchmove，
+  §6.12p 范式）；跨源降级为按钮。standalone PWA 无原生双指缩放，必须自实现。
+- **浮层选型约束**：`<dialog>` 是 top layer，**body portal 的 Radix 浮层会被压在下面**——
+  右上 ⋯ 必须用 glisse 内联 `Menu`（项目首次消费）。
+- **保留**：iframe 不加 sandbox 的信任取舍（§6.43 同批 security review 结论）、
+  `frameUrl` / `addressBarUrl` 双 state 单向分流、`SHEET_UNMOUNT_DELAY_MS` 关闭桥。
+- **真机移交**：捏合手感（iOS 唯一有效组合）、chrome 区拖拽收起、系统分享面板、顶部让开、
+  iframe 内滚动惯性（父 `touch-action: none` 不跨文档）、glisse Menu 关闭回焦蓝环观察。

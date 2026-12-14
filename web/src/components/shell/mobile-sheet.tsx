@@ -43,6 +43,9 @@ export function MobileSheet({
   ariaLabel,
   aside,
   children,
+  className,
+  fullWidth,
+  handle,
   headerExtra,
   onOpenChange,
   open,
@@ -54,6 +57,14 @@ export function MobileSheet({
   /** 标题栏右侧副文本（项目名等），footnote 档 ink-2。 */
   aside?: ReactNode;
   children: ReactNode;
+  /** dialog 追加类名（落在 `<dialog class="lg-sheet …">`）：按 sheet 实例做样式作用域
+   * （如 pages 预览 `pages-preview-sheet` 覆盖 panel/body 几何）。 */
+  className?: string;
+  /** 贴边全宽面板（glisse `fullWidth`：底贴物理缘 + 28 圆角 + 96px tail）。 */
+  fullWidth?: boolean;
+  /** 抓手显隐（glisse `handle`）：默认 true；贴边全屏类面板关掉（参考浏览器语义，
+   * 由顶部 chrome 起手拖拽）。 */
+  handle?: boolean;
   /** 标题栏右侧插入的节点（审批中心：计数 + 全部允许，同行 flex）。 */
   headerExtra?: ReactNode;
   onOpenChange: (open: boolean) => void;
@@ -161,7 +172,10 @@ export function MobileSheet({
       <GlisseSheet
         action={corner}
         aria-label={ariaLabel}
+        className={className}
         closeButton={false}
+        fullWidth={fullWidth}
+        handle={handle}
         onOpenChange={onOpenChange}
         open={open}
         ref={setDialogEl}

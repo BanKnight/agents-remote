@@ -293,6 +293,7 @@ L3 深层详情（移动端顶部返回式；桌面 = 右栏对应分段）
 | 文件预览 | 工作台 = 中栏 pill（03q5）；全局文件 = push（03q–03q4 类型化：着色/编辑/渲染/查看器） | 工作台 = 中栏文件标签；全局文件 = 主区推入态 | 03q5 · 03q–03q4 · 03r ｜ 04b/04b2 · 05h–05h4 · 10m2 |
 | 删除/关闭确认 | Alert | Alert | — |
 | 运行配置 | 摘要 chip Popover | chips 直接展开 | 03 |
+| 页面预览（pages 行，2026-12-14） | Sheet；**仅移动安装的 PWA** = 贴边近全屏 `fullWidth` 应用内浏览器（§7.12） | 原生 `<a target="_blank">` 新标签（不做内嵌） | — |
 
 ## 6. 三端适配
 
@@ -553,6 +554,25 @@ Apple 设置页每行以「彩色圆角方块 + 白色实心字形」起头，�
 
 证据：`probe-push-transition.mjs` Part 2.6——桌面 Git 栈入栈 `stack-page-in` 在场、关键帧位移 = `translateX(24px)`、播完收 `idle`；返回置 `exit` + `stack-page-out`，退出期下层 `aria-hidden` / `pointer-events: none`，160ms 后栈层卸载回列表；Files 栏内 diff 同断言；`reduced-motion` 下动画时长 ≤ 0.01（瞬时完成）。
 
+### 7.12 应用内页面预览（PWA 内嵌浏览器 sheet，2026-12-14）
+
+移动安装的 PWA 里点 pages 行 → app 内浏览器语义（iOS/Android standalone 同源链接开不了新窗口是平台硬限制）。桌面与移动浏览器仍走原生 `target="_blank"` 新标签，不出此层。
+
+| 项 | 规格 |
+| --- | --- |
+| 容器 | glisse `Sheet` + `fullWidth`（`MobileSheet fullWidth handle={false}`）：自下弹起、贴边近全屏、radius 28（glisse 全宽值，不覆写，§46）、底边贴物理缘（内容延伸进 home indicator 区，浮动工具条自行让位） |
+| 面板顶 | `max(calc(var(--shell-safe-area-top) + 8px), 36px)`——standalone iOS 落在系统状态栏/模糊带之下（§51），其余环境保底 36px 露出 scrim |
+| 内容区 | `.lg-sheet-body` 覆写为无内距、无 max-width、不滚动；iframe 铺满整块（`data-pages-preview` 锚点在此） |
+| 顶部 chrome | 左 40 圆玻璃关闭钮（44 热区，`MobileNavBackButton` 同形制；✕）；中 玻璃地址胶囊（h-10、mono caption、截断、`title` = 完整 URL；点按变输入框，Enter 提交 / Esc·blur 取消）；右 glisse `Menu`（⋯，40 圆；内联非 portal——`<dialog>` top layer 内 body portal 会被压在下面） |
+| 底部工具条 | `NavActionGroup` + 5 × `NavActionButton`（后退 / 前进 / 缩小 / 放大 / 刷新），玻璃胶囊居中浮于页面之上，`bottom: var(--shell-floating-bottom-inset)`（21px，固定值不叠 env，§36）；前进后退无历史、缩放至档位边界时 `disabled` |
+| ⋯ 菜单 | 分享（`navigator.share`，取消静默；不可用降级复制）/ 复制链接（`useCopyFeedback`，成功后标签变「已复制」）/ 实际大小（`zoom === 1` 时 disabled） |
+| 缩放 | 档位 `[0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3]`；双指捏合 + 按钮步进同一档位表；几何 = iframe `width/height = 100/zoom %` + `transform: scale(zoom)`、origin `0 0`（内部 viewport 随宽度真实 reflow，缩放后文字清晰）；手势期 rAF 节流直写 DOM，松手对最近档落 state |
+| 捏合条件 | 手势只挂**同源** iframe 文档（pointer events 驱动 + non-passive `touchmove` preventDefault，§14 范式）；跨源时仅按钮可用。standalone PWA 无原生双指缩放，必须自实现 |
+| 导航 | 地址跟随同源 `hashchange` / `popstate` / `navigation.currententrychange`；前进后退走 Navigation API（不可用时按钮恒 disabled）；刷新 `contentWindow.location.reload()`，跨源降级重挂 iframe |
+| 手势边界 | iframe 内指针事件不冒泡到父面板 → sheet 拖拽收起只能从顶部 chrome 区起手；父层 `touch-action: none` 不跨文档约束 iframe 内滚动（子文档自有滚动器） |
+
+证据：`probe-pages-anchor-row.mjs` 移动 PWA 段——panel 全宽 / top ≥36 / radius 28、四角 chrome 40 圆、工具条 5×40 且底距 21、缩放档位与捏合接线、前进后退态、菜单项与 disabled 态。
+
 ## 8. 数据模型与实现要点
 
 ```
@@ -608,6 +628,9 @@ Skill      { id, scope, name, desc, source, version, installed }
 - [ ] 横向标签条（ptabs/tabstrip/chips）：鼠标滚轮映射横向滚动；溢出边缘 12px 渐隐提示（§7.2）
 - [ ] 插件：作用域切换生效（注入对应会话）；更新需确认；市场一步触达（市场分组 chips / 搜索态专用结果分组）；更新聚合角标
 - [ ] 文件 Tab：全局作用域；点项目文件夹进工作台
+- [ ] pages 预览（移动安装的 PWA）：自下弹起贴边近全屏 sheet，四角 chrome 齐备——左上 40 圆关闭 / 中部地址胶囊 / 右上 ⋯ 菜单 / 底部 5 钮浮动工具条；桌面与移动浏览器点行出原生新标签（不做内嵌）
+- [ ] pages 预览工具条底距 21px 固定（不叠 env）；缩放档位 0.5–3 档（捏合 + 按钮），缩放后 iframe 真实重排（文字清晰）
+- [ ] pages 预览导航语义齐备：地址跟随站内跳转、前进/后退、刷新；分享走系统 share，复制链接有反馈
 
 **三端**
 - [ ] iPhone Tab ×4 与桌面 Sidebar 目的地一一对应（同名同图标）

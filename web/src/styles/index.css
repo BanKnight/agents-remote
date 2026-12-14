@@ -562,6 +562,37 @@ body {
   }
 }
 
+/* ===== pages 预览 sheet：贴边近全屏（glisse fullWidth；2026-12-14，design_spec §7.12）=====
+   ⚠️ 同 .app-search 契约：必须 unlayered，且逐条用**严格更高**特异性压 glisse 的
+   unlayered 规则（glisse 样式表注入在文档之后，同特异性会输，frontend-notes §38）。
+   只声明与本 sheet 冲突的属性，勿动 radius（28 = glisse 全宽值）/scrim（0.2）。
+   面板顶 = 让开系统状态栏（standalone iOS 的 +1.25rem 在 @supports 段，见 §51）+ 8px，
+   其余环境保底 36px（露出 scrim，可点按关闭）。padding-bottom 去掉 glisse fullWidth 的
+   env 项——iframe 内容要铺到物理底缘（home indicator 区），浮动工具条用固定 21px 底距
+   自理让位（§36 同源：浮动层不叠 env）。 */
+.pages-preview-sheet .lg-sheet-panel.lg-glass[data-full-width] {
+  top: max(calc(var(--shell-safe-area-top, 0px) + 8px), 36px);
+  padding-bottom: var(--lg-sheet-tail, 96px);
+}
+/* 圆角裁切：glisse 面板自身不裁内容（普通 sheet 靠 20px 内距避开圆角），iframe 是通铺的，
+   必须让 scroll 层裁到面板 radius。滚动发生在 .lg-sheet-body（本 sheet 覆写为 hidden），
+   scroll 层自身不滚，overflow 只承担裁切。 */
+.pages-preview-sheet .lg-sheet-scroll {
+  overflow: hidden;
+}
+/* 内容区：去 glisse 的 580px 列宽 / 20px 内距 / 自身滚动——iframe 舞台铺满内容区。 */
+.pages-preview-sheet .lg-sheet-body {
+  position: relative;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+/* data-top（最高档）时 glisse 给 body 挂 overflow-y: auto —— 本条 0,4,0 压过它的 0,3,0。 */
+.pages-preview-sheet .lg-sheet-panel[data-top] .lg-sheet-body {
+  overflow: hidden;
+}
+
 /* ===== glisse Button 校到终端键条形制（.qkey / .xbtn；2026-12-10 反馈③④）=====
    快捷键与展开钮改用 glisse `Button`——玻璃材质只有 glisse 能提供（2026-12-10 用户
    原话「只有他才能提供玻璃材质」），材质/按压高光全由 `.lg-glass` 承担，此处只校几何

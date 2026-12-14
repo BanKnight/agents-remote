@@ -65,6 +65,8 @@ const ICONS = [
   { name: "folder", weight: "regular" }, // 与 fill 同族（无 fill 消费点，登记以保映射闭合）
   { name: "sparkle", weight: "regular" }, // ShellIcon sparkles（模型标识）+ 附件/工具图标
   { name: "magnifying-glass", weight: "regular" }, // ShellIcon magnifyingglass + 搜索钮
+  { name: "magnifying-glass-minus", weight: "regular" }, // ShellIcon zoom-out（pages 预览工具条）
+  { name: "magnifying-glass-plus", weight: "regular" }, // ShellIcon zoom-in（pages 预览工具条）
   { name: "sidebar-simple", weight: "regular" }, // ShellIcon split / panel-right（分屏 / 侧栏面板钮）
   { name: "columns", weight: "regular" }, // ShellIcon split（分屏，两栏）
   // ── 身份位之外沿用 regular（控件位）──
@@ -94,6 +96,7 @@ const ICONS = [
   { name: "dots-three", weight: "regular" }, // ShellIcon ellipsis（行菜单）
   { name: "download-simple", weight: "regular" },
   { name: "eye", weight: "regular" },
+  { name: "export", weight: "regular" }, // ShellIcon share（pages 预览 ⋯ 菜单「分享」，iOS 分享字形）
   { name: "file-text", weight: "regular" }, // 插件菜单「查看详情」
   { name: "folder-plus", weight: "regular" },
   { name: "image", weight: "regular" }, // composer 附件菜单「图片」

@@ -573,3 +573,13 @@
 **标准做法**：① 排查口径：先 `curl -s <origin>/ | grep 'name="app-build"'` 看服务端构建号，再让用户在设置页底部看「构建 xxx」——两号不一致 = 设备侧旧 precache；修复 = 彻底杀进程重开（必要时连开两次：第一次让新 SW 接管，第二次冷启动换构建），兜底删掉主屏图标重装。② 构建标识单源 = `web/vite.config.ts` 插件 `appBuildStamp` 在 `transformIndexHtml` 注入 `<meta name="app-build" content="<commit> · MM-DD HH:mm">`（每次 build 现算），`lib/build-info.ts readBuildStamp()` 读取、设置页底部 caption 行展示；**不要用 virtual module**——bun 单测不经过 vite，虚拟模块会破坏测试解析。③ 改 `vite.config.ts` 后必须 `respawn-pane -k` 重启 ar-dev:web（watch 只在启动时读一次 config）。
 
 **来源**：2026-12-14 图标笔画校准排障（redesign-v2 §6.59）；`web/src/main.tsx` registerSW 注释；与 §35（旧 SW precache 毒化）、§10（watch 配置只读一次）同链。
+
+## 53. iframe 页面缩放 = `width/height 100/z` + `scale(z)`；捏合只能挂同源子文档
+
+**现象**：PWA 内嵌预览要「页面内容支持缩放」（2026-12-14 pages 预览批）。三种做法里 CSS `zoom` 语义随引擎分化、只 `transform: scale()` 是位图拉伸会糊、只改 `width/height` 没有缩放视觉。
+
+**机制**：`transform: scale(z)` 的 iframe 是**合成层位图放大**（内容模糊，且视觉超出容器）；把 iframe 布局盒同时缩成 `100/z %` 再 `scale(z)`，两个效果相乘 = 视觉铺满容器，而 iframe 的**内部 viewport 宽度真实变成 容器宽/z**（Chromium 实测内层 `innerWidth` 随 width 重算）→ 页面按窄视口重新排版 = 真正的「页面缩放」，文字清晰、可滚动。**手势面**：iframe 是一个独立 browsing context，其内部指针事件**不冒泡到父文档**——捏合必须挂到 `iframe.contentWindow.document`（同源才可达，跨源抛 SecurityError 只能退回按钮档位），并配 non-passive `touchmove` preventDefault 防原生滚动抢占（§14 同一范式）。**父层 `touch-action` 不跨文档**：glisse panel 的 `touch-action: none`（自绘拖拽）不会阻止 iframe 内滚动，因为判定沿同一文档的祖先链。**top layer 浮层**：`<dialog>`（glisse Sheet/MobileSheet）在 top layer，**任何 body portal 的浮层（Radix 全部）都会被压在它下面**——dialog 内的菜单必须用 glisse 内联 `Menu`（`position: relative` 包裹 + absolute 卡片）。
+
+**标准做法**：① 缩放 state 只存档位值，iframe 写 `style.width/height = 100/z %` + `transform: scale(z)` + `transformOrigin: "0 0"`；② 手势期用 rAF 节流**直写 DOM**（不走 React setState，避免 60fps 重渲染），松手 snap 到最近档位再落 state；③ pinch 在 iframe `load` 后挂到子文档（`pointerdown/move/up` 维护两点距离 + `touchmove` non-passive capture preventDefault），文档重建（站内导航/刷新）时随 `onLoad` 重挂；④ 极端复杂页面每帧重排可能掉帧——按钮档位是稳定路径，必要时退化成「手势期只 scale 预览、松手落档重排」；⑤ 探针用页内合成 PointerEvent 序列（自派发，不经 CDP 输入管线）断言接线，真机手感交用户。
+
+**来源**：2026-12-14 pages 预览批（redesign-v2 §6.60；`pages-preview-layer.tsx`）；与 §14（pointer+touchmove 范式）、§38/§42（glisse 层叠）、§3（结构/上下文）同族。
