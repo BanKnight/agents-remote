@@ -1,6 +1,8 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
@@ -36,6 +38,44 @@ function readDeployConfig(): Record<string, string> {
     }
   }
   return {};
+}
+
+/** 构建标识 = commit 短哈希 + 构建时间（每次 transformIndexHtml 现算，watch 重建即刷新）。 */
+function computeBuildStamp(): string {
+  let commit = "unknown";
+  try {
+    commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+      cwd: fileURLToPath(new URL(".", import.meta.url)),
+      encoding: "utf8",
+    }).trim();
+  } catch {
+    // 非 git 环境（打包镜像）退化为 unknown，不阻塞构建。
+  }
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const at = `${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  return `${commit} · ${at}`;
+}
+
+/**
+ * index.html 注入 `<meta name="app-build">`：设置页底部「构建 xxx」单源（lib/build-info.ts
+ * 读取）。用途 = 甄别真机主屏 PWA 跑的是哪个构建（旧 SW precache 伺候旧页面时肉眼无据，
+ * 2026-12-14 图标笔画校准「产品没变」排查踩过）；`curl -s <origin>/ | grep app-build`
+ * 可直接核对三层部署一致。不进 JS 模块图（bun 单测不经过 vite，引 virtual module 会破坏解析）。
+ */
+function appBuildStamp(): Plugin {
+  return {
+    name: "app-build-stamp",
+    transformIndexHtml() {
+      return [
+        {
+          tag: "meta",
+          attrs: { name: "app-build", content: computeBuildStamp() },
+          injectTo: "head",
+        },
+      ];
+    },
+  };
 }
 
 function getVendorChunkName(id: string): string | undefined {
@@ -244,6 +284,7 @@ export default defineConfig({
     }),
     previewBadAsset404(),
     previewHtmlFrameAncestors(),
+    appBuildStamp(),
   ],
   resolve: {
     alias: {

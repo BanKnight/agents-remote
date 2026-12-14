@@ -3118,3 +3118,21 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
   0.27px 未计两侧）——实际 16+7 = 23 单位 ≈1.80px，已随本批更正并标注「已采用」。
 - **真机移交**：Chromium 探针只证属性与几何接线；观感（粗细 / 圆润度 vs Apple）以用户
   真机确认为准。
+
+### §6.59 设置页构建标识行：主屏 PWA 旧 precache 的排查锚点（2026-12-14 用户赞成落地）
+
+- **起因**：§6.58 笔画校准推送后，用户真机连续两轮「感觉不到区别」；分层核对（公网 HTML /
+  bundle 属性 / sw.js precache）全部是新构建，样张页（`/p/...`，被 SW navigateFallback
+  denylist 排除、每次走网络）能分辨而产品不能——**主屏 PWA 仍由旧 precache 伺候旧页面**。
+  机制：`registerSW({ onNeedReload() {} })`（2026-11-10 决定）让新 SW 立即 activate 但
+  **不 reload 运行中的页面**；iOS 主屏 PWA 从挂起态恢复不发生导航，于是永远跑旧代码，直到
+  一次真正的冷启动。当时应用内没有任何构建标识，无法让用户自证「手机上跑的是哪个构建」。
+- **方案**：构建期 `web/vite.config.ts` 插件 `appBuildStamp` 在 `transformIndexHtml` 注入
+  `<meta name="app-build" content="<commit> · MM-DD HH:mm">`（每次 build 现算，watch 重建
+  即刷新）；`lib/build-info.ts readBuildStamp()` 读取；设置 root 底部（退出登录之下）渲染
+  居中 caption「构建 {{tag}}」。**不进 JS 模块图**——bun 单测不经过 vite，virtual module
+  会破坏测试解析；meta 方案同时让 `curl -s <origin>/ | grep app-build` 直接核对三层部署。
+- **验证**：`probe-settings-boot` 扩到 16/16（meta 形状 + 版本行文本与 meta 同值 + 尺寸
+  12px/居中）；公网 index.html 与本地同为 `bca3f98d · 12-14 09:39`（三窗口部署一致）。
+- **真机口径**：设备上打开设置 root 看底行——若构建号 ≠ 最新 commit，说明 PWA 尚未冷启动；
+  彻底杀进程重开一次（必要时再开一次，让新 SW 先接管再冷启动）即应更新。

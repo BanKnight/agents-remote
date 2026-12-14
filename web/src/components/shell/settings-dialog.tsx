@@ -38,6 +38,7 @@ import {
 } from "./settings-form-classes";
 import type { TranslationKey } from "../../i18n/types";
 import { clearAuthOk } from "../../lib/auth-storage";
+import { readBuildStamp } from "../../lib/build-info";
 import { isDiagEnabled, setDiagEnabled } from "../../lib/diag-log";
 import { isStandaloneDisplay } from "../../lib/display-mode";
 import {
@@ -251,6 +252,8 @@ function SettingsRootView({
   // 诊断开关态（入口行值位）：RootView 在切 detail 回 root 时重挂，useState 初值
   // 即最新（DiagnosticsSection 内切换后返回自然刷新）。
   const [diagOn] = useState(isDiagEnabled);
+  // 构建标识（<meta name="app-build">，构建期注入）：底部版本行的唯一数据源。
+  const [buildStamp] = useState(readBuildStamp);
   // push 订阅态（入口行值位；NotificationsSection 里变更后 invalidate/refetch 这里不动，
   // 简单 local refetch：focus 时读 getPushSubscription——subscription 是 SW 持久态，读它即可。
   const [pushOn, setPushOn] = useState(false);
@@ -493,6 +496,12 @@ function SettingsRootView({
       </button>
       {logoutMutation.error ? (
         <p className="mx-4 mt-3 text-center text-caption text-error">{t("api.logoutFailed")}</p>
+      ) : null}
+      {/* 构建标识（Apple 设置 root 版本行形态）：主屏 PWA 旧 SW precache 伺候旧页面的排查锚点。 */}
+      {buildStamp ? (
+        <p className="mt-6 mb-2 text-center text-caption text-ink-3">
+          {t("settings.buildStamp", { tag: buildStamp })}
+        </p>
       ) : null}
       {confirmHolder}
     </div>

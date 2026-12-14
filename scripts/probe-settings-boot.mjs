@@ -109,6 +109,42 @@ ok(
   (await dark.page.locator("#boot").count()) === 0,
   "内容渲染后 #boot 不存在（只服务首帧，不驻留）",
 );
+
+// ── C2. 构建标识（2026-12-14：设置页底部版本行，主屏 PWA 旧 precache 排查锚点）──
+// 数据链 = vite 插件注入 <meta name="app-build"> → lib/build-info.ts 读取 → 底部小字。
+// 断言 meta 形状、底部文本与 meta 同值（单一数据源）、行在本机设置内容末尾。
+const buildMeta = await dark.page.evaluate(
+  () => document.querySelector('meta[name="app-build"]')?.getAttribute("content") ?? "",
+);
+ok(
+  /^[0-9a-f]{7,} · \d{2}-\d{2} \d{2}:\d{2}$/.test(buildMeta),
+  `index.html 注入构建 meta（${buildMeta || "缺失"}）`,
+);
+const stampInfo = await dark.page.evaluate(() => {
+  const el = [...document.querySelectorAll("main p")].find((p) =>
+    p.textContent?.startsWith("构建 "),
+  );
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  const cs = getComputedStyle(el);
+  return {
+    text: el.textContent ?? "",
+    w: Math.round(r.width),
+    h: Math.round(r.height),
+    fontSize: parseFloat(cs.fontSize),
+    align: cs.textAlign,
+  };
+});
+ok(stampInfo !== null, "设置页底部渲染构建标识行");
+ok(
+  stampInfo !== null && stampInfo.text === `构建 ${buildMeta}`,
+  `版本行文本 = meta 同值（实际「${stampInfo?.text}」）`,
+);
+ok(
+  stampInfo !== null && stampInfo.w > 0 && stampInfo.h > 0 && stampInfo.fontSize <= 13,
+  `版本行有实际尺寸且为小字（${stampInfo?.w}×${stampInfo?.h}, ${stampInfo?.fontSize}px）`,
+);
+ok(stampInfo?.align === "center", `版本行居中（text-align=${stampInfo?.align}）`);
 await dark.ctx.close();
 
 // ── D. 浅色冷启动：启动壳底色跟随主题 ───────────────────────────────────────

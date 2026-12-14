@@ -1086,6 +1086,7 @@ export const zh: Record<TranslationKey, string> = {
   "settings.logout": "退出登录…",
   "settings.logoutConfirm":
     "清除本设备的登录凭证。服务端数据与 Agent 会话不受影响，重新登录即可恢复访问。",
+  "settings.buildStamp": "构建 {{tag}}",
 
   // Web Push notifications（PWA 通知批：设置页逐类开关）
   "settings.section.notifications": "通知",

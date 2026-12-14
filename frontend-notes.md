@@ -563,3 +563,13 @@
 **验证边界**：Chromium 模拟不了 `display-mode`（CDP `setEmulatedMedia` 前后 `matchMedia` 恒 false）、Linux 无 WebKit 依赖。探针 `scripts/probe-ios-pwa-top-clearance.mjs` 只锁可自动化的回归面：**非 standalone 下 `--shell-safe-area-top` 解析为 0px 原样（视觉零回归）**、规则挂在 `@media (display-mode: standalone) > @supports (-webkit-touch-callout: none) > :root` 双门控之下、补量 ≥20px、且已无残存 `#status-bg` 元素（防回潮）。真机效果必须交用户。
 
 **来源**：2026-12-10 iOS 顶部模糊批（redesign-v2 §6.47）；WebKit bug **301994**（REOPENED，comment 20 真机量化）与 **317153**（Apple：「删掉 black-translucent」）；opencode #56969（`mobileTopClearance` 让开先例）；ojapp「iOS 27 PWA top blur workaround」（真机：CSS 可绕，status-bar meta 无效）；`background-clip: text` 失效纠偏。**（「最顶 fixed 实底染色」一路——modernwebweekly #80 / Frigate `f17c1d8`——经本项目真机 A/B 否证，仅作历史参考。）**
+
+## 52. 主屏 PWA「发版静默生效」：运行中的页面永不 reload，必须冷启动才换构建（构建标识 meta 排查法）
+
+**现象**：发版后用户在主屏 PWA 里看不到任何 UI 变化（2026-12-14 图标笔画校准「产品没变」），而新开浏览器 / 样张页都是新版；公网 HTML、bundle 属性、sw.js precache 三层核对全是最新构建。
+
+**机制**：`registerSW({ onNeedReload() {} })`（main.tsx，2026-11-10 决定）拦截了 autoUpdate 的自动整页刷新（避免抹掉会话输入/预览/终端）；新 SW 照常 `skipWaiting + clientsClaim` 立即接管、precache 已换新，但**正在运行的页面继续跑已加载的旧 JS**。iOS 主屏 PWA 从挂起态恢复通常不发生导航（tap 图标 = 恢复进程），所以旧代码可以无限期存活；只有进程被杀后的冷启动才会从新 precache 取 index.html + 新 chunk。样张页（`/p/...`）被 SW 的 NavigationRoute denylist 排除、每次走网络，永远是新版——「样张能分辨、产品没变」正是此机制的指纹。
+
+**标准做法**：① 排查口径：先 `curl -s <origin>/ | grep 'name="app-build"'` 看服务端构建号，再让用户在设置页底部看「构建 xxx」——两号不一致 = 设备侧旧 precache；修复 = 彻底杀进程重开（必要时连开两次：第一次让新 SW 接管，第二次冷启动换构建），兜底删掉主屏图标重装。② 构建标识单源 = `web/vite.config.ts` 插件 `appBuildStamp` 在 `transformIndexHtml` 注入 `<meta name="app-build" content="<commit> · MM-DD HH:mm">`（每次 build 现算），`lib/build-info.ts readBuildStamp()` 读取、设置页底部 caption 行展示；**不要用 virtual module**——bun 单测不经过 vite，虚拟模块会破坏测试解析。③ 改 `vite.config.ts` 后必须 `respawn-pane -k` 重启 ar-dev:web（watch 只在启动时读一次 config）。
+
+**来源**：2026-12-14 图标笔画校准排障（redesign-v2 §6.59）；`web/src/main.tsx` registerSW 注释；与 §35（旧 SW precache 毒化）、§10（watch 配置只读一次）同链。

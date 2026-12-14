@@ -1110,6 +1110,7 @@ export const en = {
   "settings.logout": "Sign out…",
   "settings.logoutConfirm":
     "Clears the sign-in credential on this device. Server data and agent sessions are unaffected; sign in again to restore access.",
+  "settings.buildStamp": "Build {{tag}}",
 
   // Web Push notifications（PWA 通知批：设置页逐类开关）
   "settings.section.notifications": "Notifications",

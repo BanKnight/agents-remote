@@ -121,6 +121,7 @@ L3 深层详情（移动端顶部返回式；桌面 = 右栏对应分段）
 - 分组：通用（外观：跟随系统/浅/深；语言）／RUNTIME 预设（Claude 模型预设、Pi Provider、Firecrawl Key，**脱敏**）／自动重试默认（次数、间隔指数退避、重发文案）／通知（Web Push 开关；开关态读设备端订阅是否存在，2026-11-03 起前台激活时静默对账——订阅被系统撤销且权限仍 granted 时自动重订阅上报自愈，用户无需手动重开）／服务器（地址、连接状态、PWA 版本）／退出登录（红，确认；清 token 不清服务端数据）。
 - 外观/语言 detail（2026-12-04 真机反馈②）= **设置值勾选列表**（Apple Settings「外观 / App 语言」原生形态）：`.sgroup` 内 role=radiogroup + role=radio 行、选中行 ✓（accent 色），**即时生效、留页勾选移动**（不返回）；与决策 49 `SettingsChoicePage`（编辑器字段取值，选中即提交并返回）分工明确。设置内满宽三段分段退役——子视图切换器分段（文件新建 sheet / 首页创建|接管 / 快捷键|命令 / 插件作用域）保留自绘（§7.7）。
 - 预设与重试默认 = 全局默认；会话实例信息面板可按会话覆盖（覆盖项在实例信息中标注）。
+- **构建标识行（2026-12-14）**：设置 root 底部（退出登录之下）居中一行小字「构建 {{commit}} · {{MM-DD HH:mm}}」（caption 档、`ink-3`），数据源 = `index.html` 的 `<meta name="app-build">`（构建期 vite 插件注入，每次 build 刷新）——用于甄别主屏 PWA 是否仍被旧 SW precache 伺候旧页面（frontend-notes §35 家族）；meta 缺失（非构建产物）不渲染。桌面 `SettingsMainPage` 与移动 `SettingsRoute` 共用 `SettingsContent`，天然双端同形。
 
 ## 4. L2 工作台（核心，03–03z）
 
