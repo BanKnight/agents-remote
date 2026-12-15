@@ -174,7 +174,7 @@ export const INSTANCE_SKELETON_ROW_COUNT = 3;
 
 /**
  * 卡片总览加载骨架：自适应网格（与真实卡片网格同构，共享 INSTANCE_GRID_STYLE）。每张占位卡
- * 模拟 InstanceCard 结构（设计 §7）：raised surface + rounded-input + p-3 + flex items-start gap-3——
+ * 模拟 InstanceCard 结构（设计 §7）：raised surface + rounded-card（20 档独立卡片）+ p-3 + flex items-start gap-3——
  * 左侧 marker 占位（h-9 w-9 rounded-md，对齐 IconMarker lg 36px）+ 右侧内容栈 3 行，行高对齐真实
  * line-height 行盒（title text-sm h-5=20px / subtitle text-caption h-4=16px / meta text-caption h-4=16px，
  * gap-1 对齐真实 flex-col gap-1）+ 右上 actions 占位（absolute right-2 top-2 h-7 w-7，对齐 InstanceCard
@@ -201,7 +201,7 @@ export function CardGridSkeleton({
       {Array.from({ length: count }, (_, index) => (
         <div
           className={`relative flex items-start gap-3 p-3 ${
-            plain ? "" : `rounded-input ${shellSurfaceClasses.raised}`
+            plain ? "" : `rounded-card ${shellSurfaceClasses.raised}`
           }`}
           key={index}
         >
@@ -3697,7 +3697,7 @@ function DragGhost({
     <div
       ref={ghostRef}
       aria-label={t("workbench.dragging")}
-      className="pointer-events-none fixed flex items-center gap-1.5 rounded-input border border-primary/40 bg-surface-raised/90 px-3 py-2 text-caption font-medium text-on-surface shadow-lg backdrop-blur"
+      className="pointer-events-none fixed flex items-center gap-1.5 rounded-card border border-primary/40 bg-surface-raised/90 px-3 py-2 text-caption font-medium text-on-surface shadow-lg backdrop-blur"
       style={{
         left: 0,
         top: 0,

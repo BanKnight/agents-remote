@@ -1718,7 +1718,7 @@ function RawDebugPopover({
       <div className="fixed inset-0 z-40" onClick={onClose} />
       <div
         style={style}
-        className="max-h-[min(80vh,48rem)] overflow-y-auto overflow-x-hidden rounded-input border border-neutral-line/50 bg-surface-inset p-3 shadow-xl"
+        className="max-h-[min(80vh,48rem)] overflow-y-auto overflow-x-hidden rounded-menu border border-neutral-line/50 bg-surface-inset p-3 shadow-xl"
       >
         <pre className="text-micro leading-relaxed text-on-surface-soft whitespace-pre-wrap break-all">
           {text}
