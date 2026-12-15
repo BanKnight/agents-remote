@@ -85,7 +85,7 @@ export function TriggerPopoverItemRow({
       ref={ref}
       item={item}
       index={index}
-      className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-on-surface-soft transition-colors duration-150 hover:bg-surface-raised/80 hover:text-on-surface data-[highlighted]:bg-surface-raised/80 data-[highlighted]:text-on-surface touch:min-h-11"
+      className="flex cursor-pointer items-center gap-2 rounded-input px-2.5 py-2 text-sm text-on-surface-soft transition-colors duration-150 hover:bg-surface-raised/80 hover:text-on-surface data-[highlighted]:bg-surface-raised/80 data-[highlighted]:text-on-surface touch:min-h-11"
     >
       <ToolIcon name={iconName} className={iconClassName} />
       <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0">

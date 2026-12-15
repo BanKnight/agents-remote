@@ -232,7 +232,7 @@ function InstallPromptBanner({ onDismiss, onInstall }: InstallPromptBannerProps)
           </p>
         </div>
         <button
-          className="shrink-0 rounded-lg px-2 py-1 text-caption font-semibold text-on-surface-muted transition hover:bg-surface hover:text-on-surface-soft"
+          className="shrink-0 rounded-pill px-2 py-1 text-caption font-semibold text-on-surface-muted transition hover:bg-surface hover:text-on-surface-soft"
           type="button"
           onClick={onDismiss}
         >

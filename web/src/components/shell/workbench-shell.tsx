@@ -211,8 +211,8 @@ function RailButton({ label, onClick, side }: RailButtonProps) {
       onClick={onClick}
       className={`absolute top-1/2 z-20 flex h-14 w-5.5 -translate-y-1/2 items-center justify-center border-neutral-line bg-surface-raised text-on-surface-soft shadow-sm transition hover:bg-surface-inset hover:text-on-surface active:bg-elevated3 ${
         side === "left"
-          ? "left-0 rounded-r-lg border-y border-r"
-          : "right-0 rounded-l-lg border-y border-l"
+          ? "left-0 rounded-r-input border-y border-r"
+          : "right-0 rounded-l-input border-y border-l"
       }`}
     >
       <PhosphorIcon className="h-3.5 w-3.5" name={side === "left" ? "caret-left" : "caret-right"} />

@@ -279,7 +279,7 @@ export function QuickKeysEditor({
           const draggingRow = drag?.fromIndex === i;
           return (
             <li
-              className={`setrow relative ${draggingRow ? "z-1 rounded-lg bg-elevated2 shadow-lg" : ""}`}
+              className={`setrow relative ${draggingRow ? "z-1 rounded-input bg-elevated2 shadow-lg" : ""}`}
               key={k.id}
               style={{
                 transform: offset !== 0 ? `translateY(${offset}px)` : undefined,

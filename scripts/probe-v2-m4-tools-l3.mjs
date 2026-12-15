@@ -652,7 +652,7 @@ await previewBody.locator(".cm-content").click();
 await previewBody.locator(".cm-editor").waitFor({ timeout: 8000 });
 ok(true, "编辑态 CodeEditor 在场");
 // 编辑态画布 = 03q2 .ed / 03q .code 同款 bg-codeblock 全幅（2026-10-02 用户反馈：旧
-// rounded-lg + border + surface-inset「输入框」壳使查看/编辑切换观感跳变过大——去壳后
+// rounded-input + border + surface-inset「输入框」壳使查看/编辑切换观感跳变过大——去壳后
 // 容器零跳变）。硬数据断言：背景 = codeblock token 值、无边框、无圆角。
 const editorCanvas = await page.evaluate(() => {
   const cm = document.querySelector('[data-role="file-preview-pane"] .cm-editor');

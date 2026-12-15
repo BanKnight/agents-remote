@@ -647,14 +647,14 @@ export function AttachmentChipRow({
               a.previewUrl || a.dataUrl ? (
                 <button
                   aria-label={a.name}
-                  className="relative block size-12 cursor-zoom-in overflow-hidden rounded-lg"
+                  className="relative block size-12 cursor-zoom-in overflow-hidden rounded-input"
                   onClick={() => setLightboxId(a.id)}
                   onKeyDown={handleDeleteKey}
                   type="button"
                 >
                   <img
                     alt={a.name}
-                    className="size-12 rounded-lg object-cover"
+                    className="size-12 rounded-input object-cover"
                     draggable={false}
                     src={a.previewUrl ?? a.dataUrl}
                   />
@@ -674,7 +674,7 @@ export function AttachmentChipRow({
                 //（命中区 ⊇ 视觉，§31），右下角 ↻ 是 affordance 暗示（用户拍板的右下角交互槽）。
                 <button
                   aria-label={`${t("claude.attach.retry")} ${a.name}`}
-                  className="relative flex size-12 cursor-pointer items-center justify-center rounded-lg bg-surface-inset px-1 text-center text-micro text-on-surface-muted"
+                  className="relative flex size-12 cursor-pointer items-center justify-center rounded-input bg-surface-inset px-1 text-center text-micro text-on-surface-muted"
                   onClick={() => onRetry(a.id)}
                   type="button"
                 >
@@ -691,7 +691,7 @@ export function AttachmentChipRow({
               // ↻ 只作 affordance 暗示。
               <button
                 aria-label={`${t("claude.attach.retryUpload")} ${a.name}`}
-                className="relative flex w-36 cursor-pointer flex-col gap-0.5 rounded-lg bg-surface-inset px-2 py-1.5 text-left transition active:bg-on-surface/5"
+                className="relative flex w-36 cursor-pointer flex-col gap-0.5 rounded-input bg-surface-inset px-2 py-1.5 text-left transition active:bg-on-surface/5"
                 onClick={() => onRetry(a.id)}
                 onKeyDown={handleDeleteKey}
                 title={t("claude.attach.retryUpload")}
@@ -707,7 +707,7 @@ export function AttachmentChipRow({
                 />
               </button>
             ) : (
-              <div className="relative flex w-36 flex-col gap-0.5 rounded-lg bg-surface-inset px-2 py-1.5">
+              <div className="relative flex w-36 flex-col gap-0.5 rounded-input bg-surface-inset px-2 py-1.5">
                 <span className="truncate text-caption font-medium text-on-surface-soft">
                   {a.name}
                 </span>
@@ -758,7 +758,7 @@ export function AttachmentChipRow({
             count: overflowCount,
             max: COMPOSER_MAX_ATTACHMENTS,
           })}
-          className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-surface-inset text-sm font-medium text-on-surface-muted"
+          className="flex size-12 shrink-0 items-center justify-center rounded-input bg-surface-inset text-sm font-medium text-on-surface-muted"
           title={t("claude.attach.overflow", {
             count: overflowCount,
             max: COMPOSER_MAX_ATTACHMENTS,

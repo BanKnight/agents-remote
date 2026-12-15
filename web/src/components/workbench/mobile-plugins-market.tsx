@@ -615,7 +615,7 @@ export function McpInstallAuditSheet({
       ))}
 
       {add.error ? (
-        <p className="mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+        <p className="mt-2 rounded-input bg-error/10 px-3 py-2 text-footnote text-error">
           {add.error.message}
         </p>
       ) : null}
@@ -795,12 +795,12 @@ export function MobileMarketSources() {
               ))}
         </div>
         {sources.isLoadingError ? (
-          <p className="mx-4 mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+          <p className="mx-4 mt-2 rounded-input bg-error/10 px-3 py-2 text-footnote text-error">
             {t("plugins.sourcesLoadFailed")}
           </p>
         ) : null}
         {removeSource.error ? (
-          <p className="mx-4 mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+          <p className="mx-4 mt-2 rounded-input bg-error/10 px-3 py-2 text-footnote text-error">
             {removeSource.error.message}
           </p>
         ) : null}
@@ -810,21 +810,21 @@ export function MobileMarketSources() {
           <div className="mx-4 mt-3 space-y-2 rounded-xl border border-sep bg-elevated p-3">
             <input
               aria-label={t("skills.repo")}
-              className="h-10 w-full rounded-lg border border-sep bg-elevated2 px-3 text-subhead text-ink-1 outline-none placeholder:text-ink-2 focus:border-primary"
+              className="h-10 w-full rounded-input border border-sep bg-elevated2 px-3 text-subhead text-ink-1 outline-none placeholder:text-ink-2 focus:border-primary"
               onChange={(e) => setRepo(e.target.value)}
               placeholder={t("skills.repo")}
               value={repo}
             />
             <input
               aria-label={t("skills.branch")}
-              className="h-10 w-full rounded-lg border border-sep bg-elevated2 px-3 text-subhead text-ink-1 outline-none placeholder:text-ink-2 focus:border-primary"
+              className="h-10 w-full rounded-input border border-sep bg-elevated2 px-3 text-subhead text-ink-1 outline-none placeholder:text-ink-2 focus:border-primary"
               onChange={(e) => setBranch(e.target.value)}
               placeholder={t("skills.branch")}
               value={branch}
             />
             <input
               aria-label={t("skills.labelField")}
-              className="h-10 w-full rounded-lg border border-sep bg-elevated2 px-3 text-subhead text-ink-1 outline-none placeholder:text-ink-2 focus:border-primary"
+              className="h-10 w-full rounded-input border border-sep bg-elevated2 px-3 text-subhead text-ink-1 outline-none placeholder:text-ink-2 focus:border-primary"
               onChange={(e) => setLabel(e.target.value)}
               placeholder={t("skills.labelField")}
               value={label}
@@ -869,7 +869,7 @@ export function MobileMarketSources() {
               </button>
             </div>
             {addSource.error ? (
-              <p className="rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+              <p className="rounded-input bg-error/10 px-3 py-2 text-footnote text-error">
                 {addSource.error.message}
               </p>
             ) : null}
@@ -929,7 +929,7 @@ export function InstallAuditSheet({
         <span className="v">{t("plugins.scopeGlobal")}</span>
       </div>
       {error ? (
-        <p className="mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">{error}</p>
+        <p className="mt-2 rounded-input bg-error/10 px-3 py-2 text-footnote text-error">{error}</p>
       ) : null}
     </>
   );

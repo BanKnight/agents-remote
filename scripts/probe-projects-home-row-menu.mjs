@@ -324,7 +324,7 @@ try {
     ((await dialogContent.textContent()) ?? "").includes(PROJECT_PATH),
     `A4f 磁盘路径提示行在场（getProject 回填 ${PROJECT_PATH}）`,
   );
-  const mainBtn = dialogContent.locator("button.rounded-lg");
+  const mainBtn = dialogContent.locator("button.rounded-input");
   const initialText = ((await mainBtn.textContent()) ?? "").trim();
   ok(
     initialText === "移出项目（保留文件）",

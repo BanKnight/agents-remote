@@ -367,7 +367,7 @@ export function GenUiWidgetCard({
     <>
       <iframe
         ref={frameRef}
-        className={`${fillHeight ? "" : "mt-2 "}w-full overflow-hidden rounded-lg border border-neutral-line/40 bg-canvas ${heightClassName}`}
+        className={`${fillHeight ? "" : "mt-2 "}w-full overflow-hidden rounded-input border border-neutral-line/40 bg-canvas ${heightClassName}`}
         // 桥上报的内容高覆盖 fallback 高度类（钳到 [120, 420]；fillHeight 抑制）。
         style={!fillHeight && frameHeight != null ? { height: frameHeight } : undefined}
         onLoad={() => {
@@ -447,7 +447,7 @@ export function GenUiWidgetMessage({ custom }: { custom: Record<string, unknown>
         <button
           type="button"
           aria-label={t("claude.mcpApp.expand")}
-          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-on-surface-muted transition hover:bg-on-surface/5 touch:h-10 touch:w-10"
+          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-pill text-on-surface-muted transition hover:bg-on-surface/5 touch:h-10 touch:w-10"
           onClick={() => setFullscreen(true)}
         >
           <ShellIcon name="maximize" className="h-3.5 w-3.5" />
@@ -468,7 +468,7 @@ export function GenUiWidgetMessage({ custom }: { custom: Record<string, unknown>
           aria-describedby={undefined}
         >
           <DialogTitle className="sr-only">{t("claude.genUi.widget")}</DialogTitle>
-          <div className="flex items-center gap-2 rounded-t-lg border-b border-neutral-line/60 bg-surface-raised/60 px-3 py-2 sm:px-5">
+          <div className="flex items-center gap-2 rounded-t-input border-b border-neutral-line/60 bg-surface-raised/60 px-3 py-2 sm:px-5">
             <ToolIcon name="sparkles" className="h-4 w-4 shrink-0" />
             <span className="min-w-0 truncate text-caption font-medium text-on-surface-soft">
               {t("claude.genUi.widget")}

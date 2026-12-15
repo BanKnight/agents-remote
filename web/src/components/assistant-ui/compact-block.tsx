@@ -50,7 +50,7 @@ export function CompactBlock({ custom }: { custom?: Record<string, unknown> }) {
   // pill（无折叠体——压缩尚无摘要可看）；completed 落地后同 id 条目定格为下方常态块。
   if (running) {
     return (
-      <div className="inline-flex items-center gap-1.5 rounded-lg bg-assistant/10 px-2.5 py-1">
+      <div className="inline-flex items-center gap-1.5 rounded-pill bg-assistant/10 px-2.5 py-1">
         <ToolHead
           icon="compact"
           status="running"
@@ -100,7 +100,7 @@ export function CompactBlock({ custom }: { custom?: Record<string, unknown> }) {
   ) : null;
 
   return (
-    <div className="w-full rounded-lg border border-success/30 bg-success/10 px-3 py-2">
+    <div className="w-full rounded-input border border-success/30 bg-success/10 px-3 py-2">
       <CollapsibleSection
         defaultExpanded={false}
         dividerClassName="border-success/20"

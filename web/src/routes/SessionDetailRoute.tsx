@@ -498,7 +498,7 @@ export function SessionDetail({ projectName, sessionId, sessionType }: SessionDe
               <>
                 <Notice tone="danger">{t("session.connectionError")}</Notice>
                 <button
-                  className="inline-flex shrink-0 items-center self-start gap-1.5 rounded-lg border border-error/30 bg-error/10 px-3 py-1.5 text-caption font-semibold text-error transition hover:bg-error/20"
+                  className="inline-flex shrink-0 items-center self-start gap-1.5 rounded-pill border border-error/30 bg-error/10 px-3 py-1.5 text-caption font-semibold text-error transition hover:bg-error/20"
                   onClick={() => {
                     terminalDataRef.current = null;
                     setReconnectKey((value) => value + 1);

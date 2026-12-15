@@ -116,7 +116,7 @@ export function FileTreeRows({
               {isRenaming ? (
                 <input
                   ref={renameInputRef}
-                  className="h-7 w-full min-w-0 rounded-lg border border-primary/60 bg-surface-inset/70 px-2 text-footnote font-semibold text-on-surface font-mono focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  className="h-7 w-full min-w-0 rounded-input border border-primary/60 bg-surface-inset/70 px-2 text-footnote font-semibold text-on-surface font-mono focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                   type="text"
                   value={renaming.name}
                   autoFocus

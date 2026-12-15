@@ -28,7 +28,7 @@ function DropdownMenuContent({
           //（2026-12-02 优化点④「小浮层在苹果设计中也是玻璃材质」）——bg 引用 glisse
           // --lg-glass + blur/saturate 走 :root --shell-overlay-material-*（与导航条同一
           // 片玻璃，深浅自动跟随）。基线不含分割线：条目间线由行式菜单容器显式挂
-          // .menu-sep（v2-primitives 伪元素全宽直线；divide 系 border 随 item rounded-lg
+          // .menu-sep（v2-primitives 伪元素全宽直线；divide 系 border 随 item rounded-input
           // 上翘，批 14 真机反馈②否决），分区容器菜单不挂。
           "z-50 min-w-[10rem] overflow-hidden rounded-menu border border-sep-strong bg-[var(--lg-glass)] p-1.5 text-on-surface-soft shadow-2xl shadow-black/40 backdrop-blur-[var(--shell-overlay-material-blur)] backdrop-saturate-[var(--shell-overlay-material-saturate)]",
           // enter 走 spring snappy（与 popover 同档：轻量锚定层）；zoom 幅度、方向
@@ -60,7 +60,7 @@ function DropdownMenuItem({
       data-variant={variant}
       className={cn(
         // v1.5 §5.0 标准档（02c/09b：45px 行 / 14 字 / 17 图标 / 行内 gap 14）。
-        "relative flex min-h-[45px] cursor-pointer select-none items-center gap-3.5 rounded-lg px-3 py-2.5 text-sm font-semibold outline-none transition",
+        "relative flex min-h-[45px] cursor-pointer select-none items-center gap-3.5 rounded-input px-3 py-2.5 text-sm font-semibold outline-none transition",
         "focus:bg-accent focus:text-accent-foreground",
         "data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
         // icon 17px 兜底两条：svg（PhosphorIcon 裸传，无 size class）+ ShellIcon span

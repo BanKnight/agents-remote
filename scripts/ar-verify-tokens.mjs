@@ -13,7 +13,9 @@
 //      - border-radius 必须是 var(--radius-*)，只额外放行 {0, 50%, inherit}
 //        （**不留 px 字面量白名单**——2026-12-03 搜索框圆角漏网教训，frontend-notes §44）；
 //        （--radius-glyph 专供 ≤20px 内嵌字形，不属 surface 阶梯）；
-//      - TSX 禁止 text-[NNpx] / rounded-[NNpx] 任意值（走 text-title-3 / rounded-card 语义档）。
+//      - TSX 禁止 text-[NNpx] / rounded-[NNpx] 任意值（走 text-title-3 / rounded-card 语义档）；
+//      - 全仓禁止数字档 rounded-lg（2026-12-15 收口：14 档统一 rounded-input，圆形/胶囊控件
+//        用 rounded-pill；行尾 `token-ok` 可豁免历史注释引用）。
 //
 // 白名单：web/src/styles/（token 物化层，HEX 的唯一合法驻地）、*.test.*（测试断言
 // getComputedStyle 对比 token HEX 是合法用途）、brand-icons.ts（生成物：品牌件原色是品牌
@@ -72,6 +74,12 @@ const RADIUS_RE = /border-radius:\s*([^;]+);/g;
 // TSX 任意值（px）绕过语义档：text-[13px] / rounded-[18px] 一律报。
 const TSX_FONT_ARBITRARY_RE = /\btext-\[\d+(?:\.\d+)?px\]/g;
 const TSX_RADIUS_ARBITRARY_RE = /\brounded-\[\d+(?:\.\d+)?(?:px|rem)\]/g;
+/** 已收口的数字档（2026-12-15）：14 档一律 rounded-input，圆形/胶囊控件 rounded-pill。
+ * 数字档与语义档是两条独立线（--radius-lg 是字面量，不随 radius.input 调整传导），
+ * 收口后不再允许新增；历史注释引用用行尾 `token-ok` 豁免。
+ * 方向/逻辑角长写（rounded-t-lg 等）必须一并命中——`rounded-lg` 不是它们的子串，
+ * 只查字面会假绿（design review 2026-12-15 P1-1：13 处方位写法漏网）。 */
+const LEGACY_RADIUS_RE = /\brounded(?:-(?:s|e|t|r|b|l|ss|se|es|ee|tl|tr|br|bl))?-lg\b/g;
 
 function* walkFiles(dir) {
   let entries;
@@ -127,6 +135,23 @@ function scanScaleValues(file, rel, violations) {
   });
 }
 
+/** 数字档 rounded-lg 全仓检查（含 CSS 类选择器与注释；白名单目录同样覆盖——
+ * token 物化层也应是 0，保持 `rg rounded-lg web/src` 归零的可验证性）。 */
+function scanLegacyNumericRadius(file, rel, violations) {
+  const lines = readFileSync(file, "utf8").split("\n");
+  lines.forEach((line, i) => {
+    if (/\btoken-ok\b/.test(line)) return;
+    for (const m of line.matchAll(LEGACY_RADIUS_RE))
+      violations.push({
+        file: rel,
+        line: i + 1,
+        kind: "圆角散值",
+        text: `${m[0]}（用 rounded-input/-card/-menu/-pill 语义类）`,
+        snippet: line.trim().slice(0, 100),
+      });
+  });
+}
+
 function scan() {
   const violations = [];
   let scanned = 0;
@@ -134,6 +159,7 @@ function scan() {
     scanned++;
     // CSS 先过字阶 / 圆角档位（白名单目录也要查——unlayered 覆写区就在 index.css）。
     if (file.endsWith(".css")) scanScaleValues(file, relative(process.cwd(), file), violations);
+    scanLegacyNumericRadius(file, relative(process.cwd(), file), violations);
     if (isWhitelisted(file)) continue;
     const rel = relative(process.cwd(), file);
     const lines = readFileSync(file, "utf8").split("\n");

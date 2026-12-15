@@ -63,7 +63,7 @@ export function HookCard({ custom }: { custom?: Record<string, unknown> }) {
   // No body while running (hook_started only, no output yet) → render the
   // header plain, without a collapsible toggle that would expand to nothing.
   return (
-    <div className="w-full rounded-lg border border-assistant-deep/30 bg-assistant-deep/10 px-3 py-2">
+    <div className="w-full rounded-input border border-assistant-deep/30 bg-assistant-deep/10 px-3 py-2">
       {body ? (
         <CollapsibleSection defaultExpanded={false} header={header}>
           {body}

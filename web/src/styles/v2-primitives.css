@@ -518,7 +518,7 @@
   }
 
   /* ── 菜单条目间分割线（批 14 真机反馈②）——原型 .ctx/.optmenu `.row + .row` 全宽直线
-     （row 无圆角、容器无 padding）。divide 系 border 沿 item rounded-lg 圆角上翘 +
+     （row 无圆角、容器无 padding）。divide 系 border 沿 item rounded-input 圆角上翘 +
      Content p-1.5 两端内缩 = 「带转角的线」，真机否决。改伪元素负 inset 画全宽直线：
      不随 item 圆角/内距。容器显式挂 .menu-sep（行式菜单语义）；分区容器菜单（实例切换）
      不挂；.mh 头不参与线链（原型 .mh 非 .row）。--menu-pad-x = 容器横 padding

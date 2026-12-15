@@ -26,7 +26,7 @@ export function ImageThumb({ src, alt }: { src: string; alt: string }) {
     <>
       <button
         aria-label={alt}
-        className="block cursor-zoom-in overflow-hidden rounded-lg border border-neutral-line/40"
+        className="block cursor-zoom-in overflow-hidden rounded-input border border-neutral-line/40"
         onClick={() => setOpen(true)}
         type="button"
       >

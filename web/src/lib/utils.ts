@@ -5,26 +5,47 @@ import { extendTailwindMerge } from "tailwind-merge";
 // 会把它们当 text-color 与随后的 text-ink-* 冲突丢弃（实测 cn("text-large-title …
 // text-ink-title") → 字号类被吃掉，大标题退化成继承字号）。注册自定义字号值到 font-size
 // 组，保证「字号 + 颜色」可安全共存。
+/** @theme 自定义圆角档（index.css 物化），twMerge 需要知道它们与数字档同组。 */
+const RADIUS_SEMANTIC_VALUES = [
+  "card",
+  "input",
+  "menu",
+  "sheet",
+  "dialog",
+  "segmented",
+  "thumb",
+  "pill",
+  "glyph",
+] as const;
+
+/** 方向/逻辑角圆角的 twMerge 组名（rounded-t-input / rounded-br-card …）——只注册 base
+ *  `rounded` 组时，方向写法会被当成未知值，与数字档不同组、合并时不互斥。 */
+const RADIUS_SIDE_GROUPS = [
+  "rounded-s",
+  "rounded-e",
+  "rounded-t",
+  "rounded-r",
+  "rounded-b",
+  "rounded-l",
+  "rounded-ss",
+  "rounded-se",
+  "rounded-es",
+  "rounded-ee",
+  "rounded-tl",
+  "rounded-tr",
+  "rounded-br",
+  "rounded-bl",
+] as const;
+
 const twMerge = extendTailwindMerge({
   extend: {
     classGroups: {
       // @theme 自定义圆角档同样要注册，否则 cn() 里 rounded-card/-menu/… 与 base 的
       // rounded-* 不同组、不互相覆盖（frontend-notes §11 家族）。
-      rounded: [
-        {
-          rounded: [
-            "card",
-            "input",
-            "menu",
-            "sheet",
-            "dialog",
-            "segmented",
-            "thumb",
-            "pill",
-            "glyph",
-          ],
-        },
-      ],
+      rounded: [{ rounded: RADIUS_SEMANTIC_VALUES }],
+      ...Object.fromEntries(
+        RADIUS_SIDE_GROUPS.map((group) => [group, [{ [group]: RADIUS_SEMANTIC_VALUES }]]),
+      ),
       "font-size": [
         {
           text: [

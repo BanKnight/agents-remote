@@ -286,7 +286,7 @@ function DiagPanel({ lines }: { lines: string[] }) {
   };
 
   const buttonClasses =
-    "cursor-pointer rounded-lg border border-sep bg-surface px-2.5 py-1 text-caption text-on-surface-muted transition hover:bg-elevated2 disabled:cursor-default disabled:opacity-60";
+    "cursor-pointer rounded-pill border border-sep bg-surface px-2.5 py-1 text-caption text-on-surface-muted transition hover:bg-elevated2 disabled:cursor-default disabled:opacity-60";
   return (
     <div className="flex min-h-0 flex-col">
       <button
@@ -305,7 +305,7 @@ function DiagPanel({ lines }: { lines: string[] }) {
           <span className={toggleSwitchKnobClasses(diagOn)} />
         </span>
       </button>
-      <pre className="max-h-[50vh] overflow-y-auto whitespace-pre-wrap break-all rounded-lg bg-surface-inset p-2.5 text-caption text-on-surface-muted">
+      <pre className="max-h-[50vh] overflow-y-auto whitespace-pre-wrap break-all rounded-input bg-surface-inset p-2.5 text-caption text-on-surface-muted">
         {lines.length > 0 ? lines.join("\n") : "(empty)"}
       </pre>
       <div className="mt-2 flex items-center gap-2">

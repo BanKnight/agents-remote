@@ -198,7 +198,7 @@ function ProjectDeleteContent({
         {projectPath}
       </p>
       <button
-        className={`min-h-[44px] w-full rounded-lg text-subhead font-semibold text-on-accent transition-[scale,background-color] active:scale-[0.98] ${
+        className={`min-h-[44px] w-full rounded-input text-subhead font-semibold text-on-accent transition-[scale,background-color] active:scale-[0.98] ${
           deleteFiles ? "bg-error" : "bg-primary"
         }`}
         type="button"

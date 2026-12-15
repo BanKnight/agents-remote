@@ -151,7 +151,7 @@ export function SkillUpdatesView() {
         {/* 后台重检失败但已有数据时不清空清单（对齐详情页「只换结论行、内容保留」）——
             整页错误仅在无数据可显时接管（reviewer P3）。 */}
         {updates.error && updates.data ? (
-          <p className="mx-4 mt-2 break-all rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+          <p className="mx-4 mt-2 break-all rounded-input bg-error/10 px-3 py-2 text-footnote text-error">
             {updates.error.message}
           </p>
         ) : null}
@@ -165,7 +165,7 @@ export function SkillUpdatesView() {
           </p>
         ) : updates.error && !updates.data ? (
           <>
-            <p className="mx-4 break-all rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+            <p className="mx-4 break-all rounded-input bg-error/10 px-3 py-2 text-footnote text-error">
               {updates.error.message}
             </p>
             <div className="psect">
@@ -255,7 +255,7 @@ export function SkillUpdatesView() {
                           </div>
                           {item.sourceUrl ? <div className="d2">{item.sourceUrl}</div> : null}
                           {itemErrors[item.name] ? (
-                            <p className="mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+                            <p className="mt-2 rounded-input bg-error/10 px-3 py-2 text-footnote text-error">
                               {itemErrors[item.name]}
                             </p>
                           ) : null}

@@ -562,7 +562,7 @@ function ChatRow({
           trigger={
             <button
               aria-label={t("chat.rowMenuAria")}
-              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-on-surface-muted transition hover:bg-on-surface/5 hover-capable:opacity-0 hover-capable:group-hover:opacity-100 touch:h-10 touch:w-10 touch:opacity-100"
+              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-pill text-on-surface-muted transition hover:bg-on-surface/5 hover-capable:opacity-0 hover-capable:group-hover:opacity-100 touch:h-10 touch:w-10 touch:opacity-100"
               onClick={(e) => e.stopPropagation()}
               tabIndex={-1}
               type="button"

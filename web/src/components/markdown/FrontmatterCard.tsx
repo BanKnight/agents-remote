@@ -14,7 +14,7 @@ export function FrontmatterCard({
   const entries = Object.entries(data).filter(([key]) => !excludeKeys?.includes(key));
   if (entries.length === 0) return null;
   return (
-    <dl className="mb-4 space-y-2 rounded-lg border border-neutral-line/40 bg-surface-inset/60 p-3">
+    <dl className="mb-4 space-y-2 rounded-input border border-neutral-line/40 bg-surface-inset/60 p-3">
       {entries.map(([key, value]) => (
         <div key={key} className="flex flex-col gap-0.5">
           <dt className="font-mono text-micro text-on-surface-muted">{key}</dt>

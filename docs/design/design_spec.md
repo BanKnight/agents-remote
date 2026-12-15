@@ -444,6 +444,7 @@ iOS 26 基线 =「everything's rounder and more spacious」+ Apple **concentric*
 | `pill` | 999 | 按钮 / 徽章 / chips / 分段胶囊 | 999 |
 
 - **数字档已重映射**：`rounded-sm/md/lg/xl/2xl` → 10/12/14/20/28，既有调用点自动获得新值；新代码按角色用语义类 `rounded-card / rounded-input / rounded-menu / rounded-dialog / rounded-sheet / rounded-segmented / rounded-thumb / rounded-pill`。
+- **`rounded-lg` 已全仓收口（2026-12-15）**：14 档一律 `rounded-input`（含 `<Button>` 基座、输入框、菜单内行、内容盒/内嵌卡片），圆形/胶囊控件（28px 图标钮、badge/chip、小操作钮）用 `rounded-pill`——数字档是字面量、不随 `radius.input` 调整传导，且角色无法从类名读出。`scripts/ar-verify-tokens.mjs` 已加 strict 规则（含方向/逻辑角长写 `rounded-t-lg` 等，不是只查裸 `rounded-lg`）防回潮；`rg "rounded-[a-z-]*lg" web/src --glob '!*.test.*'` 归零是可验证契约（测试文件除外——回归断言需反向构造数字档验证合并）。
 - **同心规则**：卡片 20 内放输入/行高亮 = 14；弹层 28 内放卡片 = 20。禁止「外层 20、内层也是 20」的平行圆角。
 - **连续圆角**：`corner-shape: superellipse(2)` 仅 Chromium 139+（Safari / iOS 26 未实现）→ 只做 `@supports` 渐进增强，Safari 靠更圆的值档承担观感；不引 JS squircle。
 - **列表容器 / 行卡无外边框**（2026-12-03）：iOS grouped list 的容器靠「填充色 + 圆角」与页面底区分，不加 1px 外描边——`.sgroup`（设置组）、`.pcard`（插件卡）、`.gfcard`（全局文件组）、`.mcard`/`.scard`/`.acard`、移动项目行卡一律无边，行与行之间用 inset hairline（`--sep-row` 1px，两端让出内容内边距）分隔。**保留边框的**：浮层（sheet / dialog / popover / `.spop`）、表单盒（`.kfield` / `.awarn`）、需要在同色底上靠边线界定范围的独立卡。判定口诀：**「一列行」去边靠分隔线，「一个盒」留边靠轮廓**。

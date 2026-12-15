@@ -174,7 +174,7 @@ export const INSTANCE_SKELETON_ROW_COUNT = 3;
 
 /**
  * 卡片总览加载骨架：自适应网格（与真实卡片网格同构，共享 INSTANCE_GRID_STYLE）。每张占位卡
- * 模拟 InstanceCard 结构（设计 §7）：raised surface + rounded-lg + p-3 + flex items-start gap-3——
+ * 模拟 InstanceCard 结构（设计 §7）：raised surface + rounded-input + p-3 + flex items-start gap-3——
  * 左侧 marker 占位（h-9 w-9 rounded-md，对齐 IconMarker lg 36px）+ 右侧内容栈 3 行，行高对齐真实
  * line-height 行盒（title text-sm h-5=20px / subtitle text-caption h-4=16px / meta text-caption h-4=16px，
  * gap-1 对齐真实 flex-col gap-1）+ 右上 actions 占位（absolute right-2 top-2 h-7 w-7，对齐 InstanceCard
@@ -201,7 +201,7 @@ export function CardGridSkeleton({
       {Array.from({ length: count }, (_, index) => (
         <div
           className={`relative flex items-start gap-3 p-3 ${
-            plain ? "" : `rounded-lg ${shellSurfaceClasses.raised}`
+            plain ? "" : `rounded-input ${shellSurfaceClasses.raised}`
           }`}
           key={index}
         >
@@ -1938,7 +1938,7 @@ function AutoRetryEditorControls({
         {/* 行2 次数上限 stepper（原型 .stp：−/＋ 15px 700 primary，值居中 min-w 52）。 */}
         <div className={`${RETRY_ROW_CLASSES} border-t border-sep-row`}>
           <span className="text-on-surface-soft">{t("session.autoRetry.maxLabel")}</span>
-          <span className="ml-auto inline-flex items-center overflow-hidden rounded-lg border border-sep-strong">
+          <span className="ml-auto inline-flex items-center overflow-hidden rounded-input border border-sep-strong">
             <button
               aria-label={t("session.autoRetry.decreaseMax")}
               className="cursor-pointer px-[11px] py-1 text-subhead font-bold text-primary transition active:bg-primary/10 disabled:cursor-default disabled:opacity-30"
@@ -1989,7 +1989,7 @@ function AutoRetryEditorControls({
             trigger={
               <button
                 aria-label={t("session.autoRetry.delayLabel")}
-                className="ml-auto inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-sep-strong bg-surface-inset px-2.5 py-[5px] text-footnote text-on-surface"
+                className="ml-auto inline-flex cursor-pointer items-center gap-1.5 rounded-input border border-sep-strong bg-surface-inset px-2.5 py-[5px] text-footnote text-on-surface"
                 type="button"
               >
                 {formatRetryDelay(config.delayMs)} · {t("session.autoRetry.backoff")}
@@ -2001,7 +2001,7 @@ function AutoRetryEditorControls({
         {/* 行4 重发文案（原型 .fld 内联输入；原生 caret 替代静态 .crt 光标暗示）。 */}
         <div className={`${RETRY_ROW_CLASSES} border-t border-sep-row`}>
           <span className="text-on-surface-soft">{t("session.autoRetry.messageLabel")}</span>
-          <span className="ml-auto inline-flex items-center rounded-lg border border-sep-strong bg-surface-inset px-2.5 py-[5px]">
+          <span className="ml-auto inline-flex items-center rounded-input border border-sep-strong bg-surface-inset px-2.5 py-[5px]">
             <input
               aria-label={t("session.autoRetry.messageLabel")}
               className="w-40 bg-transparent text-footnote text-on-surface placeholder:text-on-surface-muted focus:outline-none"
@@ -3429,7 +3429,7 @@ function GroupShell({
   return (
     // group 壳对齐原型 .pane 形制（components.css:245）：平面拼接、无圆角、无白卡，仅
     // border-right 1px 分隔线（2026-09-29 真机反馈④「多 tab 会话用了圆角矩形，原型里没有」
-    // ——原 rounded-lg + workspace 白卡是浮动卡片形制）。
+    // ——原 14 档圆角 + workspace 白卡是浮动卡片形制）。
     <div
       className={`relative flex min-h-0 min-w-0 flex-col overflow-hidden border-r border-neutral-line ${
         isDraggingThis ? "opacity-40" : ""
@@ -3697,7 +3697,7 @@ function DragGhost({
     <div
       ref={ghostRef}
       aria-label={t("workbench.dragging")}
-      className="pointer-events-none fixed flex items-center gap-1.5 rounded-lg border border-primary/40 bg-surface-raised/90 px-3 py-2 text-caption font-medium text-on-surface shadow-lg backdrop-blur"
+      className="pointer-events-none fixed flex items-center gap-1.5 rounded-input border border-primary/40 bg-surface-raised/90 px-3 py-2 text-caption font-medium text-on-surface shadow-lg backdrop-blur"
       style={{
         left: 0,
         top: 0,

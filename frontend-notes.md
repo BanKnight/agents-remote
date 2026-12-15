@@ -444,7 +444,7 @@
 
 **机制**：圆角档在 `@theme inline` 里以 `--radius-*` 暴露，Tailwind 生成 `border-radius` 时取该变量值——**改 token 值 = 全站同档 utility 同时变化**，无需逐点改调用方；而逐点改写 265 处 TSX 才是回归风险最大、又最容易漏的路径。`corner-shape: superellipse()`（连续圆角 / squircle）目前仅 Chromium 139+，Safari / iOS 26 不支持。
 
-**标准做法**：① 先**重映射数字档**（sm/md/lg/xl/2xl → thumb/segmented/input/card/sheet 的新值，2026-12 起 = 10/12/14/20/28），全站立即生效；② 新代码按角色用语义类 `rounded-card/-input/-menu/-sheet/-segmented/-thumb/-pill`（twMerge rounded 组注册）；③ 同心规则：内层 = 外层 − 内边距（卡片 20 内输入 14、弹层 28 内卡片 20）；④ 连续圆角只做 `@supports (corner-shape: superellipse(2))` 渐进增强，Safari 靠更圆的值档承担观感，不引 JS squircle；⑤ glisse 浮层自带半径在 unlayered 区覆写其 `--lg-*-radius`（§38 层叠规则）。
+**标准做法**：① 先**重映射数字档**（sm/md/lg/xl/2xl → thumb/segmented/input/card/sheet 的新值，2026-12 起 = 10/12/14/20/28），全站立即生效；② 新代码按角色用语义类 `rounded-card/-input/-menu/-sheet/-segmented/-thumb/-pill`（twMerge rounded 组注册）；③ 同心规则：内层 = 外层 − 内边距（卡片 20 内输入 14、弹层 28 内卡片 20）；④ 连续圆角只做 `@supports (corner-shape: superellipse(2))` 渐进增强，Safari 靠更圆的值档承担观感，不引 JS squircle；⑤ glisse 浮层自带半径在 unlayered 区覆写其 `--lg-*-radius`（§38 层叠规则）；⑥ **数字档 `rounded-lg` 已全仓收口**（2026-12-15，14 档 → `rounded-input`、圆形/胶囊 → `rounded-pill`），`scripts/ar-verify-tokens.mjs` strict 规则守护（**含方向写法** `rounded-t-lg` 等——裸写不是它的子串，正则要带方位段；方向语义类还须在 `lib/utils.ts` twMerge 方向组注册，否则 `cn()` 合并不互斥），别再写回数字档。
 
 **来源**：2026-12-02 真机反馈④；`docs/design/tokens.json` radius；`docs/design/design_spec.md` §7.8；MDN / caniuse `corner-shape`（2026-12）。
 

@@ -32,6 +32,20 @@ test("cn merges custom @theme radius with base radius utilities", () => {
   expect(cn("rounded-input", "rounded-pill")).toBe("rounded-pill");
 });
 
+// 方向/逻辑角写法同组注册（2026-12-15 rounded-lg 收口批）：rounded-t-input 等必须与
+// 数字档方向类互斥，否则调用方传的语义档会被当作未知值与 base 并存。
+test("cn merges directional radius utilities with custom @theme values", () => {
+  expect(cn("rounded-t-lg rounded-t-input")).toBe("rounded-t-input");
+  expect(cn("rounded-t-input", "rounded-t-2xl")).toBe("rounded-t-2xl");
+  expect(cn("rounded-b-lg", "rounded-b-input")).toBe("rounded-b-input");
+  expect(cn("rounded-r-lg", "rounded-r-input")).toBe("rounded-r-input");
+  expect(cn("rounded-l-lg", "rounded-l-input")).toBe("rounded-l-input");
+  expect(cn("rounded-tr-sm", "rounded-tr-card")).toBe("rounded-tr-card");
+  expect(cn("rounded-ss-lg", "rounded-ss-menu")).toBe("rounded-ss-menu");
+  // 方向组之间互不覆盖（top 与 bottom 可共存）。
+  expect(cn("rounded-t-input", "rounded-b-card")).toBe("rounded-t-input rounded-b-card");
+});
+
 test("cn still merges same-group utilities (surgical override)", () => {
   // 同组覆盖语义不变：后传字号/颜色覆盖前者。
   expect(cn("text-title", "text-callout")).toBe("text-callout");

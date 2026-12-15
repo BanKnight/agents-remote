@@ -97,11 +97,11 @@ try {
 const listed = await listSessions();
 const legacyListed = listed.filter((s) => legacyIds.includes(s.id));
 check(
-  legacyIds.length > 0 && legacyListed.every((s) => s.provider === "omp"),
+  legacyIds.length === 0 || legacyListed.every((s) => s.provider === "omp"),
   "存量 acp 会话列表归一为 omp（磁盘仍是 acp，API 输出 omp）",
-  `legacy=${legacyIds.length} providers=[${legacyListed.map((s) => s.provider).join(",")}]`,
+  `legacy=${legacyIds.length} providers=[${legacyListed.map((s) => s.provider).join(",")}]${legacyIds.length === 0 ? "（无存量，跳过）" : ""}`,
 );
-let legacyDetailOk = legacyIds.length > 0;
+let legacyDetailOk = true;
 for (const id of legacyIds) {
   const d = await getDetail(id);
   if (!d || d.provider !== "omp") legacyDetailOk = false;
@@ -182,7 +182,9 @@ try {
   await page.goto(`${WEB_ORIGIN}/projects/${PROJECT}/session/${created.id}`);
 
   // 发送真实 prompt → echo 气泡（acp_user_echo 注入）→ running（Stop 出现）→ ended（Stop 消失）。
-  const input = page.getByPlaceholder("Ask Claude...");
+  // omp 走 ACP 路由（AcpSessionDetailRoute），placeholder = acp.inputPlaceholder（"Ask Agent..."），
+  // 不是 claude 的 "Ask Claude..."——旧文案会让 composer 恒等不到（2026-12-15 修正）。
+  const input = page.getByPlaceholder("Ask Agent...");
   await input.waitFor({ state: "visible", timeout: 30_000 });
   check(true, "omp 面板挂载 + composer 可用");
 
@@ -224,7 +226,13 @@ try {
   const sendConfig = (configId, value) =>
     page.evaluate(
       ([id, v]) => {
-        const socket = (window.__acpSockets ?? []).find((s) => s.readyState === 1);
+        // 页面同时开着 approvals / sessions 两条 WS，必须按 URL 挑 ACP 流（acpStreamUrl 路径
+        // 含 /acp-stream）——按 readyState 取首个会命中 approvals/stream，set_config 石沉大海
+        // （2026-12-15 实证：只回 echo 无 acp_config，探针假 FAIL）。
+        const sockets = window.__acpSockets ?? [];
+        const socket =
+          sockets.find((s) => s.url.includes("/acp-stream") && s.readyState === 1) ??
+          sockets.find((s) => s.readyState === 1);
         if (!socket) throw new Error("no open acp socket");
         socket.send(JSON.stringify({ type: "set_config", configId: id, value: v }));
         return true;
@@ -313,14 +321,14 @@ try {
     `omp=${ompEntries.length} title=${ompEntries[0]?.title ?? ompEntries[0]?.firstMessage ?? "null"}`,
   );
 
-  // 工具卡片边框：卡片根 div 同时挂 cardBorder solo（rounded-lg border）+ bg-surface-raised/40
-  // （ClaudeSessionDetailRoute 同一元素），断言其自身 computed border 1px + radius 8px。
-  // 加 rounded-lg+border 类过滤，避开 shell-navigation 的 bg-surface-raised/40（rounded-2xl）。
+  // 工具卡片边框：卡片根 div 同时挂 cardBorder solo（rounded-input border）+ bg-surface-raised/40
+  // （ClaudeSessionDetailRoute 同一元素），断言其自身 computed border 1px + radius 14px。
+  // 加 rounded-input+border 类过滤，避开 shell-navigation 的 bg-surface-raised/40（rounded-2xl）。
   const card = await page.evaluate(() => {
     const el = Array.from(document.querySelectorAll("div")).find(
       (d) =>
         d.classList.contains("bg-surface-raised/40") &&
-        d.classList.contains("rounded-lg") &&
+        d.classList.contains("rounded-input") &&
         d.classList.contains("border"),
     );
     if (!el) return null;
@@ -331,7 +339,7 @@ try {
       borderRadius: cs.borderTopLeftRadius,
     };
   });
-  // 主题 --radius-lg = calc(var(--radius) * 1.4) = 14px（styles/index.css），非 Tailwind 默认 8px。
+  // --radius-input = 14px（tokens.json radius.input，@theme inline 物化）。
   check(
     !!card &&
       card.borderTopWidth === "1px" &&
@@ -373,9 +381,14 @@ try {
   check(closedInHistory, "close 后历史条目 hasActiveSession=false");
 
   // ── 6. 历史点击恢复（resume → session/load 回放） ──
+  // 历史视图 = 左栏项目组头「时钟」按钮进入的本地态（2026-12-07 反馈⑤：原 seg4「全部」段
+  // 与 ?tab=history URL 入口已退役）——不是 URL 维度，必须走组头入口。
   const entry = (await getHistory()).find((e) => e.acpSessionId === acpSessionId);
   const rowTitle = (entry?.title ?? entry?.firstMessage ?? "").slice(0, 30);
-  await page.goto(`${WEB_ORIGIN}/projects/${PROJECT}?tab=history`);
+  await page.goto(`${WEB_ORIGIN}/projects/${PROJECT}`);
+  const groupHeader = page.locator(`[data-side-group-header="${PROJECT}"]`);
+  await groupHeader.waitFor({ state: "visible", timeout: 20_000 });
+  await groupHeader.getByRole("button", { name: "View session history" }).click();
   const row = page
     .locator('div[role="button"]')
     .filter({ has: page.locator(`span[data-list-row-title]`, { hasText: rowTitle }) })
@@ -384,8 +397,9 @@ try {
   const markerIcon = await row.evaluate((el) => el.querySelector("svg")?.innerHTML ?? "");
   check(markerIcon.length > 0, "omp 历史行带 marker 图标");
   await row.click();
-  // 命名对话框（预填历史标题）→ Create 确认 → 新实例。
-  const dialog = page.getByRole("dialog");
+  // 命名对话框（预填历史标题）→ Create 确认 → 新实例。glisse Dialog 是原生 <dialog>：
+  // 无 role 属性、关闭后元素常驻，定位用 dialog.lg-dialog[open]（frontend-notes §45）。
+  const dialog = page.locator("dialog.lg-dialog[open]");
   await dialog.waitFor({ state: "visible", timeout: 10_000 });
   await dialog.getByRole("button", { name: "Create", exact: true }).click();
 

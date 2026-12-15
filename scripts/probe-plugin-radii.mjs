@@ -105,7 +105,17 @@ async function setupPluginMocks(page) {
   await page.route(/\/api\/mcp\/search(?:\?.*)?$/, (r) =>
     r.fulfill(
       json({
-        servers: [{ name: "demo-market-server", type: "stdio", command: "uvx", args: ["mkt"] }],
+        // registryName 必填：市场行的来源 chip 走 mcpMarketSource(registryName)（.indexOf，
+        // 2026-12-11 加来源 chip 后缺它整页渲染报错、.mrow 不出现）。
+        servers: [
+          {
+            name: "demo-market-server",
+            registryName: "io.github.probe/demo-market-server",
+            type: "stdio",
+            command: "uvx",
+            args: ["mkt"],
+          },
+        ],
       }),
     ),
   );

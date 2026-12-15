@@ -143,7 +143,7 @@ export function CodeBlock({ code, language }: CodeBlockProps) {
   const copyLabel = copied ? t("markdown.copied") : t("markdown.copy");
 
   return (
-    <div className="group/code relative my-3 overflow-hidden rounded-lg border border-neutral-line/40 bg-surface-inset/80">
+    <div className="group/code relative my-3 overflow-hidden rounded-input border border-neutral-line/40 bg-surface-inset/80">
       <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between px-2.5 py-1.5">
         <span className="text-micro font-medium uppercase tracking-wider text-on-surface-muted">
           {label}

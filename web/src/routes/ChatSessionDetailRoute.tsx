@@ -230,7 +230,7 @@ function ComposerWithInterruptPi({
           {attachments.map((a) => (
             <div
               key={a.id}
-              className="group relative h-14 w-14 overflow-hidden rounded-lg border border-on-surface/10"
+              className="group relative h-14 w-14 overflow-hidden rounded-input border border-on-surface/10"
             >
               <img src={a.previewUrl} alt="" className="h-full w-full object-cover" />
               <button
@@ -298,7 +298,7 @@ function ComposerWithInterruptPi({
           aria-label={t("pi.attachAria")}
           title={t("pi.attach")}
           disabled={inputDisabled}
-          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-on-surface-muted transition hover:bg-on-surface/5 hover:text-on-surface disabled:opacity-40 cursor-pointer"
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-pill text-on-surface-muted transition hover:bg-on-surface/5 hover:text-on-surface disabled:opacity-40 cursor-pointer"
         >
           <svg aria-hidden="true" className="h-4 w-4" fill="none" viewBox="0 0 24 24">
             <path

@@ -3304,3 +3304,34 @@ popover（打开时 `card.focus()`），点菜单项 → glisse `close()` 把焦
 所有长按行长按不再选字；选区清空后长按菜单恢复；点「选取文字」后选区持续可见（不再一闪而过）。
 
 
+
+### §6.63 `rounded-lg` 全仓语义类收口（2026-12-15，GTD 2026-12-11 / UI Review P2-2）
+
+**问题**：全仓 110 处 `rounded-lg`（34 文件）走数字档——`--radius-lg` 是字面量 14px，与
+`--radius-input` 值相同但是两条独立线：未来调整 `radius.input` 不会传导，且角色无法从类名读出
+（按钮、输入框、菜单内行、工具卡全都同名）。这正是 frontend-notes §41「数字档重映射是最小风险
+迁移」留下的尾巴。
+
+**定案（两步、两个 commit）**：
+
+1. **零视觉语义收口**：14 档 → `rounded-input`（含 `<Button>` 基座与 4 处
+   `in-data-[slot=button-group]`、`ui/input`、菜单内行、内容盒/内嵌 tool 卡/代码块/表格/
+   gen-ui·MCP 卡）；圆形/胶囊控件（28px 图标钮、badge/chip、小操作钮）→ `rounded-pill`
+   （几何等价：≤28px 盒上两者都按 CSS 规则缩到半高，渲染半径相同）。
+   **用户拍板**：Button 基座不改成胶囊样式、不保留数字档例外——同值语义化即可。
+2. **值档修正（窄口径，用户拍板「仅浮层与独立卡片」）**：悬浮面板
+   （`ClaudeSessionDetailRoute` 图片/内容放大面板）→ `rounded-menu` 20；InstanceCard 与拖拽
+   幽灵 → `rounded-card` 20。对话内嵌 tool 卡 / 代码块 / 表格 / gen-ui·MCP 卡是**内容盒**，
+   保持 14（`rounded-input`）。
+
+**防回潮**：`scripts/ar-verify-tokens.mjs` 新增 strict 规则——web/src 内出现数字档 14 圆角即
+违例，**含方向/逻辑角长写**（`rounded-t-lg`、`rounded-ss-lg` 等不是裸写的子串，只查字面会
+假绿；design review 2026-12-15 P1-1 实抓 13 处漏网）。规则覆盖注释，行尾 `token-ok` 豁免历史
+引用。配套：`lib/utils.ts` 为方向组（`rounded-t/-r/-b/-l/-ss/-se/-es/-ee/-tl/-tr/-br/-bl`）同样
+注册自定义圆角值，`cn()` 合并时语义档与数字档才互斥（§11/§37 同族）。两处把数字档当选择器的
+探针（`probe-projects-home-row-menu` 主删除按钮、`probe-omp-realchain` 工具卡）改断
+`rounded-input`，反向锁住这次迁移。`rg "rounded-[a-z-]*lg" web/src --glob '!*.test.*'` 归零是
+可验证契约（`utils.test.ts` 反向构造数字档验证合并，不在契约面）。
+
+**不改**：`--radius-lg` token 定义（数字档重映射仍是合法 API，保留兼容）；原型 HTML 与
+`docs/design-v1/` 归档。

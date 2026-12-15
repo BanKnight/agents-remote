@@ -545,7 +545,7 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
               {installed.isPending || servers.isPending ? null : installed.isError ||
                 servers.isError ? (
                 /* 已装查询失败 ≠ 空结果：渲染错误行（marketError 同款），不落「无匹配结果」。 */
-                <p className="mx-4 mb-1 break-all rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+                <p className="mx-4 mb-1 break-all rounded-input bg-error/10 px-3 py-2 text-footnote text-error">
                   {(installed.error ?? servers.error)?.message}
                 </p>
               ) : null}
@@ -587,7 +587,7 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
                     </>
                   ) : null}
                   {marketError ? (
-                    <p className="mx-4 mb-1 break-all rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+                    <p className="mx-4 mb-1 break-all rounded-input bg-error/10 px-3 py-2 text-footnote text-error">
                       {marketError}
                     </p>
                   ) : null}
@@ -742,7 +742,7 @@ export function MobilePluginsOverview({ hideTitle = false }: { hideTitle?: boole
               {/* 检测失败可见（2026-11-12）：按钮复位但没有任何结论会让用户以为「检测没反应」
                 ——显式一行错误；「检查更新」钮保持可点即重试入口。 */}
               {!projectName && updates.error ? (
-                <p className="mx-4 mb-1 break-all rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+                <p className="mx-4 mb-1 break-all rounded-input bg-error/10 px-3 py-2 text-footnote text-error">
                   {updates.error.message}
                 </p>
               ) : null}

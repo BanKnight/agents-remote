@@ -755,7 +755,7 @@ function FullscreenReader({
           paddingRight: "max(env(safe-area-inset-right, 0px), 0.75rem)",
         }}
       >
-        <div className="flex items-center gap-2 rounded-t-lg border-b border-neutral-line/60 bg-surface-raised/60 px-3 py-2 sm:px-5">
+        <div className="flex items-center gap-2 rounded-t-input border-b border-neutral-line/60 bg-surface-raised/60 px-3 py-2 sm:px-5">
           {header}
           <button
             type="button"
@@ -798,7 +798,7 @@ function ExpandGlyph({ className }: { className?: string }) {
 // 用户消息里的内联图片 part（发图批）：实时 echo 与 JSONL 回放同管道抵达（base64 图片块
 // → adapter 转 dataUrl image part）。约束在气泡内自适应，点气泡可进全屏阅读器看大图。
 function UserImageView({ image }: { image: string }) {
-  return <img alt="" className="max-h-64 max-w-full rounded-lg" src={image} />;
+  return <img alt="" className="max-h-64 max-w-full rounded-input" src={image} />;
 }
 
 /**
@@ -1169,7 +1169,7 @@ function UserChatBubble() {
 function OptionPreview({ text, className }: { text: string; className?: string }) {
   return (
     <div
-      className={`rounded-lg border border-neutral-line/40 bg-surface-inset/40 overflow-y-auto ${className ?? ""}`}
+      className={`rounded-input border border-neutral-line/40 bg-surface-inset/40 overflow-y-auto ${className ?? ""}`}
     >
       <MarkdownString text={text} />
     </div>
@@ -1718,7 +1718,7 @@ function RawDebugPopover({
       <div className="fixed inset-0 z-40" onClick={onClose} />
       <div
         style={style}
-        className="max-h-[min(80vh,48rem)] overflow-y-auto overflow-x-hidden rounded-lg border border-neutral-line/50 bg-surface-inset p-3 shadow-xl"
+        className="max-h-[min(80vh,48rem)] overflow-y-auto overflow-x-hidden rounded-input border border-neutral-line/50 bg-surface-inset p-3 shadow-xl"
       >
         <pre className="text-micro leading-relaxed text-on-surface-soft whitespace-pre-wrap break-all">
           {text}
@@ -1780,10 +1780,10 @@ function SystemChatBubble() {
       isInterrupted: custom?.isInterrupted === true,
     });
     const cardBorder: Record<string, string> = {
-      solo: "rounded-lg border border-neutral-line/60",
-      first: "rounded-t-lg border-l border-r border-t border-neutral-line/60",
+      solo: "rounded-input border border-neutral-line/60",
+      first: "rounded-t-input border-l border-r border-t border-neutral-line/60",
       middle: "border-l border-r border-neutral-line/60 border-t border-neutral-line/50",
-      last: "rounded-b-lg border-l border-r border-b border-neutral-line/60 border-t border-neutral-line/50",
+      last: "rounded-b-input border-l border-r border-b border-neutral-line/60 border-t border-neutral-line/50",
     };
     const rootPy: Record<string, string> = {
       solo: "py-1.5",
@@ -1924,7 +1924,7 @@ function SystemChatBubble() {
         <div
           // 重连提示就地演进（反复改写文本）：live region 让读屏播报（auto-retry-banner 同款）。
           role={notice.type === "error" && notice.willRetry ? "status" : undefined}
-          className={`inline-flex max-w-full items-center gap-1.5 rounded-lg px-2.5 py-1 ${tone}`}
+          className={`inline-flex max-w-full items-center gap-1.5 rounded-input px-2.5 py-1 ${tone}`}
         >
           <span className="min-w-0 whitespace-pre-wrap text-caption break-words">{text}</span>
         </div>
@@ -2184,7 +2184,7 @@ function AgentTailBar({
   const durationMs = tailStats?.totalDurationMs ?? progress?.usage.duration_ms;
   const hasStats = tools != null || tokens != null || durationMs != null;
   return (
-    <div className="rounded-b-lg border-t border-neutral-line/50 bg-surface-raised/40">
+    <div className="rounded-b-input border-t border-neutral-line/50 bg-surface-raised/40">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 pt-2 pb-1.5 sm:px-5">
         {hasStats ? (
           <div className="flex flex-wrap gap-3 text-micro text-on-surface-muted">
@@ -2314,11 +2314,11 @@ function AgentContainer({ headIndex }: { headIndex: number }) {
   }, [bodyIndices.length, stickToBottom]);
 
   return (
-    <div className="my-1 rounded-lg border border-neutral-line/60 bg-surface-raised/30">
+    <div className="my-1 rounded-input border border-neutral-line/60 bg-surface-raised/30">
       {/* head 行可点击切换 body 折叠（div 而非 button：trailing 里有按钮，禁 button 嵌套）。 */}
       <div
         onClick={() => setBodyExpanded(!bodyExpanded)}
-        className="flex cursor-pointer items-center gap-2 rounded-t-lg bg-surface-raised/60 px-3 pt-1.5 pb-2 sm:px-5"
+        className="flex cursor-pointer items-center gap-2 rounded-t-input bg-surface-raised/60 px-3 pt-1.5 pb-2 sm:px-5"
       >
         <ToolHead
           icon="agent"
@@ -2604,7 +2604,7 @@ function ExitPlanModeCard({ headIndex }: { headIndex: number }) {
   };
 
   const renderTail = () => (
-    <div className="rounded-b-lg border-t border-neutral-line/50 bg-surface-raised/40">
+    <div className="rounded-b-input border-t border-neutral-line/50 bg-surface-raised/40">
       {awaiting ? (
         <div className="px-3 py-2 sm:px-5">
           <div className="flex flex-wrap items-center gap-2">
@@ -2703,11 +2703,11 @@ function ExitPlanModeCard({ headIndex }: { headIndex: number }) {
   return (
     <>
       <div
-        className={`my-1 rounded-lg border bg-surface-raised/30 overflow-hidden ${
+        className={`my-1 rounded-input border bg-surface-raised/30 overflow-hidden ${
           awaiting ? "border-assistant/40 plan-awaiting-flow" : "border-neutral-line/60"
         }`}
       >
-        <div className="flex items-center gap-2 rounded-t-lg bg-surface-raised/60 px-3 pt-1.5 pb-2 sm:px-5">
+        <div className="flex items-center gap-2 rounded-t-input bg-surface-raised/60 px-3 pt-1.5 pb-2 sm:px-5">
           <ToolHead
             icon="plan"
             iconClassName="text-assistant"
@@ -2932,7 +2932,7 @@ function AskUserQuestionCard({ headIndex }: { headIndex: number }) {
         : "";
 
   const renderTail = () => (
-    <div className="rounded-b-lg border-t border-neutral-line/50 bg-surface-raised/40">
+    <div className="rounded-b-input border-t border-neutral-line/50 bg-surface-raised/40">
       {awaiting ? (
         <div className="px-3 py-2 sm:px-5">
           <div className="flex flex-wrap items-center gap-2">
@@ -3036,11 +3036,11 @@ function AskUserQuestionCard({ headIndex }: { headIndex: number }) {
   return (
     <>
       <div
-        className={`my-1 rounded-lg border bg-surface-raised/30 overflow-hidden ${
+        className={`my-1 rounded-input border bg-surface-raised/30 overflow-hidden ${
           awaiting ? "border-assistant/40 plan-awaiting-flow" : "border-neutral-line/60"
         }`}
       >
-        <div className="flex items-center gap-2 rounded-t-lg bg-surface-raised/60 px-3 pt-1.5 pb-2 sm:px-5">
+        <div className="flex items-center gap-2 rounded-t-input bg-surface-raised/60 px-3 pt-1.5 pb-2 sm:px-5">
           <ToolHead
             icon="question"
             iconClassName="text-assistant"
@@ -3076,7 +3076,7 @@ function AskUserQuestionCard({ headIndex }: { headIndex: number }) {
               return (
                 <div
                   key={i}
-                  className="rounded-lg bg-surface-inset/40 border border-neutral-line/30 p-2.5"
+                  className="rounded-input bg-surface-inset/40 border border-neutral-line/30 p-2.5"
                 >
                   {q.header ? (
                     <p className="text-micro font-semibold text-assistant/80 uppercase tracking-wide mb-0.5">
@@ -3099,7 +3099,7 @@ function AskUserQuestionCard({ headIndex }: { headIndex: number }) {
                           <Fragment key={j}>
                             <button
                               type="button"
-                              className={`flex items-center gap-2 text-caption w-full text-left rounded-lg px-2 py-1.5 transition ${
+                              className={`flex items-center gap-2 text-caption w-full text-left rounded-input px-2 py-1.5 transition ${
                                 isSelected
                                   ? "bg-assistant/10 text-assistant border border-assistant/40"
                                   : "hover:bg-surface-raised/50 text-on-surface-muted border border-transparent"
@@ -3135,7 +3135,7 @@ function AskUserQuestionCard({ headIndex }: { headIndex: number }) {
                       <div className="my-1 border-t border-neutral-line/40" />
                       <button
                         type="button"
-                        className={`flex items-center gap-2 text-caption w-full text-left rounded-lg px-2 py-1.5 transition ${
+                        className={`flex items-center gap-2 text-caption w-full text-left rounded-input px-2 py-1.5 transition ${
                           otherActive
                             ? "bg-assistant/10 text-assistant border border-assistant/40"
                             : "hover:bg-surface-raised/50 text-on-surface-muted border border-transparent"
@@ -3156,7 +3156,7 @@ function AskUserQuestionCard({ headIndex }: { headIndex: number }) {
                       </button>
                       {otherActive ? (
                         <textarea
-                          className="w-full rounded-lg bg-surface-inset/60 border border-assistant/20 px-2 py-1.5 text-micro text-on-surface-soft placeholder:text-on-surface-muted outline-none resize-none"
+                          className="w-full rounded-input bg-surface-inset/60 border border-assistant/20 px-2 py-1.5 text-micro text-on-surface-soft placeholder:text-on-surface-muted outline-none resize-none"
                           rows={2}
                           placeholder={t("claude.ask.inputPlaceholder")}
                           disabled={!canAnswer}
@@ -3168,7 +3168,7 @@ function AskUserQuestionCard({ headIndex }: { headIndex: number }) {
                       ) : null}
                     </div>
                   ) : (
-                    <div className="rounded-lg border border-assistant/20 bg-surface-inset/60 overflow-hidden">
+                    <div className="rounded-input border border-assistant/20 bg-surface-inset/60 overflow-hidden">
                       <div className="flex items-center gap-1.5 px-2 py-1 border-b border-assistant/10">
                         <svg
                           className="h-3 w-3 text-assistant/60"
@@ -3232,7 +3232,7 @@ function AskUserQuestionCard({ headIndex }: { headIndex: number }) {
                 return (
                   <div
                     key={i}
-                    className="rounded-lg bg-surface-inset/50 border border-neutral-line/30 p-3"
+                    className="rounded-input bg-surface-inset/50 border border-neutral-line/30 p-3"
                   >
                     {q.header ? (
                       <p className="text-micro font-semibold text-assistant/80 uppercase tracking-wide mb-1">
@@ -3255,7 +3255,7 @@ function AskUserQuestionCard({ headIndex }: { headIndex: number }) {
                             <Fragment key={j}>
                               <button
                                 type="button"
-                                className={`flex items-center gap-2 text-caption w-full text-left rounded-lg px-3 py-2 transition ${
+                                className={`flex items-center gap-2 text-caption w-full text-left rounded-input px-3 py-2 transition ${
                                   isSelected
                                     ? "bg-assistant/10 text-assistant border border-assistant/40"
                                     : "hover:bg-surface-raised/50 text-on-surface-muted border border-transparent"
@@ -3291,7 +3291,7 @@ function AskUserQuestionCard({ headIndex }: { headIndex: number }) {
                         <div className="my-1 border-t border-neutral-line/40" />
                         <button
                           type="button"
-                          className={`flex items-center gap-2 text-caption w-full text-left rounded-lg px-3 py-2 transition ${
+                          className={`flex items-center gap-2 text-caption w-full text-left rounded-input px-3 py-2 transition ${
                             otherActive
                               ? "bg-assistant/10 text-assistant border border-assistant/40"
                               : "hover:bg-surface-raised/50 text-on-surface-muted border border-transparent"
@@ -3312,7 +3312,7 @@ function AskUserQuestionCard({ headIndex }: { headIndex: number }) {
                         </button>
                         {otherActive ? (
                           <textarea
-                            className="w-full rounded-lg bg-surface-inset/60 border border-assistant/20 px-3 py-2 text-caption text-on-surface-soft placeholder:text-on-surface-muted outline-none resize-none"
+                            className="w-full rounded-input bg-surface-inset/60 border border-assistant/20 px-3 py-2 text-caption text-on-surface-soft placeholder:text-on-surface-muted outline-none resize-none"
                             rows={3}
                             placeholder={t("claude.ask.inputPlaceholder")}
                             disabled={!canAnswer}
@@ -3324,7 +3324,7 @@ function AskUserQuestionCard({ headIndex }: { headIndex: number }) {
                         ) : null}
                       </div>
                     ) : (
-                      <div className="rounded-lg border border-assistant/20 bg-surface-inset/60 overflow-hidden">
+                      <div className="rounded-input border border-assistant/20 bg-surface-inset/60 overflow-hidden">
                         <div className="flex items-center gap-1.5 px-3 py-1.5 border-b border-assistant/10">
                           <svg
                             className="h-3.5 w-3.5 text-assistant/60"
@@ -3504,7 +3504,7 @@ function InformationalNotice({ headIndex }: { headIndex: number }) {
   return (
     <div className="flex justify-start px-3 py-1.5 sm:px-5">
       <div
-        className={`inline-flex max-w-full items-start gap-1.5 rounded-lg px-2.5 py-1 ${
+        className={`inline-flex max-w-full items-start gap-1.5 rounded-input px-2.5 py-1 ${
           // warningText 语义 token（浅底警示文字；裸 text-warning 在浅色 1.91:1）
           isWarning ? "bg-warning/10 text-warning-text" : "bg-on-surface/5 text-on-surface-soft"
         }`}
@@ -3557,7 +3557,7 @@ function CommandOutputCard({ headIndex }: { headIndex: number }) {
 
   return (
     <div className="px-3 py-1 sm:px-5">
-      <div className="rounded-lg border border-neutral-line/60 bg-surface-raised/30 px-3 py-2">
+      <div className="rounded-input border border-neutral-line/60 bg-surface-raised/30 px-3 py-2">
         <div className="flex items-center gap-1.5">
           <ToolHead
             icon={isBash ? "terminal" : "command"}
@@ -3611,7 +3611,7 @@ function CompactProgress() {
   const stage = compact?.stage ?? "running";
   return (
     <div className="flex justify-start px-3 py-1 sm:px-5">
-      <div className="inline-flex items-center gap-1.5 rounded-lg bg-assistant/10 px-2.5 py-1">
+      <div className="inline-flex items-center gap-1.5 rounded-pill bg-assistant/10 px-2.5 py-1">
         <ToolHead
           icon="compact"
           status="running"
@@ -3654,7 +3654,7 @@ function CompactAbortBanner({
         : t("claude.compact.abortManual");
   return (
     <div className="flex justify-start px-3 py-1 sm:px-5">
-      <div className="inline-flex items-center gap-1.5 rounded-lg bg-error/10 px-2.5 py-1">
+      <div className="inline-flex items-center gap-1.5 rounded-pill bg-error/10 px-2.5 py-1">
         <ToolHead
           icon="compact"
           status="error"
@@ -4233,7 +4233,7 @@ function ComposerWithInterrupt({
             发送时并入 prompt（adapter onNew 单点）。 */}
         {canvasContext ? (
           <div className="flex min-w-0 px-3 pt-2.5">
-            <div className="flex min-w-0 items-center gap-1.5 rounded-lg bg-surface-inset px-2 py-1.5">
+            <div className="flex min-w-0 items-center gap-1.5 rounded-pill bg-surface-inset px-2 py-1.5">
               <PhosphorIcon className="size-3.5 shrink-0 text-primary" name="shapes" />
               <span className="min-w-0 truncate text-caption font-medium text-on-surface-soft">
                 {canvasContext.title} · {canvasContext.elements.length}
@@ -4258,7 +4258,7 @@ function ComposerWithInterrupt({
             {queuedCommands.map((entry) => (
               <div
                 key={entry.uuid}
-                className="flex min-w-0 items-center gap-1.5 rounded-lg bg-surface-inset px-2 py-1.5"
+                className="flex min-w-0 items-center gap-1.5 rounded-pill bg-surface-inset px-2 py-1.5"
               >
                 <PhosphorIcon className="size-3.5 shrink-0 text-on-surface-muted" name="clock" />
                 <button
@@ -4286,7 +4286,7 @@ function ComposerWithInterrupt({
             快照驱动，多端同见），恢复 = api 确认后按序重发，放弃 = 丢弃。 */}
         {heldCommands.length > 0 ? (
           <div className="flex flex-col gap-1 px-3 pt-2.5">
-            <div className="flex min-w-0 items-center gap-1.5 rounded-lg bg-surface-inset px-2 py-1.5">
+            <div className="flex min-w-0 items-center gap-1.5 rounded-pill bg-surface-inset px-2 py-1.5">
               <PhosphorIcon className="size-3.5 shrink-0 text-on-surface-muted" name="pause" />
               <span
                 className="min-w-0 flex-1 truncate text-caption font-medium text-on-surface-soft"

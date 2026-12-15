@@ -232,7 +232,7 @@ export function ImageViewer({ src, alt, downloadName, showDownload = true }: Ima
         />
       </div>
       <div
-        className="pointer-events-auto absolute bottom-3 left-1/2 inline-flex -translate-x-1/2 items-center gap-0.5 rounded-lg border border-neutral-line/60 bg-surface-inset/80 p-0.5 backdrop-blur-sm"
+        className="pointer-events-auto absolute bottom-3 left-1/2 inline-flex -translate-x-1/2 items-center gap-0.5 rounded-input border border-neutral-line/60 bg-surface-inset/80 p-0.5 backdrop-blur-sm"
         role="group"
       >
         <ViewerButton

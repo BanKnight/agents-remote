@@ -542,7 +542,7 @@ export function McpAppCard({
     <>
       <iframe
         ref={frameRef}
-        className={`${fillHeight ? "" : "mt-2 "}w-full overflow-hidden rounded-lg border border-neutral-line/40 bg-canvas ${heightClassName}`}
+        className={`${fillHeight ? "" : "mt-2 "}w-full overflow-hidden rounded-input border border-neutral-line/40 bg-canvas ${heightClassName}`}
         data-testid="mcp-app-frame"
         // Template-reported content height overrides the fallback height class
         // (clamped to FRAME_MAX_HEIGHT_PX in flow; suppressed when fillHeight).

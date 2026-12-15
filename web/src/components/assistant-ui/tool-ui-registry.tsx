@@ -734,7 +734,7 @@ const makeMcpAppCardToolUI = (config: {
             <button
               type="button"
               aria-label={t("claude.mcpApp.expand")}
-              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-on-surface-muted transition hover:bg-on-surface/5 touch:h-10 touch:w-10"
+              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-pill text-on-surface-muted transition hover:bg-on-surface/5 touch:h-10 touch:w-10"
               onClick={() => setFullscreen(true)}
             >
               <ShellIcon name="maximize" className="h-3.5 w-3.5" />
@@ -776,7 +776,7 @@ const makeMcpAppCardToolUI = (config: {
               aria-describedby={undefined}
             >
               <DialogTitle className="sr-only">{t(badgeKey)}</DialogTitle>
-              <div className="flex items-center gap-2 rounded-t-lg border-b border-neutral-line/60 bg-surface-raised/60 px-3 py-2 sm:px-5">
+              <div className="flex items-center gap-2 rounded-t-input border-b border-neutral-line/60 bg-surface-raised/60 px-3 py-2 sm:px-5">
                 <ToolIcon name={icon} className="h-4 w-4 shrink-0" />
                 <span className="min-w-0 truncate text-caption font-medium text-on-surface-soft">
                   {t(badgeKey)}

@@ -132,8 +132,9 @@ type IconMarkerProps = {
 
 const markerSizeClasses: Record<NonNullable<IconMarkerProps["size"]>, string> = {
   sm: "h-7 w-7 rounded-sm text-micro",
-  md: "h-10 w-10 rounded-lg text-caption",
-  // card 头像式：36px，rounded-md 在 @theme inline 覆写下 = 10px = DESIGN md 档（与 md marker 的 rounded-lg 14px 区分）
+  md: "h-10 w-10 rounded-input text-caption",
+  // card 头像式：36px，rounded-md 在 @theme inline 覆写下 = 12px（radius.md 档；数值同
+  // rounded-segmented）——与 md marker 的 rounded-input 14px 区分。
   lg: "h-9 w-9 rounded-md text-caption",
 };
 
@@ -585,7 +586,7 @@ export function ShellInput({ className = "", ...props }: ShellInputProps) {
   return (
     <Input
       {...props}
-      className={`h-auto rounded-lg border-neutral-line bg-surface-inset px-4 py-3 text-sm text-on-surface placeholder:text-on-surface-muted/60 focus-visible:border-primary focus-visible:ring-primary/30 ${className}`}
+      className={`h-auto rounded-input border-neutral-line bg-surface-inset px-4 py-3 text-sm text-on-surface placeholder:text-on-surface-muted/60 focus-visible:border-primary focus-visible:ring-primary/30 ${className}`}
     />
   );
 }
@@ -606,7 +607,7 @@ type SegmentedControlProps<T extends string> = {
 /**
  * Apple 风格内联分段选择器（DESIGN.md `segmented-control`）：2~N 个互斥选项的表单控件，
  * 平铺全可见（区别于折叠下拉的 `OptionMenu`）。容器复用 `capsule-actions` 同款 token
- *（`rounded-lg border border-neutral-line/60 bg-surface-inset/60 p-0.5` + `role="group"`）；
+ *（`rounded-input border border-neutral-line/60 bg-surface-inset/60 p-0.5` + `role="group"`）；
  * item 是原生 `<button>`（**非 Radix Trigger asChild**——避开嵌套 modal 内 trigger 失效，
  * 见 frontend-notes §5），`min-h-11 flex-1` 触摸友好，active `bg-primary/15 text-primary` + `aria-pressed`。
  */
@@ -619,7 +620,7 @@ export function SegmentedControl<T extends string>({
   return (
     <div
       aria-label={ariaLabel}
-      className="inline-flex w-full items-center gap-0.5 rounded-lg border border-neutral-line/60 bg-surface-inset/60 p-0.5"
+      className="inline-flex w-full items-center gap-0.5 rounded-input border border-neutral-line/60 bg-surface-inset/60 p-0.5"
       role="group"
     >
       {options.map((option) => {

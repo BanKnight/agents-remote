@@ -209,7 +209,7 @@ export function MobileSkillDetail({
         {t("skills.previewUnsupported")}
       </p>
     ) : (
-      <p className="rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+      <p className="rounded-input bg-error/10 px-3 py-2 text-footnote text-error">
         {previewError.message}
       </p>
     )
@@ -318,7 +318,7 @@ export function MobileSkillDetail({
               </div>
             )}
             {!marketMode && updates.error && !hasUpdate ? (
-              <p className="mt-2 break-all rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+              <p className="mt-2 break-all rounded-input bg-error/10 px-3 py-2 text-footnote text-error">
                 {updates.error.message}
               </p>
             ) : null}
@@ -364,7 +364,7 @@ export function MobileSkillDetail({
             </div>
             {marketMode ? null : showUpdateCta ? (
               update.error ? (
-                <p className="mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+                <p className="mt-2 rounded-input bg-error/10 px-3 py-2 text-footnote text-error">
                   {update.error.message}
                 </p>
               ) : update.isSuccess && !hasUpdate ? null : (
@@ -379,7 +379,7 @@ export function MobileSkillDetail({
               <div className="rmnote">{t("skills.uninstallNote")}</div>
             )}
             {!marketMode && uninstall.error ? (
-              <p className="mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+              <p className="mt-2 rounded-input bg-error/10 px-3 py-2 text-footnote text-error">
                 {uninstall.error.message}
               </p>
             ) : null}
@@ -405,7 +405,7 @@ export function MobileSkillDetail({
               </ListGroup>
             )}
             {!marketMode && setDisabled.error ? (
-              <p className="mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+              <p className="mt-2 rounded-input bg-error/10 px-3 py-2 text-footnote text-error">
                 {setDisabled.error.message}
               </p>
             ) : null}
@@ -480,7 +480,7 @@ export function MobileSkillDetail({
           updates.isFetching ? (
             <p className="px-4 pb-1 text-caption text-ink-2">{t("skills.checking")}</p>
           ) : updates.error ? (
-            <p className="mx-4 mb-1 break-all rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+            <p className="mx-4 mb-1 break-all rounded-input bg-error/10 px-3 py-2 text-footnote text-error">
               {updates.error.message}
             </p>
           ) : updates.data ? (
@@ -542,7 +542,7 @@ export function MobileSkillDetail({
           <>
             {showUpdateCta ? (
               update.error ? (
-                <p className="mx-4 mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+                <p className="mx-4 mt-2 rounded-input bg-error/10 px-3 py-2 text-footnote text-error">
                   {update.error.message}
                 </p>
               ) : update.isSuccess && !hasUpdate ? null : (
@@ -551,7 +551,7 @@ export function MobileSkillDetail({
             ) : null}
             <div className="rmnote">{t("skills.uninstallNote")}</div>
             {uninstall.error ? (
-              <p className="mx-4 mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+              <p className="mx-4 mt-2 rounded-input bg-error/10 px-3 py-2 text-footnote text-error">
                 {uninstall.error.message}
               </p>
             ) : null}
@@ -568,7 +568,7 @@ export function MobileSkillDetail({
         {marketMode ? null : (
           <button
             aria-checked={!skillDisabled}
-            className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-4 py-1 text-left transition hover:bg-surface-inset/40 disabled:cursor-default disabled:opacity-60"
+            className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-input px-4 py-1 text-left transition hover:bg-surface-inset/40 disabled:cursor-default disabled:opacity-60"
             disabled={setDisabled.isPending}
             onClick={toggleDisabled}
             role="switch"
@@ -591,7 +591,7 @@ export function MobileSkillDetail({
           </button>
         )}
         {!marketMode && setDisabled.error ? (
-          <p className="mx-4 mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+          <p className="mx-4 mt-2 rounded-input bg-error/10 px-3 py-2 text-footnote text-error">
             {setDisabled.error.message}
           </p>
         ) : null}
@@ -752,7 +752,7 @@ export function MobileMcpDetail({
     if (marketDetail.error) {
       return (
         <p
-          className={`rounded-lg bg-error/10 px-3 py-2 text-footnote text-error ${
+          className={`rounded-input bg-error/10 px-3 py-2 text-footnote text-error ${
             desktop ? "mx-0" : "mx-4 mt-2"
           }`}
         >
@@ -926,7 +926,7 @@ export function MobileMcpDetail({
                 {listPending ? (
                   <LoadingBlock className="py-4" label={t("mcp.loading")} />
                 ) : listFailed ? (
-                  <p className="rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+                  <p className="rounded-input bg-error/10 px-3 py-2 text-footnote text-error">
                     {t("api.mcpListFailed")}
                   </p>
                 ) : entry ? (
@@ -956,7 +956,7 @@ export function MobileMcpDetail({
                       </button>
                     </ListGroup>
                     {setMcpDisabled.error ? (
-                      <p className="mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+                      <p className="mt-2 rounded-input bg-error/10 px-3 py-2 text-footnote text-error">
                         {setMcpDisabled.error.message}
                       </p>
                     ) : null}
@@ -971,7 +971,7 @@ export function MobileMcpDetail({
                     </button>
                     <div className="rmnote mx-0">{t("mcp.removeNote")}</div>
                     {removeServer.error ? (
-                      <p className="mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+                      <p className="mt-2 rounded-input bg-error/10 px-3 py-2 text-footnote text-error">
                         {removeServer.error.message}
                       </p>
                     ) : null}
@@ -1005,7 +1005,7 @@ export function MobileMcpDetail({
               <LoadingBlock className="px-4 py-4" label={t("mcp.loading")} />
             ) : listFailed ? (
               // 错误态（批 2 收敛）：原落「暂无服务器」伪空态（深链直达时失败被当成没配置）。
-              <p className="mx-4 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+              <p className="mx-4 rounded-input bg-error/10 px-3 py-2 text-footnote text-error">
                 {t("api.mcpListFailed")}
               </p>
             ) : entry ? (
@@ -1026,7 +1026,7 @@ export function MobileMcpDetail({
               <>
                 <button
                   aria-checked={!entry.disabled}
-                  className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-4 py-1 text-left transition hover:bg-surface-inset/40 disabled:cursor-default disabled:opacity-60"
+                  className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-input px-4 py-1 text-left transition hover:bg-surface-inset/40 disabled:cursor-default disabled:opacity-60"
                   disabled={setMcpDisabled.isPending}
                   onClick={() => setMcpDisabled.mutate({ name, disabled: !entry.disabled })}
                   role="switch"
@@ -1058,7 +1058,7 @@ export function MobileMcpDetail({
                 </button>
                 <div className="rmnote">{t("mcp.removeNote")}</div>
                 {removeServer.error ? (
-                  <p className="mx-4 mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+                  <p className="mx-4 mt-2 rounded-input bg-error/10 px-3 py-2 text-footnote text-error">
                     {removeServer.error.message}
                   </p>
                 ) : null}
@@ -1233,7 +1233,7 @@ export function AddMcpServerDialog({
       </div>
 
       {addServer.error ? (
-        <p className="mt-2 rounded-lg bg-error/10 px-3 py-2 text-footnote text-error">
+        <p className="mt-2 rounded-input bg-error/10 px-3 py-2 text-footnote text-error">
           {addServer.error.message}
         </p>
       ) : null}

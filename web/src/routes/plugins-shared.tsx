@@ -84,7 +84,7 @@ export function SkillTabPreview({ name, projectName }: { name: string; projectNa
           <LoadingBlock className="flex-1 p-4" label={t("skills.previewLoading")} />
         ) : preview.error ? (
           <div className="flex flex-1 items-center justify-center p-4">
-            <p className="rounded-lg bg-error/10 px-3 py-2 text-caption text-error">
+            <p className="rounded-input bg-error/10 px-3 py-2 text-caption text-error">
               {preview.error.message}
             </p>
           </div>

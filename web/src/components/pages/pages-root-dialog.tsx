@@ -19,7 +19,7 @@ type PagesRootDialogProps = {
 };
 
 const inputClassName =
-  "mt-1.5 w-full rounded-lg border border-neutral-line bg-surface-inset px-3 py-2 text-sm text-on-surface placeholder:text-on-surface-muted/60 focus:border-primary focus:outline-none";
+  "mt-1.5 w-full rounded-input border border-neutral-line bg-surface-inset px-3 py-2 text-sm text-on-surface placeholder:text-on-surface-muted/60 focus:border-primary focus:outline-none";
 const labelClassName = "block text-caption font-semibold text-on-surface-muted";
 const helpClassName = "mt-1 text-caption leading-5 text-on-surface-muted/80";
 

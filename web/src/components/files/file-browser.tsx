@@ -270,7 +270,7 @@ export function FileEntryList({
         items={menuItemsFor(entry)}
         trigger={
           <button
-            className={`inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg transition hover-capable:opacity-0 hover-capable:group-hover:opacity-100 touch:h-10 touch:w-10 ${shellSurfaceClasses.raisedHover}`}
+            className={`inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-pill transition hover-capable:opacity-0 hover-capable:group-hover:opacity-100 touch:h-10 touch:w-10 ${shellSurfaceClasses.raisedHover}`}
             onClick={(e) => e.stopPropagation()}
             type="button"
             aria-label={`${entry.name} actions`}
@@ -513,7 +513,7 @@ export function FilePreviewPanel({
           <div className="justify-self-center" aria-hidden="true" />
         )}
         <div
-          className={`inline-flex shrink-0 justify-self-end items-center gap-0.5 rounded-lg border border-neutral-line/60 bg-surface-inset/60 p-0.5 ${saveToggle === null && !onRefresh && !onClose ? "sm:hidden" : ""}`}
+          className={`inline-flex shrink-0 justify-self-end items-center gap-0.5 rounded-input border border-neutral-line/60 bg-surface-inset/60 p-0.5 ${saveToggle === null && !onRefresh && !onClose ? "sm:hidden" : ""}`}
           role="group"
         >
           {saveToggle}
