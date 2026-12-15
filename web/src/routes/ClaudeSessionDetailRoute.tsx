@@ -837,7 +837,9 @@ function useBubbleContextMenu(
   openAt: (key: string, e: ReactMouseEvent) => void,
 ) {
   return (e: ReactMouseEvent) => {
-    if (!copy) return;
+    // 只接管鼠标右键（button 2）。触屏长按在部分 Android 上也会派发 contextmenu——
+    // 那条路径归 useLongPressActions（已有自己的计时与双卡守卫），不重复开卡。
+    if (e.button !== 2 || !copy) return;
     const selection = document.getSelection();
     if (selection && !selection.isCollapsed && selection.toString().trim()) return;
     openAt("bubble", e);
