@@ -156,6 +156,29 @@ async function run() {
       return svg ? Math.round(svg.getBoundingClientRect().width) : null;
     });
     record(moreIconW === 16, `⋯ 图标 16px 档（got ${moreIconW}px）`);
+    // 层叠回归（与 16px 同批真机反馈「还是看不到」的真根因）：⋯ 触发器经 glisse
+    // ContextMenu 的 display:contents 包裹（无盒 → position/z-index 对包装层无效），
+    // 按钮自身 position:static；玻璃层若为默认 z-index（auto/absolute 画在流内非定位
+    // 内容之上），backdrop-filter blur + wash 会把 2px 三点糊没。契约 = 玻璃层负
+    // z-index（在 .tabstrip 这个 stacking context 内画在根背景之上、流内内容之下）。
+    const tabLayers = await page.evaluate(() => {
+      const strip = document.querySelector(".tabstrip");
+      const glass = strip?.querySelector(":scope > .glass-edge");
+      const stripCs = strip ? getComputedStyle(strip) : null;
+      const glassCs = glass ? getComputedStyle(glass) : null;
+      return {
+        stripPosition: stripCs?.position ?? null,
+        stripZIndex: stripCs?.zIndex ?? null,
+        glassZIndex: glassCs?.zIndex ?? null,
+      };
+    });
+    record(
+      tabLayers.glassZIndex === "-1" &&
+        tabLayers.stripPosition === "relative" &&
+        tabLayers.stripZIndex === "20",
+      `tabstrip 玻璃层负 z-index（glass=${tabLayers.glassZIndex}，` +
+        `strip=${tabLayers.stripPosition}/${tabLayers.stripZIndex}）`,
+    );
     await moreBtn.click({ timeout: 5000 });
     const infoItem = page.getByRole("menuitem", { name: /实例信息/ });
     await infoItem.waitFor({ timeout: 5000 });

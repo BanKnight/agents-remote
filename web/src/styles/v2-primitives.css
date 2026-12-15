@@ -1049,8 +1049,8 @@
   /* 工作台 tab 栏 = 玻璃材质但**留在流内**（2026-12-10 用户纠正：桌面中栏内容不应滚到 tab
      栏位置——tab 栏是结构条，不是移动端那种「内容从导航行背后穿过」的浮层）。玻璃材质与
      移动导航行同为 .glass-edge 渐进模糊（顶部最模糊、下缘完全清晰），但条高占流、面板顶由
-     rectStyle 下推 32px，面板内容的滚动链在 tab 栏下缘截止。非玻璃子元素抬 z-index 才画在
-     模糊层之上。 */
+     rectStyle 下推 32px，面板内容的滚动链在 tab 栏下缘截止。玻璃层是**背景层**——
+     下沉到负 z-index（见下 .tabstrip > .glass-edge），流内内容一律画在它之上。 */
   .tabstrip {
     position: relative;
     z-index: 20;
@@ -1060,6 +1060,16 @@
     align-items: center;
     padding: 0 12px;
     gap: 16px;
+  }
+  /* 玻璃层必须是负 z-index：绝对定位元素默认画在所有流内非定位内容之上（CSS 2.1
+     绘制顺序），而 tabstrip 的「＋」/⋯ 触发器经 glisse ContextMenu 的 display:contents
+     包裹（无盒 → position/z-index 对包装层失效）→ 按钮自身仍是 position:static，
+     被玻璃层的 backdrop-filter blur + wash 糊掉（2026-12-16 真机反馈「⋯ 图标看不见」，
+     DOM 诊断实锤：按钮 static、玻璃 absolute 覆盖其上）。负 z-index 在 tabstrip
+     （position:relative + z-index:20，已成 stacking context）内画在根背景之上、流内
+     内容之下——不依赖每个消费点自己抬层，display:contents 包裹也免疫。 */
+  .tabstrip > .glass-edge {
+    z-index: -1;
   }
   .tabstrip > :not(.glass-edge) {
     position: relative;
