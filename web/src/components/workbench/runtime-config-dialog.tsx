@@ -4,6 +4,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { EffortLevel } from "@agents-remote/shared";
 import { EFFORT_LEVELS } from "@agents-remote/shared";
 
+import { Button, Dialog as GlisseDialog } from "glisse";
+
 import { getAgentSession } from "../../api/client";
 import { claudeBridgeKey, getClaudeBridge } from "../../routes/claude-adapter";
 import {
@@ -12,11 +14,11 @@ import {
   resolveCurrentModelAlias,
 } from "../../routes/ClaudeSessionDetailRoute";
 import { useT } from "../../i18n";
+import { useMobileDialogFocus } from "../shell/dialog-focus";
 import { ShellIcon } from "../shell/icons";
 import type { InfoSheetVariant } from "../shell/info-sheet";
 import { MobileSheet, SHEET_UNMOUNT_DELAY_MS } from "../shell/mobile-sheet";
-import { Dialog, DialogContent } from "../ui/dialog";
-import { isTurnActive, shellSurfaceClasses } from "../shell/shell-primitives";
+import { glisseDialogBodyClassName, isTurnActive } from "../shell/shell-primitives";
 import { useConfirm } from "../shell/confirm-dialog";
 
 /**
@@ -87,6 +89,8 @@ export function RuntimeConfigDialog({
         ? t("session.instanceInfo.permission")
         : t("session.instanceInfo.effort");
 
+  const modalFocusRef = useMobileDialogFocus(open);
+
   type Option = { value: string; label: string; description?: string; active: boolean };
   const options: Option[] = (() => {
     if (field === "model") {
@@ -146,7 +150,7 @@ export function RuntimeConfigDialog({
     });
   };
 
-  const listBody = (
+  const optionsList = (
     <>
       <div className="mt-2.5 border-t border-sep-row" />
       <div className="divide-y divide-sep-row">
@@ -177,13 +181,6 @@ export function RuntimeConfigDialog({
           </p>
         )}
       </div>
-      <div className="kbtns">
-        <button className="c cursor-pointer" onClick={requestClose} type="button">
-          {t("cancel")}
-        </button>
-      </div>
-      {/* effort running 切换的 danger confirm（useConfirm holder，portal 渲染）。 */}
-      {holder}
     </>
   );
 
@@ -192,21 +189,33 @@ export function RuntimeConfigDialog({
     // sheet 同一容器）；标题由 glisse Sheet 的 `.lg-sheet-bar` 承担。
     return (
       <MobileSheet onOpenChange={(o) => !o && requestClose()} open={open} title={title}>
-        {listBody}
+        {optionsList}
+        <div className="kbtns">
+          <button className="c cursor-pointer" onClick={requestClose} type="button">
+            {t("cancel")}
+          </button>
+        </div>
+        {/* effort running 切换的 danger confirm（useConfirm holder，原生 dialog 顶层栈叠放）。 */}
+        {holder}
       </MobileSheet>
     );
   }
 
   return (
-    <Dialog onOpenChange={(o) => !o && requestClose()} open={open}>
-      <DialogContent>
-        <div
-          className={`rounded-dialog p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
-        >
-          <h2 className="text-title font-semibold text-ink-1">{title}</h2>
-          {listBody}
-        </div>
-      </DialogContent>
-    </Dialog>
+    <>
+      {/* 桌面居中卡 = glisse Dialog（原生 <dialog>，与实例信息 modal 同形制）。旧 Radix modal
+          的 body `hideOthers` 会把叠在其上的 glisse Dialog（effort running 的确认框）整树置
+          `aria-hidden`（同 info-sheet 2026-12-15 retry 探针实锤）——原生 dialog 顶层栈无此遮罩。 */}
+      <GlisseDialog
+        actions={<Button onClick={requestClose}>{t("cancel")}</Button>}
+        onOpenChange={(next) => !next && requestClose()}
+        open={open}
+        ref={modalFocusRef}
+        title={title}
+      >
+        <div className={glisseDialogBodyClassName}>{optionsList}</div>
+      </GlisseDialog>
+      {holder}
+    </>
   );
 }

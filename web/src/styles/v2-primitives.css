@@ -475,58 +475,16 @@
     background: var(--c-danger);
   }
 
-  /* anchored 选择器菜单头（03a .optmenu .mh 1:1：mini tint 图标 + 10.5px/700 标题） */
-  .mh {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 9px 12px 7px;
-    font-size: 11px;
-    font-weight: 700;
-    color: var(--ink-2);
-    letter-spacing: 0.5px;
-  }
-
-  .mh .mi {
-    width: 16px;
-    height: 16px;
-    border-radius: var(--radius-glyph);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex: none;
-  }
-
-  .mh .mi svg {
-    width: 10px;
-    height: 10px;
-  }
-
-  .mh .mi.perm {
-    color: var(--c-pin);
-    background: var(--tint-purple);
-  }
-
-  .mh .mi.model {
-    color: var(--c-primary);
-    background: var(--tint-blue);
-  }
-
-  .mh .mi.eff {
-    color: var(--c-warning-text);
-    background: var(--tint-orange);
-  }
-
   /* ── 菜单条目间分割线（批 14 真机反馈②）——原型 .ctx/.optmenu `.row + .row` 全宽直线
      （row 无圆角、容器无 padding）。divide 系 border 沿 item rounded-input 圆角上翘 +
      Content p-1.5 两端内缩 = 「带转角的线」，真机否决。改伪元素负 inset 画全宽直线：
      不随 item 圆角/内距。容器显式挂 .menu-sep（行式菜单语义）；分区容器菜单（实例切换）
-     不挂；.mh 头不参与线链（原型 .mh 非 .row）。--menu-pad-x = 容器横 padding
-     （桌面 Content 6px / 移动 sheet 0），负 inset 抵消成全宽。 */
-  .menu-sep > :not(:last-child):not(.mh) {
+     不挂。--menu-pad-x = 容器横 padding（桌面 Content 6px / 移动 sheet 0），负 inset
+     抵消成全宽。 */
+  .menu-sep > :not(:last-child) {
     position: relative;
   }
-  .menu-sep > :not(:last-child):not(.mh)::after {
+  .menu-sep > :not(:last-child)::after {
     content: "";
     position: absolute;
     left: calc(-1 * var(--menu-pad-x, 0px));

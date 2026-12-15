@@ -2686,6 +2686,7 @@ function SessionTabStripActions({
     openInfo,
     holder: infoHolder,
     autoRetryEditorHolder,
+    runtimeDialogHolder,
   } = useInstanceInfoActions(panelRef, sessionType, panelRef.projectName, "modal");
   const { renameHolder, build } = useInstanceRowActions(closeInstance);
   const a = build(panelRef, sessionType ?? "agent", Boolean(meta?.settledAt));
@@ -2814,6 +2815,10 @@ function SessionTabStripActions({
       />
       {infoHolder}
       {autoRetryEditorHolder}
+      {/* 模型/权限/effort 三行下钻的第二层（RuntimeConfigDialog）：桌面此前只解构了
+          infoHolder/autoRetryEditorHolder，runtime 卡从未进 DOM（点行无反应，2026-12-15
+          探针实抓）；与移动 holders 渲染面同构，一次补齐。 */}
+      {runtimeDialogHolder}
       {renameHolder}
       {modeSwitchHolder}
     </>

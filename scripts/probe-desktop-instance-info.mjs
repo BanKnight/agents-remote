@@ -157,7 +157,12 @@ async function run() {
     // 居中 modal 断言：信息弹窗桌面形态已由 Radix Dialog 迁为 glisse Dialog（原生
     // <dialog class="lg-dialog">，Batch 4 家族；dialog 自身铺满视口，卡片 = .lg-dialog-card）。
     // 居中断言口径 = 卡片矩形中心 ≈ 视口中心，且非底部 sheet 形态（无贴底）。
-    const dialog = page.locator("dialog.lg-dialog[open]").last();
+    // 按标题过滤而非 .last()：第 4 段会在其上叠 RuntimeConfigDialog（第二个 open dialog），
+    // .last() 是动态求值的，一旦第二层出现就会漂移到新卡上（2026-12-15 实测）。
+    // 标题 = 会话名（第八轮批次 2a：h2 单点展示 displayName），不是「实例信息」文案。
+    const dialog = page
+      .locator("dialog.lg-dialog[open]")
+      .filter({ has: page.locator(".lg-dialog-title", { hasText: AGENT.displayName }) });
     await dialog.waitFor({ timeout: 5000 });
     const position = await dialog.evaluate((el) => {
       const card = el.querySelector(".lg-dialog-card");
@@ -199,7 +204,47 @@ async function run() {
     });
     record(resumeWrap.found && resumeWrap.notTruncated, "resume id 完整展示（wrap 不 truncate）");
 
-    console.log("===== 4. Esc 关闭 modal =====");
+    console.log("===== 4. ℹ 浮层「模型」行下钻 → RuntimeConfigDialog（glisse Dialog）=====");
+    // 模型/权限/effort 三设置行（InfoField.onSelect = role=button）点开 RuntimeConfigDialog。
+    // 2026-12-15 该弹窗由 Radix Dialog 迁 glisse Dialog：Radix modal 的 body `hideOthers`
+    // 会把叠在其上的原生 dialog（effort running 确认框等）整树置 aria-hidden——迁移后
+    // 两层原生 dialog 同处 top layer、互不遮蔽（下方 aria-hidden 断言锁住这一动机）。
+    const modelRow = dialog.getByRole("button", { name: /模型|Model/ }).first();
+    await modelRow.waitFor({ timeout: 5000 });
+    await modelRow.click();
+    const runtimeDialog = page
+      .locator("dialog.lg-dialog[open]")
+      .filter({ has: page.locator(".lg-dialog-title", { hasText: "模型" }) })
+      .last();
+    await runtimeDialog.waitFor({ timeout: 5000 });
+    record(
+      (await page.locator("dialog.lg-dialog[open]").count()) === 2,
+      "RuntimeConfigDialog 叠开（ℹ 浮层 + 模型卡 = 2 个 open dialog）",
+    );
+    const runtimeText = (await runtimeDialog.textContent()) ?? "";
+    record(
+      runtimeText.includes("Sonnet") && runtimeText.includes("Opus"),
+      "模型卡选项 = availableModels 两档（Sonnet / Opus）",
+    );
+    const runtimeHidden = await runtimeDialog.evaluate((el) => {
+      for (let n = el; n; n = n.parentElement) {
+        if (n.getAttribute?.("aria-hidden") === "true") return true;
+      }
+      return false;
+    });
+    record(!runtimeHidden, "模型卡不在 aria-hidden 子树下（Radix hideOthers 已随迁移消除）");
+    // 取消 = glisse Dialog actions 里的 Button（t("cancel")）。
+    await runtimeDialog
+      .locator(".lg-dialog-actions")
+      .getByRole("button", { name: "取消", exact: true })
+      .click();
+    await page.waitForTimeout(400);
+    record(
+      (await page.locator("dialog.lg-dialog[open]").count()) === 1,
+      "点「取消」只关模型卡（ℹ 浮层仍在 = 1 个 open dialog）",
+    );
+
+    console.log("===== 5. Esc 关闭 modal =====");
     await page.keyboard.press("Escape");
     await page.waitForTimeout(300);
     const stillOpen = await page.locator("dialog.lg-dialog[open]").count();

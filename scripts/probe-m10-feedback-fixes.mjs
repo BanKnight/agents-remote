@@ -700,7 +700,7 @@ async function run() {
     await page.waitForTimeout(400);
     record((await page.locator(".chips").count()) === 0, "开面板后 chips 恒不渲染（问题⑨）");
     // F2 问题⑩：关面板（‹ 工作台）→ URL 无 tab 维度（panelOpen 内存态，不写回）。
-    await page.locator('[data-inspection-panel="open"] .nav .back').click();
+    await page.locator('[data-inspection-panel="open"] [data-nav-bar] button').first().click();
     await page.waitForTimeout(500);
     record(!page.url().includes("tab="), `关面板 URL 无 tab（got ${page.url()}）`);
     record((await page.locator(".chips").count()) === 0, "agent chips 行已退役（v1.4）");
@@ -728,7 +728,8 @@ async function run() {
         hasTab: deepTab != null,
         selected: deepTab?.getAttribute("aria-selected") === "true",
         preview: preview != null,
-        backLabel: panel?.querySelector(".nav .back")?.textContent?.trim() ?? "",
+        backLabel:
+          panel?.querySelector("[data-nav-bar] button")?.getAttribute("aria-label")?.trim() ?? "",
       };
     });
     record(f3.hasTab && f3.selected, `树点 deep.ts → file 标签激活（got ${JSON.stringify(f3)}）`);
@@ -771,15 +772,16 @@ async function run() {
     const gitBack = await page.evaluate(() => {
       const panel = document.querySelector('[data-inspection-panel="open"]');
       return {
-        back: panel?.querySelector(".nav .back")?.textContent?.trim() ?? "",
-        title: panel?.querySelector(".nav h1")?.textContent?.trim() ?? "",
+        back:
+          panel?.querySelector("[data-nav-bar] button")?.getAttribute("aria-label")?.trim() ?? "",
+        title: panel?.querySelector("[data-nav-bar] h1")?.textContent?.trim() ?? "",
       };
     });
     record(
       gitBack.back === "Git 检视" && gitBack.title === "deep.ts",
       `git diff L3 back =「Git 检视」+ title = deep.ts（got ${JSON.stringify(gitBack)}）`,
     );
-    await page.locator('[data-inspection-panel="open"] .nav .back').click();
+    await page.locator('[data-inspection-panel="open"] [data-nav-bar] button').first().click();
     await page.waitForTimeout(500);
     const g2 = await page.evaluate(() => {
       const panel = document.querySelector('[data-inspection-panel="open"]');

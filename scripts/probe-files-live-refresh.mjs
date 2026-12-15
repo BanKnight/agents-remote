@@ -180,7 +180,8 @@ try {
   await page.locator(".cm-editor").waitFor({ timeout: 10000 });
   // 移动 L3 无「编辑」按钮：编辑入口 = tapToEdit（源码态点正文任意处，mobile-l3 §tapToEdit）。
   // 「完成/放弃」= nav 模式（/files push 语境 editingActions="nav"）渲染在容器 nav 栏，
-  // 不在 pane 内（meta 模式才在 .emeta）→ scope .nav 定位，避开确认 sheet 同名钮双匹配。
+  // 不在 pane 内（meta 模式才在 .emeta）→ 渲染在容器导航栏（[data-nav-bar]），
+  // getByRole 精确定位避开确认 sheet 同名钮双匹配。
   await pane.locator(".cm-content").click();
   const doneBtn = page.getByRole("button", { name: "完成", exact: true });
   await doneBtn.waitFor({ timeout: 8000 });

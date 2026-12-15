@@ -335,6 +335,104 @@ async function desktop(browser) {
   ok(sawLeaving, `D3 退场保留：Esc 后退场 spring 播完（采到 leaving，${Date.now() - escAt}ms）`);
   await waitMenuGone(page);
 
+  // D3b ChatRow 双卡哨兵（2026-12-15 UI 债批）：chat 会话行的 ⋯ 触发器包在 GlisseMenuCard
+  // 的 `.lg-context-menu` area 内，行级 onContextMenu 同一时刻也收到冒泡——
+  // useRowContextMenu.openAt 必须用 closest(".lg-context-menu") 守卫拦下「触发器自身右键 /
+  // 长按」，否则锚定卡 + 坐标卡双开、onOpenChange 互相竞争（code-reviewer P2 修复的专用回归）。
+  const CHAT_ROWS = [
+    {
+      id: "chat_probe_a",
+      displayName: "探针会话 A",
+      status: "idle",
+      createdAt: new Date(Date.now() - 3600e3).toISOString(),
+      updatedAt: new Date(Date.now() - 1800e3).toISOString(),
+    },
+    {
+      id: "chat_probe_b",
+      displayName: "探针会话 B",
+      status: "idle",
+      createdAt: new Date(Date.now() - 7200e3).toISOString(),
+      updatedAt: new Date(Date.now() - 3000e3).toISOString(),
+    },
+  ];
+  await page.route(/\/api\/chat-sessions$/, (r) => r.fulfill(json({ sessions: CHAT_ROWS })));
+  await page.goto(`${WEB_ORIGIN}/projects?mode=chat`);
+  // 定位必须 exact：行根 div[role=button] 的可访问名含子按钮 aria-label（contents 算法），
+  // 模糊匹配会先命中行盒（205×44）→ 点击 = 点行导航（2026-12-15 实抓：pointerdown 落行根）。
+  const chatMenuBtn = page.getByRole("button", { name: "对话操作", exact: true }).first();
+  await chatMenuBtn.waitFor({ timeout: 15000 });
+  ok((await chatMenuBtn.count()) >= 1, "D3b chat 模式会话行 ⋯ 在场");
+  await chatMenuBtn.hover().catch(() => {});
+  await chatMenuBtn.click();
+  await waitMenuOpen(page);
+  ok((await openCardCount(page)) === 1, "D3b ⋯ 锚定卡打开（1 张）");
+  const chatBtnBox = await chatMenuBtn.boundingBox();
+  if (chatBtnBox) {
+    await page.evaluate(
+      ({ x, y }) => {
+        document.querySelector('button[aria-label="对话操作"]')?.dispatchEvent(
+          new MouseEvent("contextmenu", {
+            bubbles: true,
+            cancelable: true,
+            button: 2,
+            clientX: x,
+            clientY: y,
+          }),
+        );
+      },
+      {
+        x: Math.round(chatBtnBox.x + chatBtnBox.width / 2),
+        y: Math.round(chatBtnBox.y + chatBtnBox.height / 2),
+      },
+    );
+    await page.waitForTimeout(450);
+    ok((await openCardCount(page)) === 1, "D3b 触发器右键不开第二卡（closest 守卫）");
+  } else {
+    ok(false, "D3b ⋯ 触发器几何不可读");
+  }
+  await page.keyboard.press("Escape");
+  await waitMenuGone(page);
+  // 行体（非触发器区）右键 = 坐标模式正常路径：恰好一张、在指针处展开、整卡入视口。
+  // 事件在页内构造 MouseEvent（Playwright dispatchEvent 对 contextmenu 不保证带
+  // clientX/button——D3 同口径）。
+  const chatTitle = page.locator("[data-list-row-title]").filter({ hasText: "探针会话 A" }).first();
+  const titleBox = await chatTitle.boundingBox();
+  if (titleBox) {
+    const rx = Math.round(titleBox.x + 12);
+    const ry = Math.round(titleBox.y + titleBox.height / 2);
+    await page.evaluate(
+      ({ x, y }) => {
+        const el = [...document.querySelectorAll("[data-list-row-title]")].find((n) =>
+          n.textContent.includes("探针会话 A"),
+        );
+        el?.dispatchEvent(
+          new MouseEvent("contextmenu", {
+            bubbles: true,
+            cancelable: true,
+            button: 2,
+            clientX: x,
+            clientY: y,
+          }),
+        );
+      },
+      { x: rx, y: ry },
+    );
+    await waitMenuOpen(page);
+    const gc = await cardGeometry(page);
+    ok(gc?.phase === "open", `D3b 行体右键开坐标卡（phase=${gc?.phase}）`);
+    ok((await openCardCount(page)) === 1, "D3b 行体右键仅一张 open 卡");
+    if (gc) {
+      ok(
+        Math.abs(gc.x - rx) <= 4 && Math.abs(gc.y - ry) <= 4,
+        `D3b 卡在指针处展开（指针 ${rx},${ry}；卡 ${gc.x.toFixed(0)},${gc.y.toFixed(0)}）`,
+      );
+    }
+  } else {
+    ok(false, "D3b 行标题几何不可读");
+  }
+  await page.keyboard.press("Escape");
+  await waitMenuGone(page);
+
   // D4 OptionMenu：composer 模型选择器（detail 路由，SelectorTrigger forwardRef 透传 §5）。
   await page.goto(`${WEB_ORIGIN}/projects/${PROJECT}/agent-sessions/${AGENT.id}/claude`);
   await page.waitForTimeout(1500);

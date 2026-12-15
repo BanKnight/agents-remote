@@ -169,8 +169,9 @@ async function waitLast(page, expected) {
 async function openProjectFiles(page, projectName) {
   await page.goto(`${WEB_ORIGIN}/projects/${projectName}`);
   // v1.5 批 2 IA 换代适配（2026-10-07 批 10 顺手修）：project scope 无 <nav> tabbar
-  //（会话现场全屏）→ 就绪标志改等行1 .nav .back（‹ 项目）。
-  await page.waitForSelector(".nav .back", { timeout: 8000 });
+  //（会话现场全屏）→ 就绪标志改等行1 导航条返回钮（2026-12-15：`.nav/.back` v1 原语
+  // 退役 → `[data-nav-bar]` 契约，back = 条内第一个 button）。
+  await page.waitForSelector("[data-nav-bar] button", { timeout: 8000 });
   await page
     .locator('button[aria-label="检视面板"], button[aria-label="Inspection panel"]')
     .first()
@@ -193,12 +194,19 @@ async function reopenPanel(page) {
   await page.waitForTimeout(400);
 }
 
-// 点击目录行进入下一级（移动文件工具面板 [data-mobile-tool="files"] 内 .frow 行，
-// .p.dir 文本精确匹配；§6.12k 复核——v1 时代 aside drawer 形制已退役）。
+/** 行定位（2026-12-05 列表单源：行 = .setrow、行名 = .tt；:visible 避隐藏壳残留）。 */
+const visibleRow = (page, name) =>
+  page
+    .locator(".setrow:visible")
+    .filter({ has: page.locator(".tt", { hasText: name }) })
+    .first();
+
+// 点击目录行进入下一级（移动文件工具面板 [data-mobile-tool="files"] 内行）。
+// 2026-12-05 列表单源：.frow/.p.dir 退役 → 行 = .setrow、目录名 = .tt（file-tree-rows.tsx）。
 async function enterDir(page, dirName) {
   await page
-    .locator('[data-mobile-tool="files"] .frow .p.dir')
-    .filter({ hasText: dirName })
+    .locator('[data-mobile-tool="files"] .setrow')
+    .filter({ has: page.locator(".tt", { hasText: dirName }) })
     .first()
     .click({ timeout: 4000 });
   await page.waitForTimeout(450);
@@ -278,7 +286,7 @@ async function run() {
     console.log("\n===== 3. 关面板（‹ 工作台）再开 仍停在 D =====");
     // 面板开关语义（v1.4 批2）：‹ 工作台 关面板（零销毁）；row2 ticon 重开，cwd 记忆保留。
     await page
-      .locator('[data-inspection-panel="open"] .nav .back')
+      .locator('[data-inspection-panel="open"] [data-nav-bar] button')
       .first()
       .click({ timeout: 4000 });
     await page.waitForSelector('[data-inspection-panel="closed"]', {
@@ -316,48 +324,43 @@ async function run() {
 
     console.log("\n===== 7. 全局文件页：根名真实化 + 「..」同构（v1.6 真机反馈②③）=====");
     await page.goto(`${WEB_ORIGIN}/files`);
-    await page.waitForSelector(".crumb", { timeout: 8000 });
+    // 页面上存在隐藏的 crumb 实例（桌面/移动双壳残留）→ 取可见的（:visible 过滤）。
+    await page.locator(".crumb:visible").first().waitFor({ timeout: 8000 });
     await page.waitForTimeout(500);
     // ② 根名 = rootPath basename（mock rootPath=/srv/mock-projects → 「mock-projects」，
     //    不再是 i18n 硬编码「服务器根」/「agents-remote」）——rootDisplayName 端到端断言。
-    const rootName = await page.evaluate(
-      () => document.querySelector(".crumb b")?.textContent?.trim() ?? null,
-    );
+    const rootName = await page.evaluate(() => {
+      const crumb = [...document.querySelectorAll(".crumb")].find((n) => n.getClientRects().length);
+      return crumb?.querySelector("b")?.textContent?.trim() ?? null;
+    });
     record(
       rootName === "mock-projects",
       `根态 crumb 根名 = rootPath basename「mock-projects」（实际 ${rootName ?? "null"}）`,
     );
-    // 根层行 = globalCard .gfrow（探针先例 probe-files-global-back:91）；点击进项目根。
-    await page.locator(".gfrow button", { hasText: "proj1" }).click({ timeout: 4000 });
+    // 2026-12-05 列表单源：根层项目行 = .setrow + .tt（.gfrow 已退役）；点击进项目根。
+    await visibleRow(page, "proj1").click({ timeout: 4000 });
     await waitLast(page, "proj1");
     // ③ 项目根（path=""）无「..」行——「服务器根/项目根无『..』」规则两端一致。
-    const dotdotAtRoot = await page.evaluate(
-      () =>
-        Array.from(document.querySelectorAll(".frow")).filter((el) =>
-          (el.textContent ?? "").includes(".."),
-        ).length,
-    );
+    // 「..」行 = ParentDirRow（.setrow 内 .tt 文本恰为「..」）。
+    const countDotdot = () =>
+      page.evaluate(
+        () =>
+          [...document.querySelectorAll(".setrow")].filter(
+            (el) => el.querySelector(".tt")?.textContent?.trim() === "..",
+          ).length,
+      );
+    const dotdotAtRoot = await countDotdot();
     record(dotdotAtRoot === 0, `项目根无「..」行（实际 ${dotdotAtRoot}）`);
     // 进一级子目录 A：真实服务端 parentPath=""（空串）→「..」必须在场（空串 truthy 判定
     // 会吞行的回归防线，parentOf mock 已对齐真实语义）。
-    await page.locator(".frow .p.dir, .frow .p", { hasText: "A" }).first().click({ timeout: 4000 });
+    await visibleRow(page, "A").first().click({ timeout: 4000 });
     await waitLast(page, "A");
-    const dotdotInA = await page.evaluate(
-      () =>
-        Array.from(document.querySelectorAll(".frow")).filter((el) =>
-          (el.textContent ?? "").includes(".."),
-        ).length,
-    );
+    const dotdotInA = await countDotdot();
     record(dotdotInA >= 1, `一级子目录「..」在场（空串 parentPath 链路，实际 ${dotdotInA}）`);
     // 点「..」回项目根（parentPath="" → goToPath("")）。
-    await page.locator(".frow").filter({ hasText: ".." }).first().click({ timeout: 4000 });
+    await visibleRow(page, "..").first().click({ timeout: 4000 });
     await waitLast(page, "proj1");
-    const dotdotAfterBack = await page.evaluate(
-      () =>
-        Array.from(document.querySelectorAll(".frow")).filter((el) =>
-          (el.textContent ?? "").includes(".."),
-        ).length,
-    );
+    const dotdotAfterBack = await countDotdot();
     record(dotdotAfterBack === 0, "「..」点击回项目根（行消失）");
   } finally {
     await browser.close();
