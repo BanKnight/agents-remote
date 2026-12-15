@@ -2809,7 +2809,10 @@ function SessionTabStripActions({
             className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-on-surface-muted transition hover:bg-on-surface/5 hover:text-on-surface active:bg-on-surface/10"
             type="button"
           >
-            <ShellIcon className="h-3 w-3" name="ellipsis" />
+            {/* 菜单触发 ⋯ = 16px 档（与 FileTabStripActions / 行菜单 ⋯ 同档；12px 是
+                结构钮 [＋][分屏] 档——会话 tab 曾误用 12px，Phosphor dots-three 三点在该
+                尺寸下 1.7px/点，真机上看起来像没有图标，2026-12-16 用户反馈）。 */}
+            <ShellIcon className="size-4" name="ellipsis" />
           </button>
         }
       />

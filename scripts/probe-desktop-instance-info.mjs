@@ -148,6 +148,14 @@ async function run() {
     // 锚定弹层内 menuitem 的 click 几何判定会被 Radix fixed+transform 弹层误伤）。
     const moreBtn = page.getByRole("button", { name: "更多操作" });
     await moreBtn.waitFor({ timeout: 8000 });
+    // 菜单触发 ⋯ 图标 = 16px 档（与文件 tab ⋯ / 行菜单同档）。历史回归：会话 tab 曾
+    // 误用结构钮 12px 档（Phosphor 三点在该尺寸下 ~1.7px/点，看起来像没有图标，
+    // 2026-12-16 用户反馈）——几何断言锁住修复值防回潮。
+    const moreIconW = await moreBtn.evaluate((btn) => {
+      const svg = btn.querySelector("svg");
+      return svg ? Math.round(svg.getBoundingClientRect().width) : null;
+    });
+    record(moreIconW === 16, `⋯ 图标 16px 档（got ${moreIconW}px）`);
     await moreBtn.click({ timeout: 5000 });
     const infoItem = page.getByRole("menuitem", { name: /实例信息/ });
     await infoItem.waitFor({ timeout: 5000 });
