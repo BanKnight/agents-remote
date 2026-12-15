@@ -134,7 +134,8 @@ async function openFile(page, fileName, expectedH1) {
   await page.goto(`${WEB_ORIGIN}/projects/${PROJECT}`);
   await page.waitForSelector("[data-desktop-inspector]", { timeout: 8000 });
   await page.waitForTimeout(500);
-  await page.locator("[data-desktop-inspector] button.frow", { hasText: fileName }).first().click();
+  // 2026-12-16 列表单源：检视器文件树行 = `.setrow`（原 button.frow 已退役；compact 面档）。
+  await page.locator("[data-desktop-inspector] .setrow", { hasText: fileName }).first().click();
   // file tab 打开（.tb 在场）+ 预览正文渲染完成（h1 在场）。
   await page.waitForSelector(".tb", { timeout: 8000 });
   await page.waitForSelector(`text=${expectedH1}`, { timeout: 8000 });

@@ -256,11 +256,23 @@ async function run() {
     await page.goto(`${WEB_ORIGIN}/files`);
     await page.waitForSelector("nav[aria-label]", { timeout: 8000 });
     // root listing（列项目目录）→ 点 proj1 进项目（listProjectFiles mock 命中）→ 点 index.html。
-    // 行定位限定列表行形态（.gfrow=根层项目行；项目层文件行 = ListRow div[role=button]
-    // +[data-list-row-title]——getByText 全局首个命中是左侧 nav 侧栏项目行，会误导航去项目页）。
-    await page.locator(".gfrow button", { hasText: "proj1" }).click();
-    await page.locator(".frow .p", { hasText: "index.html" }).waitFor({ timeout: 8000 });
-    await page.locator(".frow .p", { hasText: "index.html" }).click();
+    // 行定位限定列表行形态（2026-12-16 列表单源：行 = `.setrow`、名字 = `.tt`；
+    // getByText 全局首个命中是左侧 nav 侧栏项目行，会误导航去项目页）。
+    await page
+      .locator(".setrow .tt")
+      .filter({ hasText: /^proj1$/ })
+      .first()
+      .click();
+    await page
+      .locator(".setrow .tt")
+      .filter({ hasText: /^index\.html$/ })
+      .first()
+      .waitFor({ timeout: 8000 });
+    await page
+      .locator(".setrow .tt")
+      .filter({ hasText: /^index\.html$/ })
+      .first()
+      .click();
     await page.waitForSelector('iframe[title="Sandboxed HTML render"]', { timeout: 10000 });
 
     console.log("\n===== 1. srcDoc 内联状态断言 =====");
@@ -359,27 +371,34 @@ async function run() {
       `png img 渲染出非零尺寸（${pngBox ? `${pngBox.width}x${pngBox.height}` : "null"}）`,
     );
 
-    console.log("\n===== 3. 图片查看器另存钮（v1.4 批7：a[download]） =====");
-    // 回列表 → 点 chart.svg → ImageViewer 工具条含「另存」a[download]，建议名 = 真文件名。
+    console.log("\n===== 3. 图片查看器下载钮（2026-12-09 起 downloadFile 单源） =====");
+    // 回列表 → 点 chart.svg → 工具条「下载」钮（downloadFile 单源；a[download]+dataUrl
+    // 形态已退役——WebKit 不视 data: 同源，download 属性失效，frontend-notes §50）。
     await page.goto(`${WEB_ORIGIN}/files`);
     await page.waitForSelector("nav[aria-label]", { timeout: 8000 });
-    await page.locator(".gfrow button", { hasText: "proj1" }).click();
-    const chartRow = page.locator(".frow .p", { hasText: "chart.svg" });
+    await page
+      .locator(".setrow .tt")
+      .filter({ hasText: /^proj1$/ })
+      .first()
+      .click();
+    const chartRow = page.locator(".setrow .tt").filter({ hasText: /^chart\.svg$/ });
     await chartRow.waitFor({ timeout: 8000 });
     await chartRow.click();
-    const saveLink = page.locator("a[download]").first();
-    await saveLink.waitFor({ timeout: 8000 });
+    const downloadBtn = page.getByRole("button", { name: "下载", exact: true });
+    await downloadBtn.waitFor({ timeout: 8000 });
+    record(true, "查看器工具条含「下载」钮（aria-label 下载）");
+    const dlPromise = page.waitForEvent("download", { timeout: 8000 }).catch(() => null);
+    await downloadBtn.click();
+    const download = await dlPromise;
+    record(download !== null, "点下载触发下载事件（fetch→blob→a[download] 桌面路径）");
     record(
-      (await saveLink.getAttribute("download")) === "chart.svg",
-      "另存 a[download] 建议名 = 文件名（chart.svg）",
+      download?.suggestedFilename() === "chart.svg",
+      `下载建议名 = 文件名（got ${download?.suggestedFilename() ?? "null"}）`,
     );
+    // 反向锁：文档里不应再有常驻 `a[download]`（旧 dataUrl 形态；downloadFile 用游离 anchor）。
     record(
-      (await saveLink.getAttribute("href"))?.startsWith("data:image/svg+xml") === true,
-      "另存 href = 图片 dataUrl",
-    );
-    record(
-      (await saveLink.getAttribute("aria-label")) === "另存",
-      "另存钮 aria-label「另存」（spec L93 口径）",
+      (await page.locator("a[download]").count()) === 0,
+      "无 a[download] 常驻元素（dataUrl 旧形态退役反向锁）",
     );
   } finally {
     await browser.close();

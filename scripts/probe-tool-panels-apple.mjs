@@ -428,6 +428,9 @@ try {
         : null,
       allHistory: historyRow ? readRow(historyRow) : null,
       groupedCards: cards.length,
+      // 2026-12-16：行原语单源 `.setrow` 反向锁的配套正向断言（旧原语 0 之外，
+      // 现行原语必须在场——否则「旧形态没了」也可能只是「什么都没有」）。
+      setrow: body.querySelectorAll(".setrow").length,
       legacy: {
         gacts: body.querySelectorAll(".gacts").length,
         crow: body.querySelectorAll(".crow").length,
@@ -660,6 +663,7 @@ try {
     Object.values(git.legacy).every((n) => n === 0),
     `G37 旧原语零残留（gacts/crow/wpg/frow/githead = ${JSON.stringify(git.legacy)}）`,
   );
+  ok(git.setrow > 0, `G37b 现行行原语 .setrow 在场（反向锁配套正向断言；实际 ${git.setrow} 行）`);
 
   // 推送 = 独立全宽 filled 主按钮（反馈②：与提交按钮同构，不进卡片、不塞列表行）。
   ok(

@@ -4,7 +4,9 @@
 // 静态读码全链路无异常（client enqueueUploads(projectName, directoryPath) → ?path= →
 // api resolvePath），按 frontend-notes §22 证据纪律不猜修——本探针打真实 API（test 项目）
 // 拿第一手数据：每个入口上传后断言文件落在「操作时的 cwd」而非项目根，并记录每个
-// POST /files/upload 请求的 ?path= 实际值（uploadCalls）作为失败时的根因证据。
+// upload-chunk / upload-complete 请求的 ?path= 实际值（uploadCalls）作为失败时的根因证据。
+// 2026-12-16：上传走分块管道（POST /files/upload-chunk + /upload-complete），旧的单请求
+// /files/upload 端点已退役。
 //
 // 覆盖 4 入口：
 //   ① 桌面右栏 toolChip ＋ AddMenu「Upload…」（right-panel-tabs uploadTargetRef 路径）
@@ -50,7 +52,10 @@ try {
 
   context.on("request", (req) => {
     const url = new URL(req.url());
-    if (url.pathname.endsWith("/files/upload")) {
+    if (
+      url.pathname.endsWith("/files/upload-chunk") ||
+      url.pathname.endsWith("/files/upload-complete")
+    ) {
       uploadCalls.push(`${req.method()} ${url.pathname}${url.search}`);
     }
   });
@@ -124,12 +129,12 @@ try {
     await page.goto(`${WEB_ORIGIN}/projects/${PROJECT}?rightTab=files`);
     await expectTabActive();
     const bodyText = await filesBody
-      .locator(".frow .p")
+      .locator(".setrow .tt")
       .evaluateAll((nodes) => nodes.map((node) => node.textContent ?? ""));
     if (!bodyText.includes("anchor.txt")) {
-      await filesBody.locator(".frow", { hasText: DIR }).first().click();
+      await filesBody.locator(".setrow", { hasText: DIR }).first().click();
       await filesBody
-        .locator(".frow", { hasText: "anchor.txt" })
+        .locator(".setrow", { hasText: "anchor.txt" })
         .first()
         .waitFor({ state: "visible", timeout: TIMEOUT });
     }
@@ -138,17 +143,19 @@ try {
     await page.goto(`${WEB_ORIGIN}/projects/${PROJECT}?rightTab=files`);
     await expectTabActive();
     const bodyText = await filesBody
-      .locator(".frow .p")
+      .locator(".setrow .tt")
       .evaluateAll((nodes) => nodes.map((node) => node.textContent ?? ""));
     if (bodyText.includes("anchor.txt")) {
       // 已在 DIR：「..」行回根（e2e 同款），等 DIR 目录行出现。
+      // 2026-12-16 列表单源：行 = `.setrow`（行文本恰为「..」，.frow/.p 已退役）。
+      // 注意 `filter({ has })` 的内层 locator 必须是相对定位，传别处 root 的 locator 恒 0 匹配。
       await filesBody
-        .locator(".frow")
+        .locator(".setrow")
         .filter({ hasText: /^\.\.$/ })
         .first()
         .click();
       await filesBody
-        .locator(".frow", { hasText: DIR })
+        .locator(".setrow", { hasText: DIR })
         .first()
         .waitFor({ state: "visible", timeout: TIMEOUT });
     }
@@ -157,7 +164,7 @@ try {
     await filesPanel
       .getByRole("tab", { name: "Files", exact: true })
       .waitFor({ state: "visible", timeout: TIMEOUT });
-    await filesBody.locator(".frow").first().waitFor({ state: "visible", timeout: TIMEOUT });
+    await filesBody.locator(".setrow").first().waitFor({ state: "visible", timeout: TIMEOUT });
   }
 
   // ── Part ①：toolChip ＋ AddMenu「Upload…」（目标应为 cwd = DIR；＋ 在 toolChip 行——
@@ -180,7 +187,7 @@ try {
   // ── Part ②：文件行右键「Upload File…」（目标应为 cwd = DIR）──
   await ensureInDir();
   const chooser2 = page.waitForEvent("filechooser", { timeout: TIMEOUT });
-  await filesBody.locator(".frow", { hasText: "anchor.txt" }).first().click({ button: "right" });
+  await filesBody.locator(".setrow", { hasText: "anchor.txt" }).first().click({ button: "right" });
   await page.getByRole("menuitem", { name: "Upload File…", exact: true }).click();
   await (
     await chooser2
@@ -197,7 +204,7 @@ try {
   // ── Part ③：目录行右键「Upload here」（目标应为该目录 = DIR，操作位置在项目根）──
   await ensureAtRoot();
   const chooser3 = page.waitForEvent("filechooser", { timeout: TIMEOUT });
-  await filesBody.locator(".frow", { hasText: DIR }).first().click({ button: "right" });
+  await filesBody.locator(".setrow", { hasText: DIR }).first().click({ button: "right" });
   await page.getByRole("menuitem", { name: "Upload here", exact: true }).click();
   await (
     await chooser3
@@ -234,15 +241,14 @@ try {
   };
   await mpage.goto(`${WEB_ORIGIN}/files`);
   await mpage.getByRole("button", { name: "Add", exact: true }).waitFor({ state: "visible" });
-  // 根层 globalCard：点项目卡（.gfrow 内 button）进入项目层，再点子目录行进入 DIR。
-  // "test" 不是 "agents-remote" 的子串，filter hasText 不会误命中。
+  // 根层项目行：点项目行（列表单源 `.setrow`，项目名 = `.tt`）进入项目层，再点子目录行进入 DIR。
+  // 点 `.tt` 精确文本（点击冒泡到行按钮）；"test" 不是 "agents-remote" 的子串（.gfcard/.gfrow 已退役）。
   await mpage
-    .locator(".gfcard .gfrow")
-    .filter({ hasText: "test" })
-    .locator("button")
+    .locator(".setrow .tt")
+    .filter({ hasText: /^test$/ })
     .first()
     .click();
-  await mpage.locator(".frow", { hasText: DIR }).first().click();
+  await mpage.locator(".setrow", { hasText: DIR }).first().click();
   await mpage.waitForTimeout(400);
   const chooser4 = mpage.waitForEvent("filechooser", { timeout: TIMEOUT });
   await mpage.getByRole("button", { name: "Add", exact: true }).click();
@@ -260,7 +266,7 @@ try {
   );
 
   // ── 上传请求第一手数据 ──
-  console.log("\n── POST /files/upload 请求记录（?path= 实际值）──");
+  console.log("\n── upload-chunk/complete 请求记录（?path= 实际值）──");
   for (const call of uploadCalls) console.log(`  ${call}`);
   const allInDir = uploadCalls.every((call) => call.includes(`path=${encodeURIComponent(DIR)}`));
   record(allInDir && uploadCalls.length >= 4, "全部上传请求 ?path= 指向当前子目录");

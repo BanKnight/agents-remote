@@ -69,13 +69,10 @@ async function setup(page) {
 // 量滚动容器：从首个文件行向上找最近的 overflow-y auto/scroll 元素；并检查其祖先链 filter。
 async function readScroller(page) {
   return await page.evaluate(() => {
-    // 行原语随批次演进（2026-12 起全局文件根层 = grouped `.setrow`；`.frow`/`.gfrow`
-    // 保留兼容旧结构）。
+    // 2026-12-16：行原语单源 `.setrow`（`.frow`/`.gfrow` 旧形态已退役，不再兼容回退）。
     const row =
       document.querySelector('[data-mobile-tool="files"] .setrow') ??
-      document.querySelector(".setrow") ??
-      document.querySelector(".frow") ??
-      document.querySelector(".gfrow");
+      document.querySelector(".setrow");
     if (!row) return { error: "no file row" };
     let el = row.parentElement;
     let scroller = null;
@@ -123,7 +120,7 @@ async function loginAndOpen(browser, userAgent) {
   await page.getByRole("button", { name: "登录" }).click();
   await page.waitForTimeout(700);
   await page.goto(`${WEB_ORIGIN}/files`);
-  await page.waitForSelector(".setrow, .gfrow, .frow", { timeout: 8000 });
+  await page.waitForSelector(".setrow", { timeout: 8000 });
   await page.waitForTimeout(600);
   return { ctx, page };
 }

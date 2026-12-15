@@ -140,7 +140,8 @@ async function run() {
     await page.getByLabel("检视面板", { exact: true }).click();
     await page.waitForSelector('[data-inspection-panel="open"]', { timeout: 5000 });
     await page.waitForTimeout(700);
-    await page.locator("button.frow", { hasText: "demo.ts" }).first().click();
+    // 2026-12-16 列表单源：检视面板文件树行 = `.setrow`（原 button.frow 已退役）。
+    await page.locator(".setrow", { hasText: "demo.ts" }).first().click();
     // .ts 无渲染形态（恒 source）→ tap-to-edit 直点正文进编辑（CodeEditor lazy，先等在场）。
     await page.locator('[data-role="file-preview-pane"] .cm-content').waitFor({ timeout: 10000 });
     await page.locator('[data-role="file-preview-pane"] .cm-content').click();

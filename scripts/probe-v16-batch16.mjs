@@ -141,8 +141,9 @@ async function run() {
       await page.goto(`${ORIGIN}/projects/${P}`);
       await page.waitForSelector("[data-desktop-inspector]", { timeout: 10000 });
       await page.waitForTimeout(500);
+      // 2026-12-16 列表单源：检视器文件树行 = `.setrow`（原 button.frow 已退役）。
       await page
-        .locator("[data-desktop-inspector] button.frow", { hasText: "README.md" })
+        .locator("[data-desktop-inspector] .setrow", { hasText: "README.md" })
         .first()
         .click();
       // file tab 打开（.tb 按钮在场）→ PreviewBody 渲染 md（h1 文本在场）。
@@ -232,7 +233,7 @@ async function run() {
       await page.waitForSelector('[data-inspection-panel="open"]', { timeout: 5000 });
       // panel 滑入动画（450ms）+ 余量后再取几何（frontend-notes §18）。
       await page.waitForTimeout(700);
-      await page.locator("button.frow", { hasText: "README.md" }).first().click();
+      await page.locator(".setrow", { hasText: "README.md" }).first().click();
       // v1.6 pencil 退役 + 7a（渲染态不进编辑，真机反馈 2026-10-11）：进编辑动线 =
       // segc 切源码 → 点正文。md 默认渲染态，先切。
       // 2026-12-02 控件度量批起渲染/源码分段换 glisse SegmentedControl（role=radiogroup，

@@ -302,7 +302,8 @@ const glass = await page.evaluate(() => {
   const frag = document.createDocumentFragment();
   for (let i = 0; i < 40; i++) {
     const d = document.createElement("div");
-    d.className = "frow";
+    // 2026-12-16 行原语单源：`.setrow`（原 .frow 已退役，空 div 无高度会让几何断言空转）。
+    d.className = "setrow";
     frag.appendChild(d);
   }
   const spacer = sc.querySelector('div[class*="shell-mobile-bottom-nav-space"]');
@@ -311,11 +312,11 @@ const glass = await page.evaluate(() => {
   const scrollable = sc.scrollHeight > sc.clientHeight;
   // 滚到中途：内容行出现在胶囊背后（玻璃可透视 = iOS 质感，与项目/插件页一致）
   sc.scrollTop = Math.floor((sc.scrollHeight - sc.clientHeight) / 2);
-  const midRows = [...sc.querySelectorAll(".frow")].map((e) => e.getBoundingClientRect());
+  const midRows = [...sc.querySelectorAll(".setrow")].map((e) => e.getBoundingClientRect());
   const entering = midRows.filter((r) => r.top < br.bottom && r.bottom > br.top).length;
   // 滚到底：尾行底 ≤ 胶囊顶（spacer 避让生效，尾行不被胶囊遮挡）
   sc.scrollTop = sc.scrollHeight;
-  const botRows = [...sc.querySelectorAll(".frow")].map((e) => e.getBoundingClientRect());
+  const botRows = [...sc.querySelectorAll(".setrow")].map((e) => e.getBoundingClientRect());
   const maxBottom = botRows.length ? Math.max(...botRows.map((r) => r.bottom)) : null;
   // 玻璃材质（2026-12-05 用户反馈「一级导航透明度很高，完全能看清下方内容」）：glisse
   // TabBar 默认吃 field 材质（--lg-field-glass ≈50% + blur 3px），须覆写成工具栏玻璃配方
