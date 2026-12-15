@@ -3287,15 +3287,17 @@ popover（打开时 `card.focus()`），点菜单项 → glisse `close()` 把焦
 清除 → 选区闪一帧即消失。定案：保存已写入 Range；**写入后 600ms settle 窗口内、且用户未亲手
 操作过**（`pointerdown`/`keydown` 捕获监听置 `gestureRef`）的坍缩视为系统清理，用保存的 Range
 补写（并在 180/360ms 定时补写，覆盖「清理不派发 `selectionchange`」）；用户手势之后坍缩才退出
-选区模式。语义：**系统清理 → 修复；用户意图 → 尊重**。
+选区模式。语义：**系统清理 → 修复；用户意图 → 尊重**。定时补写同样先查手势（否则把用户窗口内
+正在拖拽的选区拽回旧范围）；补写失败（Range 已被 re-render 换掉）→ 退出选区模式，避免「无选区
+但 `select-text`、长按被摘」的残留态（review P1/P2 消化）。
 
 **落点**：`web/src/lib/text-selection.ts`（纯函数 + 12 单测）、`ClaudeSessionDetailRoute.tsx`
 `useBubbleTextSelection`（两气泡共用）、`action-menu.tsx`（bind 属性）、`index.css`（base 规则）、
 图标 `selection`（Phosphor regular）+ i18n `claude.message.selectText`。
 
-**验收锚点**：`scripts/probe-long-press-selection.mjs` 19/0（项目/文件行 computed + 规则落盘；
-助手 markdown 第二段精确选区；无手势清空后自动补写；用户手势清空后退出；用户纯文本只选第二段；
-选区模式进出 + 长按恢复）。回归 `probe-glisse-menu-card` 29/0、`probe-mobile-motion` 32/0、
+**验收锚点**：`scripts/probe-long-press-selection.mjs` 23/0（项目/文件行 computed + 规则落盘；
+助手 markdown 第二段精确选区；无手势清空后自动补写；用户手势清空后退出；settle 窗口内手势优先
+（补写不拉回）；用户纯文本只选第二段；选区模式进出 + 长按恢复）。回归 `probe-glisse-menu-card` 29/0、`probe-mobile-motion` 32/0、
 `probe-v15-batch13` 18/0、`probe-mobile-project-header` 58/0。
 
 **真机移交**：WebKit 选区手柄/系统编辑菜单是否出现（程序化选区无用户手势来源，可能只有高亮）；

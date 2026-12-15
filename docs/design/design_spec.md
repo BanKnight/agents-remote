@@ -601,7 +601,7 @@ Apple 设置页每行以「彩色圆角方块 + 白色实心字形」起头，�
 
 **气泡菜单「选取文字」**：消息有可复制文本时（`useBubbleCopy` 谓词）菜单首项。点选 → 气泡切 `select-text`、**摘掉长按绑定**（后续长按/拖动交还 WebKit 原生选区手柄与系统编辑菜单），按长按位置选区：markdown 块级元素（`p/li/pre/blockquote/h*/td/dd…`）选整块；纯文本气泡 `<p>` 内以 `\n\n` 分隔多段时只选所在段。选区清空/坍缩/移出气泡（`selectionchange`）→ 退出选区模式、长按菜单恢复；但**写入后 600ms settle 窗口内、用户未亲手操作过**的坍缩视为系统清理（菜单卡退场夺焦点），用保存的 Range 补写而非退出（用户手势优先）。caret Range 在**长按触发瞬间**捕获（菜单卡展开后退场 spring 仍盖住按压点，事后 hit-test 会命中卡片）。
 
-证据：`scripts/probe-glisse-menu-card.mjs`（top layer 命中 / 行度量 / 三种关闭 / 滚动容器不裁剪 / 坐标展开 / 触屏 44 / OptionMenu ✓ 副行 / 对话框内菜单）；`scripts/probe-long-press-selection.mjs`（长按行禁选 computed/规则落盘 + 气泡块级/段落选区 + 无手势清空自动补写 + 手势清空退出 + 选区模式进出，19 断言）。
+证据：`scripts/probe-glisse-menu-card.mjs`（top layer 命中 / 行度量 / 三种关闭 / 滚动容器不裁剪 / 坐标展开 / 触屏 44 / OptionMenu ✓ 副行 / 对话框内菜单）；`scripts/probe-long-press-selection.mjs`（长按行禁选 computed/规则落盘 + 气泡块级/段落选区 + 无手势清空自动补写 + 窗口内手势优先 + 选区模式进出，23 断言）。
 
 ## 8. 数据模型与实现要点
 

@@ -354,13 +354,15 @@ async function bubbles(browser) {
   );
   ok(state.userSelect === "text", `B1 补写后仍在选区模式（${state.userSelect}）`);
 
-  // 用户亲手点空白清空（pointerdown 手势）→ 退出选区模式、长按绑定恢复。
-  await page.evaluate(() => {
-    document.dispatchEvent(
-      new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch", isPrimary: true }),
-    );
-    document.getSelection()?.removeAllRanges();
-  });
+  // 用户亲手点空白清空（pointerdown 手势，此时已过 settle 窗口）→ 退出选区模式、长按绑定恢复。
+  const clearByGesture = () =>
+    page.evaluate(() => {
+      document.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch", isPrimary: true }),
+      );
+      document.getSelection()?.removeAllRanges();
+    });
+  await clearByGesture();
   await page.waitForTimeout(300);
   state = await selectionState(page, "助手第二段");
   ok(state.userSelect === "none", `B1 清空选区后回 user-select:none（${state.userSelect}）`);
@@ -373,6 +375,23 @@ async function bubbles(browser) {
   ok(reopened, "B1 选区退出后长按可再次开菜单");
   await page.keyboard.press("Escape");
   await page.waitForTimeout(400);
+
+  // B1c 窗口内手势优先：重新选取后 **600ms settle 窗口内** 亲手清空 → 必须退出且不被
+  // 定时补写拉回（审查 P1：定时补写若不看手势会把用户的选区拽回旧范围）。
+  await longPressText(page, "助手第二段");
+  await waitMenuOpen(page);
+  await page.getByRole("menuitem").filter({ hasText: "选取文字" }).first().dispatchEvent("click");
+  await page.waitForTimeout(200); // 选区已写入（rAF），仍在 settle 窗口内
+  state = await selectionState(page, "助手第二段");
+  ok(state.text.trim() === "助手第二段，用于选取验证。", "B1c 重新选取生效（窗口内手势用）");
+  await clearByGesture();
+  await page.waitForTimeout(350);
+  state = await selectionState(page, "助手第二段");
+  ok(state.userSelect === "none", `B1c 窗口内手势清空即退出（${state.userSelect}）`);
+  await page.waitForTimeout(400); // 越过 360ms 末次补写点
+  state = await selectionState(page, "助手第二段");
+  ok(state.text.trim() === "", `B1c 定时补写不拉回用户清空的选区（「${state.text.trim()}」）`);
+  ok(state.userSelect === "none", `B1c 退出态稳定（${state.userSelect}）`);
 
   // B2 用户气泡（纯文本）：只选第二段。
   await longPressText(page, "用户第二段");

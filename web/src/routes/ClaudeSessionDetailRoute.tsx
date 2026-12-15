@@ -881,16 +881,23 @@ function useBubbleTextSelection() {
     setSelecting(false);
   }, []);
 
-  /** 补写已保存的选区（Range 仍挂在气泡内才写）。系统侧清理走这里，不触发模式退出。 */
-  const reassertSelection = useCallback(() => {
+  /**
+   * 补写已保存的选区（Range 仍挂在气泡内才写）。系统侧清理走这里，不触发模式退出。
+   * 用户手势优先：定时补写同样让位（否则会把用户正在拖拽的选区拽回旧范围）。
+   * 返回是否已处于有效选区（写入成功，或用户手势接管时无需处理）；false = Range 已失效。
+   */
+  const reassertSelection = useCallback((): boolean => {
+    if (gestureRef.current) return true;
     const bubble = bubbleRef.current;
     const range = rangeRef.current;
-    if (!selectingRef.current || !bubble || !range) return;
-    if (!bubble.contains(range.startContainer) || !bubble.contains(range.endContainer)) return;
+    if (!selectingRef.current || !bubble || !range) return false;
+    if (!bubble.contains(range.startContainer) || !bubble.contains(range.endContainer))
+      return false;
     try {
       applySelection(document, range);
+      return true;
     } catch {
-      /* 失效交给 selectionchange / 补写定时器兜底 */
+      return false;
     }
   }, []);
 
@@ -972,8 +979,9 @@ function useBubbleTextSelection() {
         return;
       }
       if (!gestureRef.current && performance.now() - writtenAtRef.current < SELECTION_SETTLE_MS) {
-        reassertSelection();
-        return;
+        // Range 已失效（流式 re-render 换掉文本节点）时补写是空操作——按清除处理退出，
+        // 否则会卡在「没有选区但气泡仍是 select-text、长按也不可用」的残留态。
+        if (reassertSelection()) return;
       }
       exitSelection();
     };
