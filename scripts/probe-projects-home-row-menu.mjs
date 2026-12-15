@@ -4,8 +4,11 @@
 //   A0 overview mock 生效：proj-a 项目行唯一渲染（2 实例 · 1 running）
 //   A1 触屏长按（pointerType:touch 500ms 阈值，probe-inspector-row-menus 同法）→ ProjectRowMenu
 //      浮层出现：三项 = 打开/重命名…/删除…，删除项 computed color = --c-danger
-//   A2 菜单几何：top ≈ 长按点 y + 6（sideOffset 6，容差 12）+ 宽 ≈ 250（max-sm 档）；
-//      点击页面空白处 (20,20) → 菜单关闭
+//      （2026-12-14 菜单统一批：ProjectRowMenu 基座换 glisse ContextMenu 卡片，
+//       `.lg-context-menu-card[role=menu]` + `[role=menuitem]`；破坏红经 index.css
+//       把 --lg-destructive 映射到 --c-danger，与全站一致）
+//   A2 菜单几何：glisse 卡片锚定在长按点（top ≈ 长按点 y，容差 12）+ 宽 200–320
+//      （min-width 200 / max-width 320）；点击页面空白处 (20,20) → 菜单关闭
 //   A3 重命名流转（running>0）：菜单重命名 → 影响提醒两行文案在场 →「继续」→ RenameDialog
 //      输入框预填 proj-a
 //   A4 删除确认：菜单删除 → 居中 Dialog（[data-slot=dialog-content]，2026-12-08 起不再用贴底
@@ -173,7 +176,9 @@ try {
     "A0 proj-a 项目行唯一渲染（overview mock）",
   );
 
-  const menu = page.locator('[data-slot="popover-content"]');
+  // glisse ContextMenu 卡片（2026-12-14 菜单统一批；原自绘 Popover）。
+  const menu = page.locator(".lg-context-menu-card[role='menu']");
+  const menuItems = () => menu.locator("[role='menuitem']");
 
   /** 触屏长按项目行（合成 pointerType:touch pointerdown 过 500ms 阈值）→ 等菜单浮层。 */
   async function longPressRow() {
@@ -198,7 +203,7 @@ try {
   const press1 = await longPressRow();
   const menuOpen = await menu.isVisible().catch(() => false);
   ok(menuOpen, "A1a 长按项目行 → 行操作菜单浮层出现");
-  const items = (await menu.locator("button").allTextContents()).map((s) => s.trim());
+  const items = (await menuItems().allTextContents()).map((s) => s.trim());
   ok(
     items.join("/") === "打开/重命名…/删除…",
     `A1b 菜单三项 = 打开/重命名…/删除…（实际 ${items.join("/") || "无"}）`,
@@ -206,8 +211,7 @@ try {
   const dangerVar = await page.evaluate(() =>
     getComputedStyle(document.documentElement).getPropertyValue("--c-danger").trim(),
   );
-  const deleteColor = await menu
-    .locator("button")
+  const deleteColor = await menuItems()
     .filter({ hasText: "删除…" })
     .evaluate((el) => getComputedStyle(el).color);
   ok(
@@ -216,23 +220,29 @@ try {
   );
 
   // ── A2 菜单几何 + 点空白关闭 ──
-  await page.waitForTimeout(450); // spring 入场收敛后再取几何（防 zoom-in 缩放差）
+  await page.waitForTimeout(450); // glisse 入场 spring（600/46）收敛后再取几何
   const menuBox = await menu.boundingBox();
   ok(
-    menuBox !== null && Math.abs(menuBox.y - (press1.y + 6)) <= 12,
-    `A2a 菜单容器 top ≈ 长按点 y+6（实际 top ${menuBox?.y.toFixed(1)} vs 长按点 y ${press1.y.toFixed(1)} + 6）`,
+    menuBox !== null && Math.abs(menuBox.y - press1.y) <= 12,
+    `A2a glisse 卡片锚定长按点（top ${menuBox?.y.toFixed(1)} vs 长按点 y ${press1.y.toFixed(1)}，容差 12）`,
   );
   ok(
-    menuBox !== null && Math.abs(menuBox.width - 250) <= 6,
-    `A2b 菜单宽 = max-sm 250（实际 ${menuBox?.width.toFixed(1)}）`,
+    menuBox !== null && menuBox.width >= 200 && menuBox.width <= 320,
+    `A2b glisse 卡片宽 200–320（实际 ${menuBox?.width.toFixed(1)}）`,
   );
   await page.mouse.click(20, 20);
-  await menu.waitFor({ state: "detached", timeout: 3000 }).catch(() => {});
-  ok(!(await menu.isVisible().catch(() => false)), "A2c 点击页面空白处 (20,20) → 菜单关闭");
+  // glisse 关闭 = 退场 spring 播完才卸载；断言「页面里已无 [role=menu]」（含 leaving 态）。
+  await page
+    .waitForFunction(() => !document.querySelector("[role='menu']"), { timeout: 3000 })
+    .catch(() => {});
+  ok(
+    await page.evaluate(() => !document.querySelector("[role='menu']")),
+    "A2c 点击页面空白处 (20,20) → 菜单关闭",
+  );
 
   // ── A3 重命名流转：running>0 → 影响提醒 → 继续 → RenameDialog 预填 ──
   await longPressRow();
-  await menu.locator("button").filter({ hasText: "重命名…" }).click();
+  await menuItems().filter({ hasText: "重命名…" }).click();
   const impactLine1 = "将关闭全部会话实例（2 个 · 其中 1 个运行中）。";
   const impactLine2 = "会话历史保留，项目归属将更新为新名称。";
   await page
@@ -270,7 +280,7 @@ try {
   // `[data-slot=dialog-content]` + 内层卡片 div）+ checkbox + 路径行 + 主按钮随勾选升级。
   // 几何改断「居中、宽 = max-w-sm 且留 1rem 缝、卡片圆角 = radius-dialog 26」。
   await longPressRow();
-  await menu.locator("button").filter({ hasText: "删除…" }).click();
+  await menuItems().filter({ hasText: "删除…" }).click();
   const dialogContent = page.locator('[data-slot="dialog-content"]');
   await dialogContent.waitFor({ state: "visible", timeout: 5000 });
   await page.waitForTimeout(450); // enter 弹簧收敛后再取几何
@@ -362,7 +372,7 @@ try {
 
   // ── A6 重命名提交：POST rename body {"name":"proj-a2"} ──
   await longPressRow();
-  await menu.locator("button").filter({ hasText: "重命名…" }).click();
+  await menuItems().filter({ hasText: "重命名…" }).click();
   await page
     .getByText(impactLine1)
     .waitFor({ timeout: 5000 })
@@ -460,7 +470,7 @@ try {
 
     const row = page.locator("button").filter({ hasText: PROJECT }).first();
     await row.waitFor({ state: "visible", timeout: 15000 });
-    const menu = page.locator('[data-slot="popover-content"]');
+    const menu = page.locator(".lg-context-menu-card[role='menu']");
     const box = await row.boundingBox();
     if (!box) throw new Error("proj-a 行无 boundingBox");
     const seq = {
@@ -477,9 +487,11 @@ try {
     await menu.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
     await page.waitForTimeout(450);
     const menuBox = await menu.boundingBox();
+    // glisse 卡片宽度与视口无关（min-width 200 / max-width 320）；iPad 竖屏回归锁的语义
+    // 由「长按 → 卡片」本身承接（视觉档不再按设备分 250/176 两套）。
     ok(
-      menuBox !== null && Math.abs(menuBox.width - 250) <= 8,
-      `B1 iPad 竖屏（820px）长按菜单宽 = 移动档 250（实际 ${menuBox?.width.toFixed(1) ?? "未开"}）`,
+      menuBox !== null && menuBox.width >= 200 && menuBox.width <= 320,
+      `B1 iPad 竖屏（820px）长按 → glisse 卡片宽 200–320（实际 ${menuBox?.width.toFixed(1) ?? "未开"}）`,
     );
     await context.close();
   }

@@ -196,15 +196,17 @@ async function openRetrySheetMobile(page) {
   // 直接导航到会话聚焦态（▾ 菜单/卡片点击导航的等价终态），⋯ → 实例信息 → 编辑。
   await page.goto(`${WEB_ORIGIN}/projects/proj1/session/${AGENT.id}`);
   await page.waitForTimeout(1200);
-  const moreBtn = page.locator('.nav button[aria-label="更多操作"]');
+  // `.nav` 类已迁移为 `data-nav-bar`（handoff backlog：.nav 存量迁移，本处顺带适配）。
+  const moreBtn = page.locator('[data-nav-bar] button[aria-label="更多操作"]');
   await moreBtn.waitFor({ timeout: 8000 });
   await moreBtn.click();
   await page.waitForTimeout(450);
   await page.getByRole("menuitem", { name: "实例信息" }).dispatchEvent("click");
   await page.waitForTimeout(600);
   // 会话目录行（v1.6 workspace-instance-info）：agent info sheet 落行、值 = 项目 path、mono。
+  // MobileSheet 基座 = glisse Sheet（原生 <dialog class="lg-sheet">），取 [open] 面板文本。
   const sheetText = await page
-    .locator('[data-slot="sheet-content"][data-state="open"], [role="dialog"][data-state="open"]')
+    .locator("dialog.lg-sheet[open] .lg-sheet-panel")
     .last()
     .textContent();
   record(
@@ -226,10 +228,11 @@ async function runMobile() {
     console.log("\n===== Part 1. 会话目录行（info sheet）=====");
     await page.goto(`${WEB_ORIGIN}/projects/proj1`);
     await openRetrySheetMobile(page);
-    // 回到 info sheet：retry sheet 关闭后 info sheet 还开着（两个独立 MobileSheet——不对，
-    // retry 编辑器 MobileSheet 是 hook holder，info sheet 独立 holder，两层并存）。
+    // info sheet 还开着（glisse Sheet），retry 编辑器 = glisse Dialog 叠在其上——两层并存，
+    // 控件一律限定 dialog.lg-dialog[open] 内查（info sheet 的同名行内开关不在测面内）。
     console.log("\n===== Part 2. retry sheet 控件族 + 即点即存 =====");
-    const toggle = page.getByRole("switch", { name: "自动重试" });
+    const retryDlg = page.locator("dialog.lg-dialog[open]").last();
+    const toggle = retryDlg.getByRole("switch", { name: "自动重试" });
     await toggle.waitFor({ timeout: 5000 });
     record(
       (await toggle.getAttribute("aria-checked")) === "true",
@@ -314,8 +317,8 @@ async function runMobile() {
     await waitForQueueSettled();
 
     console.log("\n===== Part 6. 移动容器形态断言 =====");
-    const sheetEl = page.locator('[data-slot="sheet-content"], [role="dialog"]').last();
-    const sheetText = await sheetEl.textContent();
+    // 容器 = glisse Dialog（双端同款，Batch 4 起；旧 data-slot sheet-content 已退役）。
+    const sheetText = await retryDlg.textContent();
     record(sheetText?.includes("仅对本会话生效 · 覆盖全局默认") === true, "副题在 sheet 内");
     record(sheetText?.includes("ⓘ 触发条件 = API 错误") === true, "kfoot 脚注在 sheet 内");
   } finally {
@@ -343,7 +346,8 @@ async function runDesktop() {
     await page.getByRole("button", { name: "编辑", exact: true }).click();
     await page.waitForTimeout(500);
 
-    const dlg = page.locator('[data-slot="dialog-content"][data-state="open"]').last();
+    // retry 编辑器容器 = glisse Dialog（Batch 4 迁来，原生 <dialog>，[open] 计数）。
+    const dlg = page.locator("dialog.lg-dialog[open]").last();
     await dlg.waitFor({ timeout: 5000 });
     const dlgText = await dlg.textContent();
     record(dlgText?.includes("自动重试") === true, "Dialog 标题「自动重试」");
@@ -359,8 +363,8 @@ async function runDesktop() {
       "点 ＋ → 4 次",
     );
     record(RETRY_POSTS === postsD + 1, "桌面 ＋ → POST 发出");
-    // 桌面 DropdownMenu trigger 在 pointerdown 开合（click 派发不开），故派 pointerdown。
-    await page.getByRole("button", { name: "重试间隔" }).dispatchEvent("pointerdown");
+    // 档位菜单 = glisse 卡片：普通 click 派发合成 contextmenu 打开（2026-12-14 菜单统一批）。
+    await page.getByRole("button", { name: "重试间隔" }).click();
     await page.waitForTimeout(400);
     const item2m = page.getByRole("menuitem", { name: "2m" });
     await item2m.waitFor({ timeout: 5000 });

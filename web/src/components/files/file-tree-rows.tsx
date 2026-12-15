@@ -142,7 +142,6 @@ export function FileTreeRows({
               <RowChevron />
             </span>
             <ActionMenu
-              cancelLabel={t("cancel")}
               items={menuItemsFor(entry)}
               trigger={<span className="hidden" />}
               contextMenuPoint={readOnly ? undefined : ctx.pointFor(entry.path)}

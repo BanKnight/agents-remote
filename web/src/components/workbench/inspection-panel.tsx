@@ -106,7 +106,6 @@ export function PanelTabBar({
       })}
       <ActionMenu
         align="start"
-        cancelLabel={t("cancel")}
         items={(
           [
             { id: "files", icon: "project", label: t("workbench.tabFiles") },

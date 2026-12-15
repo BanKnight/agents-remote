@@ -119,9 +119,10 @@ export function ShellIcon({
   // `[&_svg:not([class*='size-'])]:size-4`——否则 Button 内的 ShellIcon svg 被强制 16px，
   // 调用方传的尺寸失效（IconMarker sm 的 h-3.5=14px 被覆盖成 16）。svg size-full 跟随
   // 外层 span（span 由 className 定尺寸），全栈 Button>ShellIcon 的 icon 尺寸由此可靠。
-  // data-shell-icon = 菜单 icon 兜底锚点（DropdownMenuItem / mobileSheetItemClasses 的
-  // `[&_[data-shell-icon]]:size-[17px]`）：内嵌 svg 的 size-full class 会绕过 svg 兜底，
-  // 裸传（默认 size-4=16px）在菜单里需靠 span 锚点被提升到 17px 标准档（批 14）。
+  // data-shell-icon = 菜单 icon 兜底锚点（index.css 的 `.lg-menu-card .lg-menu-icon
+  // [data-shell-icon]` 定 17px，frontend-notes §54）：glisse 的 `.lg-menu-icon > svg` 管不到
+  // 本组件渲染的 span，内嵌 svg 的 size-full 又绕过 svg 兜底——裸传（默认 size-4=16px）
+  // 在菜单里靠 span 锚点被提升到 17px 标准档。
   const entry = TO_PHOSPHOR[name];
   const resolved = weight ?? entry.weight;
   const icon = PHOSPHOR_ICONS[phosphorKey(entry.name, resolved)];

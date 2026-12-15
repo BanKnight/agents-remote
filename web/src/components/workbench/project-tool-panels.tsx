@@ -442,6 +442,12 @@ export function GitToolPanel({
   // 不经行；触屏长按 = 同一菜单入口，useLongPressActions）。
   const ctx = useRowContextMenu();
   const lp = useLongPressActions(ctx.openAt);
+  // 退场保留：point 清空瞬间卸载 ActionMenu 会截断 glisse 卡退场 spring（§9 同族）——
+  // 关闭态沿用最后一次命中文件常驻挂载（point 已为 null，卡不再重开）。
+  const gitMenuFile = files.find((f) => ctx.pointFor(`${f.scope}/${f.path}`)) ?? null;
+  const lastGitMenuFileRef = useRef<GitDiffFileSummary | null>(null);
+  if (gitMenuFile) lastGitMenuFileRef.current = gitMenuFile;
+  const shownGitMenuFile = gitMenuFile ?? lastGitMenuFileRef.current;
 
   const changeMenuItems = (file: GitDiffFileSummary) => [
     {
@@ -634,18 +640,15 @@ export function GitToolPanel({
             ) : null}
           </ListGroup>
           {/* 05e 改动行菜单（02c 单一容器）。卡外渲染：隐藏 trigger 不得成为卡的
-              :last-child（会吃掉末行圆角）。 */}
-          {(() => {
-            const menuFile = files.find((f) => ctx.pointFor(`${f.scope}/${f.path}`));
-            return menuFile ? (
-              <ActionMenu
-                contextMenuPoint={ctx.pointFor(`${menuFile.scope}/${menuFile.path}`)}
-                items={changeMenuItems(menuFile)}
-                onContextMenuClose={ctx.close}
-                trigger={<span className="hidden" />}
-              />
-            ) : null;
-          })()}
+              :last-child（会吃掉末行圆角）；退场保留最后一个命中文件常驻挂载。 */}
+          {shownGitMenuFile ? (
+            <ActionMenu
+              contextMenuPoint={ctx.pointFor(`${shownGitMenuFile.scope}/${shownGitMenuFile.path}`)}
+              items={changeMenuItems(shownGitMenuFile)}
+              onContextMenuClose={ctx.close}
+              trigger={<span className="hidden" />}
+            />
+          ) : null}
           {copied ? <div className="cap mt-2 px-4">{t("files.copied")}</div> : null}
           {files.length > 0 ? (
             // glisse 主按钮：filled = primary action（glisse 规范）；w-full 必须由外层
@@ -1245,6 +1248,9 @@ export function WikiToolPanel({
   // 05e 行菜单（02c 单一菜单容器：find(pointFor) 命中才挂；触屏长按 = 同一菜单入口）。
   const ctx = useRowContextMenu();
   const lp = useLongPressActions(ctx.openAt);
+  // 退场保留（搜索态/列表态共用 last slug）：point 清空瞬间卸载会截断 glisse 退场 spring
+  //（§9 同族）——关闭态沿用最后命中 slug 常驻挂载（point 已为 null，卡不再重开）。
+  const lastWikiSlugRef = useRef<string | null>(null);
   const wikiMenuItems = (slug: string, clearQuery = false) => [
     {
       label: t("wiki.menuOpen"),
@@ -1277,9 +1283,18 @@ export function WikiToolPanel({
     () => groupWikiPages(index.data?.pages ?? [], t("wiki.groupUngrouped")),
     [index.data, t],
   );
+  // 退场保留（列表态）：point 清空瞬间卸载会截断 glisse 退场 spring（§9 同族）。
+  const wikiHitSlug =
+    groups.flatMap((group) => group.pages).find((p) => ctx.pointFor(p.slug))?.slug ?? null;
+  if (wikiHitSlug) lastWikiSlugRef.current = wikiHitSlug;
+  const shownWikiSlug = wikiHitSlug ?? lastWikiSlugRef.current;
 
   if (trimmed.length > 0) {
     const matches = search.data?.matches ?? [];
+    // 退场保留：point 清空瞬间卸载会截断 glisse 退场 spring（§9 同族）。
+    const searchHitSlug = matches.find((m) => ctx.pointFor(m.slug))?.slug ?? null;
+    if (searchHitSlug) lastWikiSlugRef.current = searchHitSlug;
+    const shownSearchSlug = searchHitSlug ?? lastWikiSlugRef.current;
     return (
       <ToolPanel tool="wiki">
         <div className="sect">{t("wiki.searchPlaceholder")}</div>
@@ -1316,17 +1331,14 @@ export function WikiToolPanel({
             ) : null}
           </>
         )}
-        {(() => {
-          const menuMatch = matches.find((m) => ctx.pointFor(m.slug));
-          return menuMatch ? (
-            <ActionMenu
-              contextMenuPoint={ctx.pointFor(menuMatch.slug)}
-              items={wikiMenuItems(menuMatch.slug, true)}
-              onContextMenuClose={ctx.close}
-              trigger={<span className="hidden" />}
-            />
-          ) : null;
-        })()}
+        {shownSearchSlug ? (
+          <ActionMenu
+            contextMenuPoint={ctx.pointFor(shownSearchSlug)}
+            items={wikiMenuItems(shownSearchSlug, true)}
+            onContextMenuClose={ctx.close}
+            trigger={<span className="hidden" />}
+          />
+        ) : null}
       </ToolPanel>
     );
   }
@@ -1427,17 +1439,14 @@ export function WikiToolPanel({
           ) : null}
         </>
       )}
-      {(() => {
-        const menuPage = groups.flatMap((group) => group.pages).find((p) => ctx.pointFor(p.slug));
-        return menuPage ? (
-          <ActionMenu
-            contextMenuPoint={ctx.pointFor(menuPage.slug)}
-            items={wikiMenuItems(menuPage.slug)}
-            onContextMenuClose={ctx.close}
-            trigger={<span className="hidden" />}
-          />
-        ) : null;
-      })()}
+      {shownWikiSlug ? (
+        <ActionMenu
+          contextMenuPoint={ctx.pointFor(shownWikiSlug)}
+          items={wikiMenuItems(shownWikiSlug)}
+          onContextMenuClose={ctx.close}
+          trigger={<span className="hidden" />}
+        />
+      ) : null}
       <div className="cap mt-4 px-[var(--row-inset)]">{t("wiki.readOnlyCap")}</div>
     </ToolPanel>
   );

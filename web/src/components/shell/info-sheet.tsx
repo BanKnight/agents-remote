@@ -2,9 +2,11 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 
 import { cn } from "@/lib/utils";
 
-import { Dialog, DialogContent } from "../ui/dialog";
+import { Dialog as GlisseDialog } from "glisse";
+
+import { useMobileDialogFocus } from "./dialog-focus";
 import { MobileSheet, SHEET_UNMOUNT_DELAY_MS } from "./mobile-sheet";
-import { shellSurfaceClasses, type ShellTone } from "./shell-primitives";
+import { glisseDialogBodyClassName, type ShellTone } from "./shell-primitives";
 
 /**
  * 信息字段（03k .krow 行族）：k = label 弱化色（text-ink-2），v = value 主体色右对齐（ml-auto）。
@@ -37,6 +39,12 @@ type PendingInfo = {
   status?: string;
   /** 状态行着色（statusToTone 映射）；缺省 success（历史行为——调用方未升级前恒绿）。 */
   statusTone?: ShellTone;
+  /**
+   * 每次 open 自增序号 → InfoSheetDialog 的 key（code-reviewer P3）：关闭 360ms 窗口内
+   * 再次 open() 只替换 pending、不重挂组件时，内部 open state 仍为 false（空白）。
+   * key 变化强制重挂，内部 open 回到 true。
+   */
+  seq: number;
 };
 
 /** 状态行 tone → 文字色（仅状态行小字使用，与 statusDotToneBg 同族投影）。 */
@@ -62,6 +70,7 @@ const STATUS_TEXT_TONE_CLASS: Record<ShellTone, string> = {
 export function useInstanceInfoSheet() {
   const [pending, setPending] = useState<PendingInfo | null>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const seqRef = useRef(0);
 
   const open = useCallback(
     (
@@ -75,7 +84,8 @@ export function useInstanceInfoSheet() {
         clearTimeout(closeTimerRef.current);
         closeTimerRef.current = null;
       }
-      setPending({ fields, status, statusTone, title, variant });
+      seqRef.current += 1;
+      setPending({ fields, seq: seqRef.current, status, statusTone, title, variant });
     },
     [],
   );
@@ -94,8 +104,10 @@ export function useInstanceInfoSheet() {
   const holder = pending ? (
     <InfoSheetDialog
       fields={pending.fields}
+      key={pending.seq}
       onClose={close}
       status={pending.status}
+      statusTone={pending.statusTone}
       title={pending.title}
       variant={pending.variant}
     />
@@ -111,7 +123,7 @@ function InfoSheetDialog({
   statusTone = "success",
   title,
   variant,
-}: PendingInfo & { onClose: () => void }) {
+}: Omit<PendingInfo, "seq"> & { onClose: () => void }) {
   const body = (
     <>
       {/* 标题由 MobileSheet 的 shd 承担（§6.12n 迁移，原 h2 消解） */}
@@ -166,23 +178,25 @@ function InfoSheetDialog({
   );
 
   const [open, setOpen] = useState(true);
+  const modalFocusRef = useMobileDialogFocus(open);
   const requestClose = () => {
     setOpen(false);
     onClose();
   };
   if (variant === "modal") {
+    // 桌面居中卡 = glisse Dialog（原生 <dialog>，与 retry 编辑器同形制）。旧 Radix modal
+    // 的 body `hideOthers` 会把叠在其上的 glisse Dialog 整树置 `aria-hidden=true`
+    //（2026-12-15 retry 探针桌面段实锤：AT/自动化读不到编辑器控件）——原生 dialog
+    // 顶层栈无此遮罩，两层 dialog 同为 top layer 兄弟层级。
     return (
-      <Dialog onOpenChange={(o) => !o && requestClose()} open={open}>
-        <DialogContent>
-          <div
-            className={`rounded-dialog p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
-          >
-            {/* modal 无 shd，标题留在卡片内（sheet 形态由 MobileSheet shd 承担） */}
-            <h2 className="text-title font-semibold text-ink-1">{title}</h2>
-            {body}
-          </div>
-        </DialogContent>
-      </Dialog>
+      <GlisseDialog
+        onOpenChange={(next) => !next && requestClose()}
+        open={open}
+        ref={modalFocusRef}
+        title={title}
+      >
+        <div className={glisseDialogBodyClassName}>{body}</div>
+      </GlisseDialog>
     );
   }
 

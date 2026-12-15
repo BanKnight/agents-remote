@@ -41,11 +41,7 @@ import {
   ComposerAttachMenu,
   useComposerAttachments,
 } from "../components/ui/composer-attach";
-import {
-  ContextUsageIndicator,
-  MenuHeader,
-  SelectorTrigger,
-} from "../components/ui/composer-controls";
+import { ContextUsageIndicator, SelectorTrigger } from "../components/ui/composer-controls";
 import type { PhosphorIconName } from "../components/shell/phosphor-icon";
 import {
   useCodexSession,
@@ -499,17 +495,14 @@ function CodexConfigSelector({
 }) {
   const { t } = useT();
   const nextTurnHint = t("workbench.codexConfigNextTurn");
-  // 菜单高亮色按语义分流（claude 同款三色：模型 cyan / 深度琥珀 / 权限紫）——MenuHeader
-  // 用设计语义键（model/eff/perm），OptionMenu accent 用三值角色色（design review L1）。
+  // 菜单高亮色按语义分流（claude 同款三色：模型 cyan / 深度琥珀 / 权限紫）——
+  // OptionMenu accent 用三值角色色（design review L1）。
   const menuAccent: OptionMenuAccent =
     accent === "model" ? "user" : accent === "eff" ? "assistant" : "permission";
   return (
     <OptionMenu
       accent={menuAccent}
       align="start"
-      cancelLabel={t("cancel")}
-      presentation="anchored"
-      menuHeader={<MenuHeader accent={accent} icon={icon} label={label} />}
       trigger={
         <SelectorTrigger
           accent={accent}

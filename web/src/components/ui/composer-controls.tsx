@@ -26,7 +26,7 @@ import { OptionMenu } from "./option-menu";
  * composer 控制行三选择器（权限/模型/推理深度；v1.4 03a 单源，自 ClaudeSessionDetailRoute
  * 迁入）。trigger = 双形态：窄端彩色图标 .iicn（紫盾/蓝星/橙脑，03a 语义色）/ 宽端文字
  * pill .ipill，由 CSS @media 1024 切换显隐（与 COMPOSER_DESKTOP_MIN_WIDTH_PX 同口径，
- * 零 JS）；菜单统一 `presentation="anchored"` 原位上方弹出（03a 窄端也是原位上方，不落
+ * 零 JS）；菜单 = glisse 卡片原位上方长出（2026-12-14 起全站菜单单源，两端同形，不落
  * 底部 sheet）。选项数据与 switch 管道自原 selector 原样承接（ModelSelector/
  * PermissionModeSelector/EffortSelector 的 switching spinner 语义保留）。
  */
@@ -92,27 +92,6 @@ function SwitchingHint({ label }: { label: string }) {
       <span className="h-2.5 w-2.5 animate-spin rounded-full border-2 border-assistant/40 border-t-assistant" />
       {label}
     </span>
-  );
-}
-
-/** anchored 菜单头（03a `.mh`：mini tint 图标 .mi + 标题；`menuHeader` 组装件）。导出供
- *  codex composer 复用（SelectorTrigger 同批收敛到 03a 单源）。 */
-export function MenuHeader({
-  accent,
-  icon,
-  label,
-}: {
-  accent: string;
-  icon: PhosphorIconName;
-  label: string;
-}) {
-  return (
-    <div aria-hidden="true" className="mh">
-      <span className={`mi ${accent}`}>
-        <PhosphorIcon name={icon} />
-      </span>
-      {label}
-    </div>
   );
 }
 
@@ -194,11 +173,6 @@ export function ModelSelector({
     <OptionMenu
       accent="user"
       align="start"
-      cancelLabel={t("cancel")}
-      presentation="anchored"
-      menuHeader={
-        <MenuHeader accent="model" icon="sparkle" label={t("claude.composer.modelLabel")} />
-      }
       trigger={
         <SelectorTrigger accent="model" aria-label={t("claude.composer.modelLabel")} icon="sparkle">
           {label}
@@ -533,11 +507,6 @@ export function PermissionModeSelector({
     <OptionMenu
       accent="permission"
       align="start"
-      cancelLabel={t("cancel")}
-      presentation="anchored"
-      menuHeader={
-        <MenuHeader accent="perm" icon="shield-check" label={t("claude.composer.permLabel")} />
-      }
       trigger={
         <SelectorTrigger
           accent="perm"
@@ -585,9 +554,6 @@ export function EffortSelector({
     <OptionMenu
       accent="assistant"
       align="start"
-      cancelLabel={t("cancel")}
-      presentation="anchored"
-      menuHeader={<MenuHeader accent="eff" icon="brain" label={t("claude.composer.effortLabel")} />}
       trigger={
         <SelectorTrigger
           accent="eff"

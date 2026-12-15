@@ -508,10 +508,12 @@ const rowLabels = (page) =>
           ) || 0,
       );
     let panelYBefore = await panelY();
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 30; i++) {
       await page.waitForTimeout(100);
       const next = await panelY();
-      if (Math.abs(next - panelYBefore) < 0.3) {
+      // 静止判定 = 「相邻差小」且「已回到原点」：弹簧尾段以极小速度逼近 0 时，单看相邻差
+      // 会把 3px 残差当成静止（M22c 假 FAIL 实锤：基线 3.15 被算成滚动位移）。
+      if (Math.abs(next - panelYBefore) < 0.3 && Math.abs(next) < 0.5) {
         panelYBefore = next;
         break;
       }
@@ -796,16 +798,32 @@ const rowLabels = (page) =>
         savedCmd.some((c) => c.label === "Run tests" && c.group === "ops"),
         "D8 Commands tab 同构：新建命令（含分组）→ localStorage 落盘",
       );
-      // 右键命令行 → 菜单四项（Run/Insert only/Edit command/Delete command）→ Run → 帧
+      // 右键命令行 → 菜单四项（Run/Insert only/Edit command/Delete command）→ Run → 帧。
+      // 必须用页内 MouseEvent（button:2 + 坐标）：Playwright 的 locator.dispatchEvent 对
+      // "contextmenu" 不保证坐标（实测 clientX/clientY 为 undefined），坐标菜单因缺坐标显式
+      // 早退不开——旧 Radix 锚定实现不感知坐标，迁移到指针锚定卡片后才暴露。
       const cmdRow2 = page
         .locator('div[data-slot="dialog-content"] ul li button', { hasText: "Run tests" })
         .first();
-      await cmdRow2.dispatchEvent("contextmenu", {
-        bubbles: true,
-        clientX: 640,
-        clientY: 400,
-      });
-      await page.waitForTimeout(300);
+      await cmdRow2.evaluate((el) =>
+        el.dispatchEvent(
+          new MouseEvent("contextmenu", {
+            bubbles: true,
+            cancelable: true,
+            button: 2,
+            clientX: 640,
+            clientY: 400,
+          }),
+        ),
+      );
+      await page.waitForFunction(
+        () => document.querySelectorAll("[role='menu']").length > 0,
+        null,
+        {
+          timeout: 5000,
+        },
+      );
+      await page.waitForTimeout(300); // 入场 spring（600/46）落定再取内容
       const menuItems2 = await page.evaluate(() =>
         [...document.querySelectorAll('[role="menuitem"]')].map((n) => n.textContent.trim()),
       );

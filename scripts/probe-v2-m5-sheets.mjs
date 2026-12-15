@@ -630,7 +630,13 @@ ok(
   "确认文案含会话名插值（{{name}}）",
 );
 await confirmBox.getByRole("button", { name: "取消" }).click();
-await page.waitForTimeout(400);
+// glisse Dialog 关闭 = 退场弹簧（数百 ms），期间 scrim 仍在 top layer 拦截指针（§49）——
+// 等 [open] 移除再继续，固定 sleep 会踩中拦截。
+await page
+  .waitForFunction(() => !document.querySelector("dialog.lg-dialog[open]"), undefined, {
+    timeout: 3000,
+  })
+  .catch(() => {});
 ok((await swipeRow.count()) === 1, "取消后行仍在");
 ok(deletePosts.length === 0, "取消未发 DELETE");
 // 再滑 + 确认删除：DELETE 端点 + invalidate 重拉 + 行消失。
@@ -739,7 +745,21 @@ await promptInput.waitFor({ timeout: 5000 });
 ok((await promptInput.inputValue()) === "Probe Agent B", "closed 行 prompt 预填 title");
 // 输入框 Enter = 确认（prompt-dialog onKeyDown；避开底部 sheet 进出动画期的 click 稳定性）。
 await promptInput.press("Enter");
-await page.waitForTimeout(600);
+// 浮层交接期（菜单卡片退场 / 原生 dialog 聚焦）第一下 Enter 偶发丢失（实测 POST 0 且
+// dialog 仍 open）——等 dialog 关闭，没关就补一次 Enter，再等 POST 落地。
+const promptClosed = await page
+  .waitForFunction(() => !document.querySelector("dialog.lg-dialog[open]"), undefined, {
+    timeout: 1500,
+  })
+  .then(
+    () => true,
+    () => false,
+  );
+if (!promptClosed) await promptInput.press("Enter");
+await page
+  .waitForFunction(() => resumePosts.length > 0, undefined, { timeout: 3000 })
+  .catch(() => {});
+await page.waitForTimeout(300);
 ok(resumePosts.length === 1, `closed 行确认后 resume（POST 数 ${resumePosts.length}）`);
 ok(resumePosts[0]?.claudeSessionId === "c1aude-uuid-b", "resume 带 claudeSessionId");
 // 重新打开供后续 Part 断言（Esc 关）。
@@ -858,7 +878,21 @@ console.log("Part 5: 下拉收起（拖拽跟手 + 过阈值松手滑出 + 关�
 await page.locator('button[aria-label="更多操作"]').click();
 await page.getByRole("menuitem", { name: "会话历史" }).click();
 await page.waitForSelector('.lg-sheet-title:has-text("会话历史")', { timeout: 5000 });
-await page.waitForTimeout(400); // 等升起弹簧静止再取基准。
+// 等升起弹簧静止再取基准：固定 sleep 会在重负载下读到升起中段（实测基准 top 56 vs 静止
+// 27，差 29px 把重开断言打成假 FAIL，§18/§29 同族）——按几何位移轮询。
+await page
+  .waitForFunction(
+    () => {
+      const p = document.querySelector("dialog.lg-sheet[open] .lg-sheet-panel");
+      if (!p) return false;
+      return (
+        Math.abs(Number.parseFloat(getComputedStyle(p).transform.split(",").pop() ?? "0")) < 0.5
+      );
+    },
+    undefined,
+    { timeout: 3000 },
+  )
+  .catch(() => {});
 const base = await page.evaluate(() => {
   const p = document.querySelector("dialog.lg-sheet[open] .lg-sheet-panel");
   return { top: p.getBoundingClientRect().top, height: p.getBoundingClientRect().height };

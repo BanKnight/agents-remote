@@ -1142,7 +1142,6 @@ export function FilePreviewNavMenu({
       {manage.confirmHolder}
       <ActionMenu
         align="end"
-        cancelLabel={t("cancel")}
         items={items}
         trigger={
           <button
@@ -1199,7 +1198,6 @@ export function WikiReadNavMenu({
   return (
     <ActionMenu
       align="end"
-      cancelLabel={t("cancel")}
       items={items}
       trigger={
         <button aria-label={t("workbench.moreActions")} className={triggerClassName} type="button">
@@ -1761,7 +1759,6 @@ export function L3WikiReader({
         <span className="fright">
           <ActionMenu
             align="end"
-            cancelLabel={t("cancel")}
             items={
               sessions.data?.sessions.length
                 ? sessions.data.sessions.map((s) => ({

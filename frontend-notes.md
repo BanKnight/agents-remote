@@ -589,3 +589,21 @@
 **两个真机坑（同一批实证）**：① **大面板入场动画 + backdrop-filter = 卡顿**：glisse sheet 面板是 `.lg-glass`（`--lg-blur: 16px`），960px 高面板在弹簧动画期每帧整屏模糊；iframe 铺满后玻璃无视觉价值——覆写 `--lg-glass: var(--lg-surface)` + `backdrop-filter: none`（圆角/scrim 不动）。② **深色主题玻璃叠浅色网页 = 白对白**：`--lg-glass` 深色是半透明深灰、前景白色，叠在白底页面上两样都看不清（真机截图：✕/⋯/地址几乎隐形）；chrome 与工具条改用**平铺实底 `--fill-search`**（字段类材质，§42 同族），双态前景 token 自动给出对比。
 
 **来源**：2026-12-14 pages 预览批（redesign-v2 §6.60；`pages-preview-layer.tsx`）；与 §14（pointer+touchmove 范式）、§38/§42（glisse 层叠）、§3（结构/上下文）同族。
+
+## 54. 全站菜单单源 = glisse `ContextMenu` 卡片（`Menu` 是例外项，不是通用件）
+
+**现象**（2026-12-14 真机反馈③）：pages 预览右上 ⋯ 的弹出动画「非常接近苹果」，其余所有呼出菜单都没有这个动画；用户要求统一且「glisse 提供的就基于 glisse」。审计：glisse `Menu` 仅 1 处、`ContextMenu` 0 处，而 `ActionMenu` 26 处 / `OptionMenu` 5 处 / 行菜单 2 处全是 Radix DropdownMenu、自绘 Popover 或移动 action sheet。
+
+**机制**：`glisse Menu` 的触发器写死为自带 40px 圆玻璃钮（`icon` 只换图标）、无受控 open、无 trailing —— 只能服务 pages ⋯ 这一处。`ContextMenu` 才是可复用的通用件：任意 children 作触发区、`onOpenChange` 受控、`items: MenuEntry[]`（`label: ReactNode` / `icon` / `destructive` / `disabled` / `"separator"`）、卡片 `createPortal` 到 `area.closest("dialog") ?? body` + `popover="manual"`（**top layer，不被滚动容器裁剪**，替代 Radix 锚定浮层），展开 = spring(600,46) 从触发点 seed 长出（scale + clip-path + blur），内置 ↑↓/Home/End/typeahead/Esc/Tab + 点外 / 滚动 / resize 关闭。**`ContextMenu` 的打开判据是 `event.button === 2`**：非右键时它按「键盘」路径处理（聚焦首行、`keys=true`），这是事件桥分叉的依据。本项目**恒派发 `button: 2` + 显式坐标**（area 为 `display:contents`、rect 恒 0，键盘路径会把卡片落到视口左上角）；键盘激活时焦点送首行由打开后 `focusFirstRow` 补（限域取最后一张 open 卡，多卡同开不聚焦错卡）。
+
+**标准做法**（共享原语 `web/src/components/ui/glisse-menu.tsx`：`GlisseMenuCard` 锚定触发器 / `GlissePointMenu` 坐标受控）：
+- **事件桥**：锚定卡片的 wrapper 用 `className="contents"`（display:contents 不改布局）包触发区，在 `click` 捕获里派发合成事件——指针点击与键盘激活（`detail === 0`）**一律** `new MouseEvent("contextmenu", { button: 2, clientX, clientY, bubbles, cancelable })` + 显式坐标（`triggerPoint` 按可用空间定方向：下方放不下取 `trigger.top − 估高`，开后 `correctCardTop` 量真卡高校正 top/`data-y`/`transform-origin`——恒取 trigger 下沿在贴底时会整钮盖住触发器，design-reviewer P2-1）；键盘路径独有动作 = 打开后 `focusFirstRow` 送焦点到首行。不 `stopPropagation`（保留触发器自身 onClick）、只 `preventDefault`。
+- **二次点击守卫**：wrapper 的 `pointerdown` 捕获记 `openRef.current`；卡片开着时再点触发器，glisse 的 document pointerdown-outside 会先关，`click` 据该标记不再重开（否则闪一下又开）。
+- **受控 open**：坐标模式 effect 依赖 `[open, point.x, point.y]` **原始值**（父组件每次渲染重建 point 对象，依赖对象身份会重复派发、反复重启动画）。
+- **常驻挂载**：坐标卡片不随 `point=null` 卸载（父组件无条件渲染零尺寸 area），否则 glisse 的退场 spring 被截断（§9 同族，退场 ≈150ms）。消费方范式 = 保留「最后一次命中条目」ref（`shown = hit ?? lastRef.current`），关闭态传 `point=null` 仍渲染同一组件、卡不再重开——避免「延迟清 point」带来的触发行 ring 残留与时序魔数。落点：`history-list.tsx`、`project-tool-panels.tsx` ×3（git / wiki 搜索 / wiki 列表）、`instance-area.tsx` TabContextMenu（关闭项集随保留锚点读，不消失）。
+- **触发器属性**：`cloneElement(trigger, { "aria-haspopup": "menu", "aria-expanded": open, "data-state": open ? "open" : "closed" })`——CreateSessionBar 的 chevron 依赖 `group-data-[state=open]:rotate-180`，不注入就丢了。
+- **触屏行度量 / 图标**：glisse 桌面档 32px 对触屏偏小 → index.css **unlayered 区**（§38）`@media (hover: none) and (pointer: coarse) { .lg-menu-card .lg-menu-item { min-height:44px; padding-block:10px; font-size:15px } }`；`ShellIcon` 渲染的是 span 不是 svg，glisse 的 `.lg-menu-icon > svg` 管不到，必须补 `.lg-menu-card .lg-menu-icon [data-shell-icon] { width:17px; height:17px }`。
+- **Radix modal 冲突**：Radix modal Dialog 的 body pointer-lock + focus trap 会吞掉 body-portaled 卡片（点菜单项 = 关闭对话框）→ 需要菜单的对话框改用 glisse `Dialog`（native `<dialog>`，ContextMenu 自动 portal 进最近 dialog）。
+- **例外清单**：移动项目头 ▾ 实例切换分区菜单保留 Radix（容器语义，用户拍板）；pages 预览 ⋯ 保留 glisse `Menu`（触发器形变，用户点名的参照）；`keepOpen` 退役（即点即关，用户拍板）。
+
+**来源**：2026-12-14 菜单统一批（redesign-v2 §6.61；design_spec §5.0/§7.13）；`scripts/probe-glisse-menu-card.mjs`；与 §38（unlayered 覆写）、§45（glisse 浮层探针定位）、§47（glisse Dialog children）、§48（glisse Sheet 差异）同族。

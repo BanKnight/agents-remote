@@ -7,15 +7,15 @@ import { clearProjectCodexReplayCache } from "@/lib/codex-replay-cache";
 import { removeCachedAgentDetailsForProject } from "@/lib/cached-agent-detail";
 import { useT } from "../../i18n";
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
-import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
+import { GlissePointMenu, type GlisseMenuEntry } from "../ui/glisse-menu";
 import { ShellIcon } from "./icons";
 import { shellSurfaceClasses } from "./shell-primitives";
 
 /**
  * v1.5 §3.2 项目行操作单源（移动长按 / 桌面右键同构，容器不同）。
  *
- * - `ProjectRowMenu`：族A 锚定浮卡（12c/mac-project-row-menu），两端都锚定触发点下方、
- *   点外部收起、点按型无压暗。宽度两端异（移动 250px / 桌面 176px）是唯一的容器差。
+ * - `ProjectRowMenu`：族A 锚定浮卡（12c/mac-project-row-menu），2026-12-14 起基座 = 共享
+ *   glisse 菜单卡片（`GlissePointMenu`，与全站菜单同动画/材质），两端同形、点外部收起。
  * - `ProjectRenameImpactDialog`：有活跃实例的重命名影响提醒（居中 Alert，两端同款）——
  *   「继续」后由 `useProjectRowFlow` 打开 RenameDialog（03w2 单源，预填项目名）。
  * - `ProjectDeleteDialog`：删除二次确认。内容层单源（三行影响 + ☐ 磁盘文件 + 主按钮随
@@ -26,30 +26,15 @@ import { shellSurfaceClasses } from "./shell-primitives";
  *   state 机单源，两端只留容器 JSX 与 scope 导航差异（回调）。
  */
 
-/** 菜单项图标契约尺寸（原型 .ctx .row icon 17px / --ink-1；§15 svg 必须显式定尺寸）。 */
-const ROW_ICON_CLASS = "size-[17px] shrink-0";
-
-/** 菜单浮卡圆角（tokens radius/menu = 14px；PopoverContent 默认 16 覆写）。 */
-const ROW_MENU_RADIUS_CLASS = "rounded-menu";
-
 /** 菜单 open 期间触发行的高亮（原型 .ring：1.8px dashed --c-primary 圈住触发行；spec §5.0
  * 族A「长按型加 dim + 触发件高亮」——两原型此页无 dim，ring 即可）。两端行按钮共用。 */
 export const PROJECT_ROW_TRIGGER_RING =
   "[outline:1.8px_dashed_var(--color-primary)] [outline-offset:-4px]";
 
-/** 菜单行样式（项目行 / 会话行两类锚定浮卡共用，2026-11-02 会话行菜单同构接入）。 */
-export function rowMenuButtonClasses(danger: boolean, divided: boolean): string {
-  return [
-    "flex h-[45px] w-full items-center gap-3 px-[18px] text-sm outline-none transition-colors",
-    "active:bg-on-surface/5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
-    // 族A 标准档：行间 1px --sep 分隔（spec §5.0；--sep-row 暗色与菜单底同值会隐身）。
-    divided ? "border-t border-neutral-line" : "",
-    danger ? "font-semibold text-error" : "text-on-surface",
-  ]
-    .filter(Boolean)
-    .join(" ");
-}
-
+/**
+ * 项目行菜单（2026-12-14 菜单统一批：自绘 Popover → 共享 glisse 卡片，`GlissePointMenu`
+ * 常驻挂载保留退场 spring）。行间分隔沿用原「行下方 1px」——`mt-2` → 前置 separator。
+ */
 export function ProjectRowMenu({
   anchor,
   onClose,
@@ -66,62 +51,33 @@ export function ProjectRowMenu({
   onRename: () => void;
 }) {
   const { t } = useT();
+  const items: GlisseMenuEntry[] = [
+    {
+      icon: <ShellIcon name="project" />,
+      label: t("projects.menuOpen"),
+      onSelect: onOpen,
+    },
+    {
+      className: "mt-2",
+      icon: <ShellIcon name="edit" />,
+      label: t("projects.menuRename"),
+      onSelect: onRename,
+    },
+    {
+      className: "mt-2",
+      destructive: true,
+      icon: <ShellIcon name="trash" />,
+      label: t("projects.menuDelete"),
+      onSelect: onDelete,
+    },
+  ];
   return (
-    <>
-      {anchor ? (
-        <Popover open onOpenChange={(open) => !open && onClose()}>
-          {/* 坐标锚定（ActionMenu contextMenuPoint 同法）：fixed size-0 零尺寸触发器 +
-              sideOffset 6 = 原型「触发行下方 6px」。 */}
-          <PopoverTrigger asChild>
-            <div aria-hidden className="fixed size-0" style={{ left: anchor.x, top: anchor.y }} />
-          </PopoverTrigger>
-          <PopoverContent
-            align="start"
-            className={`w-[176px] overflow-hidden p-0 max-sm:w-[250px] ${ROW_MENU_RADIUS_CLASS}`}
-            role="menu"
-            side="bottom"
-            sideOffset={6}
-          >
-            <button
-              className={rowMenuButtonClasses(false, false)}
-              role="menuitem"
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpen();
-              }}
-            >
-              <ShellIcon className={ROW_ICON_CLASS} name="project" />
-              {t("projects.menuOpen")}
-            </button>
-            <button
-              className={rowMenuButtonClasses(false, true)}
-              role="menuitem"
-              type="button"
-              onClick={() => {
-                onClose();
-                onRename();
-              }}
-            >
-              <ShellIcon className={ROW_ICON_CLASS} name="edit" />
-              {t("projects.menuRename")}
-            </button>
-            <button
-              className={rowMenuButtonClasses(true, true)}
-              role="menuitem"
-              type="button"
-              onClick={() => {
-                onClose();
-                onDelete();
-              }}
-            >
-              <ShellIcon className={ROW_ICON_CLASS} name="trash" />
-              {t("projects.menuDelete")}
-            </button>
-          </PopoverContent>
-        </Popover>
-      ) : null}
-    </>
+    <GlissePointMenu
+      items={items}
+      label={t("a11y.projectMenu")}
+      onOpenChange={(open) => !open && onClose()}
+      point={anchor}
+    />
   );
 }
 

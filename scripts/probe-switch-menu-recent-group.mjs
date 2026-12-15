@@ -225,13 +225,14 @@ try {
   await trigger.click();
   await page.locator('[role="menu"]').waitFor({ state: "visible", timeout: 5000 });
 
-  // 组头收集：菜单内 className 含 text-[10px] 的 div（组头专用档；标题是 text-[10.5px]
-  // 不含该子串，行是 text-[13.5px]）。
+  // 组头收集：滚动列表容器内 className 含 text-micro 的 div（组头档 = tokens 字阶 micro）。
+  // 容器外的菜单标题行同为 micro，限定在列表内即排除。
   const heads = await page.evaluate(() => {
     const menu = document.querySelector('[role="menu"]');
-    if (!menu) return [];
-    return [...menu.querySelectorAll("div")]
-      .filter((el) => el.className.includes("text-[10px]"))
+    const list = menu?.querySelector('[class*="max-h-"]') ?? menu;
+    if (!list) return [];
+    return [...list.querySelectorAll("div")]
+      .filter((el) => el.className.includes("text-micro"))
       .map((el) => (el.textContent ?? "").trim());
   });
   check(
@@ -252,8 +253,9 @@ try {
       return chip ? (chip.textContent ?? "").trim() : null;
     };
     // 最近组容器 = 第一个组头 div 的父级（组渲染 = <div><组头/>行…</div>）。
-    const firstHead = [...menu.querySelectorAll("div")].find((el) =>
-      el.className.includes("text-[10px]"),
+    const list = menu?.querySelector('[class*="max-h-"]') ?? menu;
+    const firstHead = [...(list?.querySelectorAll("div") ?? [])].find((el) =>
+      el.className.includes("text-micro"),
     );
     const recentContainer = firstHead?.parentElement ?? null;
     const recentRowTexts = recentContainer

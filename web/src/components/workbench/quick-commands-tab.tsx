@@ -134,7 +134,6 @@ export function QuickCommandsTab({
                   <PhosphorIcon className="size-4" name="pencil-simple" />
                 </button>
                 <ActionMenu
-                  cancelLabel={t("cancel")}
                   contextMenuPoint={ctx.pointFor(cmd.id)}
                   items={menuItems(cmd)}
                   onContextMenuClose={ctx.close}

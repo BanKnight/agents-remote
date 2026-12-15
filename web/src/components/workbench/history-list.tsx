@@ -334,6 +334,11 @@ export function HistoryList({ focusId, projectName }: HistoryListProps) {
   // 当前打开右键/长按菜单的行（02c 单一容器模式：find(pointFor) 命中才挂，行外挂 →
   // scrim 冒泡不经行；frontend-notes §4 同源考量）。
   const menuEntry = entries.find((entry) => ctx.pointFor(rowKey(entry)) !== null) ?? null;
+  // 退场保留：point 清空瞬间卸载 ActionMenu 会截断 glisse 卡退场 spring（§9 同族）——
+  // 关闭态沿用最后一次命中条目常驻挂载（point 已为 null，卡不再重开）。
+  const lastMenuEntryRef = useRef<AgentHistoryEntry | null>(null);
+  if (menuEntry) lastMenuEntryRef.current = menuEntry;
+  const shownMenuEntry = menuEntry ?? lastMenuEntryRef.current;
 
   return (
     /* 根 flex-1：作为左栏历史态 wrapper 的 flex item 占满剩余高（workbench-side 挂载点）。 */
@@ -417,10 +422,10 @@ export function HistoryList({ focusId, projectName }: HistoryListProps) {
           </>
         )}
       </div>
-      {menuEntry ? (
+      {shownMenuEntry ? (
         <ActionMenu
-          contextMenuPoint={ctx.pointFor(rowKey(menuEntry))}
-          items={menuItems(menuEntry)}
+          contextMenuPoint={ctx.pointFor(rowKey(shownMenuEntry))}
+          items={menuItems(shownMenuEntry)}
           onContextMenuClose={ctx.close}
           trigger={<span className="hidden" />}
         />

@@ -556,7 +556,6 @@ function ChatRow({
       actions={
         <ActionMenu
           align="end"
-          cancelLabel={t("cancel")}
           contextMenuPoint={ctx.pointFor(session.id)}
           items={items}
           onContextMenuClose={ctx.close}

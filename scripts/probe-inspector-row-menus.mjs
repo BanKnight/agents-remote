@@ -240,8 +240,9 @@ async function readMenu(page) {
   });
 }
 
-/** 菜单几何细读（批 14 统一样式）：条目间分割线（.menu-sep 伪元素全宽直线——divide 系
- *  border 随 item rounded-lg 上翘被真机否决）+ 各项内 svg 在场与 17px 几何。 */
+/** 菜单几何细读（2026-12-14 菜单统一批：基座 = glisse `ContextMenu` 卡片，frontend-notes
+ * §54）。旧批 14 的逐行 `.menu-sep` 伪元素分割线随 Radix Content 退役——Apple 菜单卡用
+ * 组间 `[role=separator]`（本项目只在 `mt-2` 分组处插入），行间靠行距节奏。 */
 async function readMenuGeometry(page) {
   return page.evaluate(() => {
     const menus = [...document.querySelectorAll("[role='menu']")].filter((el) => {
@@ -250,25 +251,20 @@ async function readMenuGeometry(page) {
     });
     const menu = menus[menus.length - 1];
     if (!menu) return { open: false, items: [] };
-    const mr = menu.getBoundingClientRect();
-    const mb = getComputedStyle(menu).borderLeftWidth;
     return {
       open: true,
+      card:
+        menu.classList.contains("lg-context-menu-card") &&
+        menu.getAttribute("data-phase") === "open",
+      glass: !!menu.querySelector(".lg-menu-surface.lg-glass"),
+      separators: menu.querySelectorAll("[role='separator']").length,
       items: [...menu.querySelectorAll("[role='menuitem']")].map((el) => {
         const svg = el.querySelector("svg");
-        const after = getComputedStyle(el, "::after");
-        const er = el.getBoundingClientRect();
-        const cssLeft = parseFloat(after.left);
         return {
-          // 分割线 = item 的 ::after：除末项外 content+1px 且负 inset 抵消容器内距——
-          // 线左缘 ≈ 菜单 padding box 左缘（全宽直线，不随 item 圆角）。
-          sepAfter: after.content !== "none" && after.height === "1px",
-          sepFlush:
-            Number.isFinite(cssLeft) &&
-            Math.abs(er.left + cssLeft - (mr.left + parseFloat(mb))) <= 1.5,
           hasSvg: !!svg,
-          // icon 渲染几何尺寸：ShellIcon（span 兜底 [data-shell-icon]→svg size-full 跟随）
-          // 与 LucideIcon（svg 兜底）两路径统一 17px 标准档（批 14 code review P2）。
+          // icon 渲染几何尺寸：ShellIcon（span [data-shell-icon] → svg size-full 跟随）由
+          // index.css unlayered 区统一 17px（§54）；卡片入场 spring 未落定会量到 scale<1
+          // 的中间值（实测 15.7 = 17×0.923），调用方先等 spring 落定再读几何。
           iconW: svg ? +svg.getBoundingClientRect().width.toFixed(1) : null,
         };
       }),
@@ -277,7 +273,11 @@ async function readMenuGeometry(page) {
 }
 
 /** 行菜单 open 目标态等待（替代右键后死 sleep，负载时段 400ms 不够会误报；超时不抛——
- * 让 readMenu 返回 open:false 走断言 FAIL，不崩探针）。 */
+ * 让 readMenu 返回 open:false 走断言 FAIL，不崩探针）。
+ *
+ * glisse 卡片入场是 ~400ms 的 spring（scale 从种子点长出）：可见 ≠ 几何稳定，Playwright
+ * 的 click 会以「element is not stable」重试并可能把 pointerdown 落到卡外触发 dismiss
+ *（§26 同族）。可见后再等「连续 3 帧矩形一致」——几何稳定信号，不含固定 sleep。 */
 async function waitMenuOpen(page) {
   await page
     .waitForFunction(
@@ -289,6 +289,50 @@ async function waitMenuOpen(page) {
       { timeout: 5000 },
     )
     .catch(() => {});
+  await page
+    .evaluate(
+      () =>
+        new Promise((resolve) => {
+          let prev = "";
+          let stable = 0;
+          let frames = 0;
+          const tick = () => {
+            const card = document.querySelector(".lg-context-menu-card[data-phase='open']");
+            const r = card?.getBoundingClientRect();
+            const key = r ? `${r.x},${r.y},${r.width},${r.height}` : "";
+            if (key && key === prev) stable += 1;
+            else stable = 0;
+            prev = key;
+            if (stable >= 2 || (frames += 1) > 90) resolve();
+            else requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }),
+    )
+    .catch(() => {});
+}
+
+/** 横向标签条末端的 ＋ 触发器常被条右缘裁掉 1–2px（scrollWidth 略大于 clientWidth）。
+ * Playwright click 前会做 scrollIntoViewIfNeeded——该滚动是异步事件，若落在卡片打开之后，
+ * 会被 glisse 卡片的「scroll 即关」监听吞掉（S4 间歇假 FAIL 实锤：pointerdown 前落地的
+ * 同一 scroll 不杀菜单，打开后的必杀）。先手动滚到完整可见并等滚动落定，Playwright 的
+ * 可操作性检查就不会再滚，click 不再与 open 竞态。真实鼠标点击不会产生这步滚动。 */
+async function revealInStrip(page, selector) {
+  await page.evaluate(async (sel) => {
+    const asides = [...document.querySelectorAll("main > div > aside")];
+    const btn = asides[asides.length - 1]?.querySelector(sel);
+    if (!btn) return;
+    const strip = btn.closest(".ptabs");
+    btn.scrollIntoView({ block: "nearest", inline: "nearest" });
+    // scroll 事件在滚动提交后的帧里派发：等 scrollLeft 连续 3 帧不变。
+    let prev = strip?.scrollLeft ?? 0;
+    for (let i = 0; i < 30; i++) {
+      await new Promise((r) => requestAnimationFrame(r));
+      const cur = strip?.scrollLeft ?? 0;
+      if (cur === prev && i > 1) return;
+      prev = cur;
+    }
+  }, selector);
 }
 
 const browser = await chromium.launch();
@@ -333,6 +377,7 @@ try {
   );
   ok(!seg?.includes("历史"), "S3 右栏无「历史」标签（与 iPhone 同构）");
   // ＋ 菜单可加 Git/Wiki（基础三段语义由 03ob2 菜单承载）——点「Git」加签供 G 段使用。
+  await revealInStrip(page, 'button[aria-label="新建标签"]');
   await page.locator("main > div > aside").nth(1).getByRole("button", { name: "新建标签" }).click();
   await waitMenuOpen(page);
   const plusItems = await readMenu(page);
@@ -367,19 +412,21 @@ try {
   await waitMenuOpen(page);
   let menu = await readMenu(page);
   ok(menu.open, "F1 Files 段文件行右键开菜单");
-  // 03w ∪ 05e 并集(批次 2):mock 文件行不 dirty → 无「在 Git 中查看 diff」= 6 项。
+  // 03w ∪ 05e 并集(批次 2) + pages 预览批「打开预览」:mock 文件行不 dirty → 无「在 Git 中
+  // 查看 diff」= 7 项（打开预览/下载/复制路径/重命名/移动到…/上传文件…/删除）。
   ok(
-    menu.items.length === 6 && menu.items.some((x) => x.includes("上传文件")),
-    `F2 Files 菜单并集 6 项含上传（实际 ${menu.items.length}：${menu.items.join("/")}）`,
+    menu.items.length === 7 &&
+      menu.items.some((x) => x.includes("打开预览")) &&
+      menu.items.some((x) => x.includes("上传文件")),
+    `F2 Files 菜单并集 7 项含预览/上传（实际 ${menu.items.length}：${menu.items.join("/")}）`,
   );
-  // 批 14 统一样式：条目间分割线 = .menu-sep 伪元素全宽直线（原型 .ctx .row+.row）+ 全行 17px 图标。
+  // 菜单统一批（frontend-notes §54）：卡片 = glisse ContextMenu（玻璃面 + 组间 separator，
+  // 无逐行伪元素分割线）+ 全行 17px 图标。入场 spring 未落定会量到 scale<1 的中间值。
+  await page.waitForTimeout(450);
   const geo = await readMenuGeometry(page);
   ok(
-    geo.open &&
-      geo.items.length > 1 &&
-      geo.items.slice(0, -1).every((x) => x.sepAfter && x.sepFlush) &&
-      geo.items[geo.items.length - 1].sepAfter === false,
-    `F2b 条目间分割线全宽直线（除末项 ::after 1px 且左缘贴菜单边；实际 ${JSON.stringify(geo.items.map((x) => [x.sepAfter, x.sepFlush]))}）`,
+    geo.open && geo.card && geo.glass && geo.separators === 0,
+    `F2b glisse 玻璃菜单卡 + 未分组无分隔线（card=${geo.card} glass=${geo.glass} sep=${geo.separators}）`,
   );
   ok(
     geo.open && geo.items.every((x) => x.hasSvg),
@@ -477,6 +524,7 @@ try {
   ok((await branchLink.count()) > 0, "G10 Git 根部分支预览行渲染");
 
   // ④ Wiki 标签（＋ 菜单加签）：页面行右键 → 2 项 + 「打开页面」进详情态。
+  await revealInStrip(page, 'button[aria-label="新建标签"]');
   await aside.getByRole("button", { name: "新建标签" }).click();
   await waitMenuOpen(page);
   await page.getByRole("menuitem", { name: "Wiki" }).click();

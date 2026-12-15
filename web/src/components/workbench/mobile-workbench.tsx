@@ -1608,11 +1608,9 @@ function MobileProjectWorkbench({
           moreMenu={
             <ActionMenu
               align="end"
-              cancelLabel={t("cancel")}
-              mobilePlacement="anchored"
               items={[
                 // v1.6 批 v6.3（workspace-more-menu 三区）：导航区（历史/信息 ›）→ 动作区
-                //（置顶 ✓ keepOpen / 重命名… / 自动重试 ✓ keepOpen）→ 销毁区（关闭… 红）。
+                //（置顶 ✓ / 重命名… / 自动重试 ✓ → 销毁区 关闭… 红；选中即关）。
                 // 动作上收后 03k info sheet .acts footer 退役（实例信息 = 纯信息面板）；
                 // 区界用区首 mt-2 分组间距（同取消项先例，.menu-sep 全行线制不另立分区线）。
                 // ✓ = 原型 .ck（13px 700 primary）、› = .ar（12px ink-3）。
@@ -1639,7 +1637,6 @@ function MobileProjectWorkbench({
                               trailing: pinnedSet.has(effectiveFocusId) ? (
                                 <span className="text-footnote font-bold text-primary">✓</span>
                               ) : null,
-                              keepOpen: true,
                               onSelect: () => a.pin?.run(),
                             },
                           ]
@@ -1672,7 +1669,7 @@ function MobileProjectWorkbench({
                                 />
                               ),
                               disabled: !focusModeSwitchable || focusModeSwitch.isPending,
-                              // 不 keepOpen（真机反馈 2026-10-15）：点击即关浮层，进行中反馈由面板
+                              // 点击即关（真机反馈 2026-10-15）：进行中反馈由面板
                               // 顶部细条承接（AgentPanelRouter 读 sessionModeSwitchPendingAtom）。
                               onSelect: () =>
                                 focusModeSwitch.mutate({
@@ -1692,7 +1689,6 @@ function MobileProjectWorkbench({
                                 <span className="text-footnote font-bold text-primary">✓</span>
                               ) : null,
                               disabled: focusAutoRetry.toggle.isPending,
-                              keepOpen: true,
                               onSelect: () => focusAutoRetry.toggle.mutate(!focusAutoRetry.enabled),
                             },
                           ]

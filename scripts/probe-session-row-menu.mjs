@@ -1,8 +1,9 @@
 // §4.8 桌面会话行右键菜单探针（2026-11-02 用户拍板平板触屏对齐项目区；spec §4.8 会话行交互段）。
 // 覆盖单测验不到的真实浏览器行为（DOM 硬数据，禁截图）：
 //   Part 1（桌面 1600×1000 项目侧栏 SideInstanceRow）：右键 → SessionRowMenu 在场
-//          （置顶/重命名/关闭会话三 menuitem）+ 触发行 dashed ring（PROJECT_ROW_TRIGGER_RING
-//          outline computed）+ Esc 关闭 ring 消失 + 置顶 keepOpen（点后菜单不关、✓ 出现、
+//          （置顶/标记已了结/重命名/关闭会话 四 menuitem）+ 触发行 dashed ring
+//          （PROJECT_ROW_TRIGGER_RING outline computed）+ Esc 关闭 ring 消失 + 置顶即点即关
+//          （2026-12-14 glisse 卡片统一后 keepOpen 退役；✓ 在重开时出现在行尾、
 //          POST 请求命中服务端 mock）。
 //   Part 2（桌面 1600×1000 global「全部」05g）：普通组行右键 → 同款菜单 + ring；
 //          置顶组行不显示项目名 chip（.live.off 缺席，2026-11-02 拍板）与 pin 图标（置顶标识
@@ -150,11 +151,12 @@ async function main() {
     let menu = await menuSnapshot(p1);
     ok(menu.open, "P1-2 右键行 → SessionRowMenu 打开（role=menu 在场）");
     ok(
-      menu.items.length === 3 &&
+      menu.items.length === 4 &&
         menu.items[0] === "置顶" &&
-        menu.items[1] === "重命名" &&
-        menu.items[2] === "关闭会话…",
-      `P1-3 菜单三项 = 置顶/重命名/关闭会话…（实际 ${JSON.stringify(menu.items)}）`,
+        menu.items[1] === "标记已了结" &&
+        menu.items[2] === "重命名" &&
+        menu.items[3] === "关闭会话…",
+      `P1-3 菜单四项 = 置顶/标记已了结/重命名/关闭会话…（实际 ${JSON.stringify(menu.items)}）`,
     );
 
     // 触发行 dashed ring
@@ -168,22 +170,25 @@ async function main() {
     ring = await rowRingOn(p1, "Probe Agent");
     ok(!menu.open && !ring.dashed, "P1-5 Esc 关菜单 + ring 消失");
 
-    // 置顶 keepOpen：点置顶 → 菜单保持 + ✓ + 服务端收到 POST
+    // 置顶即点即关（2026-12-14 菜单统一批 keepOpen 退役）：点置顶 → 菜单关闭 + 服务端 POST；
+    // 重开菜单时已置顶态带 ✓（行尾 trailing）。
     await agentRow.click({ button: "right" });
     await p1.waitForTimeout(400);
     await p1.locator('[role="menuitem"]', { hasText: "置顶" }).first().click();
     await p1.waitForTimeout(600);
     menu = await menuSnapshot(p1);
-    ok(menu.open, "P1-6 点置顶 keepOpen（菜单不关）");
+    ok(!menu.open, "P1-6 点置顶即点即关（菜单关闭）");
     const pinPosted = pinnedState.current.has(AGENT.id);
     ok(pinPosted, "P1-7 置顶动作 POST 命中（pinned mock 集合含 sessionId）");
+    await agentRow.click({ button: "right" });
+    await p1.waitForTimeout(400);
     const hasCheck = await p1.evaluate(() => {
       const item = [...document.querySelectorAll('[role="menuitem"]')].find((el) =>
         (el.textContent ?? "").includes("置顶"),
       );
       return (item?.textContent ?? "").includes("✓");
     });
-    ok(hasCheck, "P1-8 已置顶态菜单项带 ✓ 标注");
+    ok(hasCheck, "P1-8 重开菜单：已置顶态行带 ✓ 标注");
     await p1.keyboard.press("Escape");
     await p1.waitForTimeout(300);
 
@@ -236,7 +241,7 @@ async function main() {
     await normalRow.click({ button: "right" });
     await p2.waitForTimeout(400);
     const menu2 = await menuSnapshot(p2);
-    ok(menu2.open && menu2.items.length === 3, "P2-4 05g 行右键 → 同款菜单");
+    ok(menu2.open && menu2.items.length === 4, "P2-4 05g 行右键 → 同款四动作菜单");
     const ring2 = await rowRingOn(p2, "probe-term");
     ok(ring2.dashed, "P2-5 05g 触发行挂 dashed ring");
     await p2.keyboard.press("Escape");

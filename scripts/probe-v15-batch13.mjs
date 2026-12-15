@@ -1,6 +1,12 @@
 // 批 13 真机反馈第四轮探针：①右栏 mtime ②右栏 FAB ③crumb 对齐 ④segc 居中+源码 CodeMirror
 // ⑤md 内链开 tab ⑦插件作用域分段。⑥分屏复制语义由 workbench-model.test.ts 单测覆盖。
 // PASS/FAIL 断言式；bun scripts/probe-v15-batch13.mjs。
+//
+// ③口径校准（2026-12-15）：旧断言「crumb 与 .app-search 左右缘对齐」已 stale——
+// global-files-overview 的 mobileHeaderRow 现为「mx-[var(--row-inset)] flex」同排：
+// .crumb（flex:1）+ .obtn.srch 右侧兄弟钮，.app-search（CollapsibleSearchRow）仅
+// 搜索展开态在场。改判同排几何：左缘 = 宿主左缘（rowInset 承在宿主上），右缘由搜索钮
+// 承担、与宿主同行右缘齐；另断言 gap = 6（flex gap-1.5）锁间距。
 import { chromium } from "@playwright/test";
 import { readAppPassword } from "./lib/deploy-config.mjs";
 
@@ -121,12 +127,13 @@ const browser = await chromium.launch();
 
   console.log("== ① 桌面右栏文件树 mtime ==");
   const tm = await page.evaluate(() => {
-    const el = document.querySelector("[data-desktop-inspector] .frow .tm");
+    // 行单源 = .setrow（2026-12-05）；mtime = 值列 .v（旧 .frow .tm 已退役）。
+    const el = document.querySelector("[data-desktop-inspector] .setrow .v");
     if (!el) return null;
     return { display: getComputedStyle(el).display, text: el.textContent };
   });
   check(
-    "1a .frow .tm 在场且可见",
+    "1a .setrow .v (mtime) 在场且可见",
     !!tm && tm.display !== "none",
     tm ? `display=${tm.display} text=${tm.text}` : "absent",
   );
@@ -149,7 +156,7 @@ const browser = await chromium.launch();
 
   console.log("== ⑤ md 内链开新 tab ==");
   await page
-    .locator("[data-desktop-inspector] button.frow", { hasText: "README.md" })
+    .locator("[data-desktop-inspector] button.setrow", { hasText: "README.md" })
     .first()
     .click();
   await page.waitForSelector(".tb", { timeout: 8000 });
@@ -207,7 +214,9 @@ const browser = await chromium.launch();
     const h1 = [...document.querySelectorAll("h1")].find((x) => x.textContent?.includes("插件"));
     const sr = s.getBoundingClientRect();
     const hr = h1?.getBoundingClientRect();
-    const span = s.querySelectorAll(":scope > button")[1]?.querySelector("span");
+    // 段内结构 = 图标 span + 文本 span(.min-w-0.truncate) + caret span——必须取文本 span
+    // （首 span 是 13px 图标，恒不溢出，取它会假 FAIL；desktop/mobile 两处同此）。
+    const span = s.querySelector(":scope > button:nth-child(2) span.min-w-0.truncate");
     const caretSvg = s.querySelector("svg");
     return {
       sameRow: hr ? sr.y < hr.bottom - 4 && sr.y + sr.height > hr.y + 4 : null,
@@ -239,30 +248,45 @@ const browser = await chromium.launch();
   await login(page);
   await clean(page);
   await page.goto(`${ORIGIN}/files`);
-  await page.waitForSelector(".crumb", { timeout: 10000 });
+  // 工作台存在两个 .crumb（侧栏 workspace 隐藏态 + 文件页主体）——等任一可见 crumb 在场，
+  // 断言侧再按几何挑（隐藏态 rect 0×0）。
+  await page.waitForFunction(
+    () => [...document.querySelectorAll(".crumb")].some((c) => c.getBoundingClientRect().width > 0),
+    { timeout: 10000 },
+  );
 
-  console.log("== ③ 全局文件页 crumb 对齐两侧 ==");
+  console.log("== ③ 全局文件页 crumb 同排对齐（.obtn.srch 兄弟位）==");
   const crumb = await page.evaluate(() => {
-    const r = document.querySelector(".crumb")?.getBoundingClientRect();
-    const p = document.querySelector(".app-search")?.getBoundingClientRect();
-    return r && p
-      ? {
-          dx: +(r.x - p.x).toFixed(1),
-          dr: +(p.right - r.right).toFixed(1),
-          x: +r.x.toFixed(1),
-          right: +r.right.toFixed(1),
-        }
-      : null;
+    // 取可见 crumb（隐藏 workspace 态 rect 0×0 不参与对齐断言）。
+    const c = [...document.querySelectorAll(".crumb")].find(
+      (x) => x.getBoundingClientRect().width > 0,
+    );
+    if (!c) return null;
+    const r = c.getBoundingClientRect();
+    // mobileHeaderRow 宿主 = mx-[var(--row-inset)] flex —— 断言锚点是宿主而非搜索框
+    // （展开态才有 .app-search，见文件头口径校准注释）。
+    const host = c.parentElement?.getBoundingClientRect();
+    const btn = c.parentElement?.querySelector(":scope > .obtn.srch")?.getBoundingClientRect();
+    return {
+      dx: host ? +(r.x - host.x).toFixed(1) : null,
+      dr: host && btn ? +(host.right - btn.right).toFixed(1) : null,
+      gap: btn ? +(btn.x - r.right).toFixed(1) : null,
+      x: +r.x.toFixed(1),
+    };
   });
   check(
-    "3a crumb 与 .app-search 左缘对齐",
-    !!crumb && Math.abs(crumb.dx) <= 1.5,
+    "3a crumb 与宿主（mobileHeaderRow）左缘对齐",
+    !!crumb && crumb.dx !== null && Math.abs(crumb.dx) <= 1.5,
     crumb ? `dx=${crumb.dx}` : "n/a",
   );
   check(
-    "3b crumb 与 .app-search 右缘对齐",
-    !!crumb && Math.abs(crumb.dr) <= 1.5,
-    crumb ? `dr=${crumb.dr}` : "n/a",
+    "3b 同排搜索钮与宿主右缘齐 + crumb↔钮 gap=6（flex gap-1.5）",
+    !!crumb &&
+      crumb.dr !== null &&
+      Math.abs(crumb.dr) <= 1.5 &&
+      crumb.gap !== null &&
+      Math.abs(crumb.gap - 6) <= 1,
+    crumb ? `dr=${crumb.dr} gap=${crumb.gap}` : "n/a",
   );
 
   console.log("== ④ 检视面板 file tab：toggle 居中 + 源码 CodeMirror ==");
@@ -278,16 +302,20 @@ const browser = await chromium.launch();
   const linksGone = await page.evaluate(() => document.querySelector(".links") === null);
   check("2c 检视面板底部 .links 文字链已退役", linksGone);
 
-  // 批 14 统一样式：移动 sheet 菜单条目间分割线（原型 .ctx `.row + .row` --sep）+ 全行图标。
+  // 菜单统一批（2026-12-14）：行长按菜单已由底部 action sheet 收敛为 glisse 浮动卡片
+  // （.lg-context-menu-card）——无取消项、无 sheet 分割线，条目自带图标。
   // 检视面板 files tab = FilesToolPanel/FileTreeRows——无可见 ⋯ 钮（trigger hidden），
   // 菜单入口 = 行长按（probe-inspector-row-menus L1 同款 pointerType:touch 合成，500ms 阈值）。
-  await page.locator("button.frow", { hasText: "README.md" }).first().dispatchEvent("pointerdown", {
-    bubbles: true,
-    clientX: 200,
-    clientY: 300,
-    pointerId: 7,
-    pointerType: "touch",
-  });
+  await page
+    .locator("button.setrow", { hasText: "README.md" })
+    .first()
+    .dispatchEvent("pointerdown", {
+      bubbles: true,
+      clientX: 200,
+      clientY: 300,
+      pointerId: 7,
+      pointerType: "touch",
+    });
   await page.waitForTimeout(800);
   await page.waitForSelector("[role='menu']", { timeout: 5000 });
   const mgeo = await page.evaluate(() => {
@@ -300,28 +328,21 @@ const browser = await chromium.launch();
     const items = [...menu.querySelectorAll("[role='menuitem']")];
     return {
       n: items.length,
-      // 分割线 = .menu-sep 伪元素全宽直线（批 14 真机反馈②：divide border 随 item
-      // rounded-lg 上翘被真机否决）——断言读 ::after（除末项外 content+1px）。
-      seps: items.map((el) => {
-        const a = getComputedStyle(el, "::after");
-        return a.content !== "none" && a.height === "1px";
-      }),
-      // icon 契约只覆盖业务项——末项 = 取消（iOS action sheet 惯例，无图标）。
-      bizAllSvg: items.slice(0, -1).every((el) => !!el.querySelector("svg")),
+      isCard: menu.classList.contains("lg-menu-card"),
+      // glisse 卡片条目全带图标（.lg-menu-icon > svg）；无取消项，全部条目都验。
+      bizAllSvg: items.every((el) => !!el.querySelector("svg")),
+      // sheet 已退役：不得有 lg-sheet 在场（旧 action-sheet 形态回潮防线）。
+      sheetOn: !!document.querySelector("dialog.lg-sheet[open]"),
     };
   });
   check(
-    "2d sheet 条目间分割线 + 业务项全行图标",
-    !!mgeo &&
-      mgeo.n > 1 &&
-      mgeo.seps[mgeo.seps.length - 1] === false &&
-      mgeo.seps.slice(0, -1).every((b) => b === true) &&
-      mgeo.bizAllSvg,
-    mgeo ? `n=${mgeo.n} seps=${mgeo.seps.join("/")} bizAllSvg=${mgeo.bizAllSvg}` : "n/a",
+    "2d 长按 = glisse 浮动卡片（非 sheet）+ 条目全带图标",
+    !!mgeo && mgeo.isCard && mgeo.n > 1 && mgeo.bizAllSvg && !mgeo.sheetOn,
+    mgeo ? `n=${mgeo.n} card=${mgeo.isCard} svg=${mgeo.bizAllSvg} sheet=${mgeo.sheetOn}` : "n/a",
   );
   await page.keyboard.press("Escape");
   await page.waitForTimeout(300);
-  await page.locator("button.frow", { hasText: "README.md" }).first().click();
+  await page.locator("button.setrow", { hasText: "README.md" }).first().click();
   await page.waitForSelector(".fmeta", { timeout: 8000 });
   await page.waitForTimeout(400);
   const center = await page.evaluate(() => {
@@ -370,7 +391,9 @@ const browser = await chromium.launch();
   await page.waitForSelector(".segc:not(.mini)", { timeout: 10000 });
   const mseg = await page.evaluate(() => {
     const s = document.querySelector(".segc:not(.mini)");
-    const span = s.querySelectorAll(":scope > button")[1]?.querySelector("span");
+    // 段内结构 = 图标 span + 文本 span(.min-w-0.truncate) + caret span——必须取文本 span
+    // （首 span 是 13px 图标，恒不溢出，取它会假 FAIL；desktop/mobile 两处同此）。
+    const span = s.querySelector(":scope > button:nth-child(2) span.min-w-0.truncate");
     const r = s.getBoundingClientRect();
     return {
       trunc: span ? span.scrollWidth > span.clientWidth : null,

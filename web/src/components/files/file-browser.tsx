@@ -267,7 +267,6 @@ export function FileEntryList({
     (entry: ProjectFileEntry) => (
       <ActionMenu
         align="end"
-        cancelLabel={t("cancel")}
         items={menuItemsFor(entry)}
         trigger={
           <button

@@ -174,13 +174,11 @@ function AcpConfigSelector({
   option: AcpConfigOption;
   onSelect: (value: string) => void;
 }) {
-  const { t } = useT();
   const current = option.options.find((o) => o.value === option.currentValue);
   return (
     <OptionMenu
       accent="user"
       align="start"
-      cancelLabel={t("cancel")}
       trigger={
         <button
           type="button"

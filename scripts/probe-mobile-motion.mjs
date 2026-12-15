@@ -1,13 +1,12 @@
-// 移动端动效批探针（sheet 升起 + 逐项入场 + 触屏按压统一）：
-//   Part 1（移动 390×844）：/files 项目文件行长按 ActionMenu sheet（2026-12-02 起
-//     项目头部 ⋯ 改 anchored popper，sheet 形态入口 = 行右键/长按同一 ctx.openAt）——
-//     role="menu" 容器挂 .animate-stagger-rows，菜单项 animation-name =
-//     stagger-row-enter、delay 按 nth-child 递增（0/28/56ms）、fill backwards（§17）。
+// 移动端动效批探针（sheet 手势 + 触屏按压统一）：
+//   Part 1（sheet 菜单逐项 stagger）随菜单统一批退役——移动行菜单不再是底部 action
+//     sheet，改为 glisse 浮动卡片（frontend-notes §54，逐项 stagger 契约消失）。
+//   fixture = /projects「创建或采用项目」表单 sheet（真实业务 MobileSheet，含输入框）。
 //   Part 1b（移动）：整面板拖拽 → glisse 自带手势（任意处 pointerdown 起拖、SLOP 4px
 //     后接管并 setPointerCapture、行程比 CLOSE 0.25 × closed 距离判收起）；拖拽中 panel
 //     带 data-dragging + inline translateY 跟手；越过阈值 → dialog 关闭 + 面板卸载。
 //   Part 1b2（移动）：小幅拖拽 → 弹簧回弹到静止位，sheet 保持打开（不误收）。
-//   Part 1b3（移动）：取消项关闭路径 + 打开态 scrim 不透明度 / data-top 时
+//   Part 1b3（移动）：Esc 关闭路径 + 打开态 scrim 不透明度 / data-top 时
 //     `.lg-sheet-body` 可滚。
 //   Part 1b4（移动）：含输入框的 sheet 打开后焦点不在输入元素（基座 shim，不弹软键盘）。
 //   Part 1c（移动）：关闭再打开 → 面板重建、不带 data-dragging、静止在 snap 位。
@@ -111,53 +110,19 @@ async function login(page) {
   await page.waitForTimeout(700);
 }
 
-/** 打开移动底部 action sheet（fixture = 文件行长按）。
- *  2026-12-02 起项目头部 ⋯ 改 `mobilePlacement="anchored"`（Radix popper），不再是 sheet；
- *  真正 sheet 形态的入口 = 行/卡长按（ActionMenu 默认 mobilePlacement="sheet"）。移动
- *  /files 项目文件行（FileTreeRows 的 button.setrow）长按 = sheet，菜单项 3 项 + 取消，
- *  stagger、拖拽物理、渐入重播全部照常可测。长按阈值 500ms（useLongPressActions），
- *  pointerType 必须 touch 否则 hook 直接 return。 */
-async function openRowSheet(page) {
-  const readme = page
-    .locator('[aria-label="Project files"] .setrow', { hasText: "README.md" })
-    .first();
-  // 首次调用前可能还在 /projects；落到 /files 后 cwd 有记忆（frontend-notes §13）——
-  // 已在本探针先前进过的 proj1 目录里时根目录列表不渲染 proj1 行，此时 README 直接在场，
-  // 不要再去找项目行（否则 15s 超时）。
-  if (!(await readme.count())) {
-    if (!page.url().startsWith(`${WEB_ORIGIN}/files`)) {
-      await page.goto(`${WEB_ORIGIN}/files`);
-    }
-    await page.locator('[aria-label="Project files"]').waitFor({ timeout: 15000 });
-    if (!(await readme.count())) {
-      const proj = page
-        .locator('[aria-label="Project files"] .setrow', { hasText: PROJECT })
-        .first();
-      await proj.waitFor({ state: "visible", timeout: 15000 });
-      await proj.click();
-      await page.locator('[aria-label="Project files"]').waitFor({ timeout: 15000 });
-    }
+/** 打开一个移动端 glisse Sheet（fixture = /projects 的「创建或采用项目」）。
+ *  菜单统一批（frontend-notes §54）后行级/长按菜单全部改为 glisse 浮动卡片，不再有底部
+ *  action sheet——原 fixture（行菜单 sheet）已随实现退役。本探针 1b 起断言的是 glisse
+ *  Sheet 基座的通用手势/材质行为，取真实业务 sheet 即可：新建项目表单（含输入框，同时
+ *  覆盖 1b4「打开不聚焦输入」）。关闭一律走 Escape（表单无取消按钮，Esc 是 glisse 原生
+ *  关闭路径）。 */
+async function openSheet(page) {
+  if (!page.url().startsWith(`${WEB_ORIGIN}/projects`)) {
+    await page.goto(`${WEB_ORIGIN}/projects`);
   }
-  const row = readme;
-  await row.waitFor({ state: "visible", timeout: 10000 });
-  const box = await row.boundingBox();
-  if (!box) throw new Error("文件行无 boundingBox，无法长按开 sheet");
-  const seq = {
-    bubbles: true,
-    clientX: box.x + box.width / 2,
-    clientY: box.y + box.height / 2,
-    isPrimary: true,
-    pointerId: 11,
-    pointerType: "touch",
-  };
-  // 长按（useLongPressActions 500ms 计时）与右键共享同一 ctx.openAt 入口；探针取右键
-  // 事件作确定性触发（长按计时路径由 probe-projects-home-row-menu 覆盖），打开的仍是
-  // 同一 MobileSheet（mobilePlacement="sheet"）——stagger / 拖拽物理 / 渐入重播不受影响。
-  await row.dispatchEvent("contextmenu", {
-    bubbles: true,
-    clientX: seq.clientX,
-    clientY: seq.clientY,
-  });
+  const btn = page.getByRole("button", { name: "创建或采用项目" }).first();
+  await btn.waitFor({ timeout: 15000 });
+  await btn.click();
   await page.waitForSelector("dialog.lg-sheet[open] .lg-sheet-panel", { timeout: 8000 });
 }
 
@@ -262,52 +227,16 @@ async function pressAssert(page, sel, locator, label) {
   await setupMocks(m);
   await login(m);
 
-  // Part 1：ActionMenu 移动 sheet 逐项交错入场（文件行长按 = sheet 形态入口）
-  console.log("Part 1: ActionMenu sheet stagger 逐项入场");
-  await m.goto(`${WEB_ORIGIN}/files`);
-  await openRowSheet(m);
-  const menuAnim = await m.evaluate(() => {
-    const s = (i) => {
-      const el = document.querySelector(`[role="menu"] > :nth-child(${i})`);
-      return el ? getComputedStyle(el) : null;
-    };
-    const first = s(1);
-    const second = s(2);
-    const third = s(3);
-    return {
-      name: first?.animationName,
-      d1: first?.animationDelay,
-      d2: second?.animationDelay,
-      d3: third?.animationDelay,
-      fill: first?.animationFillMode,
-    };
-  });
-  ok(
-    menuAnim.name === "stagger-row-enter",
-    `菜单项动画名 = stagger-row-enter（实测 ${menuAnim.name}）`,
-  );
-  ok(menuAnim.d1 === "0s", `菜单项 1 delay = 0s（实测 ${menuAnim.d1}）`);
-  ok(menuAnim.d2 === "0.028s", `菜单项 2 delay = 28ms 递增（实测 ${menuAnim.d2}）`);
-  ok(menuAnim.d3 === "0.056s", `菜单项 3 delay = 56ms 递增（实测 ${menuAnim.d3}）`);
-  ok(menuAnim.fill === "backwards", `fill = backwards（实测 ${menuAnim.fill}）`);
-  // 菜单项按压（mobileSheetItemClasses utility 侧）：按住 0.98。先等升起播完（近瞬时档
-  // 120ms + 余量）——sheet 尚在视口外时 boundingBox 落在屏外，mouse.down 不命中任何
-  // 元素 = 无 :active（诊断实测 y=845.8 > 844 视口高）。
-  await m.waitForTimeout(350);
-  const menuItem = m.locator('[role="menu"] > button').first();
-  await menuItem.waitFor({ timeout: 5000 });
-  await pressAssert(m, '[role="menu"] > button:nth-child(1)', menuItem, "sheet 菜单项");
-  await m.getByRole("menuitem", { name: "取消" }).click();
-  await m.waitForFunction(() => !document.querySelector("dialog.lg-sheet[open]"), null, {
-    timeout: 3000,
-  });
+  // Part 1（sheet 菜单逐项 stagger）随菜单统一批退役：移动行菜单不再是底部 action sheet，
+  // 改为 glisse 浮动卡片（frontend-notes §54；卡片入场由 glisse spring 承担，无逐项 stagger
+  // 契约）。本探针的 sheet 动效断言从 Part 1b 起，fixture = 新建项目表单（真实业务 MobileSheet）。
 
   // Part 1b：拖拽收起（glisse 集成行为）——自研手势物理（pending / 热区分档 / 弹簧
   // 回弹）随 2026-12-08 基座换 glisse Sheet 整体退役，行为断言改为 glisse 自带语义：
   // 整面板任意处起拖（pointerdown 在 panel 上）、4px slop 后接管并 setPointerCapture、
   // 松手按「行程比 CLOSE 0.25 × (closed 距离)」判定收起，收起后 dialog 关闭 + panel 卸载。
   console.log("Part 1b: 整面板拖拽 → 越过收起阈值关 sheet");
-  await openRowSheet(m);
+  await openSheet(m);
   await m.waitForTimeout(350); // 等升起弹簧落定（§18：入场未完成时几何取到屏外值）
   const panel1 = m.locator("dialog.lg-sheet[open] .lg-sheet-panel");
   const box1 = await panel1.boundingBox();
@@ -329,9 +258,10 @@ async function pressAssert(page, sel, locator, label) {
     sheetGeo?.scrimBg === "rgba(0, 0, 0, 0.2)",
     `sheet 遮罩 = rgba(0,0,0,0.2)（实测 ${sheetGeo?.scrimBg}）`,
   );
-  // 起始点取面板中下部（非 handle、非 bar、非输入框——panel 级 pointerdown 全区域可起拖）。
+  // 起始点取标题栏（`.lg-sheet-bar`）——glisse 的 down 忽略 input/textarea/select/
+  // contenteditable 内部起点，表单 sheet 的正文区大多是这些元素；标题栏是稳定可拖区。
   const dragX = box1.x + box1.width / 2;
-  const dragY = box1.y + box1.height * 0.6;
+  const dragY = box1.y + 20;
   await m.mouse.move(dragX, dragY);
   await m.mouse.down();
   // 分步下拖到面板高的一半（> CLOSE 0.25 阈值；慢速 → 速度不参与判定，只走行程比）。
@@ -365,7 +295,7 @@ async function pressAssert(page, sel, locator, label) {
 
   // Part 1b2：未越过阈值 → 回弹（弹簧回到静止位），sheet 保持打开。
   console.log("Part 1b2: 小幅拖拽 → 回弹不关 sheet");
-  await openRowSheet(m);
+  await openSheet(m);
   // 基准必须在弹簧完全静止后取：glisse 升起弹簧带余摆，350ms 时面板仍差 ~2px
   // （探针实测 top 512.8 时真实静止位 511），会把「回弹到位」误判成越界。
   await m
@@ -383,7 +313,7 @@ async function pressAssert(page, sel, locator, label) {
   const box2 = await m.locator("dialog.lg-sheet[open] .lg-sheet-panel").boundingBox();
   const restTop2 = box2.y;
   const dragX2 = box2.x + box2.width / 2;
-  const dragY2 = box2.y + box2.height * 0.5;
+  const dragY2 = box2.y + 20; // 标题栏起拖（表单正文多 input，glisse 不接管这些起点）
   await m.mouse.move(dragX2, dragY2);
   await m.mouse.down();
   for (let i = 1; i <= 4; i++) {
@@ -418,14 +348,14 @@ async function pressAssert(page, sel, locator, label) {
     back2.top != null && Math.abs(back2.top - restTop2) <= 1.5,
     `回弹回到静止位（实测 top ${back2.top?.toFixed(1)} vs 基准 ${restTop2.toFixed(1)}）`,
   );
-  await m.getByRole("menuitem", { name: "取消" }).click();
+  await m.keyboard.press("Escape");
   await m.waitForFunction(() => !document.querySelector("dialog.lg-sheet[open]"), null, {
     timeout: 3000,
   });
 
-  // Part 1b3：取消项（关闭路径）→ 弹簧推屏外后 dialog 关闭、面板卸载、scrim 归零。
-  console.log("Part 1b3: 取消项关闭路径 + scrim 归零");
-  await openRowSheet(m);
+  // Part 1b3：Esc（关闭路径）→ 弹簧推屏外后 dialog 关闭、面板卸载、scrim 归零。
+  console.log("Part 1b3: Esc 关闭路径 + scrim 归零");
+  await openSheet(m);
   await m.waitForTimeout(350);
   const scrimOpen = await m.evaluate(
     () => getComputedStyle(document.querySelector("dialog.lg-sheet[open] .lg-sheet-scrim")).opacity,
@@ -440,20 +370,15 @@ async function pressAssert(page, sel, locator, label) {
     bodyOverflow.overflow === "auto" && bodyOverflow.top,
     `停在最高 snap 时 .lg-sheet-body 可滚（overflow-y=${bodyOverflow.overflow}，data-top=${bodyOverflow.top}）`,
   );
-  await m.getByRole("menuitem", { name: "取消" }).click();
+  await m.keyboard.press("Escape");
   await m.waitForFunction(() => !document.querySelector("dialog.lg-sheet[open]"), null, {
     timeout: 3000,
   });
-  ok(true, "取消项 → dialog.lg-sheet 关闭");
+  ok(true, "Esc → dialog.lg-sheet 关闭");
 
-  // Part 1b4：打开不自动弹软键盘（基座 shim）——sheet 内无输入框时焦点不得落在可编辑元素。
-  // ActionMenu 无输入；改用 /projects 的新建项目 sheet（含 folder 输入框）验证焦点摘除。
+  // Part 1b4：打开不自动弹软键盘（基座 shim）——sheet 内有输入框时焦点不得落在可编辑元素。
   console.log("Part 1b4: 打开含输入框的 sheet 不自动聚焦输入（不弹键盘）");
-  await m.goto(`${WEB_ORIGIN}/projects`);
-  const newProjectBtn = m.getByRole("button", { name: "创建或采用项目" }).first();
-  await newProjectBtn.waitFor({ timeout: 10000 });
-  await newProjectBtn.click();
-  await m.waitForSelector("dialog.lg-sheet[open] .lg-sheet-panel", { timeout: 5000 });
+  await openSheet(m);
   await m.waitForTimeout(400); // 基座打开后一帧的焦点摘除
   const focusInfo = await m.evaluate(() => {
     const d = document.querySelector("dialog.lg-sheet[open]");
@@ -474,8 +399,21 @@ async function pressAssert(page, sel, locator, label) {
 
   // Part 1c：重开（关闭 → 再打开）面板重建且不残留上一轮 inline 位移。
   console.log("Part 1c: 关闭重开后面板重建、transform 归位");
-  await openRowSheet(m);
-  await m.waitForTimeout(400);
+  await openSheet(m);
+  // 升起弹簧带余摆：固定等待会在 ~1px 中段读到 inline 值（实测 1.01px 假 fail），
+  // 与 1b2 同口径按几何轮询到静止（§18/§29）。
+  await m
+    .waitForFunction(
+      () => {
+        const p = document.querySelector("dialog.lg-sheet[open] .lg-sheet-panel");
+        if (!p) return false;
+        const t = getComputedStyle(p).transform;
+        return t === "none" || Math.abs(new DOMMatrixReadOnly(t).m42) < 0.5;
+      },
+      null,
+      { timeout: 3000 },
+    )
+    .catch(() => {});
   const reopened = await m.evaluate(() => {
     const p = document.querySelector("dialog.lg-sheet[open] .lg-sheet-panel");
     return {
@@ -490,7 +428,7 @@ async function pressAssert(page, sel, locator, label) {
       : true,
     `重开: 面板静止在 snap 位（inline="${reopened.inline}"）`,
   );
-  await m.getByRole("menuitem", { name: "取消" }).click();
+  await m.keyboard.press("Escape");
   await m.waitForFunction(() => !document.querySelector("dialog.lg-sheet[open]"), null, {
     timeout: 3000,
   });

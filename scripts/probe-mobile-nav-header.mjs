@@ -939,23 +939,33 @@ await page.keyboard.press("Escape");
 await page.waitForTimeout(200);
 
 // 条目 3（2026-12-02 三条优化点③）：右上角 ⋯ = 锚定菜单——出现在触发按钮右下方
-// （右缘对齐、下距 sideOffset 4px 级），玻璃材质 + spring zoom 展开动画（不再是底部 sheet）。
+// （右缘对齐、下距 0-12px），glisse 卡片（2026-12-14 菜单统一批：原 Radix 锚定菜单换
+// glisse ContextMenu 卡片；展开动画 = spring(600/46) 从触发点长出，不再是 zoom-in 类名）。
+// 卡片外壳透明只承担定位，玻璃材质在 `.lg-menu-surface`（frontend-notes §54）。
 await page.getByRole("button", { name: "更多操作" }).click();
-await page.waitForSelector('[data-slot="dropdown-menu-content"]', { timeout: 5000 });
-await page.waitForTimeout(300);
+await page.waitForSelector(".lg-context-menu-card[role='menu']", { timeout: 5000 });
+await page.waitForTimeout(400); // 入场 spring（600/46）落定再取几何
 const moreMenu = await page.evaluate(() => {
-  const content = document.querySelector('[data-slot="dropdown-menu-content"]');
+  const card = document.querySelector(".lg-context-menu-card[role='menu']");
   const trigger = document.querySelector('button[aria-label="更多操作"]');
-  if (!content || !trigger) return null;
-  const c = content.getBoundingClientRect();
+  if (!card || !trigger) return null;
+  const c = card.getBoundingClientRect();
   const t = trigger.getBoundingClientRect();
-  const cs = getComputedStyle(content);
+  const surface = card.querySelector(".lg-menu-surface");
+  const cs = getComputedStyle(surface ?? card);
+  const probe = document.createElement("div");
+  probe.style.background = "var(--lg-glass)";
+  document.body.appendChild(probe);
+  const tokenBg = getComputedStyle(probe).backgroundColor;
+  probe.remove();
   return {
     rightGap: Math.round(t.right - c.right),
     topGap: Math.round(c.top - t.bottom),
+    phase: card.getAttribute("data-phase"),
     bg: cs.backgroundColor,
-    className: content.className,
-    inSheet: !!content.closest('[role="dialog"]'),
+    tokenBg,
+    blur: cs.backdropFilter,
+    inSheet: !!card.closest(".lg-sheet-panel"),
   };
 });
 ok(
@@ -967,10 +977,11 @@ ok(
   `⋯ 菜单紧随触发器下方展开（下距 ${moreMenu?.topGap}px ∈ [0,12]；优化点③）`,
 );
 ok(
-  (moreMenu?.className ?? "").includes("zoom-in") &&
-    alphaOf(moreMenu?.bg) !== null &&
-    alphaOf(moreMenu?.bg) >= 0.55,
-  `⋯ 菜单玻璃材质 + zoom 展开动画（bg alpha ${alphaOf(moreMenu?.bg)}、含 zoom-in；优化点③）`,
+  moreMenu !== null &&
+    moreMenu.phase === "open" &&
+    moreMenu.bg === moreMenu.tokenBg &&
+    /blur\(/.test(moreMenu.blur ?? ""),
+  `⋯ 菜单 = glisse 玻璃卡片（bg ${moreMenu?.bg} = --lg-glass ${moreMenu?.tokenBg}、blur ${moreMenu?.blur}、phase ${moreMenu?.phase}；优化点③）`,
 );
 await page.keyboard.press("Escape");
 await page.waitForTimeout(200);

@@ -335,6 +335,17 @@
   --sidebar-ring: var(--c-primary);
 }
 
+/* glisse 破坏红 → 项目 danger token（菜单 destructive 行等 glisse 组件与 --c-danger 同色；
+   glisse 自带 :where(:root,…) 零特异性，故用带属性选择器压过，不依赖样式表源序——
+   frontend-notes §38/§46 层叠纪律）。**必须含裸 `[data-theme]`**：glisse 把卡片自己挂
+   `data-theme`（`area.closest("[data-theme]")`），卡片上的 :where([data-theme=light])
+   会以自身声明压掉从 html 继承的值（2026-12-14 实测：菜单行仍是 glisse 默认 #ff383c）。 */
+:root,
+[data-theme="light"],
+[data-theme="dark"] {
+  --lg-destructive: var(--c-danger);
+}
+
 /* 桌面一级页面（page 档）横向内距 = space.screenEdge 20，与 MainPageShell / 设置页头
    px-5 同值——列表行不再自带 16 与页头错位 4px（2026-12-05 列表单源）。 */
 @media (min-width: 1024px) {
@@ -634,6 +645,30 @@ body {
 }
 .pages-preview-sheet:has(.lg-menu-card) .pages-preview-dismiss {
   pointer-events: auto;
+}
+
+/* ===== glisse 菜单卡片接项目菜单契约（族A 单源；2026-12-14，design_spec §7.13）=====
+   glisse `ContextMenu` 卡片 = 全站菜单单源（frontend-notes §54）。几何（圆角 20 /
+   桌面行 32）取 glisse 值不覆写；这里只补两处与项目菜单契约的差：
+   ① 行文字字重（glisse `font: inherit` → 400，项目菜单行 600）；
+   ② 行图标 17px —— ShellIcon 渲染的是 span 不是直接 svg，glisse 的
+      `.lg-menu-icon > svg`（18px）管不到内层 span，必须按 `[data-shell-icon]` 锚定。
+   触屏行度量按 HIG 44 提到 15px（原 action sheet 行高；桌面 32 保留 Apple 菜单档）。
+   unlayered 区契约同 §38（glisse 样式表无 layer，@layer 内规则永远输）。 */
+.lg-menu-card .lg-menu-item {
+  font-weight: 600;
+}
+.lg-menu-card .lg-menu-icon > svg,
+.lg-menu-card .lg-menu-icon [data-shell-icon] {
+  width: 17px;
+  height: 17px;
+}
+@media (hover: none) and (pointer: coarse) {
+  .lg-menu-card .lg-menu-item {
+    min-height: 44px;
+    padding-block: 10px;
+    font-size: 15px;
+  }
 }
 
 /* ===== glisse Button 校到终端键条形制（.qkey / .xbtn；2026-12-10 反馈③④）=====

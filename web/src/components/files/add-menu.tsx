@@ -33,5 +33,5 @@ export function AddMenu({
       onSelect: onUpload,
     },
   ];
-  return <ActionMenu align="end" cancelLabel={t("cancel")} items={items} trigger={trigger} />;
+  return <ActionMenu align="end" items={items} trigger={trigger} />;
 }

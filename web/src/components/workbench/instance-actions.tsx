@@ -73,7 +73,7 @@ export function useRenameSession() {
 /**
  * 双模式切换进行中标记（按 sessionId 集合），AgentPanelRouter 消费：pending 时在面板顶部
  * 渲染 spinner 细条——POST /mode 同步等 1-3s（杀 headless + tmux spawn + CLI 启动），菜单
- * 点击即关（不 keepOpen）后这个细条就是唯一的进行中反馈。集合而非单值：多 tab / 分屏同时
+ * 点击即关后这个细条就是唯一的进行中反馈。集合而非单值：多 tab / 分屏同时
  * 各有一会话在切换时互不互踩（review P3-6）。
  */
 export const sessionModeSwitchPendingAtom = atom<ReadonlySet<string>>(new Set<string>());

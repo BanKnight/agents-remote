@@ -3198,7 +3198,19 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
    文档即正常 dismiss。
 3. **菜单弹出动画要全站统一（glisse 优先）**：见 §6.61。
 
-### §6.61 菜单弹出动画全站统一：审计与待拍板（2026-12-14 真机反馈③）
+### §6.61 菜单弹出动画全站统一：定案 = 共享 glisse 卡片（ContextMenu 基座，2026-12-14 真机反馈③）
+
+**定案（2026-12-14，用户拍板）**：除两处明确保留外，全站菜单收敛到**同一张 glisse 卡片**
+（glisse `ContextMenu` 基座，新增共享原语 `web/src/components/ui/glisse-menu.tsx`），触发器保留
+各消费点现有自定义形态，不再按「桌面 Radix / 移动 action sheet」分叉。用户四项拍板：
+
+1. 移动端行级 / 长按菜单：**改为浮动卡片**（从手指处长出），不再用底部 action sheet；
+2. 触发器：**保留现有自定义触发器 + glisse 卡片**（不强制换 glisse 自带 40px 圆玻璃钮）；
+3. 移动项目头 ▾ 的 250px 分区容器菜单：**保留 Radix**（例外）；
+4. 卡片选择后：**即点即关**（`keepOpen` 退役，置顶 / 自动重试开关不再「点后不关」）。
+
+**例外清单**：① `mobile-project-header.tsx` 的实例切换菜单（分区容器，保留 Radix 直连）；
+② pages 预览右上 ⋯（保留 glisse `Menu`，即用户点名的参照物，不回归）。
 
 - **用户反馈**：pages 预览右上 ⋯（项目首次用 glisse `Menu`）的弹出动画「非常接近苹果」，
   而其他 ⋯ / 呼出菜单没有这个动画；要求统一，且「如果是 glisse 提供的，就要基于 glisse 来做」，
@@ -3215,19 +3227,33 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
      触发器有 24/28px 紧凑型、hover 显隐、文字胶囊（模型/权限）、hidden 坐标触发。
   2. **无受控 open / onOpenChange**：⌘N 程序化打开（`open` prop）、坐标触发、长按触发
      无法表达。
-  3. **行能力缺 trailing（✓ / ›）与 keepOpen**：置顶 / 自动重试是「即点即改、菜单不关」
-     （2026-10-15 已拍板的行为），glisse Menu 选择后必关。
+  3. **行能力缺 trailing（✓ / ›）与 keepOpen**：置顶 / 自动重试原是「即点即改、菜单不关」
+     （2026-10-15 拍板）；**2026-12-14 起重定义为即点即关**（见上定案 4），菜单内 ✓ 状态靠
+     重开菜单刷新。trailing 由共享原语在 label 内表达，不走 glisse 行 API。
   4. **行度量不同**：glisse 菜单 32px 行 / 固定 200px 宽；本仓菜单 45px 行 / min-w 10rem
-     （v1.5 §5.0）。
-  5. **移动端底部 action sheet** 形态无对应（glisse `Sheet` 可以承载，但那是另一条迁移线）。
-- **候选方向**（待用户拍板，选定后本条补「定案」）：
-  - **A｜glisse Menu 接管可兼容的锚定 ⋯ 菜单**：导航栏 40px ⋯ 这类触发器/形态本就接近
-    glisse 的面先迁；行级紧凑触发器、keepOpen、受控打开的面保留 Radix。优点 = 真 glisse；
-    缺点 = 「统一」只能覆盖一部分，且行度量需覆写或接受 32px。
-  - **B｜在共享 `DropdownMenuContent` 上实现 glisse 同款形变动画（算法取自 glisse，MIT）**：
-    触发器 / 行能力 / 受控开合 / 坐标触发全部保留，动画与 pages ⋯ 一致。优点 = 真正全站统一、
-    零功能回退；缺点 = 自研动画层（glisse 未把该动画作为独立能力暴露，属能力缺口内的自研）。
-  - **C｜仅统一弹簧参数**（现状 `--spring-snappy` + zoom-95）：成本最低，但用户已判「没这个
-    动画」，不足。
-- **倾向**：B 是唯一能做到「全站一致且不回退既有行为」的路径；A 可作为 B 的先行子集
-  （pages 已用 glisse Menu，继续保留）。待用户确认后实施。
+     （v1.5 §5.0）→ 桌面取 32、触屏 CSS 提 44（见下「触屏行度量」）。
+  5. ~~移动端底部 action sheet 形态无对应~~ **已退役（2026-12-14 拍板 1）：移动行菜单改为浮动
+     卡片，不再有 action sheet 形态。**
+- **为什么基座是 `ContextMenu` 而不是 `Menu`**：`Menu` 的触发器写死为自带 40px 圆玻璃按钮、
+  无受控 open、无 trailing —— 只能服务 pages ⋯ 一处。`ContextMenu` 满足全部需求：任意 children
+  作触发区、`onOpenChange` 受控、`items: MenuEntry[]`（`label: ReactNode` / `icon` /
+  `destructive` / `disabled` / `"separator"`）、卡片 `createPortal` 到
+  `area.closest("dialog") ?? body` + `popover="manual"`（**top layer，不再被滚动容器裁剪**）、
+  展开 = spring(600, 46) 从触发点 seed 长出（scale + clip-path + blur，与 `Menu` 同 spring 家族）、
+  内置 ↑↓/Home/End/typeahead/Esc/Tab、点外 / 滚动 / resize 关闭、按行拖动选择。
+- **接线方式**（共享原语 `GlisseMenuCard` / `GlissePointMenu`，详见 frontend-notes §54）：
+  锚定触发器在 wrapper 的 `click` 捕获里派发合成 `contextmenu`——**恒 `button:2` + 显式坐标**
+  （area 为 `display:contents`、rect 恒 0，glisse 的键盘路径会落到左上角）；键盘激活时
+  `focusFirstRow` 在打开后补送焦点到首行；锚定方向按可用空间定（下方放不下 → 种子取
+  `trigger.top − 估高` + 开后量真卡高校正，避免贴底卡盖住触发器，design-reviewer P2-1）；
+  坐标菜单由 `point` 驱动（effect 依赖 x/y 原始值）；坐标卡片**常驻挂载**（消费方保留最后一次
+  命中条目，`point=null` 不卸载）以保留退场 spring；触发器经 `cloneElement` 注入
+  `aria-haspopup` / `aria-expanded` / `data-state`（CreateSessionBar 的 chevron 依赖）。
+- **触屏行度量**：glisse 桌面档 32px 对触屏偏小 → unlayered CSS 在
+  `@media (hover:none) and (pointer:coarse)` 提到 44px / 15px（HIG + 原 sheet 行高）。
+- **保留的能力差异**：`keepOpen` 退役（用户拍板）；OptionMenu 标题行 `.mh` 退役（触发器已显示
+  当前值）；Radix `DropdownMenuItem` 的 `mt-2` 分组分隔用 `"separator"` 表达。
+- **AutoRetry 编辑对话框**：Radix modal 的 body pointer-lock + focus trap 会吞掉 body-portaled
+  卡片，改为 glisse `Dialog`（native `<dialog>`，ContextMenu 自动 portal 进 dialog）。
+
+

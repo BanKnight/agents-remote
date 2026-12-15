@@ -807,59 +807,66 @@ async function run() {
     );
     ok(zones[0]?.hasArrow === true && zones[1]?.hasArrow === true, "导航区两行带 › 导航标注");
     ok(zones[2]?.hasCheck === false, "置顶行未置顶 → 无 ✓");
-    // keepOpen 即点即改：点置顶行 → 菜单保持开 + ✓ 出现（mock POST → invalidate → refetch）。
+    // 即点即关（2026-12-14 菜单统一批：keepOpen 退役，glisse 卡片 choose → close）；✓ 态
+    // 在重开菜单时反映（mock POST/DELETE → invalidate → refetch 后行尾 trailing）。
+    const openMoreMenu = async () => {
+      await page4.locator('[data-nav-bar] button[aria-label="更多操作"]').click({ timeout: 5000 });
+      await page4.getByRole("menuitem").first().waitFor({ timeout: 5000 });
+    };
+    const waitMenuGone = () =>
+      page4
+        .waitForFunction(() => !document.querySelector('[role="menu"]'), undefined, {
+          timeout: 5000,
+        })
+        .catch(() => {});
+    const rowHasCheck = (text) =>
+      page4.evaluate((label) => {
+        const menu = [...document.querySelectorAll('[role="menu"]')].at(-1);
+        const row = [...(menu?.querySelectorAll('[role="menuitem"]') ?? [])].find((it) =>
+          it.textContent?.includes(label),
+        );
+        return row?.textContent?.includes("✓") ?? false;
+      }, text);
     await page4.getByRole("menuitem").filter({ hasText: "置顶" }).click();
+    await waitMenuGone();
+    ok(
+      await page4.evaluate(() => !document.querySelector('[role="menu"]')),
+      "点置顶即点即关（卡片关闭，keepOpen 退役）",
+    );
+    await openMoreMenu();
     await page4
       .waitForFunction(
         () => {
           const menu = [...document.querySelectorAll('[role="menu"]')].at(-1);
-          if (!menu) return false;
-          const items = [...menu.querySelectorAll('[role="menuitem"]')];
-          const pinRow = items.find((it) => it.textContent?.includes("置顶"));
-          return pinRow != null && (pinRow.textContent?.includes("✓") ?? false);
+          const pinRow = [...(menu?.querySelectorAll('[role="menuitem"]') ?? [])].find((it) =>
+            it.textContent?.includes("置顶"),
+          );
+          return pinRow?.textContent?.includes("✓") ?? false;
         },
         undefined,
         { timeout: 5000 },
       )
       .catch(() => {});
-    const afterPin = await page4.evaluate(() => {
-      const menu = [...document.querySelectorAll('[role="menu"]')].at(-1);
-      return {
-        menuOpen: menu != null,
-        pinChecked:
-          [...(menu?.querySelectorAll('[role="menuitem"]') ?? [])]
-            .find((it) => it.textContent?.includes("置顶"))
-            ?.textContent?.includes("✓") ?? false,
-      };
-    });
-    ok(afterPin.menuOpen === true, "置顶点击后菜单保持开（keepOpen 即点即改）");
-    ok(afterPin.pinChecked === true, "置顶后 ✓ 态标注出现");
-    // 自动重试行（claude 会话）✓ toggle 同款即点即改。
+    ok(await rowHasCheck("置顶"), "重开菜单：置顶行带 ✓（mock 已置顶）");
+    // 自动重试行（claude 会话）同款：点击 → 关闭 → 重开带 ✓。
     await page4.getByRole("menuitem").filter({ hasText: "自动重试" }).click();
+    await waitMenuGone();
+    ok(await page4.evaluate(() => !document.querySelector('[role="menu"]')), "点自动重试即点即关");
+    await openMoreMenu();
     await page4
       .waitForFunction(
         () => {
           const menu = [...document.querySelectorAll('[role="menu"]')].at(-1);
-          if (!menu) return false;
-          const items = [...menu.querySelectorAll('[role="menuitem"]')];
-          const retryRow = items.find((it) => it.textContent?.includes("自动重试"));
-          return retryRow != null && (retryRow.textContent?.includes("✓") ?? false);
+          const retryRow = [...(menu?.querySelectorAll('[role="menuitem"]') ?? [])].find((it) =>
+            it.textContent?.includes("自动重试"),
+          );
+          return retryRow?.textContent?.includes("✓") ?? false;
         },
         undefined,
         { timeout: 5000 },
       )
       .catch(() => {});
-    const afterRetry = await page4.evaluate(() => {
-      const menu = [...document.querySelectorAll('[role="menu"]')].at(-1);
-      return {
-        menuOpen: menu != null,
-        retryChecked:
-          [...(menu?.querySelectorAll('[role="menuitem"]') ?? [])]
-            .find((it) => it.textContent?.includes("自动重试"))
-            ?.textContent?.includes("✓") ?? false,
-      };
-    });
-    ok(afterRetry.menuOpen === true && afterRetry.retryChecked === true, "自动重试 ✓ 即点即改");
+    ok(await rowHasCheck("自动重试"), "重开菜单：自动重试行带 ✓");
     // 销毁区关闭行 = 红（error token 色）。读 tokens 实际值对照。
     const closeColor = await page4.evaluate(() => {
       const menu = [...document.querySelectorAll('[role="menu"]')].at(-1);
@@ -916,8 +923,14 @@ async function run() {
         !termLabels.some((l) => l.includes("自动重试")),
       `终端菜单 = 历史/信息/置顶/标记已了结/重命名/关闭（无自动重试；实际 ${JSON.stringify(termLabels)}）`,
     );
-    // 终端置顶即点即改（keepOpen + ✓）——v1.6 真机反馈核心断言。
+    // 终端置顶即点即关（2026-12-14 keepOpen 退役）：点击 → 卡片关闭 → 重开带 ✓。
     await page5.getByRole("menuitem").filter({ hasText: "置顶" }).click();
+    await page5
+      .waitForFunction(() => !document.querySelector('[role="menu"]'), undefined, { timeout: 5000 })
+      .catch(() => {});
+    ok(await page5.evaluate(() => !document.querySelector('[role="menu"]')), "终端点置顶即点即关");
+    await page5.locator('[data-nav-bar] button[aria-label="更多操作"]').click({ timeout: 5000 });
+    await page5.getByRole("menuitem").first().waitFor({ timeout: 5000 });
     await page5
       .waitForFunction(
         () => {
@@ -925,20 +938,22 @@ async function run() {
           const pinRow = [...(menu?.querySelectorAll('[role="menuitem"]') ?? [])].find((it) =>
             it.textContent?.includes("置顶"),
           );
-          return pinRow != null && (pinRow.textContent?.includes("✓") ?? false);
+          return pinRow?.textContent?.includes("✓") ?? false;
         },
         undefined,
         { timeout: 5000 },
       )
       .catch(() => {});
-    const termPin = await page5.evaluate(() => {
-      const menu = [...document.querySelectorAll('[role="menu"]')].at(-1);
-      const pinRow = [...(menu?.querySelectorAll('[role="menuitem"]') ?? [])].find((it) =>
-        it.textContent?.includes("置顶"),
-      );
-      return { menuOpen: menu != null, pinChecked: pinRow?.textContent?.includes("✓") ?? false };
-    });
-    ok(termPin.menuOpen === true && termPin.pinChecked === true, "终端置顶 ✓ 即点即改（keepOpen）");
+    ok(
+      await page5.evaluate(() => {
+        const menu = [...document.querySelectorAll('[role="menu"]')].at(-1);
+        const pinRow = [...(menu?.querySelectorAll('[role="menuitem"]') ?? [])].find((it) =>
+          it.textContent?.includes("置顶"),
+        );
+        return pinRow?.textContent?.includes("✓") ?? false;
+      }),
+      "终端重开菜单：置顶行带 ✓",
+    );
     await page5.keyboard.press("Escape");
     await ctx5.close();
   } finally {

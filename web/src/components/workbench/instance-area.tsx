@@ -107,6 +107,7 @@ import {
   ChatSkeleton,
   CollapsibleRows,
   countsAsRunning,
+  glisseDialogBodyClassName,
   groupHeaderIconButtonClasses,
   InstanceRowTrail,
   instanceDot2,
@@ -149,10 +150,11 @@ import {
 } from "../ui/action-menu";
 import { PROJECT_ROW_TRIGGER_RING, SessionRowMenu } from "./session-row-menu";
 
-import { Dialog, DialogContent } from "../ui/dialog";
+import { Dialog as GlisseDialog } from "glisse";
 import { ShellIcon } from "../shell/icons";
 import { ProviderIcon } from "../shell/icons/provider-icon";
 import { PhosphorIcon } from "../shell/phosphor-icon";
+import { useMobileDialogFocus } from "../shell/dialog-focus";
 import { usePromptDialog } from "../shell/prompt-dialog";
 
 /**
@@ -327,6 +329,11 @@ export function InstanceArea({
     x: number;
     y: number;
   } | null>(null);
+  // 退场保留：contextMenu 清空瞬间卸载 TabContextMenu 会截断 glisse 卡退场 spring
+  //（§9 同族）——关闭态沿用最后一次锚点常驻挂载（anchor prop 传真实 contextMenu）。
+  const lastContextMenuRef = useRef<typeof contextMenu>(null);
+  if (contextMenu) lastContextMenuRef.current = contextMenu;
+  const shownContextMenu = contextMenu ?? lastContextMenuRef.current;
   const onTabContextMenu = useCallback((groupId: string, tabId: string, x: number, y: number) => {
     setContextMenu({ groupId, tabId, x, y });
   }, []);
@@ -343,8 +350,9 @@ export function InstanceArea({
     setContextMenu(null);
   }, [contextMenu, closeInstance]);
   // 仅 session tab 提供 kill（file tab 无 session 生命周期，右键菜单不渲染 kill 项）。
+  // 退场期 contextMenu 已为 null——按保留锚点判定，kill 项在退场动画期间不消失。
   const contextMenuIsSession =
-    contextMenu !== null && inferSessionTypeFromId(contextMenu.tabId) !== undefined;
+    shownContextMenu !== null && inferSessionTypeFromId(shownContextMenu.tabId) !== undefined;
 
   // 右工作区 = n 叉树递归渲染（设计 §7.5）。dragState 期间 WorkspaceTree 根容器 pointer-events:none
   // 让 elementFromPoint 命中 overlay 下层 GroupCell 的 data-drop-group（pointer capture 在源卡片）。
@@ -397,7 +405,7 @@ export function InstanceArea({
           />
         ) : null}
       </div>
-      {contextMenu ? (
+      {shownContextMenu ? (
         <TabContextMenu
           anchor={contextMenu}
           onClose={closeContextMenu}
@@ -498,7 +506,6 @@ function SideGroupHeader({
         </button>
         <ActionMenu
           align="end"
-          cancelLabel={t("cancel")}
           items={createSessionMenuItems(create, t, providerInfos)}
           onOpenChange={handleMenuOpenChange}
           open={menuOpen}
@@ -568,8 +575,8 @@ export function AllSessionsGroupedList({
   };
   // 右键/长按菜单（§4.8 桌面会话行交互，同 SideInstanceRow）：键域 = sessionId；菜单
   // 单实例挂列表尾，openAt 只带键，panelRef/displayName 由 id 回查。
-  // 动作 hook 在此常驻（不放进 SessionRowMenu）：重命名的 prompt 状态挂在它上面，而菜单会
-  // 随 anchor 清空卸载——放内层则「重命名」永远打不开对话框（同 mobile-workbench 口径）。
+  // 动作 hook 在此常驻（不放进 SessionRowMenu）：重命名的 prompt 状态挂在它上面——放内层
+  // 会随菜单组件生命周期丢失（同 mobile-workbench 口径）。
   const rowActions = useInstanceRowActions(closeInstance);
   const rowCtx = useRowContextMenu();
   const longPress = useLongPressActions(rowCtx.openAt);
@@ -578,8 +585,9 @@ export function AllSessionsGroupedList({
     setMenuId(sessionId);
     rowCtx.openAt(sessionId, e);
   };
+  // 关闭只清坐标、**不清 menuId**：SessionRowMenu 随 menuCandidate 常驻挂载，让 glisse 卡片
+  // 的退场 spring 播完（清 menuId 会立刻卸载 portal，截断关闭动画，frontend-notes §9 同族）。
   const closeRowMenu = () => {
-    setMenuId(null);
     rowCtx.close();
   };
   const menuCandidate = candidates.find((c) => c.ref.sessionId === menuId);
@@ -743,8 +751,8 @@ export function AllSessionsGroupedList({
           settled={Boolean(menuCandidate.settledAt)}
         />
       ) : null}
-      {/* renameHolder 必须挂在常驻容器（不能放进随菜单卸载的 SessionRowMenu）——
-          点「重命名」先 onClose 清 menuCandidate，对话框状态挂在 rowActions 上。 */}
+      {/* renameHolder 必须挂在常驻容器（不能放进 SessionRowMenu）：重命名的对话框状态挂在
+          rowActions 上，菜单只消费动作表。 */}
       {rowActions.renameHolder}
     </div>
   );
@@ -1634,7 +1642,7 @@ export function shortenHomePath(path: string, home?: string): string {
  * 控件化重构：原型 workspace-retry-config 无保存/取消按钮 → **即点即存**——控件改动
  * 即时 commit（服务端为真相，成功后 invalidate detail/list）；失败显式提示且面板保持
  * 打开（否则失败看起来像成功）。多端同构（frontend.md 铁律）：控件层 AutoRetryEditorControls
- * 单份实现，容器 = 居中 Dialog 卡片（双端同款；2026-12-08 浮层对齐批去掉移动端底部 sheet）。
+ * 单份实现，容器 = glisse Dialog（双端同款，2026-12-14 起；Radix modal 会吞菜单卡片）。
  */
 function useAutoRetryEditor(panelRef: SessionPanelRef) {
   const { t } = useT();
@@ -1857,7 +1865,7 @@ const MESSAGE_SAVE_DEBOUNCE_MS = 800;
 /**
  * 控件层（v1.6 workspace-retry-config，多端同构单源）：自动重试 toggle 行 / 次数上限
  * stepper / 重试间隔档位选择器（ActionMenu 点开选档，当前档 ✓）/ 重发文案内联输入 +
- * kfoot 脚注。移动 sheet 与桌面 Dialog 两容器共享本层（frontend.md 多端同构铁律）。
+ * kfoot 脚注。容器（glisse Dialog）双端同款，控件层单份（frontend.md 多端同构铁律）。
  *
  * 保存时机 = 即点即存（原型无保存/取消按钮）：toggle/stepper/档位即点即 commit；文案输入
  * 防抖停顿即存、卸载 flush 兜底。保存失败显式提示 + 面板保持打开。
@@ -2018,7 +2026,12 @@ function AutoRetryEditorControls({
   );
 }
 
-/** 容器：居中 Dialog 卡片（副题 + 控件区；多端同款——表单类不再走底部 sheet）。 */
+/**
+ * 容器：glisse Dialog（标题 / 副题走它自己的槽位，body 包 `glisseDialogBodyClassName`）。
+ * 2026-12-14 菜单统一批从 Radix Dialog 迁来：Radix modal 的 body pointer-lock + focus trap
+ * 会吞掉 body-portaled 的菜单卡片（重试间隔选择器），glisse Dialog 是原生 `<dialog>`，
+ * ContextMenu 自动 portal 进最近 dialog，菜单在框内正常工作。
+ */
 function AutoRetryEditorDialog({
   config,
   onClose,
@@ -2031,23 +2044,19 @@ function AutoRetryEditorDialog({
   saveError: boolean;
 }) {
   const { t } = useT();
+  const dialogRef = useMobileDialogFocus(true);
   return (
-    <Dialog defaultOpen onOpenChange={(next) => !next && onClose()}>
-      <DialogContent>
-        <div
-          className={`rounded-dialog p-5 shadow-2xl shadow-black/40 ${shellSurfaceClasses.workspace}`}
-        >
-          <h2 className="text-title font-semibold text-on-surface">
-            {t("session.autoRetry.label")}
-          </h2>
-          <p className="mt-0.5 text-caption font-semibold text-on-surface-soft">
-            {t("session.autoRetry.scopeSubtitle")}
-          </p>
-          <div className="mt-2.5 border-t border-sep-row" />
-          <AutoRetryEditorControls config={config} onCommit={onCommit} saveError={saveError} />
-        </div>
-      </DialogContent>
-    </Dialog>
+    <GlisseDialog
+      description={t("session.autoRetry.scopeSubtitle")}
+      onOpenChange={(next) => !next && onClose()}
+      open
+      ref={dialogRef}
+      title={t("session.autoRetry.label")}
+    >
+      <div className={glisseDialogBodyClassName}>
+        <AutoRetryEditorControls config={config} onCommit={onCommit} saveError={saveError} />
+      </div>
+    </GlisseDialog>
   );
 }
 
@@ -2328,7 +2337,6 @@ export function CreateSessionBar({
   return (
     <ActionMenu
       align="end"
-      cancelLabel={t("cancel")}
       items={createSessionMenuItems(
         { createAgent: onCreateAgent, createTerminal: onCreateTerminal, isCreating },
         t,
@@ -2658,7 +2666,8 @@ function PlaceholderPanel({ focusId }: { focusId: string }) {
 
 /**
  * tabstrip 右端 ⋯ 会话菜单（v1.6 批 v6.3 三区，与移动 ⋯ 菜单同构：导航区 实例信息 › →
- * 动作区 置顶 ✓ keepOpen / 重命名… / 自动重试 ✓ keepOpen → 销毁区 关闭… 红。动作语义 =
+ * 动作区 置顶 ✓ / 重命名… / 自动重试 ✓ → 销毁区 关闭… 红（选中即关，2026-12-14 统一
+ * glisse 卡片后 keepOpen 退役）。动作语义 =
  * useInstanceRowActions 双端单源；icon 注入与实例信息项（useInstanceInfoActions modal 形态）
  * 留桌面容器。关闭走 InstanceArea closeInstance（confirm 在 useCloseSession 内）。区界 =
  * 区首 mt-2 分组间距（同移动端）。
@@ -2722,14 +2731,13 @@ function SessionTabStripActions({
             trailing: pinnedSet.has(panelRef.sessionId) ? (
               <span className="text-footnote font-bold text-primary">✓</span>
             ) : null,
-            keepOpen: true,
             onSelect: a.pin.run,
           },
         ]
       : []),
     // 了结（settle，2026-11-13 T3 学习点②）：与置顶相邻的注意力动作（置顶=前置，了结=后置）。
     // 已了结 → 「恢复关注」（回活跃集）；未了结 → 「标记已了结」（入底部折叠组）。点即关浮层
-    // （结果由列表位移承接，同模式切换不 keepOpen 的观感理由）。
+    //（结果由列表位移承接）。
     {
       label: a.settle.label,
       icon: <ShellIcon className="size-[17px]" name={meta?.settledAt ? "refresh" : "archive"} />,
@@ -2753,7 +2761,7 @@ function SessionTabStripActions({
               />
             ),
             disabled: !modeSwitchable || modeSwitch.isPending,
-            // 不 keepOpen（真机反馈 2026-10-15）：点击即关浮层，进行中反馈由面板顶部细条承接
+            // 点击即关（真机反馈 2026-10-15）：进行中反馈由面板顶部细条承接
             //（AgentPanelRouter 读 sessionModeSwitchPendingAtom）——浮层悬着等 POST 返回
             // 才有变化，观感像「点了没反应」。
             onSelect: () =>
@@ -2777,7 +2785,6 @@ function SessionTabStripActions({
               <span className="text-footnote font-bold text-primary">✓</span>
             ) : null,
             disabled: autoRetry.toggle.isPending,
-            keepOpen: true,
             onSelect: () => autoRetry.toggle.mutate(!autoRetry.enabled),
           },
         ]
@@ -3484,7 +3491,8 @@ function DropZoneHighlight({ zone }: { zone: DropZone }) {
 }
 
 type TabContextMenuProps = {
-  anchor: { groupId: string; tabId: string; x: number; y: number };
+  /** 触发坐标；null = 已关闭（组件本身常驻，让 glisse 退场 spring 播完）。 */
+  anchor: { groupId: string; tabId: string; x: number; y: number } | null;
   onClose: () => void;
   /** kill 回调；仅 session tab 提供（file tab 无 session 生命周期，不渲染 kill 项）。 */
   onKill?: () => void;
@@ -3523,7 +3531,6 @@ function TabContextMenu({ anchor, onClose, onKill, onMinimize }: TabContextMenuP
   return (
     <ActionMenu
       align="start"
-      cancelLabel={t("cancel")}
       contextMenuPoint={anchor}
       items={items}
       onContextMenuClose={onClose}

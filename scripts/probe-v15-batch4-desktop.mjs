@@ -462,11 +462,14 @@ await page
   .filter({ hasText: "置顶" })
   .dispatchEvent("click");
 await page.waitForTimeout(800);
+// 即点即关（2026-12-14 菜单统一批：keepOpen 退役，glisse 卡片 choose → close）——
+// 点后菜单应已关闭，重开后 ✓ 态出现在置顶行尾（trailing）。
+const closedAfterPin = (await page.locator(".lg-menu-card[data-phase='open']").count()) === 0;
+ok(closedAfterPin, "⑤a 点置顶即点即关（卡片关闭，keepOpen 退役）");
+await termDots.click();
+await page.waitForTimeout(400);
 const termMenuAfter = (await page.locator('[role="menu"]').textContent()) ?? "";
-ok(
-  /置顶/.test(termMenuAfter) && /✓/.test(termMenuAfter),
-  "⑤ 终端置顶点击 → 菜单保持开 + ✓ 态标注（keepOpen）",
-);
+ok(/置顶/.test(termMenuAfter) && /✓/.test(termMenuAfter), "⑤b 重开菜单置顶行带 ✓ 态标注");
 await page.keyboard.press("Escape");
 await page.waitForTimeout(300);
 

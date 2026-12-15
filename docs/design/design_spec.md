@@ -214,7 +214,7 @@ L3 深层详情（移动端顶部返回式；桌面 = 右栏对应分段）
 **置顶标识退出列表行（2026-11-02 真机反馈补拍板）**：首版 v1.7 曾统一「行尾紫 pin 图标」，真机验证后用户拍板**行内置顶标识全部退役**（桌面行尾 pin 图标突兀、▾ 菜单行无展示必要）——置顶语义改由**分组 / 专用条承载**：05g 置顶分组（置顶段最前 + 「置顶」组头）、移动置顶会话条（色点行）、项目 Tab 全局活动行 pin 图标（保留，此面行数少 pin 不噪）。**05g 置顶分组行不显示项目名 chip**（置顶的都是用户自关心项目，无需项目限定符；2026-11-02 真机反馈）。
 **覆盖面**：移动 = 项目 Tab 全局活动行 / ▾ 实例切换菜单行 / 置顶会话条长按气泡 / 会话历史 sheet 行 / 项目切换 sheet 会话行；桌面 = 左栏实例行 / 05g 全部会话行 / 历史行（`ListRow` meta 位）。**例外**：行1 标题（页头非列表行）、tabstrip / 面板标签（标签非列表行）、任务卡 / 审批卡。
 **置顶统一**：置顶语义承载 = 05g 置顶分组头（置顶段最前）+ 顶部置顶会话条（快捷切换器：白环 = 当前、长按气泡同行形）+ 项目 Tab 活动行 pin 图标 + ⋯ 菜单 ✓ 动作态标注（保留）。
-**桌面左栏会话行交互（2026-11-02 用户拍板，平板触屏对齐项目区）**：左栏会话行（项目视图实例行 / 05g 全部会话行）补**右键 / 触屏长按菜单**（族A 锚定浮卡，同项目行 `ProjectRowMenu` 形态：坐标锚定 + 触发行 dashed ring 高亮），动作集 = ⋯ 菜单动作单源 `useInstanceRowActions`：置顶 ✓（keepOpen）/ 重命名…（预填当前名）/ 关闭会话（红）。
+**桌面左栏会话行交互（2026-11-02 用户拍板，平板触屏对齐项目区）**：左栏会话行（项目视图实例行 / 05g 全部会话行）补**右键 / 触屏长按菜单**（族A 锚定浮卡，同项目行 `ProjectRowMenu` 形态：坐标锚定 + 触发行 dashed ring 高亮），动作集 = ⋯ 菜单动作单源 `useInstanceRowActions`：置顶 ✓（即点即关，2026-12-14）/ 重命名…（预填当前名）/ 关闭会话（红）。
 **时间口径**：agent = `updatedAt ?? createdAt`；terminal = `updatedAt`（无 createdAt——数据源管线不向 terminal 发 `createdAt`（`metadataToCandidate` 按类型门控），缺失时整槽不渲染、不用「—」占位）；历史行 = `lastActivityAt ?? startedAt`。项目 Tab 沿用 30s ticker 刷新「N 分钟前」。**输入框默认收起**（终端以输出为主、输入框不占常驻高度）：快捷键条常驻贴底（esc/ctrl/tab/方向键/管道点按即注入），右端「展开输入」钮唤出 composer（⚙ 键位自定义移入 composer 控制行；⇧回车发送；再点 ⇲ 收回；展开时快捷键条上移不消失）。**展开态 composer 宽高口径 = agent 家族同款（2026-10-14 真机反馈）**：内容组（快捷键条 + composer 卡）限宽 `max-w-2xl`（672px）居中，不再横跨全宽；textarea min-h 基线 `[2.5rem]`/宽端 `sm:[4.5rem]`、max-h-32 封顶、行高走 `text-sm` 捆绑（整数 20px）——原 `leading-[1.35]`（18.9px 非整数）与 agent 不一致，随批对齐（**归因修正 2026-10-14**：真机「上下滚动条」经诊断实证在**终端输出区**而非输入框，见下句）。**空隙结构同构 agent（同日复核「终端高度明显比 agent 高」）**：min-h 数值同而空隙结构不同构——agent 的 72px 含 textarea 自带 `px-3.5 pt-2.5 pb-1`（14px 纵向 padding）、终端 72px 是纯内容区，空态文字下方空白 52 vs 38px、卡高 120 vs 108px；修正 = 卡去 `px-3 py-2`、空隙移交 textarea + 底行（`h-9` + `px-2.5 pb-2 pt-0.5`，agent 逐字同款），空态卡高 108/76（宽/窄端）两端一致。**卡形制 = 共享 `ComposerCard`（2026-12-10 二轮定案）**：glisse `Glass` regular 玻璃 + `data-glisse-refraction="off"`（大卡不跑 SVG 折射，滚动帧率优先）+ `radius.card` 20 + focus 边框亮起（`shell-primitives.tsx` 单源）；原「圆角 12 + 浮起衬底 + 毛玻璃 + shadow-2xl」、以及一轮的平铺 `bg-elevated` 方案均退役。**快捷键盘 `.qkey` / 展开钮 `.xbtn` = glisse `Button`（`size="md"` / `variant="glass"`）**，项目侧只校键块几何（`radius.tile` / 紧凑内距 / mono 12px 500，`index.css` unlayered 区）。**终端输出区滚动条隐藏（同日反馈「很明显不应该出现」）**：滚动条真身 = xterm 6 内置 vscode 浮层滚动条（`.xterm-scrollable-element > .scrollbar`，scrollback 有滚动量时 slider 浮现；折叠 composer 区域变高、rows 消化少量溢出才暂时消失——数值巧合非修复）；本项目滚动语义 = 滚轮/触摸全走 tmux copy-mode（frontend-notes §6），本地 buffer（scrollback 5000）滚动条为纯视觉噪音 → CSS 双隐藏（`.scrollbar` display:none + `.xterm-viewport` scrollbar-width:none / ::-webkit-scrollbar none，v2-primitives 终端段；内部滚动机制不动，非 mouse-mode 滚轮兜底保留）。
 
 ### 4.9 桌面左栏分组列表（2026-12-07）
@@ -224,7 +224,7 @@ L3 深层详情（移动端顶部返回式；桌面 = 右栏对应分段）
 会话段 = **按项目分组的可折叠列表**（`AllSessionsGroupedList` 唯一形态；「项目 / 全部」seg4 切换与「实例 · X」「会话历史 · X」单组头均已退役）：
 
 - **组头**（`data-side-group-header`）= `.ghead my-1` 行（高 20 = panel 密度档；标题 13/600 ink-2，文案「{{name}} · {{count}}」）+ 右侧两个 **20×20 无底图标按钮**（`clock` = 该项目会话历史，`plus` = 新建会话菜单）。**不用 glisse `Toolbar`**：Toolbar 是 macOS 窗口工具栏语义（36px 共享玻璃胶囊），放进侧栏组内动作位会把行撑高、视觉重量压过 13px 组标题；HIG `sidebars.md` 的组头 = 小标题 + 留白 + 贴行轻量字形按钮。20×20 = HIG desktop 控件最小档，对齐项目段组头 `.clps` 先例（frontend-notes §31）；hover/active 轻底（`.clps` 无底是 2026-10-13 遗留，不作反向对齐）。触屏扩热区**纵向 4px、横向各 2px**（`::after`）——两个动作钮间距 = `.ghead` gap 6px，各扩 4px 会在中缝重叠 2px（点前者右缘误命中后者）；横向 2px → 中心距 26 > 热区 24，无重叠。icon-only 必须有 `aria-label` + `title`。标题区是可折叠 button（`aria-expanded` + 前导 chevron 展开 rotate-90，`CollapsibleRows`），动作按钮独立、不嵌套；折叠状态 = 组件内 `Set<string>`（默认全展开，不持久化）。
-- **新建菜单锚定**：「＋」直接作 `ActionMenu` 的 trigger——桌面 Radix 锚定（`align="end"`，菜单右缘对齐按钮右缘、向左下展开、不越侧栏），移动 `MobileSheet` 触发；`aria-haspopup="menu"` / `aria-expanded` 由 Radix 注入，关闭回焦由 Radix 默认回 trigger 承担。不再手工算坐标、不再渲染隐藏 trigger、不再 DOM 注入 aria。
+- **新建菜单锚定**：「＋」直接作 `ActionMenu` 的 trigger——双端同一张 glisse 卡片（`GlisseMenuCard`，`align="end"` 右缘对齐、下方放不下自动上翻；2026-12-14 全站菜单统一后不再分桌面 Radix / 移动 sheet）；`aria-haspopup="menu"` / `aria-expanded` / `data-state` 由共享原语 `cloneElement` 注入，触屏关闭加 blur 兜底防 WebKit 蓝环（键盘路径保留回焦，frontend-notes §33/§54）。
 - **置顶组 / 已了结组 / 行菜单**：分组逻辑与行形不变（§4.8）；置顶组无项目归属，不挂组头动作。
 - **历史视图**：组头 `clock` → 实例区切为 `HistoryList projectName`；标题行「会话历史 · {{name}}」+ 右侧同款 20×20 箭头按钮（`aria-label` = 返回分组列表）。**跨项目历史入口随 seg4 一并退役**——本项目历史从该项目组头进入；全局历史如需，另立设计。
 - **侧栏不加分组卡（2026-12-07 用户拍板「最贴合苹果」）**：项目列表与各组会话列表（含置顶 / 已了结）**直接铺在侧栏材质上**（`--bg-sidebar`），不包 `ListGroup variant="grouped"` 圆角卡、不加行间分隔线——依据 HIG `sidebars.md`：侧栏以**组小标题 + 组间留白**分组，选中态为**持久胶囊高亮**（`.selrow` = `--fill-selected` + `--radius-tile`），层级靠缩进与 chevron；分组卡（grouped list）属于内容区，侧栏不是内容区。同日二次复看曾按「带父容器」实现分组卡（`--bg-sidebar-card` token + 卡内分隔线/按压规则），经用户确认改回本方案，相关 CSS/token 已全部移除（避免与内容区 grouped 卡混淆）。
@@ -235,8 +235,8 @@ L3 深层详情（移动端顶部返回式；桌面 = 右栏对应分段）
 
 | 场景 | 现状 | glisse 对应 | 决策 |
 | --- | --- | --- | --- |
-| 行右键 / 长按 | `ActionMenu` 坐标分支 | `ContextMenu` | Phase 2 试点迁移（`project-row-actions` 先行） |
-| 纯「⋯」触发菜单 | `ActionMenu` | `Menu` | 仅无 checkmark / keepOpen / 受控的场景 |
+| 行右键 / 长按 | `GlissePointMenu`（坐标卡） | `ContextMenu` | **已全量迁移（2026-12-14）**：全站行菜单 + 长按 / 右键走同一坐标卡（§7.13） |
+| 纯「⋯」触发菜单 | `GlisseMenuCard`（锚定卡） | `Menu` | **已全量迁移（2026-12-14）**：基座 = `ContextMenu` 卡片；`Menu` 仅保留 pages ⋯（触发器形变，用户点名的参照） |
 | 富选择器（model / mode / thinking） | `OptionMenu` | `Select` | **保留**：glisse Select 无副标题/角色色/描述 |
 | 一问一答 / 带输入弹窗 | `ui/dialog` + `ActionButton` | `Dialog` | **已全量：双端同款居中 Alert**（confirm / prompt / rename / 删除确认 / 回滚 / 新建文件、目录 / 自动重试编辑，2026-12-08 浮层对齐批删除全部移动 sheet 分支） |
 | 表单 / 面板弹窗 | `ui/dialog` | `Modal` | 后续按族迁移桌面 |
@@ -261,8 +261,8 @@ L3 深层详情（移动端顶部返回式；桌面 = 右栏对应分段）
 
 **族 A · 锚定浮卡（菜单族）**——快捷动作 / 次级选择，不打断会话阅读：
 - 形态：内容定宽卡（≈196–210pt），`--menu` 底 + `--sep-strong` 描边 + r14；**永不贴边**，锚定触发点旁留边距——条钮「＋」下方（03ob2）、FAB 上方（03oa）、长按对象旁带指向箭头（02c）、微锚点上方（03a）。
-- 标准档（02c / 09b / 03oa / 03ob2）：行高 45、字 14、行图标 17（`--ink-1`）、行内 gap 14、行间 1px `--sep` 分隔。紧凑档（03a，从 28px 图标弹出的微菜单）：行高 36、字 13，可带小节头。两者材质相同、只缩尺寸。
-- 遮罩与关闭：点按型无 dim；长按型加 dim + 触发件高亮（02c）；关闭 = 点外部；无抓手、不可拖拽。桌面同构 = Popover（05d）。
+- 标准档（02c / 09b / 03oa / 03ob2）：行高 45、字 14、行图标 17（`--ink-1`）、行内 gap 14、行间 1px `--sep` 分隔。紧凑档（03a，从 28px 图标弹出的微菜单）：行高 36、字 13，可带小节头。两者材质相同、只缩尺寸。**实现档（2026-12-14 族A 单源后）**：glisse 卡片行高桌面 32 / 触屏 44（15px 字），图标 17 —— 触屏贴近原型密度，桌面取 Apple 菜单档（§7.13）。
+- 遮罩与关闭：点按型无 dim；长按型（02c）原型有 dim + 触发件高亮——**实现统一为同一张浮动卡片（2026-12-14 定案），无 dim**（top layer 卡片已足够指示焦点）；行级菜单保留**触发行 dashed ring**（坐标卡无锚定触发器，行即锚点，`PROJECT_ROW_TRIGGER_RING`），锚定 ⋯ 菜单无高亮；关闭 = 点外部 / Esc / 滚动 / resize；无抓手、不可拖拽。桌面同构 = 同一卡片（不再是 Radix Popover）。
 
 **族 B · 边缘锚定层**——需要输入 / 滚动阅读 / 明确决断的内容。统一定位规则：**以屏幕边缘为定位基准**（与触发控件无关）、宽度吃满容器；"贴边"指锚定到边，**不等于零距**：
 - 半屏 sheet：**近贴边** = 左右各留标准 10pt 侧距（iOS 13+ 卡片式 sheet 同款，非零距）、悬于基视图（iPhone 底部让出输入区），r20 + 抓手 + `--bg-elevated`，**带全屏 dim**，可下拖关闭（03j / 03k / 03l / 03n / 08 / 11 / 14 / 03y / 03z…）。
@@ -272,6 +272,13 @@ L3 深层详情（移动端顶部返回式；桌面 = 右栏对应分段）
 
 **选型一句话：动作弹菜单（族A），复杂内容弹 sheet（族B），简单一问一答弹 Alert（glisse `Dialog`，双端同款居中，**不用 sheet**）。**
 
+**族A 单源（2026-12-14 定案）：所有动作 / 选择菜单 = 同一张 glisse `ContextMenu` 卡片**
+（`ui/glisse-menu.tsx` 共享原语；触发器保留各消费点自定义形态；移动端同为浮动卡片，**不再有
+底部 action sheet 形态**）。展开 = spring(600,46) 从触发点 seed 长出（scale + clip-path +
+blur），top layer 不被容器裁剪；行度量桌面 32 / 触屏 44（15px）。例外：移动项目头 ▾ 的实例
+切换分区菜单保留 Radix；pages 预览 ⋯ 保留 glisse `Menu`（自带 40px 圆钮 + 触发器形变）。
+详见 §7.13。
+
 **关闭不回焦（两族通用，2026-10-14）**：浮层关闭后焦点**不程序化返还**触发件——Radix 关闭回焦默认在 WebKit 上触发浏览器默认蓝环包住触发件（▾ 标题行整行出环实证），触屏无键盘焦点诉求、落 body 零感知。实现 = 浮层基座统一 `onCloseAutoFocus` preventDefault（frontend-notes §33）；桌面浮层保留回焦（键盘 a11y 正确行为，无视觉 bug）。
 
 
@@ -279,17 +286,17 @@ L3 深层详情（移动端顶部返回式；桌面 = 右栏对应分段）
 |---|---|---|---|
 | 新建实例 | sheet（＋ 锚定） | Popover（＋ 锚定） | 03j / 05d |
 | 实例信息（⋯ 菜单项；纯信息面板，**字段集按类型分化**——Agent 全字段 / 终端仅 项目+类型；自动重试 = 行内 toggle+「编辑」；动作已上收 ⋯ 菜单动作区） | sheet | Popover | 03k / 05j + mac-instance-info-terminal |
-| 导航 ⋯ 菜单（会话历史 / 实例信息 / 置顶 / 重命名 / 自动重试 / 关闭会话） | 下拉菜单（点按型） | tabstrip 会话菜单同构 | workspace-more-menu |
-| 自动重试编辑（实例信息 › 自动重试「编辑」；控件化 = stepper + 输入框） | sheet | 同构声明（Popover） | workspace-retry-config |
+| 导航 ⋯ 菜单（会话历史 / 实例信息 / 置顶 / 重命名 / 自动重试 / 关闭会话） | glisse 卡片（⋯ 锚定，族A 单源） | tabstrip 会话菜单同构（同一卡片） | workspace-more-menu |
+| 自动重试编辑（实例信息 › 自动重试「编辑」；控件化 = stepper + 输入框） | glisse Dialog（居中，表单） | 同款 glisse Dialog | workspace-retry-config |
 | 项目切换 | sheet（标题 ▾ 锚定） | Sidebar 直接点选 | 03l |
 | 会话历史 | sheet（⋯ 菜单） | Sidebar 时钟切换列表 | 03n / 05c |
-| 会话配置（权限/模型/深度） | 图标上方弹出选项菜单（03a：三项分别收缩为彩色图标） | 宽端 pills 常驻直切，无需浮层 | 03a / 05 系 |
+| 会话配置（权限/模型/深度） | glisse 卡片（图标上方，03a 三彩色图标即触发器；选中项 ✓ + 角色色文字） | 宽端 pills 常驻直切，无需浮层 | 03a / 05 系 |
 | 审批中心 | sheet（全局活动入口行 / 托盘标题） | iPad Sidebar 橙色行（实例区下）；Mac 状态栏 Popover | 11 / 05f |
 | 会话列表作用域 | —（项目 → 会话） | 项目/全部 分段切换（侧栏中部，轻量变体）；全部 = 跨项目分组列表，行带项目限定符；「其他项目 · 活跃」组退役 | 05g |
 | Sidebar footnav（全局文件/插件/设置） | Tab 三页 | 功能视图切换：仅遮盖主区，会话与 tab 零销毁；点会话行即回工作台 | 10m / 09m / 07m |
 | 新建/采用项目 | sheet（＋） | 居中 Sheet | 08 / 08c |
 | 新建文件 | sheet（⋯） | Popover 表单 | 03y / 05k |
-| 文件操作 | 长按行菜单 | 右键菜单 | 03w / 05e |
+| 文件操作 | 长按 → glisse 卡片（手指处） | 右键 → glisse 卡片（指针处） | 03w / 05e |
 | 文件预览 | 工作台 = 中栏 pill（03q5）；全局文件 = push（03q–03q4 类型化：着色/编辑/渲染/查看器） | 工作台 = 中栏文件标签；全局文件 = 主区推入态 | 03q5 · 03q–03q4 · 03r ｜ 04b/04b2 · 05h–05h4 · 10m2 |
 | 删除/关闭确认 | Alert | Alert | — |
 | 运行配置 | 摘要 chip Popover | chips 直接展开 | 03 |
@@ -396,9 +403,9 @@ tokens.json：`light.$value` + `$extensions["mode.dark"]`；语义名两态同�
   - 面板面自身铺满 0→屏底（终端 `var(--bg-codeblock)` / 聊天 `runtimeBody`），顶部带不再需要任何补画层；置顶条 `top-[calc(var(--shell-nav-bar-height)+var(--shell-nav-overlay-top,0px))]`。
   **通用规则**：凡「导航行浮层 + 内容穿透」的全屏页，safe-area 让位必须并入内容让位变量、根层从屏顶起，**禁止在 `main` 用 padding 消费 safe-area 后再补画顶部带面**。
 - **聊天型全屏会话 `/chat/$id` 同规则（2026-12-10 六轮，用户拍板）**：用户确认差异根因是「内容区滚不到物理上边缘」而非顶带涂色——聊天型会话与项目页 L1 同语义（初始让位、滚起内容穿到屏顶玻璃背后），独立路由 `ChatSessionDetailBody`（非 embedded）按本条结构落地：`main` 不垫 safe-area、声明 `--shell-nav-overlay-top` / `--shell-nav-overlay-inset`、`MobileNavBar overlay` + `useHeaderCollapseIn` 驱动材质浮现；线程滚动器 `VirtualizedThreadContent` 盒顶 = 0、`pt-[calc(1rem+var(--shell-nav-overlay-inset))]`；流错误横幅挂 `mt-[var(--shell-nav-overlay-inset)]`。**终端会话保持内容让位（不穿透）**——用户明确选择「终端不接受穿透」，终端主体继续 `MOBILE_NAV_OVERLAY_PAD` + `var(--bg-codeblock)` 面。
-- **工作台行 1（左中右）**：返回胶囊贴左、中间「切换会话」触发器**左对齐紧跟返回胶囊**（间距 4px；不居中、不撑满，`w-fit max-w-full` 随标题截断），触发器本体 = glisse `Glass` regular 胶囊（高 40px，内含类型标 / 实例标题 / 状态点 / chevron-down），右侧动作玻璃组贴右（2026-12-02 三条优化点③；此前切换触发为裸文字行、整体居中）。**检视面板钮图标 = 右侧栏形制**（面板自右侧滑入，2026-12-04 批⑥）：Phosphor 无 panel-right 字形，`sidebar-simple` 用 `-scale-x-100` 水平镜像（§19 独立 `scale` 属性），竖线翻到右侧；不要改回未镜像的左栏形制。**右上角 ⋯ 菜单 = 锚定下拉**（`ActionMenu.mobilePlacement="anchored"`）：出现在触发按钮右下方（右缘对齐、下距 sideOffset 4px）、玻璃材质 + spring zoom 展开动画（从触发点缩放淡入，iOS 惯例如 `transform-origin` 锚定触发源），不再是底部 action sheet；行内长按/卡片菜单仍走 sheet。
+- **工作台行 1（左中右）**：返回胶囊贴左、中间「切换会话」触发器**左对齐紧跟返回胶囊**（间距 4px；不居中、不撑满，`w-fit max-w-full` 随标题截断），触发器本体 = glisse `Glass` regular 胶囊（高 40px，内含类型标 / 实例标题 / 状态点 / chevron-down），右侧动作玻璃组贴右（2026-12-02 三条优化点③；此前切换触发为裸文字行、整体居中）。**检视面板钮图标 = 右侧栏形制**（面板自右侧滑入，2026-12-04 批⑥）：Phosphor 无 panel-right 字形，`sidebar-simple` 用 `-scale-x-100` 水平镜像（§19 独立 `scale` 属性），竖线翻到右侧；不要改回未镜像的左栏形制。**右上角 ⋯ 菜单 = glisse 卡片**（`GlisseMenuCard`）：贴触发按钮（`align="end"` 右缘对齐、下方放不下自动上翻）、玻璃材质 + spring 从触发点长出（scale + clip-path + blur）；行内长按 / 右键菜单同走同一张坐标卡（`GlissePointMenu`），全站不再有底部 action sheet（2026-12-14，§7.13）。
 - **设置推入页（决策 49）**：设置内的深层编辑 / 多值选择一律**推入二级页**（Apple 设置 push 范式），不用 sheet / dialog / 下拉浮层。外壳 header 承担全部层级语义：标题 = `useSettingsNav().title`（栈顶页标题，否则分区标题）、返回 = 栈内先 pop（`nav.back`），root 再退出设置（移动 `useWorkbenchBack`：推入来路 pop 回原页、深链 fallback `/projects`）；**移动 root 也走同一形态**（胶囊返回 + 居中标题「设置」，2026-12-04 起无大标题、无底部一级导航）、桌面 = `SettingsMainPage` mhead（h-11 + 返回钮 + h1）。同一推入页栈（`settings-nav.tsx`）对两端是同一份真相，差异只在容器。行内二值开关仍留清单页。
-- **小浮层玻璃材质**（2026-12-02 三条优化点④）：锚定类小浮层（Radix DropdownMenu / Popover、`.spop` 切换浮层）统一玻璃面——底色引用 glisse `--lg-glass`（与导航胶囊同一片玻璃配方，深浅自动跟随），blur/saturate 走 `tokens.component.overlayMaterialBlur(16px)` / `overlayMaterialSaturate(1.5)` → `:root --shell-overlay-material-*`；移动 `MobileSheet`（模态 sheet）与桌面 Dialog 不在此列（模态底需独立不透明面）。
+- **小浮层玻璃材质**（2026-12-02 三条优化点④；2026-12-14 菜单统一后收窄适用范围）：非菜单的锚定类小浮层（`.spop` 切换浮层等）统一玻璃面——底色引用 glisse `--lg-glass`（与导航胶囊同一片玻璃配方，深浅自动跟随），blur/saturate 走 `tokens.component.overlayMaterialBlur(16px)` / `overlayMaterialSaturate(1.5)` → `:root --shell-overlay-material-*`；**菜单浮层已统一 glisse 卡片**，材质由 glisse `--lg-menu-*` 承担、不在本列（§7.13）；移动 `MobileSheet`（模态 sheet）与桌面 Dialog 不在此列（模态底需独立不透明面）。
 - **Large Title**：34px/700 `ink-title`（HIG 默认档），位于滚动内容内（随内容滚走）；滚过 52px（`tokens.space.navBarCollapseAt`）由滚动容器 scroll 监听（passive + rAF 节流）触发收缩态，反向滚回恢复；`prefers-reduced-motion` 下过渡降级为瞬切。搜索/分段行与大标题同处滚动内容（随之滚走），固定导航行只保留动作玻璃组。**文件页次序**：大标题在上、地址栏（`FileCrumb`）+ 搜索钮/展开搜索行在下，两者都在滚动内容内（iOS Files 节奏；此前地址栏行在导航行下、大标题在滚动容器内导致「地址栏比标题高」，2026-12-02 真机反馈）。
 - **地址栏宽度 = 跟随行宽**（2026-12-10，撤销 2026-12-09「按内容收宽」）：`.crumb` 用 `flex: 1 1 auto` 撑满所在行，不按内容收宽；溢出从段级解决——路径段按钮 `flex: 0 1 auto; min-width: 0`（保留 140px + ellipsis），当前段 `<b>` `flex: none` 优先完整显示。搜索 chip 落行右缘由 crumb 撑满承担（`.obtn.srch` 不再 `margin-left: auto`）。
 - **地址栏行自带面档内距**（2026-12-11，桌面 `/files` 真机反馈「地址栏超长贴屏幕左右边缘」）：跟随行宽 ≠ 贴屏幕缘——桌面 `/files` 的 FilesPanel 地址栏行此前无水平内距，`.crumb` 直接顶到内容区两端（实测 x=250 / w=1030 = 整内容宽，同页搜索框却是 `mx-[var(--row-inset)]` 的 270/990）。头部行容器一律加 `px-[var(--row-inset)]`（桌面 page 档 = 20），与搜索框、大标题、列表行 **同一条面档内距源**；移动档该行由 `FilesPanel scrollerClassName="px-4"` + `mobileHeaderRow` 的 `mx-[var(--row-inset)]` 承担，不重复叠加。
@@ -574,6 +581,24 @@ Apple 设置页每行以「彩色圆角方块 + 白色实心字形」起头，�
 
 证据：`probe-pages-anchor-row.mjs` 移动 PWA 段——panel 全宽 / top ≥36 / radius 28、四角 chrome 40 圆、工具条 5×40 且底距 21、缩放档位与捏合接线（**物理手指跨帧模拟**：手势中 zoom 跟随视觉间距、布局宽不变、停住不回退、松手落档重排）、点页面空白关菜单、前进后退态、菜单项与 disabled 态。
 
+### 7.13 菜单浮层（族A 单源：glisse 卡片，2026-12-14）
+
+| 项 | 规格 |
+| --- | --- |
+| 单源 | 共享原语 `web/src/components/ui/glisse-menu.tsx`（`GlisseMenuCard` 锚定触发器 / `GlissePointMenu` 坐标受控），基座 = glisse `ContextMenu`。`ActionMenu`、`OptionMenu`、项目行 / 会话行菜单全部经此渲染；**禁止再写 Radix DropdownMenu / 自绘 Popover 菜单** |
+| 形态 | 卡片 `max-content`，min 200 / max `min(320px, 100vw−16px)`，`--lg-menu-*` 材质 + r20（glisse 值，不覆写）；`popover="manual"` → **top layer**，永不被滚动容器 / overflow 裁剪 |
+| 展开 | spring(600, 46) 从触发点 seed 长出（scale + clip-path + blur）；退场同 spring；卡片挂载常驻到退场播完（不随 `point=null` 卸载） |
+| 锚定 | 锚定型：方向由可用空间先行判定——下方放得下 → 种子 `y = trigger.bottom`；放不下 → 种子 `y = trigger.top − 估高`（glisse 翻转公式在贴底时会把卡片**整钮盖住触发器**，design-reviewer P2-1 实测 175×26 重叠），估高按内容算、**开后量真卡高同步校正** top / `data-y` / `transform-origin`（`glisse-menu.tsx` `triggerPoint` / `correctCardTop`）；`align=start/end/center` 取 trigger 左 / 右 / 中。坐标型：长按 / 右键处（`clientX/clientY`） |
+| 行度量 | 桌面 32px / padding 6×12 / r14 / gap 10；**触屏 44px / padding-block 10 / 15px 字**（`@media (hover:none) and (pointer:coarse)`，index.css unlayered 区） |
+| 行图标 | 20 容器 / 字形 17px（`--ink-1`）；`ShellIcon` 渲染 span，须由 `.lg-menu-card .lg-menu-icon [data-shell-icon]` 兜底定 17px |
+| 行内容 | `label`（可含 trailing：置顶 ✓ / 副行 description）、`icon`、`destructive`（红）、`disabled`（opacity .38，仅用于不可执行动作，**不用于选中态**）、`"separator"`（原 Radix `mt-2` 分组） |
+| 选择语义 | **即点即关**（2026-12-14 拍板，`keepOpen` 退役）；选择后动作立即执行，选中状态下次打开时刷新 |
+| 关闭 | 点外部 / Esc / 滚动 / resize / 选择；关闭不回焦（触屏加 blur 兜底防 WebKit 蓝环，frontend-notes §33/§54） |
+| 例外 | ① 移动项目头 ▾ 实例切换菜单（250px 分区容器，保留 Radix）；② pages 预览右上 ⋯（保留 glisse `Menu`，触发器自带 40 圆钮 + 触发器形变，用户点名的参照） |
+| 容器互操作 | Radix modal Dialog 的 pointer-lock 会吞 body-portaled 卡片 → 菜单只允许出现在**非 modal** 或 glisse `Dialog` 内（ContextMenu 自动 portal 进最近的 `<dialog>`） |
+
+证据：`scripts/probe-glisse-menu-card.mjs`（top layer 命中 / 行度量 / 三种关闭 / 滚动容器不裁剪 / 坐标展开 / 触屏 44 / OptionMenu ✓ 副行 / 对话框内菜单）。
+
 ## 8. 数据模型与实现要点
 
 ```
@@ -645,6 +670,11 @@ Skill      { id, scope, name, desc, source, version, installed }
 - [ ] 作用域：项目/全部 切换生效；全部模式行带项目限定符；置顶仍最前；重名 tab 加项目后缀
 - [ ] 视图切换：footnav 文件/插件/设置仅遮盖主区；点会话行即回工作台；会话与 tab 零销毁
 - [ ] Mac 页：07m/09m/10m 数据与 iPhone 同源（设置项/插件清单/文件树一致）
+
+**菜单（族A，2026-12-14 单源）**
+- [ ] 全站动作 / 选择菜单（导航 ⋯、composer 配置、文件行、项目行、会话行、插件行、pages 除外项）展开均为同一张 glisse 卡片，动画与 pages ⋯ 同 spring 家族（scale + clip-path + blur 从触发点长出）
+- [ ] 移动端菜单为浮动卡片（不再出现底部 action sheet）；行高 44、字 15；桌面行高 32
+- [ ] 滚动容器内的菜单完整可见（top layer，不被 overflow 裁剪）；点空白 / Esc / 滚动 / 选择四种关闭齐备；选择即关
 
 **Token**
 - [ ] 业务代码无散落 HEX（机检）

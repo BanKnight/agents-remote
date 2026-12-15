@@ -2,6 +2,10 @@
 // project-delete）。覆盖 WorkbenchSide 项目行右键 → ProjectRowMenu（打开/重命名…/删除…）
 // → 重命名流转（running>0 影响提醒 → RenameDialog 预填 → POST rename → invalidate 重拉）
 // → 删除流转（居中 Alert + checkbox 升级 → DELETE ?deleteFiles）。
+// 2026-12-14 菜单统一批：ProjectRowMenu 基座由自绘 Popover 换成 glisse 菜单卡片
+// （`GlissePointMenu`）——菜单读取改为 `.lg-context-menu-card[role=menu]` + role=menuitem，
+// 宽度/材质/锚定按 glisse 口径（min-width 200、玻璃在 `.lg-menu-surface`、卡片在指针处）。
+// glisse Input 渲染的 `<input>` 不带 type 属性，RenameDialog 输入选择器用裸 `input`。
 // ⚠️ 断言 P11 用「proj-c」落点而非任务草案的「proj-b」：mock 里 proj-b 是既有项目，改名
 // proj-b 会命中 RenameDialog 的客户端重名守卫（P10 正好断言该守卫在 siblings 接线上生效）。
 // 长按（触屏）通道不在本探针覆盖（CDP touch 序列不稳定），交 iPad 真机验证清单。
@@ -136,14 +140,16 @@ try {
   await rowA.waitFor({ timeout: 10000 });
   await page.waitForTimeout(600); // overview/projects 首屏数据落定
 
-  /** 当前打开的 ProjectRowMenu 浮卡信息（portal 在 body 末尾；null = 未开）。 */
+  /** 当前打开的 ProjectRowMenu 卡片信息（glisse portal 在 area 所在 dialog/body；null = 未开）。 */
   const readMenu = () =>
     page.evaluate(() => {
-      const el = [...document.querySelectorAll('[data-slot="popover-content"]')].at(-1);
+      const el = document.querySelector(".lg-context-menu-card[role='menu']");
       if (!el) return null;
       const r = el.getBoundingClientRect();
-      // 浮层材质 = glisse 玻璃（2026-12-02 优化点④，popover.tsx bg-[var(--lg-glass)]），
-      // 不再是纯 --menu 实色。
+      // 玻璃材质不在卡片外壳（`.lg-context-menu-card` 透明、仅定位），在 `.lg-menu-surface`。
+      const surface = el.querySelector(".lg-menu-surface");
+      const sr = surface?.getBoundingClientRect();
+      const cs = getComputedStyle(surface ?? el);
       const probe = document.createElement("div");
       probe.style.background = "var(--lg-glass)";
       document.body.appendChild(probe);
@@ -151,40 +157,41 @@ try {
       probe.remove();
       return {
         width: r.width,
+        surfaceWidth: sr?.width ?? 0,
         top: r.top,
         left: r.left,
-        bg: getComputedStyle(el).backgroundColor,
+        phase: el.getAttribute("data-phase"),
+        bg: cs.backgroundColor,
         tokenBg,
-        blur: getComputedStyle(el).backdropFilter,
-        items: [...el.querySelectorAll("button")].map((b) => b.textContent?.trim() ?? ""),
+        blur: cs.backdropFilter,
+        items: [...el.querySelectorAll("[role='menuitem']")].map(
+          (b) => b.textContent?.trim() ?? "",
+        ),
       };
     });
 
-  /** 等历史浮卡退场后右键行打开菜单（per-row ProjectRowMenu，单实例在场）。 */
+  /** 等上一张卡片退场（glisse 退场 spring 后卸载）再右键行打开菜单。 */
   async function openRowMenu(row) {
     await page
-      .waitForFunction(
-        () => document.querySelectorAll('[data-slot="popover-content"]').length === 0,
-        { timeout: 3000 },
-      )
+      .waitForFunction(() => !document.querySelector("[role='menu']"), { timeout: 3000 })
       .catch(() => {});
     await row.click({ button: "right" });
     await page
-      .locator('[data-slot="popover-content"]')
+      .locator(".lg-context-menu-card[role='menu']")
       .first()
       .waitFor({ timeout: 5000 })
       .catch(() => {});
-    await page.waitForTimeout(400); // 入场 spring（120ms）播完再取几何
+    await page.waitForTimeout(400); // 入场 spring（600/46）落定再取几何
   }
 
-  // ── P1-P6：右键开菜单 / 三项 / 宽 176 / bg=--menu / 锚定几何 / 点外部收起 ──
+  // ── P1-P6：右键开菜单 / 三项 / glisse 卡片宽度 / 玻璃材质 / 指针锚定 / 点外部收起 ──
   const boxA = await rowA.boundingBox();
   ok(boxA !== null, "P0 proj-a 行渲染（mock 2 实例 1 running）");
   const clickX = boxA.x + 60;
   const clickY = boxA.y + 8;
   await page.mouse.click(clickX, clickY, { button: "right" });
   await page
-    .locator('[data-slot="popover-content"]')
+    .locator(".lg-context-menu-card[role='menu']")
     .first()
     .waitFor({ timeout: 5000 })
     .catch(() => {});
@@ -195,25 +202,26 @@ try {
     menu !== null && menu.items.join("/") === "打开/重命名…/删除…",
     `P2 菜单三项 = 打开/重命名…/删除…（实际 ${menu ? menu.items.join("/") || "空" : "未开"}）`,
   );
-  ok(menu !== null && menu.width === 176, `P3 浮卡宽 176（实际 ${menu?.width}）`);
+  ok(
+    menu !== null && menu.width >= 200 && menu.width <= 320,
+    `P3 glisse 卡片宽 200-320（实际 ${menu?.width}，surface ${menu?.surfaceWidth}）`,
+  );
   ok(
     menu !== null && menu.bg === menu.tokenBg && /blur\(/.test(menu.blur),
-    `P4 容器材质 = glisse 玻璃（bg ${menu?.bg} vs --lg-glass ${menu?.tokenBg}；blur ${menu?.blur}）`,
+    `P4 surface 材质 = glisse 玻璃（bg ${menu?.bg} vs --lg-glass ${menu?.tokenBg}；blur ${menu?.blur}）`,
   );
   ok(
-    menu !== null && Math.abs(menu.top - (clickY + 6)) <= 12,
-    `P5 锚定几何 top ≈ 右键 y+6（实际 ${menu?.top} vs 期望 ${clickY + 6} ±12）`,
+    menu !== null && Math.abs(menu.top - clickY) <= 12 && Math.abs(menu.left - clickX) <= 12,
+    `P5 锚定几何 ≈ 右键指针处（实际 ${menu?.left},${menu?.top} vs ${clickX},${clickY} ±12）`,
   );
   // 点外部收起：落点取侧栏左内边距（x < .side padding-left 10px）——该处无行/按钮，
-  // 事件冒泡到 window 触发 Radix 外部点击关闭，且不会误触组头折叠钮（原先点 (20,20)
+  // 事件冒泡到 window 触发 glisse 外部点击关闭，且不会误触组头折叠钮（原先点 (20,20)
   // 命中了项目段折叠标题，列表被折叠致后续行不可见）。
   await page.mouse.click(4, 700);
   await page
-    .waitForSelector('[data-slot="popover-content"]', { state: "detached", timeout: 3000 })
+    .waitForFunction(() => !document.querySelector("[role='menu']"), { timeout: 3000 })
     .catch(() => {});
-  const menuGone = await page.evaluate(
-    () => document.querySelectorAll('[data-slot="popover-content"]').length === 0,
-  );
+  const menuGone = await page.evaluate(() => !document.querySelector("[role='menu']"));
   ok(menuGone, "P6 点外部收起");
 
   // ── P7-P13：重命名流转（proj-a running=1 → 影响提醒 → RenameDialog → POST → invalidate） ──
@@ -229,7 +237,8 @@ try {
   ok(impactText.includes("会话历史保留，项目归属将更新为新名称。"), "P8 影响提醒行2 = 历史保留");
   await impact.getByRole("button", { name: "继续" }).click();
   // RenameDialog 已迁 glisse Dialog（原生 <dialog open>，不再是 Radix data-slot 容器）。
-  const renameInput = page.locator('dialog.lg-dialog[open] input[type="text"]');
+  // glisse Input 渲染的 `<input>` 不带 type 属性（默认 text），不能用 input[type="text"]。
+  const renameInput = page.locator("dialog.lg-dialog[open] input");
   await renameInput.waitFor({ timeout: 5000 }).catch(() => {});
   const prefill = await renameInput.inputValue().catch(() => null);
   ok(prefill === "proj-a", `P9 RenameDialog 预填 proj-a（实际 ${prefill}）`);
@@ -264,8 +273,7 @@ try {
     .catch(() => {});
   const renameGone = await page.evaluate(
     () =>
-      !document.querySelector("dialog.lg-dialog[open]") &&
-      !document.querySelector('[data-slot="popover-content"]'),
+      !document.querySelector("dialog.lg-dialog[open]") && !document.querySelector("[role='menu']"),
   );
   ok(renameGone, "P13 提交后 RenameDialog 关闭且菜单不残留");
 

@@ -88,9 +88,10 @@ async function measureScroll(page, label) {
     const scope = wsearch ? (wsearch.closest("section") ?? document) : document;
     const scroll = Array.from(scope.querySelectorAll("div")).find((el) => {
       const s = getComputedStyle(el);
+      // 桌面端工作台滚动区已收敛 glisse 原生 .lg-scroll-view（无 overflow-y-auto 类名）——
+      // 类名判定失效，改纯 computed 判定（内容溢出即 scrollH > clientH 是真滚动容器的指纹）。
       return (
-        (s.overflowY === "auto" || s.overflowY === "scroll") &&
-        el.className.includes("overflow-y-auto")
+        (s.overflowY === "auto" || s.overflowY === "scroll") && el.scrollHeight > el.clientHeight
       );
     });
     if (!scroll) return { error: "滚动容器未找到" };
@@ -165,7 +166,7 @@ async function probeDotsClick(page, label, isMobile) {
       return origReplace.apply(this, a);
     };
   });
-  const row = page.locator(".frow .p").first();
+  const row = page.locator(".setrow .tt").first();
   if ((await row.count()) === 0) {
     console.log(`[${label}] Bug 2: 文件行未找到`);
     return record(false, `${label} Bug 2 行菜单触发`);
@@ -200,6 +201,7 @@ async function probeDotsClick(page, label, isMobile) {
     // + 过滤移动 sheet 形态的 Cancel 项。
     const expect5 = [
       ["Open preview", "打开预览"],
+      ["Download", "下载"],
       ["Rename", "重命名"],
       ["Move to…", "移动到…"],
       ["Upload File…", "上传文件…"],
@@ -212,7 +214,7 @@ async function probeDotsClick(page, label, isMobile) {
     console.log(
       `  菜单项(${filtered.length}/${itemTexts.length}): ${JSON.stringify(itemTexts)} → ${itemsOk ? "✓ 05e 五项序" : "✗ 不符 05e 五项序"}`,
     );
-    record(itemsOk, `${label} 批次 6 文件行菜单 05e 五项（预览/重命名/移动/上传/删除）`);
+    record(itemsOk, `${label} 批次 6 文件行菜单六项（预览/下载/重命名/移动/上传/删除）`);
   }
   // 点菜单外(body 左上角,header 区域)关闭 → 看是否 navigate。
   const bodyBox = await page.evaluate(() => {
@@ -236,9 +238,9 @@ async function probeDotsClick(page, label, isMobile) {
   return menuOk && noNav;
 }
 
-// Bug 3 桌面右键:行上右键 → 断言同一 ActionMenu 菜单出现（.frow 行，批 10 适配定位）。
+// Bug 3 桌面右键:行上右键 → 断言同一 ActionMenu 菜单出现（.setrow 行，批 10 适配定位）。
 async function probeRightClick(page, label) {
-  const rowTitle = page.locator(".frow .p").first();
+  const rowTitle = page.locator(".setrow .tt").first();
   if ((await rowTitle.count()) === 0) {
     console.log(`[${label}] Bug 3: 文件行未找到`);
     return record(false, `${label} Bug 3 桌面行右键开菜单`);
@@ -249,7 +251,8 @@ async function probeRightClick(page, label) {
   await page.waitForTimeout(300);
   const state = await page.evaluate(() => ({
     menu: !!document.querySelector('[role="menu"]'),
-    popper: !!document.querySelector("[data-radix-popper-content-wrapper]"),
+    // 菜单卡片已收敛 glisse ContextMenu 卡片（portal 到 body，2026-12-14 菜单统一批）。
+    popper: !!document.querySelector(".lg-context-menu-card[data-phase='open']"),
   }));
   const opened = state.menu && state.popper;
   console.log(
@@ -312,9 +315,9 @@ async function probeIsomorphism() {
     const readSide = (scopeSel) =>
       page.evaluate((sel) => {
         const scope = sel ? document.querySelector(sel) : document;
-        const row = scope ? scope.querySelector(".frow") : null;
+        const row = scope ? scope.querySelector(".setrow") : null;
         const crumb = scope ? scope.querySelector(".crumb") : null;
-        if (!row) return { error: "no .frow" };
+        if (!row) return { error: "no .setrow" };
         let cont = row.parentElement;
         let container = null;
         while (cont) {
@@ -327,7 +330,8 @@ async function probeIsomorphism() {
         }
         const rr = row.getBoundingClientRect();
         return {
-          ic: !!row.querySelector(".ic"),
+          // 行首图标方块 = IconTile 的 .sicon（旧 .ic 已随列表单源退役，2026-12-05）。
+          ic: !!row.querySelector(".sicon"),
           ar: !!row.querySelector(".ar"),
           pad: getComputedStyle(row).paddingLeft,
           flush: container ? rr.left - container.getBoundingClientRect().left : null,
@@ -365,7 +369,7 @@ async function probeIsomorphism() {
       glob.crumbIcon &&
       glob.crumbSeg &&
       tool.pad === "14px" &&
-      glob.pad === "16px" &&
+      glob.pad === "20px" && // 桌面一级页（page 档）rowInset = screenEdge 20（tokens size.page）
       tool.flush !== null &&
       glob.flush !== null &&
       Math.abs(tool.flush) < 1.5 &&

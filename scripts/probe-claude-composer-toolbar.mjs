@@ -114,8 +114,10 @@ async function probe(browser, label, contextOptions) {
   // 卡片内底行 selectors 计数：selectors 恒留卡片内底行（不再移出到外部工具栏）。
   // 卡内 trigger = 附件＋ + 权限 + 模型 + 深度 = 4（2026-11-01 校准：cc8534d 曾重校准
   // 4→3，其后 effort/attach 演进回到 4；usage 无数据时 trigger 不渲染不计数）。
+  // 卡片根 = `.composer-card`（容器查询标记，shell-primitives COMPOSER_CARD_CLASS）；
+  // 旧 `div.rounded-xl` 定位器随圆角 token 重映射（rounded-xl → rounded-card）失效。
   const floatRoot = page.locator("[data-composer-float]");
-  const cardBorder = floatRoot.locator("div.rounded-xl, .rounded-xl").first();
+  const cardBorder = floatRoot.locator(".composer-card").first();
   const cardSelectorCount = await cardBorder
     .locator("button[aria-haspopup]")
     .count()
@@ -129,8 +131,8 @@ async function probe(browser, label, contextOptions) {
   );
 
   // .send2 几何在「输入态」测（send 可见时）；点 send 后输入清空 .send2 即 unmount，
-  // v14 段（点击后）只能拿到 null。按钮两端统一（2026-10-14）后桌面输入态也有 .send2
-  // （走几何分支校验 28×28 r12）；null 兜底保留（发送清空后的 unmount 态）。
+  // v14 段（点击后）只能拿到 null。按钮两端统一（2026-10-14）后桌面输入态也有 .send2。
+  // 2026-12 圆角 token 重映射后 .send2 圆角 = radius-pill（28×28 正圆，iOS 发送键形态）。
   const send2Box = await page
     .locator(".send2")
     .first()
@@ -144,7 +146,7 @@ async function probe(browser, label, contextOptions) {
     send2Box === null ||
     (Math.abs(send2Box.w - 28) < 0.6 &&
       Math.abs(send2Box.h - 28) < 0.6 &&
-      Math.abs(parseFloat(send2Box.radius) - 12) < 0.6);
+      parseFloat(send2Box.radius) >= 14);
   console.log(
     `[${label}] send2 几何: ${send2Ok ? "PASS" : "FAIL"} (${send2Box ? `${send2Box.w.toFixed(0)}x${send2Box.h.toFixed(0)} r${send2Box.radius}` : "无 .send2（desktop idle 无 Stop/Send = 产品行为）"})`,
   );
@@ -181,7 +183,11 @@ async function probe(browser, label, contextOptions) {
     .evaluate((el) => {
       const cs = getComputedStyle(el);
       const r = el.getBoundingClientRect();
-      return { display: cs.display, w: r.width, h: r.height, radius: cs.borderRadius };
+      // 圆角跟 token 走（--radius-tile，2026-12 重映射后 12 → 10），不写死档位。
+      const token = getComputedStyle(document.documentElement)
+        .getPropertyValue("--radius-tile")
+        .trim();
+      return { display: cs.display, w: r.width, h: r.height, radius: cs.borderRadius, token };
     })
     .catch(() => null);
   const ipillDisplay = await page
@@ -200,7 +206,8 @@ async function probe(browser, label, contextOptions) {
     !!iicnVisible &&
     Math.abs(iicnVisible.w - 28) < 0.6 &&
     Math.abs(iicnVisible.h - 28) < 0.6 &&
-    Math.abs(parseFloat(iicnVisible.radius) - 12) < 0.6;
+    Number.isFinite(parseFloat(iicnVisible.token)) &&
+    Math.abs(parseFloat(iicnVisible.radius) - parseFloat(iicnVisible.token)) < 0.6;
   v14.wideFormOk =
     wide && ipillCount === 4 && ipillDisplay !== "none" && iicnVisible?.display === "none";
   console.log(
@@ -231,6 +238,9 @@ async function probe(browser, label, contextOptions) {
       () => false,
     );
     if (menuShown) {
+      // 菜单统一批（frontend-notes §54）：OptionMenu 基座 = glisse 浮动卡片，原 `.mh` 标题行
+      // 退役（触发器自身显示当前值，信息不丢）；等入场 spring 落定再取几何。
+      await page.waitForTimeout(450);
       const geo = await page.evaluate(() => {
         const trigger = document.querySelector(
           'button[aria-label="权限模式"], button[aria-label="Permission mode"]',
@@ -243,26 +253,20 @@ async function probe(browser, label, contextOptions) {
         const cr = content?.getBoundingClientRect();
         return tr && cr
           ? {
+              card: content.classList.contains("lg-context-menu-card"),
+              menuTop: cr.top,
               menuBottom: cr.bottom,
               iconTop: tr.top,
               menuInViewport: cr.top >= 0 && cr.bottom <= innerHeight,
-              mhText: content.querySelector(".mh")?.textContent?.trim() ?? null,
-              // 批 14 design review P1-1：.mh 头非 .row 不参与 .row+.row 线链——.menu-sep
-              // 规则内 :not(.mh) 排除（v2-primitives），头无 border 也无伪元素线。
-              mhBorderBottom: content.querySelector(".mh")
-                ? getComputedStyle(content.querySelector(".mh")).borderBottomWidth
-                : null,
             }
           : null;
       });
-      v14.mhOk = geo?.mhText === "权限模式" || geo?.mhText === "Permission mode";
-      v14.mhNoBorder = geo?.mhBorderBottom === "0px";
-      v14.anchoredAbove = !!geo && geo.menuBottom <= geo.iconTop + 4 && geo.menuInViewport;
+      // glisse 贴底上翻语义：卡片底边对齐锚点（= 触发器底边），向上长出——卡体会覆盖
+      // 触发器本体（ContextMenu 的锚点语义，同 iOS 弹出菜单覆盖按钮）。断言改锁
+      // 「卡片是 glisse 卡片 + 整卡入视口 + 卡顶在图标顶之上（向上展开，不是向下掉出）」。
+      v14.anchoredAbove = !!geo && geo.card && geo.menuTop < geo.iconTop && geo.menuInViewport;
       console.log(
-        `[${label}] .mh 头下无分割线: ${v14.mhNoBorder ? "PASS" : "FAIL"} (borderBottom=${geo?.mhBorderBottom})`,
-      );
-      console.log(
-        `[${label}] anchored 菜单在图标上方: ${v14.anchoredAbove ? "PASS" : "FAIL"} (menuBottom=${geo?.menuBottom?.toFixed(1)} iconTop=${geo?.iconTop?.toFixed(1)})`,
+        `[${label}] anchored 菜单在图标上方: ${v14.anchoredAbove ? "PASS" : "FAIL"} (menuTop=${geo?.menuTop?.toFixed(1)} menuBottom=${geo?.menuBottom?.toFixed(1)} iconTop=${geo?.iconTop?.toFixed(1)})`,
       );
       await page.keyboard.press("Escape");
       await page.waitForTimeout(120);
@@ -342,11 +346,9 @@ async function probe(browser, label, contextOptions) {
       v14n.narrowFormOk === true &&
       v14n.iicnTints === true &&
       v14n.anchoredAbove === true &&
-      v14n.mhOk === true &&
-      v14n.mhNoBorder === true &&
       v14n.send2Ok === true;
     console.log(
-      `H5 窄端 .iicn 形态+三色+anchored菜单+.mh菜单头(无线)+send2几何: ${h5 ? "PASS" : "FAIL"} (narrowFormOk=${v14n.narrowFormOk}, tints=${v14n.iicnTints}, anchored=${v14n.anchoredAbove}, mh=${v14n.mhOk}, mhNoBorder=${v14n.mhNoBorder}, send2=${v14n.send2Ok})`,
+      `H5 窄端 .iicn 形态+三色+anchored菜单+send2几何: ${h5 ? "PASS" : "FAIL"} (narrowFormOk=${v14n.narrowFormOk}, tints=${v14n.iicnTints}, anchored=${v14n.anchoredAbove}, send2=${v14n.send2Ok})`,
     );
     const h6 = v14d.wideFormOk === true && v14d.send2Ok === true;
     console.log(
