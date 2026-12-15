@@ -36,6 +36,26 @@ bun run format:check && bun run lint && bun run typecheck && bun run test
 - **触发**：写/改 Playwright 探针涉及按钮点击或 lazy 挂载组件。
 - **动作**：① 按钮交互一律 `getByRole("button", { name: "…" })` 精确定位——禁 `locator(容器, { hasText })` 后 click：容器 click 落几何中心会误触同容器另一按钮（实证：m4 探针「编辑 + 查看 diff ›」容器，误触打开 diff 让位预览，返工一轮）。② lazy 挂载（CodeEditor/CodeMirror 等）用 `.waitFor()` 等在场，不用固定 sleep——固定延时短了挂、长了浪费。
 
+## 现行 DOM 定位契约（2026-12-16，harness 债务清理沉淀）
+
+- **原则**：断言只认**契约锚点**（稳定 class / data-attr / role / `aria-label`），不认装饰类与写死几何——探针也是软件，会随 UI 换代无声过期（frontend-notes §29 判例：`.frow` 行原语退役后一批探针全绿变全红）。产品能力退役的段改为**反向锁（旧形态计数 === 0）+ 新形态正向断言**，不删覆盖（只删覆盖 = 回归基线静默缺失）。
+- **定位表**：
+
+| 面 | 契约锚点 | 备注 |
+| --- | --- | --- |
+| 列表行（单源） | `.sgroup` / `.sgroup.plain`（组）、`.setrow`（行；button 或 div role=button）、`.tt`（主标题，文件为 `.tt.mono`）、`.st`（副行）、`.v`（值列）、`.sicon`（行首图标 29/20/17 三档） | `.frow` / `.gfrow` / `.p` 已退役（2026-12-05 列表单源） |
+| 卡行 / 段标题 | `.pcard`（可点卡=role=button）、`.psect`（段标题 20/25/600）、`.psect .r`（文字动作，无 svg）、`.mrow`（市场命中行，搜索态） | 插件/全局文件页 |
+| 顶栏 / 返回 | `[data-nav-bar]`；返回钮 icon-only，语义在 `aria-label`（父目录名）——**不读 textContent** | spec §7.6 |
+| 检视面板 | `[data-inspection-panel="open"\|"closed"]`；桌面右栏 `[data-desktop-inspector]`；面板页体 `[data-panel-tab-body="files\|git\|pages\|wiki"]` | |
+| glisse 浮层 | `dialog.lg-sheet[open]` / `dialog.lg-dialog[open]`（原生 dialog **无 role**；关闭只移除 `open` 属性、元素常驻） | frontend-notes §45 |
+| glisse 菜单 | `.lg-menu-card`（`[data-phase]` open/leaving）+ `role=menuitem`（`[data-destructive]`）；任何 scroll 即 dismiss | frontend-notes §54 |
+| 图标 | `[data-shell-icon]`（span 包 svg）；svg 尺寸由消费方 CSS 给 | frontend-notes §15 |
+| 字阶 | large title 34/41/700；桌面紧凑档显式 `text-*-compact` | tokens.json |
+
+- **一句话判定**：断言目标在换代后不存在 / 从绿变红 → 先查契约锚点表与 spec，别按「现在碰巧是什么」改断言；值一律取 spec/token。
+- 配套 Playwright 坑：`filter({ has })` 内层 locator **必须相对定位**（传别处 root 的 locator 恒 0 匹配，静默）；菜单打开用 `dispatchEvent("click")`（真实点击会因 focus→scroll 触发 glisse scroll dismiss，瞬开瞬关，见 m10 G2 探针注释）；拖距/阈值按运行时实测自适应（§29）。
+- 上传/下载面：上传 = `POST …/files/upload-chunk` + `…/upload-complete?path=`（旧 `/files/upload` 单请求端点已退役）；下载 = `lib/download-file.ts` 单源（**无 `a[download]` 常驻元素**，frontend-notes §50）。
+
 ## 探针 mock 完备性：overview 与 sessions-stream WS 必须同源（2026-11-07）
 
 - **触发**：探针 mock 了 REST `/api/overview`（或依赖 mock 的实例列表/持久化 tab 存活）。

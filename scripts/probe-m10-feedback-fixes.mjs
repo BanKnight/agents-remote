@@ -1,18 +1,29 @@
-// 探针：M10 用户反馈修复回归（2026-09-22，8 问题批次①③④）。
+// 探针：M10 用户反馈修复回归（2026-09-22 起，8 问题批次①③④）。
+// **2026-12-16 harness 债务清理**：断言整体迁到现行 DOM 契约（v1.5 设计包 / HIG 字阶 /
+// 列表单源 / glisse 浮层）。断言值一律取 spec/token，不取「现在碰巧是什么」；已退役形态
+// 改为反向锁（旧形态计数 === 0），不删覆盖。
 // 断言：
-//   A 问题① 置顶真正置顶——/projects 活动卡首行 = 被置顶会话（rank 序让位于置顶）+ 紫标可见。
-//   B 问题③ 聚焦态 nav 右上两图标——info 在、独立「关闭」✕ 不在；⋯ 菜单含「关闭会话…」。
-//   C 问题⑤ info sheet 对齐 03k——grab 36×5（glisse `.lg-sheet-handle`）/ h2 17px-600 / 状态行 12px-600 含● / krow 行分隔 /
-//     .acts 三动作 14px-600（重命名/置顶/关闭会话…）。
-//   D 问题⑦⑧ 插件页——h1 30px-800 / 搜索框 38px r12 / segc 32px / d2 overflow-wrap:anywhere /
-//     长命令 fixture 下 document 无横向溢出。
-//   E 问题⑥ 全局文件 sanity——/files mainPage 树可见 + 首行几何对照数据输出（换皮前 baseline）。
-//   F 问题⑨⑩⑪⑬ 项目工作台——chips 工具态隐藏/取消工具回原 tab/file L3 完整父路径/ticon 间距。
+//   A 问题① 置顶真正置顶——/projects 活动段展开后首行 = 被置顶会话（rank 序让位于置顶）
+//     + 行尾 pin 图标可见。
+//   B 问题③ 聚焦态 nav 右上两图标——独立「关闭」✕ 不在；⋯ 菜单含「实例信息」与
+//     destructive「关闭会话…」（glisse menuitem [data-destructive]，色 = --c-danger）。
+//   C 问题⑤ info sheet（03k）——grab 36×5（glisse `.lg-sheet-handle`）/ 标题 17px-600 /
+//     状态行 12px-600 含● / krow 行间分隔（dl.divide-y → 非末行 border-bottom 1px、末行 0）；
+//     `.acts` footer 已退役
+//     （动作上收 ⋯ 菜单）→ 反向锁 0 个 + 无重命名/置顶文案。
+//   D 问题⑦⑧ 插件页——h1 34px-700（HIG large title）/ 搜索框展开后 36px r14（--radius-input）
+//     / segc 32px / d2 overflow-wrap:anywhere / 长命令 fixture 下 document 无横向溢出。
+//   E 问题⑥ 全局文件——列表单源 `.sgroup.plain` + `.setrow` + `.sicon`（page 档 29/17/11）+
+//     `.tt` / `.st` / `.mt .live`；退役的 gfcard/gfrow 卡形态 = 反向锁 0。
+//   F 问题⑨⑩⑪⑬ 项目工作台——chips 恒不渲染 / 取消工具回原 tab / file L3 预览 /
+//     检视钮 NavActionButton 40（svg 20）。
 //   G 第三轮（预览 back=上一层 / 历史浮层加载态 / 下拉收起）：
 //     G1 file 预览 back → ?tab=files + crumb 在父目录层（03q back 语义）
 //     G2 git 预览 back = 「Git 检视」→ 点后 ?tab=git（03r back 语义）
 //     G3 历史 sheet 打开先见加载骨架（[role=status]）再见数据行
-//     G4 sheet 下拉越过 glisse 收起阈值（行程比 CLOSE 0.25 × closed 距离）即关闭；慢速小位移回弹不关闭
+//     G4 sheet 下拉越过 glisse 收起阈值即关闭；慢速小位移回弹不关闭（拖距按 sheet 高
+//        运行时自适应，frontend-notes §29）
+//   H 第四轮（git 溢出 / 移动到图标 / 插件卡宽度 / 搜索图标 / 段标题动作 / 行高基准）。
 // 密码由脚本自读（readAppPassword），不进 agent 上下文。用法：bun scripts/probe-m10-feedback-fixes.mjs
 import { chromium } from "@playwright/test";
 import { readAppPassword } from "./lib/deploy-config.mjs";
@@ -30,7 +41,9 @@ const AGENTS = [
     projectName: "proj1",
     provider: "claude",
     displayName: "AAA-running",
-    status: "running",
+    // 2026-12-16 迁移：agent 活跃态 = working/blocked（`isTurnActive`，shell-primitives
+    // 单源）；旧 fixture 的 "running" 是 terminal 态，agent 上恒不计入运行数。
+    status: "working",
     createdAt: "2026-09-22T00:00:00.000Z",
     model: "opus",
     permissionMode: "plan",
@@ -41,7 +54,7 @@ const AGENTS = [
     projectName: "proj1",
     provider: "claude",
     displayName: "BBB-running",
-    status: "running",
+    status: "working",
     createdAt: "2026-09-22T01:00:00.000Z",
     model: "opus",
     permissionMode: "plan",
@@ -193,6 +206,45 @@ async function setupMocks(page) {
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({ updates: [] }),
+    }),
+  );
+  // 市场搜索（插件页搜索态 fixture）：`.mrow` 市场命中行只在 query ≥2 时渲染（v1.6 搜索
+  // 态专用分组）——H3 的 `.mrow` 宽度断言需要一个确定性命中。
+  await page.route(/\/api\/skills\/search\?.*$/, (r) =>
+    r.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        query: "probe",
+        skills: [
+          {
+            id: "probe/repo/probe-market-skill",
+            skillId: "probe-market-skill",
+            name: "probe-market-skill",
+            installs: 1,
+            source: "probe/repo",
+          },
+        ],
+        count: 1,
+      }),
+    }),
+  );
+  await page.route(/\/api\/mcp\/search\?.*$/, (r) =>
+    r.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        query: "probe",
+        servers: [
+          {
+            registryName: "io.probe/market-server",
+            name: "market-server",
+            remote: null,
+            package: null,
+          },
+        ],
+        count: 1,
+      }),
     }),
   );
   // 全局文件（问题⑥）：根层 /api/root/files 列项目目录；子层项目文件列表。
@@ -357,9 +409,13 @@ async function run() {
     await login(page);
 
     // ── A 问题①：置顶恒排最前 ──────────────────────────────────────
-    console.log("A. 置顶排序（/projects 活动卡）");
+    console.log("A. 置顶排序（/projects 活动段）");
     await page.goto(`${WEB_ORIGIN}/projects`);
     await page.waitForTimeout(900);
+    // 全局活动段默认收起（CollapsibleRows grid-rows-[0fr] + invisible，行在 DOM 但 0 高）——
+    // 展开后行才可见（pin 图标 isVisible 断言依赖此步，2026-12-16 迁移）。
+    await page.locator('[data-list-collapse][aria-expanded="false"]').first().click();
+    await page.waitForTimeout(500);
     const rowTitles = await page.evaluate(() => {
       // 活动行 title = text-subhead font-semibold 行内 truncate span；无专用类，按类签名定位。
       const titles = [...document.querySelectorAll("span.truncate.text-subhead")];
@@ -407,12 +463,23 @@ async function run() {
     // v1.5 批1：独立 ℹ 钮退役（MobileFocusActions）→ 实例信息入口合并进 ⋯ 菜单。
     const infoItem = page.getByRole("menuitem", { name: "实例信息" });
     record(await infoItem.isVisible().catch(() => false), "⋯ 菜单含「实例信息」");
-    const closeItem = page.getByText("关闭会话…", { exact: true });
-    // v1.5 批1：关闭动作收进实例信息面板 .acts footer（⋯ 菜单仅 会话历史/实例信息）。
-    record(
-      !(await closeItem.isVisible().catch(() => false)),
-      "关闭动作不在 ⋯ 菜单（已收进实例信息）",
-    );
+    // 2026-12-16 迁移（语义反转）：v6.3 动作上收 ⋯ 菜单——关闭会话… 现在是 ⋯ 菜单的
+    // destructive 项（glisse menuitem 渲染 [data-destructive]，色 = --lg-destructive →
+    // --c-danger：浅 #ff3b30 / 深 #ff453a）。旧断言「关闭不在 ⋯ 菜单（收进 .acts）」已退役。
+    const closeItem = page.getByRole("menuitem", { name: "关闭会话…" });
+    const closeVisible = await closeItem.isVisible().catch(() => false);
+    record(closeVisible, "⋯ 菜单含「关闭会话…」");
+    if (closeVisible) {
+      const closeMeta = await closeItem.evaluate((el) => ({
+        destructive: el.hasAttribute("data-destructive"),
+        color: getComputedStyle(el).color,
+      }));
+      record(closeMeta.destructive, "关闭会话… 标记 destructive（[data-destructive] 在场）");
+      record(
+        closeMeta.color === "rgb(255, 59, 48)" || closeMeta.color === "rgb(255, 69, 58)",
+        `关闭会话 danger 色（--c-danger；got ${closeMeta.color}）`,
+      );
+    }
 
     // ── C 问题⑤：info sheet 对齐 03k ─────────────────────────────
     console.log("C. info sheet 几何（03k）");
@@ -431,9 +498,8 @@ async function run() {
         p.textContent?.includes("●"),
       );
       const rows = [...dialog.querySelectorAll("dl > div")];
-      const btns = [...dialog.querySelectorAll("div > button")].filter(
-        (b) => b.closest("dl") === null,
-      );
+      // `.acts` footer 已退役（v6.3 动作上收 ⋯ 菜单，info sheet = 纯展示）——反向锁：
+      // 面板内不得再出现该容器，也不得再出现下行动作文案。
       const style = (el) => (el ? getComputedStyle(el) : null);
       return {
         grab: grab
@@ -444,13 +510,10 @@ async function run() {
         h2: style(h2),
         status: style(statusLine),
         statusText: statusLine?.textContent ?? "",
-        row2Border: style(rows[0]),
-        btns: btns.map((b) => ({
-          text: b.textContent?.trim(),
-          fs: getComputedStyle(b).fontSize,
-          fw: getComputedStyle(b).fontWeight,
-          color: getComputedStyle(b).color,
-        })),
+        // krow 分隔 = dl.divide-y（2026-12-16 迁移口径：Tailwind v4 的 divide-y 落在
+        // 非末行的 border-bottom 上 → 行间分隔 = 前几行 1px、末行 0）。
+        rowBorders: rows.map((r) => getComputedStyle(r).borderBottomWidth),
+        actsCount: dialog.querySelectorAll(".acts").length,
       };
     });
     if (record(geo !== null, "sheet 几何可读")) {
@@ -469,22 +532,20 @@ async function run() {
         `状态行 12px/600 含●（got "${geo.statusText}" ${geo.status?.fontSize}/${geo.status?.fontWeight}）`,
       );
       record(
-        geo.row2Border?.borderBottomWidth === "1px",
-        `krow 行间分隔线（got border-bottom ${geo.row2Border?.borderBottomWidth}）`,
+        geo.rowBorders.length >= 2 &&
+          geo.rowBorders.slice(0, -1).every((w) => w === "1px") &&
+          geo.rowBorders[geo.rowBorders.length - 1] === "0px",
+        `krow 行间分隔线 = dl.divide-y（分隔只在行间、末行无；got ${geo.rowBorders.join("/")}）`,
+      );
+      // 2026-12-16 迁移：`.acts` footer 退役（v6.3 动作上收 ⋯ 菜单，info sheet 纯展示，
+      // info-sheet.tsx:67）——能力整体退役，覆盖改反向锁，正向断言在 B 段（⋯ 菜单项）。
+      record(
+        geo.actsCount === 0,
+        `info sheet 无 .acts footer（footer 退役反向锁；got ${geo.actsCount}）`,
       );
       record(
-        geo.btns.length === 3 &&
-          geo.btns[0]?.text === "重命名" &&
-          geo.btns[1]?.text === "置顶" &&
-          geo.btns[2]?.text === "关闭会话…" &&
-          geo.btns.every((b) => b.fs === "14px" && b.fw === "600"),
-        `acts 三动作 14px/600（got ${JSON.stringify(geo.btns)}）`,
-      );
-      // 关闭会话… = --c-danger（03k 原型 var(--c-danger)；此前 text-error-text 无效类，用户
-      // 实测颜色没对齐——修复后应为 danger 红（深 #ff453a / 浅 #ff3b30）而非继承前景色）。
-      record(
-        geo.btns[2]?.color === "rgb(255, 69, 58)" || geo.btns[2]?.color === "rgb(255, 59, 48)",
-        `关闭会话 danger 色（got ${geo.btns[2]?.color}）`,
+        !geo.rowsText.includes("重命名") && !geo.rowsText.includes("置顶"),
+        `info sheet 不含下行动作文案（重命名/置顶 已上收 ⋯ 菜单）`,
       );
       // 第八轮批次 2a：标题 = 会话 displayName（03k:61 h2=会话名），名称不进 krow；effort 行存在
       //（mock 无 effort 字段 → 兜底 "high"，与 EffortSelector 同口径；值不 i18n，CLI 标识符直通）。
@@ -551,19 +612,19 @@ async function run() {
     await page.waitForTimeout(300);
 
     // ── D 问题⑦⑧：插件页几何 + 溢出 ───────────────────────────────
+    // 2026-12-16 迁移：h1 = LargeTitleHeading（HIG large title 34/41 700）；
+    // 搜索框 = glisse SearchField `.app-search`（36 高 / --radius-input 14）——v1.6 域行
+    // 默认收起（.obtn.srch 展开），须先点开展开态 CollapsibleSearchRow 才存在。
     console.log("D. 插件页几何（09）");
     await page.goto(`${WEB_ORIGIN}/plugins`);
     await page.waitForTimeout(900);
     const pgeo = await page.evaluate(() => {
       const h1 = document.querySelector("h1");
-      // 搜索框 = .app-search 单源（glisse SearchField，Apple 度量批换装），选择器跟随。
-      const search = document.querySelector(".app-search");
       const segc = document.querySelector(".segc");
       const d2 = document.querySelector(".pcard .d2");
       const style = (el) => (el ? getComputedStyle(el) : null);
       return {
         h1: style(h1),
-        search: style(search),
         segc: style(segc),
         d2ow: style(d2)?.overflowWrap,
         scrollW: document.documentElement.scrollWidth,
@@ -572,12 +633,10 @@ async function run() {
     });
     if (record(pgeo.h1 !== null, "插件页元素可读")) {
       record(
-        pgeo.h1.fontSize === "30px" && pgeo.h1.fontWeight === "800",
-        `h1 30px/800（got ${pgeo.h1.fontSize}/${pgeo.h1.fontWeight}）`,
-      );
-      record(
-        pgeo.search?.borderRadius === "10px" && pgeo.search?.height === "36px",
-        `搜索框 36px r10（got ${pgeo.search?.height}/${pgeo.search?.borderRadius}）`,
+        pgeo.h1.fontSize === "34px" &&
+          pgeo.h1.fontWeight === "700" &&
+          pgeo.h1.lineHeight === "41px",
+        `h1 34/41/700（HIG large title；got ${pgeo.h1.fontSize}/${pgeo.h1.lineHeight}/${pgeo.h1.fontWeight}）`,
       );
       record(pgeo.segc?.height === "32px", `segc 32px（got ${pgeo.segc?.height}）`);
       record(pgeo.d2ow === "anywhere", `d2 overflow-wrap:anywhere（got ${pgeo.d2ow}）`);
@@ -586,58 +645,83 @@ async function run() {
         `长命令 fixture 无横向溢出（scrollW ${pgeo.scrollW} ≤ ${pgeo.innerW}）`,
       );
     }
+    // 搜索框度量（Apple 实测档：移动 36 / radius.input 14 / 17px；unlayered 覆写
+    // index.css `.lg-input.app-search`）。
+    await page.getByRole("button", { name: "搜索已安装与市场" }).first().click();
+    await page.waitForTimeout(500);
+    const psearch = await page.evaluate(() => {
+      const el = document.querySelector(".app-search");
+      if (!el) return null;
+      const cs = getComputedStyle(el);
+      return {
+        h: cs.height,
+        r: cs.borderRadius,
+        fs: cs.getPropertyValue("--lg-control-font").trim(),
+      };
+    });
+    if (record(psearch !== null, "搜索框展开后 .app-search 在场")) {
+      record(
+        psearch.h === "36px" && psearch.r === "14px",
+        `搜索框 36px / r14（--radius-input；got ${psearch.h}/${psearch.r}）`,
+      );
+      record(psearch.fs === "17px", `搜索框字号 17px（got ${psearch.fs}）`);
+    }
 
-    // ── E 问题⑥：全局文件 10-tab 卡形态（移动）─────────────────────
-    console.log("E. 全局文件（/files）10-tab 卡形态");
+    // ── E 问题⑥：全局文件列表（移动，列表单源）─────────────────────
+    // 2026-12-16 迁移：gfcard/gfrow 卡形态 2026-12-05 退役 → 现 = `.sgroup.plain`（无外壳，
+    // margin/padding/背景/圆角全 0）+ `.setrow` 行原语 + `.sicon` 图标方块（page 档 29/r10）
+    // + `.tt` 主文本 17px（page 密度）+ `.st` 副行 + `.mt` 尾槽。退役形态改反向锁。
+    console.log("E. 全局文件（/files）列表单源");
     await page.goto(`${WEB_ORIGIN}/files`);
     await page.waitForTimeout(900);
     const tree = page.getByLabel("Project files");
     record(await tree.isVisible().catch(() => false), "mainPage 全局文件区可见");
     const fgeo = await page.evaluate(() => {
       const h1 = document.querySelector("h1");
-      const card = document.querySelector(".gfcard");
-      const row = document.querySelector(".gfrow");
-      const ic = row?.querySelector(".ic");
-      const n = row?.querySelector(".n");
-      const d = row?.querySelector(".d");
-      const live = row?.querySelector(".live");
-      const st = (el) => (el ? getComputedStyle(el) : null);
+      const group = document.querySelector(".sgroup.plain");
+      // 首行可能是目录返回行（如「..」），断言针对项目行 proj1 取证。
+      const row = [...(group?.querySelectorAll(".setrow") ?? [])].find(
+        (el) => (el.querySelector(".tt")?.textContent ?? "").trim() === "proj1",
+      );
+      const tt = row?.querySelector(".tt");
+      const st = row?.querySelector(".st");
+      const live = row?.querySelector(".mt .live");
+      const icon = row?.querySelector(".sicon");
+      const cs = (el) => (el ? getComputedStyle(el) : null);
+      const rect = icon?.getBoundingClientRect();
       return {
-        h1: st(h1),
-        cardRadius: st(card)?.borderRadius,
-        cardBorder: st(card)?.borderTopWidth,
-        icBox: ic
-          ? `${Math.round(ic.getBoundingClientRect().width)}×${Math.round(ic.getBoundingClientRect().height)}`
-          : null,
-        icRadius: st(ic)?.borderRadius,
-        nFs: st(n)?.fontSize,
-        nFw: st(n)?.fontWeight,
-        nText: n?.textContent?.trim() ?? "",
-        dText: d?.textContent?.trim() ?? "",
+        h1: cs(h1),
+        groupRadius: cs(group)?.borderRadius,
+        ttFs: cs(tt)?.fontSize,
+        ttText: tt?.textContent?.trim() ?? "",
+        stText: st?.textContent?.trim() ?? "",
         liveText: live?.textContent?.trim() ?? "",
+        iconBox: rect ? `${Math.round(rect.width)}×${Math.round(rect.height)}` : null,
+        iconRadius: cs(icon)?.borderRadius,
+        gfcard: document.querySelectorAll(".gfcard").length,
+        gfrow: document.querySelectorAll(".gfrow").length,
         scrollW: document.documentElement.scrollWidth,
         innerW: window.innerWidth,
       };
     });
-    if (record(fgeo.h1 !== null, "卡形态元素可读")) {
+    if (record(fgeo.groupRadius !== null, "列表单源元素可读（.sgroup.plain 在场）")) {
+      record(fgeo.gfcard === 0 && fgeo.gfrow === 0, "旧卡形态退役（.gfcard/.gfrow 计数 0）");
+      record(fgeo.groupRadius === "0px", `plain 组无外壳（圆角 ${fgeo.groupRadius}）`);
       record(
-        fgeo.h1.fontSize === "30px" && fgeo.h1.fontWeight === "800",
-        `h1 30px/800（got ${fgeo.h1.fontSize}/${fgeo.h1.fontWeight}）`,
+        fgeo.ttText === "proj1" && fgeo.ttFs === "17px",
+        `项目行 .tt = proj1 @17px（page 密度；got "${fgeo.ttText}" ${fgeo.ttFs}）`,
       );
       record(
-        fgeo.cardRadius === "16px" && fgeo.cardBorder === "1px",
-        `gfcard r16 border 1px（got ${fgeo.cardRadius}/${fgeo.cardBorder}）`,
+        fgeo.iconBox === "29×29" && fgeo.iconRadius === "10px",
+        `.sicon 29×29 r10（page 档；got ${fgeo.iconBox}/${fgeo.iconRadius}）`,
       );
+      // 副行 = files.projectMetaActive「{{count}} 实例 · 最近 {{time}}」（有在飞会话时）；
+      // 全部空闲则是 projectMetaIdle「空闲 · 最近」——按 mock（3 实例 / 2 在飞）断言活跃态文案。
       record(
-        fgeo.icBox === "30×30" && fgeo.icRadius === "8px",
-        `徽章 30×30 r8（got ${fgeo.icBox}/${fgeo.icRadius}）`,
+        fgeo.stText.includes("3 实例") && fgeo.stText.includes("最近"),
+        `副行统计（got "${fgeo.stText}"）`,
       );
-      record(
-        fgeo.nFs === "14.5px" && fgeo.nFw === "600" && fgeo.nText === "proj1",
-        `项目行 n 14.5px/600（got ${fgeo.nText} ${fgeo.nFs}/${fgeo.nFw}）`,
-      );
-      record(fgeo.dText.includes("3 实例"), `副行统计（got "${fgeo.dText}"）`);
-      record(fgeo.liveText === "● 2", `live ● running 数（got "${fgeo.liveText}"）`);
+      record(fgeo.liveText === "● 2/3", `尾槽 ● running/实例（got "${fgeo.liveText}"）`);
       record(fgeo.scrollW <= fgeo.innerW + 1, `无横向溢出（${fgeo.scrollW} ≤ ${fgeo.innerW}）`);
     }
 
@@ -646,7 +730,7 @@ async function run() {
     // 现 hook 内置真实 files query（与页面列表同 key dedupe）。
     console.log("E2. 全局文件页 ＋ 新建重名校验（A-3 漂移修复）");
     // 根目录不可写（服务器根）——先点项目行进项目目录（cwd=proj1，＋ 才可写）。
-    await page.locator(".gfrow").filter({ hasText: "proj1" }).getByRole("button").first().click();
+    await page.locator(".sgroup.plain .setrow").filter({ hasText: "proj1" }).first().click();
     await page.waitForTimeout(800);
     await page.getByRole("button", { name: "添加" }).first().click();
     await page.waitForTimeout(500);
@@ -657,8 +741,9 @@ async function run() {
     await nameInput.fill("index.ts");
     await page.waitForTimeout(300);
     const conflict = await page.evaluate(() => {
-      const alert = document.querySelector('[role="alert"]');
-      const createBtn = [...document.querySelectorAll(".kbtns button")].find(
+      const dialog = document.querySelector("dialog.lg-dialog[open]");
+      const alert = dialog?.querySelector('[role="alert"]');
+      const createBtn = [...(dialog?.querySelectorAll("button") ?? [])].find(
         (b) => b.textContent.trim() === "创建",
       );
       return {
@@ -675,22 +760,25 @@ async function run() {
     console.log("F. 项目工作台（问题⑨⑩⑪⑬）");
     await page.goto(`${WEB_ORIGIN}/projects/proj1`);
     await page.waitForTimeout(900);
-    const ticon = page.locator('button[aria-label="检视面板"]');
-    // F4 问题⑬：检视钮与 ⋯ 同 .ic 形制（v1.5 真机复验反馈②：原型 nav 右端两钮恒 .ic，
-    // svg 20px；热区 -inset-2 扩展在 ::after 不进布局盒）。
+    const ticon = page.getByRole("button", { name: "检视面板" });
+    // F4 问题⑬：检视钮 = NavActionButton（40×40 视觉盒 + ::after 扩 44 热区，图标 20px，
+    // frontend-notes §31：热区声明 ≠ 实际命中，断布局盒 + 图标显式尺寸）。
     const tgeo = await page.evaluate(() => {
-      const icons = [...document.querySelectorAll('button.ic[aria-label="检视面板"]')];
-      const rects = icons.map((b) => b.getBoundingClientRect());
+      const btn = document.querySelector('button[aria-label="检视面板"]');
+      if (!btn) return { count: 0, w: null, svg: null };
+      const svg = btn.querySelector("svg");
       return {
-        count: icons.length,
-        w: rects[0]?.width,
+        count: document.querySelectorAll('button[aria-label="检视面板"]').length,
+        w: btn.getBoundingClientRect().width,
+        svg: svg ? Math.round(svg.getBoundingClientRect().width) : null,
       };
     });
-    if (record(tgeo.count === 1, `检视钮 .ic ×1（got ${tgeo.count}）`)) {
+    if (record(tgeo.count === 1, `检视钮 ×1（got ${tgeo.count}）`)) {
       record(
-        tgeo.w !== null && Math.abs(tgeo.w - 26) < 1.5,
-        `检视钮 .ic 视觉盒 26px（got ${tgeo.w}）`,
+        tgeo.w !== null && Math.abs(tgeo.w - 40) < 1,
+        `检视钮视觉盒 40px（NavActionButton；got ${tgeo.w}）`,
       );
+      record(tgeo.svg === 20, `检视钮图标 20px（svg 显式尺寸；got ${tgeo.svg}）`);
     }
     // F1 问题⑨：聚焦 agent 的 chips 行在进文件工具后隐藏（此前只 gate 聚焦实例类型漏 tool）。
     // v1.4（03f）退役语义：chips 行整体删除（2026-09-28 真机反馈连 terminal tmux chip 一并删），
@@ -706,15 +794,13 @@ async function run() {
     record((await page.locator(".chips").count()) === 0, "agent chips 行已退役（v1.4）");
     // F3 v1.4 批3（链接直达 03ab）：面板内点文件 = file 预览标签新增/激活——树点 src →
     // deep.ts，断言 file 标签「deep.ts」激活 + 叠层内 l3-file-preview（transient L3 旧体系退役）。
+    // 2026-12-16 迁移：文件树行 = 列表单源 `.setrow`（FileTreeRows 原生 button.setrow）。
     await ticon.click();
     await page.waitForTimeout(500);
-    await page
-      .locator('[data-panel-tab-body="files"] button.frow', { hasText: "src" })
-      .first()
-      .click();
+    await page.locator('[data-panel-tab-body="files"] .setrow', { hasText: "src" }).first().click();
     await page.waitForTimeout(500);
     await page
-      .locator('[data-panel-tab-body="files"] button.frow', { hasText: "deep.ts" })
+      .locator('[data-panel-tab-body="files"] .setrow', { hasText: "deep.ts" })
       .first()
       .click();
     await page.waitForTimeout(700);
@@ -759,13 +845,20 @@ async function run() {
 
     // G2 问题⑭：git 变更行 → 面板内 diff（panelDiff 瞬态 L3）→ back = 「Git 检视」
     //（03r 原型）→ 点后回面板 Git 标签。
-    await page.locator('button[aria-label="新建标签"]').click();
+    // 2026-12-16 迁移：＋ 菜单用 DOM click 派发打开，不走 Playwright 真实点击。实测事件链：
+    // 真实点击使焦点落到 ＋ 钮，glisse 卡入场时把焦点移入卡 → Chromium 对 `.ptabs`（可横向
+    // 滚动的 tab 条）补派一次 scroll → glisse ContextMenu 的 document 级 `scroll` capture
+    // 监听一律 dismiss（glisse/dist/index.js），菜单 open → leaving 约 20ms 内瞬开瞬关。
+    // DOM 派发无指针/焦点序列，菜单内容与后续导航断言不受影响（同 rules §26 菜单项
+    // dispatchEvent 先例）。
+    await page.locator('button[aria-label="新建标签"]').dispatchEvent("click");
     await page.waitForTimeout(300);
     await page.getByRole("menuitem", { name: /Git/ }).click();
     await page.waitForTimeout(500);
     // 叠层保活（perf-review m1）后 files 面板 invisible 保活在 children——限定 Git 标签叠层。
+    // 2026-12-16 迁移：git 变更行 = ListRow `.setrow`（行根 div role=button）。
     await page
-      .locator('[data-panel-tab-body="git"] button.frow', { hasText: "deep.ts" })
+      .locator('[data-panel-tab-body="git"] .setrow', { hasText: "deep.ts" })
       .first()
       .click();
     await page.waitForTimeout(700);
@@ -806,22 +899,36 @@ async function run() {
       .catch(() => false);
     record(loadVisible, "历史 sheet 加载骨架可见（问题①）");
     await page.waitForTimeout(700);
-    const histRows = await page.locator("button.hrow").count();
+    // 2026-12-16 迁移：历史数据行 = `.hrow`（running 行根是 button.hrow，已结束行是 div.hrow）。
+    const histRows = await page.locator(".hrow").count();
     record(histRows >= 1, `历史行渲染（got ${histRows}）`);
 
-    // G4 问题③：sheet 下拉收起（grab 条热区拖 120px ≥ 阈值 → 关闭）+ 慢速小位移回弹不关。
+    // G4 问题③：sheet 下拉收起（越过 glisse 收起阈值 → 关闭）+ 慢速小位移回弹不关。
+    // 2026-12-16 迁移：拖距按 sheet 高运行时自适应（frontend-notes §29 铁律——写死数值
+    // 会随内容/几何漂移过期）；glisse 阈值 ≈ max(64, 面板高×25%)。
+    const sheetH = await page
+      .locator("dialog.lg-sheet[open] .lg-sheet-panel")
+      .last()
+      .evaluate((el) => el.getBoundingClientRect().height)
+      .catch(() => 0);
+    const dismissDrag = Math.max(90, Math.round(sheetH * 0.45));
+    const reboundDrag = Math.max(40, Math.round(sheetH * 0.18));
     const grab = page.locator("dialog.lg-sheet[open] .lg-sheet-handle").last();
     const gb = await grab.boundingBox();
-    if (record(gb !== null, "grab 条可定位")) {
+    if (record(gb !== null && sheetH > 0, `grab 条可定位（sheet 高 ${sheetH}px）`)) {
       const cx = gb.x + gb.width / 2;
       const cy = gb.y + gb.height / 2;
       await page.mouse.move(cx, cy);
       await page.mouse.down();
-      await page.mouse.move(cx, cy + 120, { steps: 8 });
+      await page.mouse.move(cx, cy + dismissDrag, { steps: 8 });
       await page.mouse.up();
       await page.waitForTimeout(500);
-      record((await page.locator("dialog.lg-sheet[open]").count()) === 0, "下拉 120px 收起关闭");
-      // 回弹：重开 sheet（mock history 已缓存，直出行），慢速拖 40px（v≈0.11px/ms < 阈值）。
+      record(
+        (await page.locator("dialog.lg-sheet[open]").count()) === 0,
+        `下拉 ${dismissDrag}px 越过阈值收起关闭`,
+      );
+      // 回弹：重开 sheet（mock history 已缓存，直出行），慢速拖 reboundDrag px
+      //（v≈0.11px/ms < 阈值，宽度仍在阈值内）。
       await page.getByRole("button", { name: "更多操作" }).click();
       await page.waitForTimeout(300);
       await page.getByRole("menuitem", { name: "会话历史" }).click();
@@ -832,13 +939,17 @@ async function run() {
         const cy2 = gb2.y + gb2.height / 2;
         await page.mouse.move(cx2, cy2);
         await page.mouse.down();
-        for (let i = 1; i <= 4; i++) {
-          await page.mouse.move(cx2, cy2 + i * 10);
+        const steps = 5;
+        for (let i = 1; i <= steps; i++) {
+          await page.mouse.move(cx2, cy2 + (i * reboundDrag) / steps);
           await page.waitForTimeout(90);
         }
         await page.mouse.up();
         await page.waitForTimeout(500);
-        record((await page.locator("dialog.lg-sheet[open]").count()) > 0, "慢速 40px 回弹不关闭");
+        record(
+          (await page.locator("dialog.lg-sheet[open]").count()) > 0,
+          `慢速 ${reboundDrag}px 回弹不关闭`,
+        );
       }
     }
 
@@ -874,7 +985,9 @@ async function run() {
     // （面板 open 态：上一步已开面板，此处切 files 标签）
     await page
       // G1 之后 files cwd 记忆停在 src（§13 持久化语义在探针进程内同样生效），src 下是 deep.ts。
-      .locator("button.frow", { hasText: "deep.ts" })
+      // 2026-12-16 迁移：行原语 `.frow` 已退役（列表单源 `.setrow`），定位走面板域作用域。
+      .locator('[data-panel-tab-body="files"] .setrow')
+      .filter({ hasText: "deep.ts" })
       .first()
       .click({ button: "right" });
     await page.waitForTimeout(400);
@@ -892,8 +1005,9 @@ async function run() {
       const r1 = [...document.querySelectorAll(".pcard .r1")].find((el) =>
         (el.textContent ?? "").includes("probe-very-long-server-name"),
       );
-      const btnCard = document.querySelector("button.pcard");
-      const card = [...document.querySelectorAll("button.pcard")].find((el) =>
+      // 2026-12-16 迁移：可点卡从 button.pcard 换成 div.pcard[role=button]（现行
+      // 行原语 = `.pcard setrow`，行根 role=button，见 mobile-plugins-home.tsx）。
+      const card = [...document.querySelectorAll("div.pcard")].find((el) =>
         (el.textContent ?? "").includes("probe-very-long-server-name"),
       );
       // 从卡向上找第一个 overflow 滚动容器，量其内部横向溢出（真溢出所在层）。
@@ -903,25 +1017,21 @@ async function run() {
         if (ov === "auto" || ov === "scroll") break;
         scroller = scroller.parentElement;
       }
-      const mrow = document.querySelector("button.mrow");
       return {
         r1Wrap: r1 ? getComputedStyle(r1).overflowWrap : null,
+        cardRole: card ? card.getAttribute("role") : null,
         cardRight: card ? Math.round(card.getBoundingClientRect().right) : null,
         cardW: card ? Math.round(card.getBoundingClientRect().width) : null,
-        btnW: btnCard ? Math.round(btnCard.getBoundingClientRect().width) : null,
         scOverflow: scroller ? scroller.scrollWidth - scroller.clientWidth : null,
-        mrowW: mrow ? Math.round(mrow.getBoundingClientRect().width) : null,
         vw,
       };
     });
     record(h3.r1Wrap === "anywhere", `pcard r1 anywhere（got ${h3.r1Wrap}）`);
-    if (record(h3.cardRight !== null, "button.pcard 渲染")) {
+    if (record(h3.cardRight !== null, "div.pcard 渲染")) {
+      record(h3.cardRole === "button", `可点卡 role=button（got ${h3.cardRole}）`);
       record(h3.cardRight <= h3.vw + 1, `卡右缘不出屏（got ${h3.cardRight} / vw ${h3.vw}）`);
       record(h3.cardW <= h3.vw - 32 + 1, `卡宽被 margin 扣减（got ${h3.cardW}）`);
       record(h3.scOverflow <= 1, `滚动容器无横向溢出（got ${h3.scOverflow}px）`);
-    }
-    if (record(h3.mrowW !== null, "button.mrow 渲染")) {
-      record(h3.mrowW <= h3.vw - 32 + 1, `mrow 撑满非 fit-content（got ${h3.mrowW}）`);
     }
     // H3b：/plugins/sources 的 button.addsrc 同族修正（fit-content → 撑满）。
     await page.goto(`${WEB_ORIGIN}/plugins/sources`);
@@ -935,26 +1045,46 @@ async function run() {
     }
     // H4：搜索框放大镜 svg 存在（name="search" 未注册渲染空白，×3 处）。
     // H3b 停在 /plugins/sources（无搜索框），回 /plugins 再测。
+    // 2026-12-16 迁移：v1.6 搜索框默认收起（`.obtn.srch` 触发展开 row），先展开再断言；
+    // 搜索框本体 = glisse AppSearchField（根 div class 含 `app-search`）。
     await page.goto(`${WEB_ORIGIN}/plugins`);
     await page.waitForTimeout(700);
+    await page.getByRole("button", { name: "搜索已安装与市场" }).first().click();
+    await page.waitForTimeout(500);
     const h4 = await page.evaluate(() => {
-      const box = document.querySelector("input[type=search]")?.parentElement;
+      const box = document.querySelector(".app-search");
       return box ? box.querySelector("svg") !== null : false;
     });
     record(h4, "搜索框放大镜 svg 可见");
     // H5：MCP 组 ＋ = 20×20 图标（原型 .plus 形态），非 11px 文字「＋」。
+    // 2026-12-16 迁移：组动作已改为**文字动作**（`.psect .r` = 15/600 primary，如「添加」），
+    // `.plus` 20px 图标能力退役——反向锁 svg 不在场，正向锁文字动作档位。
     const h5 = await page.evaluate(() => {
-      const btn = document.querySelector(".psect .r");
-      const svg = btn?.querySelector("svg");
-      const r = svg?.getBoundingClientRect();
-      return r ? Math.round(r.width) : null;
+      const el = document.querySelector(".psect .r");
+      if (!el) return null;
+      const cs = getComputedStyle(el);
+      return {
+        text: (el.textContent ?? "").trim(),
+        hasSvg: el.querySelector("svg") !== null,
+        fs: cs.fontSize,
+        fw: cs.fontWeight,
+        color: cs.color,
+      };
     });
-    if (record(h5 !== null, "MCP 组 ＋ 图标渲染")) {
-      record(h5 >= 18 && h5 <= 22, `＋ 为 20px 图标（got ${h5}px）`);
+    if (record(h5 !== null, "MCP 组右端动作渲染")) {
+      record(h5.text.length > 0, `组动作是文字动作（got「${h5.text}」）`);
+      record(h5.hasSvg === false, "组动作无 svg 图标（`.plus` 20px 图标形态退役反向锁）");
+      record(h5.fs === "15px" && h5.fw === "600", `组动作 15/600（got ${h5.fs}/${h5.fw}）`);
+      record(
+        h5.color === "rgb(10, 132, 255)" || h5.color === "rgb(0, 122, 255)",
+        `组动作为 primary 色（got ${h5.color}）`,
+      );
     }
     // H6：行高基准 = tokens.json typography.line-height-ui 1.4（用户拍板方案 A）。
     // v2-primitives 裸字号类统一 var(--line-height-ui)；终端/代码区固定行高（.tterm 22px
     // 等 9 块）不参与，由 rg 机检保证未被覆盖。
+    // 2026-12-16 迁移：r1 字阶已升到 17px（2026-12-02 字阶重建）；psect 绑定 HIG title-3
+    // 固定行高 1.5625rem（25px），不再走 line-height-ui。
     const h6 = await page.evaluate(() => {
       const cs = (sel, prop) => {
         const el = document.querySelector(sel);
@@ -968,10 +1098,24 @@ async function run() {
       };
     });
     if (record(h6.r1Lh !== null, "pcard r1 渲染")) {
-      record(h6.r1Fs === "15px", `r1 字号 15px（2026-12-02 反馈③：14.5 散值退役；got ${h6.r1Fs}）`);
-      record(h6.r1Lh === "21px", `r1 行高 1.4→21px（got ${h6.r1Lh}）`);
+      record(h6.r1Fs === "17px", `r1 字号 17px（subhead 行主标题档；got ${h6.r1Fs}）`);
+      record(h6.r1Lh === "23.8px", `r1 行高 1.4→23.8px（got ${h6.r1Lh}）`);
       record(h6.d2Lh === "18.2px", `d2 行高 1.4→18.2px（13px 副行；got ${h6.d2Lh}）`);
-      record(h6.psectLh === "18.2px", `psect 行高 1.4→18.2px（got ${h6.psectLh}）`);
+      record(h6.psectLh === "25px", `psect 行高 title-3 固定 25px（got ${h6.psectLh}）`);
+    }
+    // H3-mrow（原 H3 的 mrow 断言）：市场命中行 `button.mrow setrow` 只在搜索态
+    //（query ≥2）渲染——展开搜索 + 输入 "probe" 制造确定性命中后再量宽度（撑满非 fit-content）。
+    await page.locator(".app-search input").first().fill("probe");
+    await page.waitForTimeout(900);
+    const h3mrow = await page.evaluate(() => {
+      const el = document.querySelector("button.mrow");
+      return el ? { w: Math.round(el.getBoundingClientRect().width), vw: window.innerWidth } : null;
+    });
+    if (record(h3mrow !== null, "button.mrow 渲染（搜索态市场命中行）")) {
+      record(
+        Math.abs(h3mrow.w - (h3mrow.vw - 32)) <= 2,
+        `mrow 撑满非 fit-content（got ${h3mrow.w}，期望 ≈${h3mrow.vw - 32}）`,
+      );
     }
   } finally {
     await browser.close();
