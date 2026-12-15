@@ -109,6 +109,7 @@ const ICONS = [
   { name: "plus", weight: "regular" },
   { name: "plus-circle", weight: "fill" }, // 实例切换菜单钉底动作格（iOS activity action row = fill symbols；plus-fill 实为圆角方块挖空加号，与圆形 clock 失衡）
   { name: "push-pin", weight: "regular" }, // ShellIcon pin（固定）
+  { name: "selection", weight: "regular" }, // ShellIcon text.select（气泡菜单「选取文字」）
   { name: "shapes", weight: "regular" }, // 画布卡（几何形状组）
   { name: "shield-check", weight: "regular" }, // 权限模式图标
   { name: "shopping-bag", weight: "regular" }, // 市场安装 chip

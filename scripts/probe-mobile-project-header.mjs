@@ -291,7 +291,24 @@ async function waitPanelVisible(page, tabId, visible) {
 
 /** 打开 ▾ 实例切换菜单（等 menuitem 在场）。 */
 async function openSwitchMenu(page) {
-  await page.locator("[data-nav-bar] h1 button").click();
+  const trigger = page.locator("[data-nav-bar] h1 button");
+  // 导航/保活切换后，点击偶发落在触发器 React 重挂载窗口（pointerdown 已派发，但
+  // aria-expanded 停在 false——诊断实抓 pdLog 有事件 / expanded=false）。按 expanded
+  // 轮询兜住，最多重点一次，不用固定 sleep。
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await trigger.click();
+    const opened = await page
+      .waitForFunction(
+        () =>
+          document.querySelector("[data-nav-bar] h1 button")?.getAttribute("aria-expanded") ===
+          "true",
+        undefined,
+        { timeout: 1500 },
+      )
+      .then(() => true)
+      .catch(() => false);
+    if (opened) break;
+  }
   await page.getByRole("menuitem").first().waitFor({ timeout: 5000 });
 }
 

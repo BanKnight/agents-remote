@@ -610,6 +610,7 @@ export const zh: Record<TranslationKey, string> = {
   "claude.ask.exitFullscreen": "退出全屏",
   "claude.ask.other": "其他",
   "claude.message.copy": "复制",
+  "claude.message.selectText": "选取文字",
   "claude.message.expand": "展开",
   "claude.message.exitFullscreen": "退出全屏",
   "claude.message.roleUser": "用户",

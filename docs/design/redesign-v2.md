@@ -3256,4 +3256,49 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 - **AutoRetry 编辑对话框**：Radix modal 的 body pointer-lock + focus trap 会吞掉 body-portaled
   卡片，改为 glisse `Dialog`（native `<dialog>`，ContextMenu 自动 portal 进 dialog）。
 
+### §6.62 长按行禁选 + 气泡「选取文字」（2026-12-15 真机反馈两条）
+
+**用户原文**：①「在项目行长按，出菜单的同时，也出现了文字选中现象，这不合理」；②「会话聊天气泡
+长按，我发现缺乏一个菜单项:选取文字。点击后，会根据位置选中合适的内容。注意，综合起来，这里有
+长按，也有选取文字，要综合考虑」。
+
+**① 长按即菜单 ≠ 可选文本（绑定即禁选）**：iOS 长按在 pointerdown 后**并行**发起原生选字/放大镜，
+`useLongPressActions` 的 500ms 计时到点再 `preventDefault` 撤不回。定案：`bind()` 注入
+`data-long-press-row`，`index.css` **`@layer base`** 的 `(hover:none) and (pointer:coarse)` 下对
+该属性及后代设 `user-select/touch-callout: none`。16 处 bind 调用点（2 气泡 + 14 行/列表）零改动、未来新增长按行自动生效。
+**必须 base 层**：气泡选区模式用 `select-text` utility 要能覆盖；unlayered 会反赢 utility（§38）。
+
+**② 长按与选取共存 = 两个互斥模式**：气泡长按菜单首项「选取文字」（复用 `useBubbleCopy` 谓词：
+有可复制文本才出现）。点选 → 气泡切 `select-text` + **摘掉长按绑定**（后续长按/拖动交还 WebKit
+原生选区手柄与系统编辑菜单）= **选区模式**；`selectionchange` 选区空/坍缩/`anchorNode` 移出气泡
+→ 退出、长按菜单恢复。位置映射三级：markdown 块级元素整块 → 块内 `\n\n` 多段只选所在段
+（assistant-ui 纯文本气泡是 `<p><span>段\n\n段</span></p>`，先判 `\n\n` 再决定扩段，否则 `<p>`
+命中会整条全选——探针实抓后修正）→ 整气泡兜底。
+
+**关键时序**：caret Range 在**长按触发瞬间**捕获（菜单卡展开后退场 spring 仍盖住按压点，事后
+hit-test 命中卡片）；应用选区在 `select-text` 提交后的 effect + rAF（`user-select:none` 下程序化
+选区不显示）；Range 应用前校验仍在气泡内（流式 re-render 会失效），逐级退。退出判定带
+「已应用」闸（`appliedRef`）：WebKit 可能在 rAF 写入前派发坍缩 `selectionchange`，直接按坍缩
+退出会抢跑成「点了没反应」（Chromium 探针测不出）。
+
+**选区写入后的 settle 窗口（同日第二轮真机反馈「选区一闪而过」）**：菜单卡是 focusable 的
+popover（打开时 `card.focus()`），点菜单项 → glisse `close()` 把焦点还给打开前元素、卡片退场后
+卸载——WebKit 在焦点回落/卸载期间清掉刚写入的选区，我们的「坍缩即退出」把系统清理误判成用户
+清除 → 选区闪一帧即消失。定案：保存已写入 Range；**写入后 600ms settle 窗口内、且用户未亲手
+操作过**（`pointerdown`/`keydown` 捕获监听置 `gestureRef`）的坍缩视为系统清理，用保存的 Range
+补写（并在 180/360ms 定时补写，覆盖「清理不派发 `selectionchange`」）；用户手势之后坍缩才退出
+选区模式。语义：**系统清理 → 修复；用户意图 → 尊重**。
+
+**落点**：`web/src/lib/text-selection.ts`（纯函数 + 12 单测）、`ClaudeSessionDetailRoute.tsx`
+`useBubbleTextSelection`（两气泡共用）、`action-menu.tsx`（bind 属性）、`index.css`（base 规则）、
+图标 `selection`（Phosphor regular）+ i18n `claude.message.selectText`。
+
+**验收锚点**：`scripts/probe-long-press-selection.mjs` 19/0（项目/文件行 computed + 规则落盘；
+助手 markdown 第二段精确选区；无手势清空后自动补写；用户手势清空后退出；用户纯文本只选第二段；
+选区模式进出 + 长按恢复）。回归 `probe-glisse-menu-card` 29/0、`probe-mobile-motion` 32/0、
+`probe-v15-batch13` 18/0、`probe-mobile-project-header` 58/0。
+
+**真机移交**：WebKit 选区手柄/系统编辑菜单是否出现（程序化选区无用户手势来源，可能只有高亮）；
+所有长按行长按不再选字；选区清空后长按菜单恢复；点「选取文字」后选区持续可见（不再一闪而过）。
+
 

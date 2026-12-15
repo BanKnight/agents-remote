@@ -139,6 +139,10 @@ export function useLongPressActions(openAt: (key: string, e: MouseEvent) => void
   };
   useEffect(() => clearPress, []);
   const bind = (key: string) => ({
+    // 「挂了长按」= 「不是可选文本」：iOS 长按会在 500ms 计时期间并行发起原生选字/放大镜，
+    // 计时到点再 preventDefault 撤不回来。属性由 index.css 的 base 规则消费（粗指针下
+    // user-select/touch-callout: none），所有 bind 调用点自动生效（frontend-notes §55）。
+    "data-long-press-row": "",
     onPointerDown: (e: ReactPointerEvent) => {
       suppressClick.current = false;
       if (e.pointerType !== "touch") return;

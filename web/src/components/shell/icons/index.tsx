@@ -64,6 +64,8 @@ export const TO_PHOSPHOR = {
   sparkles: { name: "sparkle", weight: "regular" }, // 模型标识 / 工具图标
   split: { name: "columns", weight: "regular" }, // 分屏按钮
   terminal: { name: "terminal-window", weight: "regular" },
+  // 气泡长按菜单「选取文字」：虚线选区框（选中区域语义，非 I-beam 光标）
+  "text.select": { name: "selection", weight: "regular" },
   trash: { name: "trash", weight: "regular" },
   upload: { name: "upload-simple", weight: "regular" },
   "warning-triangle": { name: "warning", weight: "regular" },

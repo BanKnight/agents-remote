@@ -607,3 +607,17 @@
 - **例外清单**：移动项目头 ▾ 实例切换分区菜单保留 Radix（容器语义，用户拍板）；pages 预览 ⋯ 保留 glisse `Menu`（触发器形变，用户点名的参照）；`keepOpen` 退役（即点即关，用户拍板）。
 
 **来源**：2026-12-14 菜单统一批（redesign-v2 §6.61；design_spec §5.0/§7.13）；`scripts/probe-glisse-menu-card.mjs`；与 §38（unlayered 覆写）、§45（glisse 浮层探针定位）、§47（glisse Dialog children）、§48（glisse Sheet 差异）同族。
+
+## 55. 长按即菜单的行必须禁选（iOS 长按与 500ms 计时并行）；编程选区先切可选、caret 在触发瞬间捕获
+
+**现象**（2026-12-15 真机反馈①）：项目行长按出菜单的同时文字被选中、放大镜出现。**机制**：iOS 长按在 pointerdown 后**立即并行**发起原生选字/放大镜，`useLongPressActions` 的 500ms 计时到点才 `preventDefault`——撤不回已开始的系统选区。
+
+**标准做法（绑定即禁选，结构上不可能漏）**：`useLongPressActions.bind(key)` 返回对象带 `"data-long-press-row": ""`，`index.css` **`@layer base`** 的 `@media (hover:none) and (pointer:coarse)` 下 `[data-long-press-row], [data-long-press-row] * { user-select:none; -webkit-touch-callout:none }`。所有 bind 调用点自动生效，不逐行补 class。**必须在 base 层**：气泡选区态要用 `select-text` utility 覆盖它——utilities 层晚于 base 胜出；放 unlayered 会反赢 utility（§38 同族）。桌面鼠标选字不受影响（媒体条件）。
+
+**编程选区（气泡「选取文字」）**：`user-select:none` 下程序化选区**不显示**——菜单项点击先把气泡切 `select-text`（state），effect + rAF 再 `getSelection().removeAllRanges() + addRange()`。位置 → 内容的映射三级：① markdown 块级元素（`TEXT_BLOCK_SELECTOR`：p/li/pre/blockquote/h*/td/th/dd/dt）选整块；② 块内 `\n\n` 分隔多段（assistant-ui 纯文本气泡 = `<p><span>段\n\n段</span></p>`）时按 `\n\n` 扩到 caret 所在段——**块内先查 `\n\n` 再决定整块还是扩段**，否则 `<p>` 命中就把整条全选了；③ 整条气泡兜底。
+
+**三个时序/机制坑**：① **caret 必须在长按触发瞬间捕获**（`caretRangeFromPoint`）——菜单卡在按压点展开、退场 spring（≈150ms）仍盖住按压点，点菜单项后再 hit-test 会命中卡片（`root.contains` 校验后丢弃）；② Range 可能因流式 re-render 失效 → 应用前校验 `bubble.contains(range.startContainer)`，逐级退（caret 块 → 段落 → 按压元素 → 整气泡，try/catch）；③ **交互模式互斥**：选区模式 = 切 `select-text` + 摘掉长按绑定（`bind` 不展开），长按/拖动交还 WebKit 原生选区手柄与系统编辑菜单；`selectionchange` 中选区空/坍缩/`anchorNode` 不在气泡内 → 退出选区模式、长按恢复。**退出判定要有「已应用」闸**（`appliedRef`）：WebKit 可能在 rAF 写入选区之前因菜单项点击派发一次坍缩的 `selectionchange`，直接按坍缩退出会抢跑（cleanup 取消 rAF → 永无选区，真机表现为「点了选取文字没反应」，Chromium 探针结构性失明）。
+
+**选区写入后的 settle 窗口（真机「选区一闪而过」）**：菜单卡是 focusable 的 popover（打开时 `card.focus()`），点击菜单项 → `close()` 把焦点还给打开前的元素，卡片退场后被卸载——WebKit 在焦点回落/卸载期间会**清掉刚写入的选区**，而我们的坍缩即退出把「系统清理」误判成「用户清除」，视觉上就是选区闪一帧。做法：保存写入的 Range（`rangeRef`），**写入后 settle 窗口（600ms）内、且用户没亲手操作过**（`pointerdown`/`keydown` 捕获监听置 `gestureRef`）的坍缩一律视为系统清理 → 用保存的 Range 补写（另在 180/360ms 定时补写，防「清理不派发 selectionchange」）；用户手势之后坍缩才退出选区模式——**用户意图优先，补写不抢用户操作**。探针用「无手势 `removeAllRanges()` → 选区自动恢复」锁住补写路径。
+
+**来源**：2026-12-15 长按批（redesign-v2 §6.62；design_spec §7.13）；`text-selection.ts` + `text-selection.test.ts`（12 断言）、`scripts/probe-long-press-selection.mjs`（19 断言）；与 §7（pointer media）、§38（base/unlayered 层序）同族。

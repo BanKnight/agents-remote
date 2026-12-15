@@ -597,7 +597,11 @@ Apple 设置页每行以「彩色圆角方块 + 白色实心字形」起头，�
 | 例外 | ① 移动项目头 ▾ 实例切换菜单（250px 分区容器，保留 Radix）；② pages 预览右上 ⋯（保留 glisse `Menu`，触发器自带 40 圆钮 + 触发器形变，用户点名的参照） |
 | 容器互操作 | Radix modal Dialog 的 pointer-lock 会吞 body-portaled 卡片 → 菜单只允许出现在**非 modal** 或 glisse `Dialog` 内（ContextMenu 自动 portal 进最近的 `<dialog>`） |
 
-证据：`scripts/probe-glisse-menu-card.mjs`（top layer 命中 / 行度量 / 三种关闭 / 滚动容器不裁剪 / 坐标展开 / 触屏 44 / OptionMenu ✓ 副行 / 对话框内菜单）。
+**长按行禁选（2026-12-15）**：`useLongPressActions.bind()` 注入 `data-long-press-row`；`index.css` `@layer base` 在 `(hover:none) and (pointer:coarse)` 下对 `[data-long-press-row]` 及其后代设 `user-select/touch-callout: none`——「挂了长按」与「不可选中」结构同源，16 处 bind 调用点（2 气泡 + 14 行/列表）零改动。iOS 长按会在 500ms 计时期间**并行**发起原生选字/放大镜，计时到点再 `preventDefault` 撤不回。必须在 base 层（utilities 晚于 base，气泡选区态 `select-text` 才能覆盖；unlayered 会反赢 utility，§38 同族）。
+
+**气泡菜单「选取文字」**：消息有可复制文本时（`useBubbleCopy` 谓词）菜单首项。点选 → 气泡切 `select-text`、**摘掉长按绑定**（后续长按/拖动交还 WebKit 原生选区手柄与系统编辑菜单），按长按位置选区：markdown 块级元素（`p/li/pre/blockquote/h*/td/dd…`）选整块；纯文本气泡 `<p>` 内以 `\n\n` 分隔多段时只选所在段。选区清空/坍缩/移出气泡（`selectionchange`）→ 退出选区模式、长按菜单恢复；但**写入后 600ms settle 窗口内、用户未亲手操作过**的坍缩视为系统清理（菜单卡退场夺焦点），用保存的 Range 补写而非退出（用户手势优先）。caret Range 在**长按触发瞬间**捕获（菜单卡展开后退场 spring 仍盖住按压点，事后 hit-test 会命中卡片）。
+
+证据：`scripts/probe-glisse-menu-card.mjs`（top layer 命中 / 行度量 / 三种关闭 / 滚动容器不裁剪 / 坐标展开 / 触屏 44 / OptionMenu ✓ 副行 / 对话框内菜单）；`scripts/probe-long-press-selection.mjs`（长按行禁选 computed/规则落盘 + 气泡块级/段落选区 + 无手势清空自动补写 + 手势清空退出 + 选区模式进出，19 断言）。
 
 ## 8. 数据模型与实现要点
 

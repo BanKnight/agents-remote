@@ -39,6 +39,15 @@ import { AutoRetryBanner } from "../components/workbench/auto-retry-banner";
 import { getAgentSession, getSkillSlashCatalog } from "../api/client";
 import { useT, type TranslationKey } from "../i18n";
 import { formatDuration, formatTokenCount } from "../lib/utils";
+import {
+  applySelection,
+  contentsRange,
+  expandRangeToParagraph,
+  findTextBlock,
+  rangeFromPoint,
+  rangeWithinBlock,
+  resolveSelectableBlock,
+} from "../lib/text-selection";
 import { isDebugButtonEnabled, isPerfTraceEnabled } from "../lib/debug-flags";
 import { ComposerStopSend } from "../components/ui/composer-actions";
 import { useComposerKeyboardAvoidance } from "../lib/use-composer-keyboard-avoidance";
@@ -817,6 +826,179 @@ function useBubbleCopy(): (() => void) | null {
   return copyable ? copy : null;
 }
 
+/**
+ * 菜单卡退场（spring ≈150ms）后系统焦点回落，可能顺带清掉刚写入的选区。写入后这段时间
+ * 内的「非用户操作」坍缩视为系统清理并补写（真机「选区一闪而过」）；用户手势优先。
+ */
+const SELECTION_SETTLE_MS = 600;
+/** 相对写入时刻的补写点：覆盖卡片退场与焦点回落的余波。 */
+const SELECTION_REASSERT_DELAYS_MS = [180, 360] as const;
+
+/**
+ * 气泡「选取文字」状态机（用户 / 助手气泡共用）。
+ *
+ * 长按与选字共存：点菜单「选取文字」后进入**选区模式**——气泡切 `select-text`、调用方摘掉
+ * 长按绑定，后续长按/拖动交还 WebKit 原生选字与系统编辑菜单；选区清空 / 移到气泡外时
+ * （selectionchange）退出，长按菜单恢复。
+ *
+ * 时序：菜单卡在按压点展开，退场 spring 期间仍盖住按压点——所以 caret Range 在**长按触发
+ * 瞬间**（菜单尚未挂载）由 `capture` 捕获，而不是等点菜单项后再 hit-test（frontend-notes §55）。
+ */
+function useBubbleTextSelection() {
+  const bubbleRef = useRef<HTMLDivElement | null>(null);
+  const anchorRef = useRef<{ range: Range | null; target: Element | null } | null>(null);
+  // 选区是否已真正写入：WebKit 可能在 rAF 之前因菜单项点击派发一次坍缩的 selectionchange，
+  // 若直接按「坍缩即退出」判定会抢跑（cleanup 取消 rAF → 永无选区，真机表现为菜单项无效）。
+  const appliedRef = useRef(false);
+  // 已写入的选区本身。菜单卡退场时系统可能夺走焦点并清掉选区（真机「选区一闪而过」），
+  // settle 窗口内据它补写；用户亲手操作过（gestureRef）则用户意图优先，不再补写。
+  const rangeRef = useRef<Range | null>(null);
+  const writtenAtRef = useRef(0);
+  const gestureRef = useRef(false);
+  const selectingRef = useRef(false);
+  const [selecting, setSelecting] = useState(false);
+
+  useEffect(() => {
+    selectingRef.current = selecting;
+  }, [selecting]);
+
+  const capture = useCallback(
+    (e: { clientX: number; clientY: number; target: EventTarget | null }) => {
+      const bubble = bubbleRef.current;
+      if (!bubble) return;
+      anchorRef.current = {
+        range: rangeFromPoint(document, e.clientX, e.clientY, bubble),
+        target: e.target instanceof Element ? e.target : null,
+      };
+    },
+    [],
+  );
+
+  const exitSelection = useCallback(() => {
+    appliedRef.current = false;
+    gestureRef.current = false;
+    rangeRef.current = null;
+    setSelecting(false);
+  }, []);
+
+  /** 补写已保存的选区（Range 仍挂在气泡内才写）。系统侧清理走这里，不触发模式退出。 */
+  const reassertSelection = useCallback(() => {
+    const bubble = bubbleRef.current;
+    const range = rangeRef.current;
+    if (!selectingRef.current || !bubble || !range) return;
+    if (!bubble.contains(range.startContainer) || !bubble.contains(range.endContainer)) return;
+    try {
+      applySelection(document, range);
+    } catch {
+      /* 失效交给 selectionchange / 补写定时器兜底 */
+    }
+  }, []);
+
+  const requestSelect = useCallback(() => {
+    appliedRef.current = false;
+    gestureRef.current = false;
+    rangeRef.current = null;
+    setSelecting(true);
+  }, []);
+
+  // 应用选区：等 select-text 提交后再写 Range（user-select:none 下程序化选区不显示）。
+  useEffect(() => {
+    if (!selecting) return;
+    const bubble = bubbleRef.current;
+    if (!bubble) {
+      setSelecting(false);
+      return;
+    }
+    const anchor = anchorRef.current;
+    const timers: number[] = [];
+    const raf = requestAnimationFrame(() => {
+      // 流式 re-render 可能让捕获的 Range 失效 → 逐级退：caret 块 → 纯文本段 → 按压元素 →
+      // 整条气泡。
+      const liveRange =
+        anchor?.range && bubble.contains(anchor.range.startContainer) ? anchor.range : null;
+      let range: Range | null = null;
+      if (liveRange) {
+        const block = findTextBlock(liveRange.startContainer, bubble);
+        range = block
+          ? (rangeWithinBlock(liveRange, block) ?? contentsRange(block))
+          : expandRangeToParagraph(liveRange);
+      }
+      if (!range) {
+        const block = resolveSelectableBlock(anchor?.target ?? null, bubble);
+        range = block ? contentsRange(block) : null;
+      }
+      range ??= contentsRange(bubble);
+      if (!range) {
+        setSelecting(false);
+        return;
+      }
+      try {
+        applySelection(document, range);
+        rangeRef.current = range;
+        writtenAtRef.current = performance.now();
+        appliedRef.current = true;
+        anchorRef.current = null; // 锚点一次性消费，避免后续入口静默复用旧 Range
+      } catch {
+        setSelecting(false);
+        return;
+      }
+      // 菜单卡退场 spring（≈150ms）结束时系统可能夺走焦点、顺带清掉选区——真机表现为
+      // 「选区一闪而过」。卡片退场后补写；用户亲手操作过则不补（意图优先）。
+      for (const delay of SELECTION_REASSERT_DELAYS_MS) {
+        timers.push(window.setTimeout(reassertSelection, delay));
+      }
+    });
+    return () => {
+      cancelAnimationFrame(raf);
+      for (const timer of timers) window.clearTimeout(timer);
+    };
+  }, [selecting, reassertSelection]);
+
+  // 选区生命周期退出：清空 / 坍缩 / 移到气泡外（点空白、改选别的气泡）→ 长按菜单恢复。
+  // 但「写入后 settle 窗口内、用户没亲手操作过」的坍缩 = 系统侧清理（菜单卡退场夺焦点），
+  // 补写而不是退出——否则真机看到的就是「选区一闪而过」（frontend-notes §55）。
+  useEffect(() => {
+    if (!selecting) return;
+    const onSelectionChange = () => {
+      if (!appliedRef.current) return; // 选区尚未写入（rAF 前），忽略抢先的坍缩事件
+      const selection = document.getSelection();
+      const bubble = bubbleRef.current;
+      if (!selection || !bubble) return;
+      if (
+        selection.rangeCount > 0 &&
+        !selection.isCollapsed &&
+        bubble.contains(selection.anchorNode)
+      ) {
+        return;
+      }
+      if (!gestureRef.current && performance.now() - writtenAtRef.current < SELECTION_SETTLE_MS) {
+        reassertSelection();
+        return;
+      }
+      exitSelection();
+    };
+    document.addEventListener("selectionchange", onSelectionChange);
+    return () => document.removeEventListener("selectionchange", onSelectionChange);
+  }, [selecting, reassertSelection, exitSelection]);
+
+  // 用户亲手操作（点 / 按键）后，选区的一切变化都是用户意图：不再补写、坍缩即退出，
+  // 用户点空白清除选区能正常结束选区模式。
+  useEffect(() => {
+    if (!selecting) return;
+    const mark = () => {
+      gestureRef.current = true;
+    };
+    document.addEventListener("pointerdown", mark, true);
+    document.addEventListener("keydown", mark, true);
+    return () => {
+      document.removeEventListener("pointerdown", mark, true);
+      document.removeEventListener("keydown", mark, true);
+    };
+  }, [selecting]);
+
+  return { bubbleRef, selecting, capture, requestSelect };
+}
+
 function UserChatBubble() {
   const message = useAuiState((s) => s.message);
   const custom = message.metadata?.custom as Record<string, unknown> | undefined;
@@ -826,12 +1008,22 @@ function UserChatBubble() {
   // 触屏长按 = 气泡菜单（2026-12-10 真机反馈：常显动作条直接压在气泡内容上）。菜单与
   // 悬停动作条共享同一套动作（复制 / 展开 / 查看本轮改动），触屏不再渲染常显按钮。
   const ctx = useRowContextMenu();
-  const longPress = useLongPressActions(ctx.openAt);
+  const sel = useBubbleTextSelection();
+  // 长按触发瞬间先捕获 caret（此刻菜单卡尚未挂载，hit-test 稳定命中气泡）。
+  const longPress = useLongPressActions((key, e) => {
+    sel.capture(e);
+    ctx.openAt(key, e);
+  });
   const copy = useBubbleCopy();
   const checkpoint = useCheckpointEntry();
   const menuItems: ActionMenuItem[] = [
     ...(copy
       ? [
+          {
+            label: t("claude.message.selectText"),
+            icon: <ShellIcon name="text.select" />,
+            onSelect: sel.requestSelect,
+          },
           {
             label: t("claude.message.copy"),
             icon: <ShellIcon name="doc.on.doc" />,
@@ -869,8 +1061,11 @@ function UserChatBubble() {
     <MessagePrimitive.Root className="flex justify-end pl-3 pr-3 py-1.5 sm:pl-5 sm:pr-5 group relative">
       <RawDebugTooltip custom={custom} className="self-end" />
       <div
-        {...longPress.bind("bubble")}
-        className="max-w-[90%] rounded-2xl rounded-br-md bg-user-deep/60 px-4 py-2.5 max-h-[55vh] overflow-y-auto cursor-zoom-in sm:cursor-default self-start touch:select-none [-webkit-touch-callout:none]"
+        {...(!sel.selecting ? longPress.bind("bubble") : {})}
+        ref={sel.bubbleRef}
+        className={`max-w-[90%] rounded-2xl rounded-br-md bg-user-deep/60 px-4 py-2.5 max-h-[55vh] overflow-y-auto cursor-zoom-in sm:cursor-default self-start ${
+          sel.selecting ? "select-text" : "touch:select-none [-webkit-touch-callout:none]"
+        }`}
         onClick={(e) => {
           // 长按触发后浏览器补发的合成 click 吞掉（frontend-notes §23 guardClick 契约）。
           if (longPress.guardClick()) {
@@ -1043,11 +1238,20 @@ function AssistantChatBubble() {
   // 触屏长按 = 气泡菜单（与用户气泡同一标准）：动作集与悬停动作条一致，流式中不提供
   // 复制（内容未定稿）。无可用动作时（空流式消息）不挂手势，避免空菜单。
   const ctx = useRowContextMenu();
-  const longPress = useLongPressActions(ctx.openAt);
+  const sel = useBubbleTextSelection();
+  const longPress = useLongPressActions((key, e) => {
+    sel.capture(e);
+    ctx.openAt(key, e);
+  });
   const copy = useBubbleCopy();
   const menuItems: ActionMenuItem[] = [
     ...(copy
       ? [
+          {
+            label: t("claude.message.selectText"),
+            icon: <ShellIcon name="text.select" />,
+            onSelect: sel.requestSelect,
+          },
           {
             label: t("claude.message.copy"),
             icon: <ShellIcon name="doc.on.doc" />,
@@ -1132,8 +1336,11 @@ function AssistantChatBubble() {
   return (
     <MessagePrimitive.Root className="flex justify-start px-3 py-1.5 sm:px-5 group relative">
       <div
-        {...(menuItems.length > 0 ? longPress.bind("bubble") : {})}
-        className="max-w-[90%] rounded-2xl rounded-bl-md bg-surface-raised/70 px-4 py-2.5 max-h-[55vh] overflow-y-auto cursor-zoom-in sm:cursor-default self-start touch:select-none [-webkit-touch-callout:none]"
+        {...(menuItems.length > 0 && !sel.selecting ? longPress.bind("bubble") : {})}
+        ref={sel.bubbleRef}
+        className={`max-w-[90%] rounded-2xl rounded-bl-md bg-surface-raised/70 px-4 py-2.5 max-h-[55vh] overflow-y-auto cursor-zoom-in sm:cursor-default self-start ${
+          sel.selecting ? "select-text" : "touch:select-none [-webkit-touch-callout:none]"
+        }`}
         onClick={(e) => {
           if (longPress.guardClick()) {
             e.preventDefault();

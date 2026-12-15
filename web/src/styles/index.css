@@ -961,6 +961,19 @@ body {
   html {
     @apply font-sans;
   }
+  /* 长按菜单行 = 控件，不是可选文本（`useLongPressActions.bind` 注入属性）。iOS 长按在
+     500ms 计时期间就会并行发起原生选字/放大镜，计时到点再 preventDefault 无效——只能
+     从样式源头禁掉。只在粗指针生效（桌面鼠标选字不受影响）；后代选择器兜住 touch-callout
+     的继承差异。必须留在 base 层：气泡「选取文字」模式用品类 utility `select-text`
+     覆盖（utilities 晚于 base；若写 unlayered 会反吞 utility）。frontend-notes §55。 */
+  @media (hover: none) and (pointer: coarse) {
+    [data-long-press-row],
+    [data-long-press-row] * {
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+  }
 }
 
 @layer utilities {
