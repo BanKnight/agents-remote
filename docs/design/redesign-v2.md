@@ -3335,3 +3335,43 @@ popover（打开时 `card.focus()`），点菜单项 → glisse `close()` 把焦
 
 **不改**：`--radius-lg` token 定义（数字档重映射仍是合法 API，保留兼容）；原型 HTML 与
 `docs/design-v1/` 归档。
+
+
+
+### §6.64 桌面两条真机反馈修复：tab ⋯ 图标被玻璃层糊没 + 桌面聊天复制入口（2026-12-16）
+
+**反馈 ①「桌面 tab 右侧 ⋯ 图标看不见（移动端正常）」**——12px→16px 尺寸修复（`e49bd1c3`）
+之后用户复测仍看不见，说明尺寸不是根因。一手 DOM 诊断定位到**层叠**：
+
+- `.tabstrip` 的玻璃材质层 `.glass-edge` 是 `position:absolute`（默认 `z-index:auto`），
+  按 CSS 2.1 绘制顺序**画在所有流内非定位内容之上**；
+- 「＋」与 ⋯ 触发器经 `ActionMenu` → `GlisseMenuCard` 的 `display:contents` 包裹层级
+  （无盒 → 包装层上的 `position`/`z-index` 形同虚设），按钮自身仍是 `position:static`
+  → 被玻璃层的 4 层 `backdrop-filter`（2/3/5/7px）+ wash 糊掉。按钮 `pointer-events` 正常
+  → 「按钮能点、图标看不见」。移动端 ⋯ 不在这个容器里（20px、无玻璃叠层），所以正常。
+
+**定案**：玻璃层是**背景层语义**，下沉到负 z-index——`.tabstrip > .glass-edge { z-index: -1 }`
+（`.tabstrip` 自身 `position:relative; z-index:20` 已是 stacking context，负 z-index 子元素
+画在根背景之上、流内内容之下）。不依赖每个消费点自己抬层，`display:contents` 包裹天然免疫，
+未来新增 static 子元素也不会再复发。原 `.tabstrip > :not(.glass-edge)` 的 relative/z-1 规则
+保留（滚动容器等直接子元素仍受益）。回归断言：`probe-desktop-instance-info` 增
+「玻璃层负 z-index（glass=-1，strip=relative/20）」。
+
+**反馈 ②「桌面端没有办法对聊天内容复制」**——桌面气泡的复制只有两个入口：悬停动作条
+（12px 手绘图标、`opacity-0` → `hover-capable:group-hover` 才显）与触屏长按菜单（鼠标不触发）；
+`navigator.clipboard` 在非安全上下文不存在、assistant-ui `ActionBarCopy` 与仓内实现**都无
+回退**→ 静默失败。三条定案：
+
+1. **桌面右键 = 与触屏长按同源菜单**（`useBubbleContextMenu`，两气泡共用）：无选区时接管
+   `contextmenu` 在指针处开 glisse 坐标卡（含「复制」项，复制整条消息）；**有选区时交还
+   浏览器原生菜单**——此时「右键→复制」应复制选中片段，与应用菜单语义不同。
+2. **剪贴板单源 `lib/clipboard.ts` `copyText`**：安全上下文走 async Clipboard API，
+   不可用/被拒回退 `textarea + document.execCommand("copy")`（返回是否真正写入，调用方据此
+   显示「已复制」）；接入 `useBubbleCopy`、`use-copy-feedback`、`CodeBlock`。
+3. **悬停动作条可发现性**：复制/展开图标 12px → 16px（`h-4 w-4`，命中区 24×24），
+   复制按钮补 `aria-label`（icon-only a11y）。
+
+**验收锚点**：`scripts/probe-desktop-chat-copy.mjs`（17 断言：悬停动作条可见/可点/16px/
+aria-label → 写入剪贴板；右键开卡 + 应用接管（defaultPrevented）+ 菜单「复制」写入；
+有选区右键不接管、不开应用卡）；`web/src/lib/clipboard.test.ts`（5 断言，含拒权→回退、
+两路皆失败→false）；`probe-desktop-instance-info` 层叠断言。

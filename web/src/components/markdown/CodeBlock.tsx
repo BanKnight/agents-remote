@@ -3,6 +3,7 @@ import { Check, Copy } from "lucide-react";
 import PrismLight from "react-syntax-highlighter/dist/esm/prism-light";
 import { oneDark, oneLight } from "react-syntax-highlighter/dist/esm/styles/prism";
 import { useT } from "../../i18n";
+import { copyText } from "../../lib/clipboard";
 import { useTheme } from "../../theme";
 import { ShellIcon } from "../shell/icons";
 import { ImageLightbox } from "../ui/image-lightbox";
@@ -129,15 +130,12 @@ export function CodeBlock({ code, language }: CodeBlockProps) {
   };
 
   const onCopy = () => {
-    void navigator.clipboard.writeText(code).then(
-      () => {
-        setCopied(true);
-        window.setTimeout(() => setCopied(false), COPY_RESET_MS);
-      },
-      () => {
-        // clipboard 不可用（非安全上下文）时静默
-      },
-    );
+    // 写入走 clipboard 单源（含 execCommand 回退）；失败（两路都被拒）时静默。
+    void copyText(code).then((ok) => {
+      if (!ok) return;
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), COPY_RESET_MS);
+    });
   };
 
   const copyLabel = copied ? t("markdown.copied") : t("markdown.copy");

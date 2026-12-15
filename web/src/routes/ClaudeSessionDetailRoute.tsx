@@ -10,6 +10,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
   type MutableRefObject,
 } from "react";
 import {
@@ -38,6 +39,7 @@ import { MarkdownText } from "../components/markdown/MarkdownText";
 import { AutoRetryBanner } from "../components/workbench/auto-retry-banner";
 import { getAgentSession, getSkillSlashCatalog } from "../api/client";
 import { useT, type TranslationKey } from "../i18n";
+import { copyText } from "../lib/clipboard";
 import { formatDuration, formatTokenCount } from "../lib/utils";
 import {
   applySelection,
@@ -783,7 +785,7 @@ function FullscreenReader({
 // Expand affordance icon reused by the bubble hover action bars.
 function ExpandGlyph({ className }: { className?: string }) {
   return (
-    <svg className={className ?? "h-3 w-3"} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <svg className={className ?? "h-4 w-4"} viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path
         d="M2 6V3.5A1.5 1.5 0 013.5 2H6M14 6V3.5A1.5 1.5 0 0012.5 2H10M2 10v2.5A1.5 1.5 0 003.5 14H6M14 10v2.5a1.5 1.5 0 01-1.5 1.5H10"
         stroke="currentColor"
@@ -818,12 +820,28 @@ function useBubbleCopy(): (() => void) | null {
   const copy = useCallback(() => {
     const text = aui.message.getCopyText();
     if (!text) return;
-    void navigator.clipboard.writeText(text).then(
-      () => aui.message.setIsCopied(true),
-      () => {},
-    );
+    void copyText(text).then((ok) => {
+      if (ok) aui.message.setIsCopied(true);
+    });
   }, [aui]);
   return copyable ? copy : null;
+}
+
+/**
+ * 桌面右键 → 与触屏长按同源的气泡菜单（2026-12-16 真机反馈：桌面端没有复制入口——
+ * 悬停动作条只有 12px 小图标、触屏长按在鼠标下不触发）。有选区时交还浏览器原生
+ * 菜单：此时「右键→复制」应复制选中片段，而应用菜单的「复制」复制整条消息，语义不同。
+ */
+function useBubbleContextMenu(
+  copy: (() => void) | null,
+  openAt: (key: string, e: ReactMouseEvent) => void,
+) {
+  return (e: ReactMouseEvent) => {
+    if (!copy) return;
+    const selection = document.getSelection();
+    if (selection && !selection.isCollapsed && selection.toString().trim()) return;
+    openAt("bubble", e);
+  };
 }
 
 /**
@@ -1023,6 +1041,7 @@ function UserChatBubble() {
     ctx.openAt(key, e);
   });
   const copy = useBubbleCopy();
+  const openBubbleContextMenu = useBubbleContextMenu(copy, ctx.openAt);
   const checkpoint = useCheckpointEntry();
   const menuItems: ActionMenuItem[] = [
     ...(copy
@@ -1074,6 +1093,7 @@ function UserChatBubble() {
         className={`max-w-[90%] rounded-2xl rounded-br-md bg-user-deep/60 px-4 py-2.5 max-h-[55vh] overflow-y-auto cursor-zoom-in sm:cursor-default self-start ${
           sel.selecting ? "select-text" : "touch:select-none [-webkit-touch-callout:none]"
         }`}
+        onContextMenu={openBubbleContextMenu}
         onClick={(e) => {
           // 长按触发后浏览器补发的合成 click 吞掉（frontend-notes §23 guardClick 契约）。
           if (longPress.guardClick()) {
@@ -1130,8 +1150,11 @@ function UserChatBubble() {
         >
           <ExpandGlyph />
         </button>
-        <ActionBarPrimitive.Copy className="inline-flex items-center justify-center rounded p-1 text-on-surface-muted hover:text-on-surface-soft transition">
-          <svg className="h-3 w-3" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <ActionBarPrimitive.Copy
+          aria-label={t("claude.message.copy")}
+          className="inline-flex cursor-pointer items-center justify-center rounded p-1 text-on-surface-muted transition hover:text-on-surface-soft"
+        >
+          <svg className="h-4 w-4" viewBox="0 0 16 16" fill="none" aria-hidden="true">
             <rect
               x="5"
               y="2"
@@ -1252,6 +1275,7 @@ function AssistantChatBubble() {
     ctx.openAt(key, e);
   });
   const copy = useBubbleCopy();
+  const openBubbleContextMenu = useBubbleContextMenu(copy, ctx.openAt);
   const menuItems: ActionMenuItem[] = [
     ...(copy
       ? [
@@ -1349,6 +1373,7 @@ function AssistantChatBubble() {
         className={`max-w-[90%] rounded-2xl rounded-bl-md bg-surface-raised/70 px-4 py-2.5 max-h-[55vh] overflow-y-auto cursor-zoom-in sm:cursor-default self-start ${
           sel.selecting ? "select-text" : "touch:select-none [-webkit-touch-callout:none]"
         }`}
+        onContextMenu={openBubbleContextMenu}
         onClick={(e) => {
           if (longPress.guardClick()) {
             e.preventDefault();
@@ -1403,8 +1428,11 @@ function AssistantChatBubble() {
             >
               <ExpandGlyph />
             </button>
-            <ActionBarPrimitive.Copy className="rounded p-1 text-on-surface-muted hover:text-on-surface-soft transition">
-              <svg className="h-3 w-3" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <ActionBarPrimitive.Copy
+              aria-label={t("claude.message.copy")}
+              className="cursor-pointer rounded p-1 text-on-surface-muted transition hover:text-on-surface-soft"
+            >
+              <svg className="h-4 w-4" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                 <rect
                   x="5"
                   y="2"

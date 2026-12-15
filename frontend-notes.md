@@ -621,3 +621,13 @@
 **选区写入后的 settle 窗口（真机「选区一闪而过」）**：菜单卡是 focusable 的 popover（打开时 `card.focus()`），点击菜单项 → `close()` 把焦点还给打开前的元素，卡片退场后被卸载——WebKit 在焦点回落/卸载期间会**清掉刚写入的选区**，而我们的坍缩即退出把「系统清理」误判成「用户清除」，视觉上就是选区闪一帧。做法：保存写入的 Range（`rangeRef`），**写入后 settle 窗口（600ms）内、且用户没亲手操作过**（`pointerdown`/`keydown` 捕获监听置 `gestureRef`）的坍缩一律视为系统清理 → 用保存的 Range 补写（另在 180/360ms 定时补写，防「清理不派发 selectionchange」）；用户手势之后坍缩才退出选区模式——**用户意图优先，补写不抢用户操作**。两个配套硬约束：① **定时补写同样先查 `gestureRef`**（否则会把用户窗口内正在拖拽的选区拽回旧范围）；② 补写失败（Range 已被流式 re-render 换掉）→ 直接退出选区模式，否则残留「无选区但 `select-text`、长按被摘」的卡死态。探针用「无手势 `removeAllRanges()` → 选区自动恢复」与「窗口内手势清空 → 退出且不被定时补写拉回」两条断言锁住。
 
 **来源**：2026-12-15 长按批（redesign-v2 §6.62；design_spec §7.13）；`text-selection.ts` + `text-selection.test.ts`（12 断言）、`scripts/probe-long-press-selection.mjs`（23 断言）；与 §7（pointer media）、§38（base/unlayered 层序）同族。
+
+## 56. 玻璃材质层必须是负 z-index：绝对定位层默认压过流内 static 内容，display:contents 包裹的触发器抬不了层
+
+**现象**（2026-12-16 真机反馈）：桌面 tab 栏右端 ⋯ 图标「看不见」（按钮能点、无图形）；移动端同款 ⋯ 正常；12→16px 尺寸修复后**仍然看不见**（尺寸假设被真机否证）。
+
+**机制**：玻璃材质层 `.glass-edge` 是 `position:absolute`，按 CSS 2.1 绘制顺序（同一 stacking context 内）**画在所有流内非定位内容之上**；而该触发器经 `ActionMenu` → `GlisseMenuCard` 的**两级 `display:contents`** 包裹（无盒 → 对包装层写 `position:relative/z-index` 形同虚设），按钮自身仍 `position:static` → 被 4 层 `backdrop-filter: blur(2/3/5/7px)` + wash 糊掉 2px 级的三点。DOM 一手数据：按钮 `position:static` + `display:contents` 祖先 + 玻璃 `absolute/z-auto`。同为「封装层悄悄吞掉意图」家族（§11/§20/§34），但这次吞的是**绘制层序**而非 className 合并。
+
+**标准做法**：材质层按**背景层语义**下沉——宿主已是 stacking context 时给材质层 `z-index:-1`（本仓 `.tabstrip > .glass-edge { z-index: -1 }`，`.tabstrip` 自身 `position:relative; z-index:20`）；负 z-index 子元素画在宿主根背景之上、一切流内内容（含 static）之下，**不依赖每个消费点自己抬层、`display:contents` 包裹天然免疫**。判定：玻璃/遮罩/背板层出现「部分子元素被糊、部分正常」→ 先量玻璃 `z-index` 与被盖元素 `position`，别查尺寸/颜色；给内容抬 z-index 是症状修复且对 `display:contents` 失效。回归断言 = 玻璃 computed `z-index:-1` + 宿主 `relative/z-index`（`probe-desktop-instance-info`）。
+
+**来源**：2026-12-16 桌面真机反馈批（redesign-v2 §6.64）；与 §11/§20/§34（封装层吞意图）、§30（auto-placement 塌缩同属「层/序契约要显式化」）同族。

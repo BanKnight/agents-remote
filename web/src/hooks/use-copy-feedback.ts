@@ -1,5 +1,7 @@
 import { useState } from "react";
 
+import { copyText } from "../lib/clipboard";
+
 /** 复制反馈自动清除时长（05e/03w 定值）。 */
 const COPY_FEEDBACK_MS = 2000;
 
@@ -13,14 +15,12 @@ export function useCopyFeedback() {
   const [copied, setCopied] = useState<string | null>(null);
   const copy = (text: string) => {
     // 只在真正写入成功后才显示「已复制」——剪贴板被拒绝（非安全上下文 / 无权限）时
-    // 不能假装成功。
-    navigator.clipboard
-      ?.writeText(text)
-      .then(() => {
-        setCopied(text);
-        window.setTimeout(() => setCopied((p) => (p === text ? null : p)), COPY_FEEDBACK_MS);
-      })
-      .catch(() => {});
+    // 不能假装成功。写入走 clipboard 单源（含 execCommand 回退）。
+    void copyText(text).then((ok) => {
+      if (!ok) return;
+      setCopied(text);
+      window.setTimeout(() => setCopied((p) => (p === text ? null : p)), COPY_FEEDBACK_MS);
+    });
   };
   return { copied, copy };
 }
