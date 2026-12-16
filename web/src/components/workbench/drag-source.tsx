@@ -8,7 +8,11 @@ import {
   type PointerEventHandler,
   type ReactNode,
 } from "react";
-import { DRAG_THRESHOLD_PX, type WorkbenchPanelRef } from "../../routes/workbench-model";
+import {
+  DRAG_THRESHOLD_PX,
+  TOUCH_DRAG_MIN_PX,
+  type WorkbenchPanelRef,
+} from "../../routes/workbench-model";
 import { ListRow } from "../shell/shell-primitives";
 
 // window 级 PointerEvent = 原生 DOM PointerEvent（避开 React PointerEvent 同名冲突）。
@@ -23,7 +27,27 @@ export type CardDragStartHandler = (
 type DragSourceHandlers<T extends Element> = {
   onMouseDown: MouseEventHandler<T>;
   onPointerDown: PointerEventHandler<T>;
+  /** 拖拽结束后的一次原生 click 是否应被吞（行根是 <button> 时 pointerup 后浏览器仍合成 click，
+   * 会与 drop 的导航重叠）。返回并复位；下一次 pointerdown 也复位（pointercancel 无 click 时的保底）。 */
+  guardClick: () => boolean;
 };
+
+type DragSourceOptions = {
+  /** 允许触屏拖起（宽屏触摸如平板横屏；iPad touch pointerType 与桌面宽布局正交）。
+   *  纵向滚动优先：仅横向意图（|dx| > |dy| 且位移 ≥ TOUCH_DRAG_MIN_PX）才起拖，
+   *  纵向滑动由 touch-action: pan-y 交浏览器并 pointercancel 放弃（见 useDragSource）。
+   *  缺省 false = 既有行为（触屏早 return）；DraggableListRow 不传，桌面行拖拽仍鼠标专属。 */
+  allowTouch?: boolean;
+};
+
+/** 起始 target 是否落在「嵌套」button 内（close/⋯/uninstall 等行内动作钮）：命中最近的 button
+ * 且它不是挂 handler 的根元素本身。根元素即 button（会话行 button.srow2）时，整个行面都是
+ * 拖动面——按旧语义（closest("button") 恒真）会让 onSelect 永假、onMouseDown 永不 preventDefault，
+ * 鼠标拖起时原生选区会选中整列文本。 */
+function isInNestedButton(event: PointerEvent<Element>): boolean {
+  const btn = (event.target as HTMLElement).closest("button");
+  return btn !== null && btn !== event.currentTarget;
+}
 
 /**
  * 拖动源 pointer sequence（设计 §7.2）。供 tab chip 包装（DragSourceCard，中栏 tabstrip）
@@ -38,9 +62,16 @@ type DragSourceHandlers<T extends Element> = {
  * menuitem 的 pointerdown 按 fiber 冒泡到本源，但 DOM target 在 body 不在源内——直接 return，
  * 不挂 pointerup（否则 menuitem 松手调 onSelect = 穿透，与 menuitem 自身 onSelect 同时起效）。
  *
- * 起始 target 落在 `<button>` 内（close/actions/uninstall 按钮）→ inClose=true，pointerup 不调
- * onSelect，让按钮自身 onClick 走原生 click 路径（其 onClick 内 stopPropagation 阻止源根 onClick，
- * 不重复触发 select）。touch pointerType 直接 return（移动端无拖放，MobileWorkbench 不渲染 InstanceArea）。
+ * 起始 target 落在**嵌套** `<button>` 内（close/actions/uninstall 按钮）→ inClose=true，pointerup
+ * 不调 onSelect，让按钮自身 onClick 走原生 click 路径（其 onClick 内 stopPropagation 阻止源根
+ * onClick，不重复触发 select）。根元素本身是 button（侧栏会话行）时不算嵌套：整行面可拖。
+ *
+ * touch pointerType 缺省直接 return（中栏 tab / 文件行拖放仍鼠标专属）；`allowTouch` 显式开启
+ * 时（触屏宽屏侧栏会话行）守「横向意图门」——纵向主导位移视为列表滚动不起拖，横向 ≥
+ * TOUCH_DRAG_MIN_PX 才进拖动态（配合 touch-action: pan-y，纵向滚动交浏览器并补 pointercancel）。
+ *
+ * pointercancel 与 pointerup 分开：cancel 只收尾、不调 onSelect，也不合成 click——触屏纵向
+ * 滚动接管时若共用 pointerup 路径，滑动滚屏会顺带激活起手行。
  *
  * 泛型 T = 挂 handler 的元素类型（DraggableListRow=HTMLButtonElement 对齐 ListRow 签名）。onDragStart 的 event 类型固定 PointerEvent<HTMLDivElement>（与 WorkbenchContent
  * onCardDragStart 签名一致，event 只用 clientX/clientY，target 类型无关）。
@@ -49,12 +80,15 @@ export function useDragSource<T extends Element>(
   ref: WorkbenchPanelRef,
   onDragStart: CardDragStartHandler,
   onSelect: () => void,
+  options?: DragSourceOptions,
 ): DragSourceHandlers<T> {
   const startRef = useRef<{ x: number; y: number; inClose: boolean } | null>(null);
   const draggingRef = useRef(false);
   // 当次拖动序列的 window listener 卸载闭包：pointerdown 挂、pointerup/pointercancel 卸；
   // useEffect cleanup 兜底拖动中 unmount（window 级 listener 不随 React unmount 自动清）。
   const detachRef = useRef<(() => void) | null>(null);
+  // 拖拽结束后待吞的原生 click（button 行根在 pointerup 后仍合成 click，与 drop 导航重叠）。
+  const suppressClickRef = useRef(false);
 
   useEffect(() => {
     return () => {
@@ -62,17 +96,22 @@ export function useDragSource<T extends Element>(
     };
   }, []);
 
+  const allowTouch = options?.allowTouch ?? false;
+
   const onPointerDown = (event: PointerEvent<T>) => {
-    if (event.pointerType === "touch") return; // 移动端无拖放
+    // 移动端无拖放（触屏宽屏会话行除外——allowTouch 显式开，守横向意图门，见 onMove）。
+    const touch = event.pointerType === "touch";
+    if (touch && !allowTouch) return;
     if (event.button !== 0) return;
+    suppressClickRef.current = false;
     // 忽略来自 ActionMenu portal（桌面 popover menuitem / 移动 sheet scrim）的 pointerdown：
     // React 合成 pointerdown 按 fiber 冒泡到本源（ActionMenu 嵌在源内），但 DOM target 在 body
     // portal 不在源内。若不拦，下面挂的 window pointerup 会在 menuitem 松手时调 onSelect
     //（穿透）——menuitem 自身 onSelect 已处理动作，不该再触发源激活。与 InstanceCard onClick
     // 的 contains 判断同源（frontend-notes §4），只接受确实落在源 DOM 内的 pointerdown。
     if (!event.currentTarget.contains(event.target as Node)) return;
-    // 起始 target 在按钮内 → 单击走按钮路径，不进拖动态也不调 onSelect。
-    const inClose = !!(event.target as HTMLElement).closest("button");
+    // 起始 target 在嵌套按钮内 → 单击走按钮路径，不进拖动态也不调 onSelect。
+    const inClose = isInNestedButton(event);
     const start = { x: event.clientX, y: event.clientY, inClose };
     startRef.current = start;
     draggingRef.current = false;
@@ -87,46 +126,73 @@ export function useDragSource<T extends Element>(
       if (!startRef.current || draggingRef.current) return;
       const dx = e.clientX - start.x;
       const dy = e.clientY - start.y;
-      if (dx * dx + dy * dy >= DRAG_THRESHOLD_PX * DRAG_THRESHOLD_PX) {
-        draggingRef.current = true;
-        onDragStart(ref, e as unknown as PointerEvent<HTMLDivElement>);
+      if (touch) {
+        // 触屏横向意图门：纵向主导的位移 = 列表滚动意图，绝不起拖（touch-action: pan-y 随后
+        // 由浏览器接管并补 pointercancel）。横向位移 ≥ TOUCH_DRAG_MIN_PX 才进拖动态。
+        if (Math.abs(dx) <= Math.abs(dy)) return;
+        if (Math.hypot(dx, dy) < TOUCH_DRAG_MIN_PX) return;
+      } else if (dx * dx + dy * dy < DRAG_THRESHOLD_PX * DRAG_THRESHOLD_PX) {
+        return;
       }
+      draggingRef.current = true;
+      onDragStart(ref, e as unknown as PointerEvent<HTMLDivElement>);
     };
-    const onUp = () => {
+    // 序列收尾（pointerup / pointercancel 共用）：卸 window listener + 清状态，返回是否拖过。
+    const endSequence = () => {
       detach();
       detachRef.current = null;
       const wasDragging = draggingRef.current;
       startRef.current = null;
       draggingRef.current = false;
-      // 拖动态结束：DropZoneOverlay 的 onDrop 负责落盘，这里不调 onSelect。
-      if (wasDragging) return;
-      // 单击：未超阈值 → 调 onSelect（Phase A 激活）。按钮内起始的单击跳过（让原生 click 走
-      // 按钮自身 onClick）。
+      return wasDragging;
+    };
+    const onUp = () => {
+      if (endSequence()) {
+        // 拖动态结束：DropZoneOverlay 的 onDrop 负责落盘；button 行根在 pointerup 后仍会合成
+        // click（onClick→focusRow），标记吞掉一次，防与 drop 导航重叠。
+        suppressClickRef.current = true;
+        return;
+      }
+      // 单击：未超阈值 → 调 onSelect（Phase A 激活）。嵌套按钮内起始的单击跳过（让原生 click
+      // 走按钮自身 onClick）。
       if (!start.inClose) {
         onSelect();
       }
     };
+    // pointercancel（触屏纵向滚动接管 / 系统中断）：不合成 click，也**不得**调 onSelect——
+    // 否则在列表上滑动滚屏会顺带激活起手行（旧实现 pointerup/cancel 共用 onUp 的潜伏 bug，
+    // 触屏拖起会话行后暴露）。
+    const onCancel = () => {
+      endSequence();
+    };
     const detach = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("pointercancel", onCancel);
     };
     detachRef.current = detach;
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
+    window.addEventListener("pointercancel", onCancel);
   };
 
   const onMouseDown = (event: MouseEvent<T>) => {
     // 抑制原生鼠标拖动选中文本：mousedown 启动 selection tracking，preventDefault 在源头
     // 阻止（pointerdown 的 preventDefault 不传递到 mousedown 默认行为，必须 mousedown 自己）。
-    // 按钮内起始不阻止（保留其原生 click 合成路径）。
+    // 嵌套按钮内起始不阻止（保留其原生 click 合成路径）；根元素即 button 时整行面起拖，照样阻止。
     if (event.button !== 0) return;
-    const inClose = !!(event.target as HTMLElement).closest("button");
-    if (!inClose) event.preventDefault();
+    const btn = (event.target as HTMLElement).closest("button");
+    if (btn !== null && btn !== (event.currentTarget as unknown as Element)) return;
+    event.preventDefault();
   };
 
-  return { onMouseDown, onPointerDown };
+  const guardClick = () => {
+    const suppressed = suppressClickRef.current;
+    suppressClickRef.current = false;
+    return suppressed;
+  };
+
+  return { guardClick, onMouseDown, onPointerDown };
 }
 
 type DragSourceCardProps = {
@@ -140,8 +206,9 @@ type DragSourceCardProps = {
 
 /**
  * 拖动源包装（设计 §7.2）。用 div 包裹挂 useDragSource 的 onMouseDown/onPointerDown。
- * touch-action: pan-y 保留触摸纵向滚动，仅鼠标拖放场景生效（touch pointerType 早 return）。
- * §6.12k 后仅中栏 tabstrip tab chip 源启用（InstanceGrid 卡片源随 4→3 列退役）。
+ * touch-action: pan-y 保留触摸纵向滚动（touch pointerType 缺省早 return；allowTouch 侧栏
+ * 会话行不走本包装、行上自带同款 touch-action）。
+ * §6.12k 后中栏 tabstrip tab chip 源（InstanceGrid 卡片源随 4→3 列退役）。
  */
 export function DragSourceCard({
   children,
@@ -199,9 +266,10 @@ export function DraggableListRow({
     onSelect,
   );
   // 调用方行级 onPointerDown（触屏长按 bind，useLongPressActions）与拖动序列 compose 而非
-  // 硬覆盖：两者各自按 pointerType 分流（长按 bind 仅 touch 生效；拖动在 useDragSource 首行
-  // 对 touch return），同一事件两个消费者互不干扰。05e pin① 文件/git 变更行「右键(iPad 长按)」
-  // 落在可拖分支上，覆盖掉即触屏无菜单入口。
+  // 硬覆盖：长按 bind 仅 touch 生效；拖动在 useDragSource 首行对 touch return（本组件不传
+  // allowTouch），同一事件两个消费者互不干扰。05e pin① 文件/git 变更行「右键(iPad 长按)」
+  // 落在可拖分支上，覆盖掉即触屏无菜单入口。侧栏会话行（allowTouch）不走本组件（在
+  // instance-area 的 SideSessionRow 内组合，触屏起拖时由 onDragStart 撤长按计时）。
   const { onPointerDown: rowDown, ...restProps } = listRowProps;
   return (
     <ListRow

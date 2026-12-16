@@ -169,5 +169,7 @@ export function useLongPressActions(openAt: (key: string, e: MouseEvent) => void
     suppressClick.current = false;
     return true;
   };
-  return { bind, guardClick };
+  // 拖拽启动时调用：撤掉尚未开菜单的长按计时（拖动态 > 500ms 后菜单会抢在拖拽之上弹出）。
+  const cancel = clearPress;
+  return { bind, cancel, guardClick };
 }

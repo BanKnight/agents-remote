@@ -1356,6 +1356,10 @@ export const DROP_ZONE_EDGE_RATIO = 0.15;
 /** 拖动 vs 单击区分阈值（px）：pointermove 累计位移 < 4 视为单击激活（Phase A 行为）。 */
 export const DRAG_THRESHOLD_PX = 4;
 
+/** 触屏拖起阈值（px）：手指 tap 抖动大（±数 px），4px 阈值误起率高；且触屏拖起另需横向
+ * 意图门（|dx| > |dy|）保住纵向滚动——横向（往中栏）才起拖，与长按判定 slop 同量级。 */
+export const TOUCH_DRAG_MIN_PX = 10;
+
 /**
  * 从指针位置推导 drop zone（纯函数，设计 §7.2）。上下优先于左右（角落归上/下）。
  * 指针不在 rect 内 → null。`relY` 先判 up/down，再 `relX` 判 left/right，否则 center。

@@ -24,6 +24,7 @@ import {
 import { useCreateProjectDialog } from "../shell/project-setup";
 import { useLongPressActions, useRowContextMenu } from "../ui/action-menu";
 import { ChatOverview } from "./chat-overview";
+import type { CardDragStartHandler } from "./drag-source";
 import {
   AllSessionsGroupedList,
   buildProjectRows,
@@ -49,7 +50,8 @@ import { SessionModeTabs } from "./mobile-workbench";
  * 2. **会话区 = 永远按项目分组的可折叠列表**（2026-12-07 反馈⑤：「项目/全部」seg4 切换退役，
  *    只保留全部；分组逻辑不变）：AllSessionsGroupedList（05g 形态单源）。组头 = `.ghead` 行
  *    （标题 13/600 panel 档 + 前导 chevron 折叠）+ 20×20 无底图标按钮（该项目历史 / 新建
- *    会话，⌘N 走 workbenchCreateMenuOpenAtom + 目标项目派生）。
+ *    会话，⌘N 走 workbenchCreateMenuOpenAtom + 目标项目派生）。会话行可拖入中栏分窗
+ *    （2026-12-16 恢复；onCardDragStart 由 WorkbenchContent 单一实例透传）。
  * 3. **历史视图**（组头「历史」进入）：ghead「会话历史 · <项目名>」+ 20×20 返回箭头，
  *    主体 = HistoryList（该项目）。与分组列表互斥；进入项目 = 退出历史视图。
  * 4. global scope 一级会话页：SessionModeTabs（Agent/Chat）+（chat 模式 → ChatOverview）。
@@ -62,9 +64,13 @@ import { SessionModeTabs } from "./mobile-workbench";
  */
 export function WorkbenchSide({
   closeInstance,
+  onCardDragStart,
   onCollapseLeft,
 }: {
   closeInstance: (sessionId: string, type: "agent" | "terminal") => void;
+  /** 会话行拖拽启动（WorkbenchContent onCardDragStart 单一实例）；缺省 = desktopMainPage 无落点，
+   * 行不可拖（有源无落点的死线，见 WorkbenchRoute）。 */
+  onCardDragStart?: CardDragStartHandler;
   onCollapseLeft: () => void;
 }) {
   const { t } = useT();
@@ -210,6 +216,7 @@ export function WorkbenchSide({
         candidates={candidates}
         closeInstance={closeInstance}
         createMenuTarget={isProject ? scope.key : null}
+        onCardDragStart={onCardDragStart}
         onOpenHistory={openHistory}
         pinned={pinned}
         projectNames={projectNames}

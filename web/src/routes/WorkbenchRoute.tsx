@@ -1153,7 +1153,11 @@ function WorkbenchContent({
       rightOpen={panelOpen}
       onRightExpand={openDesktopPanel}
       sidebar={
-        <WorkbenchSide closeInstance={closeInstance} onCollapseLeft={() => setLeftOpen(false)} />
+        <WorkbenchSide
+          closeInstance={closeInstance}
+          onCardDragStart={desktopMainPage ? undefined : onCardDragStart}
+          onCollapseLeft={() => setLeftOpen(false)}
+        />
       }
       rightPanel={desktopMainPage ? null : rightPanel}
       rightPanelCollapsible={!desktopMainPage}

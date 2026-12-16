@@ -57,7 +57,7 @@ import {
 } from "../../routes/workbench-model";
 import { type FlatGroup, type FlatRect, flattenLayout } from "./flatten-layout";
 import { L3WikiReader, WikiReadNavMenu } from "./mobile-l3";
-import { DragSourceCard } from "./drag-source";
+import { DragSourceCard, useDragSource, type CardDragStartHandler } from "./drag-source";
 import { useHScroll } from "@/hooks/use-h-scroll";
 import {
   providerCapabilities,
@@ -527,6 +527,81 @@ function SideGroupHeader({
   );
 }
 
+/** onCardDragStart 缺省态的占位（行拖拽 handler 此时不挂载，永不被调）。 */
+const DUMMY_DRAG_START: CardDragStartHandler = () => {};
+
+/**
+ * 侧栏会话行（05g 单源行形，置顶/分组/已了结三处共用）。行形态 = button.srow2（tap 走原生
+ * click → onFocus；右键 / 触屏长按 → SessionRowMenu 单源）。
+ *
+ * 拖拽（2026-12-16 恢复，推翻上方原 05g「行不可拖」定案）：行根即 button，useDragSource
+ * `allowTouch` 开——鼠标任意方向拖、触屏横向意图门拖（往中栏拖入开 tab 分窗）。三路时序互斥：
+ * - tap：pointerup 未超阈 → 原生 click → onFocus；
+ * - 长按菜单：静止 500ms 长按计时开（拖拽启动时 longPress.cancel 撤计时，防拖动态中弹出）；
+ * - 拖拽：超阈进拖动态，pointerup → onClick 被 guardClick 吞（防与 drop 导航重叠聚焦两次）。
+ * onSelect 传 no-op：单击由原生 click 承担（button 行根 inClose=false 时 pointerup 的 onSelect
+ * 会与 click 双触发）。dragEnabled=false（desktopMainPage 无落点）时拖拽 handler 全不挂，
+ * 防有源无落点的死线（dragState 无人消费会粘滞，见 WorkbenchRoute:1109）。
+ */
+function SideSessionRow({
+  candidate,
+  className,
+  dragEnabled,
+  longPress,
+  onContextMenu,
+  onDragStart,
+  onFocus,
+  children,
+}: {
+  candidate: GlobalInstanceCandidate;
+  className: string;
+  /** 拖拽总开关：false = 退回纯点击/长按/右键行（desktopMainPage 无落点态）。 */
+  dragEnabled: boolean;
+  longPress: ReturnType<typeof useLongPressActions>;
+  onContextMenu: (e: MouseEvent<HTMLButtonElement>) => void;
+  onDragStart: CardDragStartHandler;
+  onFocus: (c: GlobalInstanceCandidate) => void;
+  children: ReactNode;
+}) {
+  const { guardClick, onMouseDown, onPointerDown } = useDragSource<HTMLButtonElement>(
+    candidate.ref,
+    (ref, event) => {
+      // 拖拽已启动：撤未开的长按计时（拖动态常 > 500ms，不撤则菜单在拖动中弹出抢焦点）。
+      longPress.cancel();
+      onDragStart(ref, event);
+    },
+    // 单击选中走原生 click（见上方头注）；拖拽内 pointerup 的 onSelect 必须是 no-op 杜绝双触，
+    // 但 pointercancel 分支已在 useDragSource 内隔离（滚动接管不触 select），此 no-op 是契约声明。
+    () => {},
+    { allowTouch: true },
+  );
+  const { onPointerDown: longPressDown, ...longPressRest } = longPress.bind(
+    candidate.ref.sessionId,
+  );
+  return (
+    <button
+      {...longPressRest}
+      className={className}
+      onClick={() => {
+        // 长按菜单已开（吞 click）+ 拖拽刚结束（吞 click）双守卫：
+        if (longPress.guardClick()) return;
+        if (dragEnabled && guardClick()) return;
+        onFocus(candidate);
+      }}
+      onContextMenu={onContextMenu}
+      onMouseDown={dragEnabled ? onMouseDown : undefined}
+      onPointerDown={(e) => {
+        longPressDown(e);
+        if (dragEnabled) onPointerDown(e);
+      }}
+      style={{ touchAction: "pan-y" }}
+      type="button"
+    >
+      {children}
+    </button>
+  );
+}
+
 /**
  * 05g「全部会话」分组列表（§6.12j 批次 5）：按项目分组（2026-12-07 反馈⑤起组头 =
  * SideGroupHeader：可折叠 + 历史/新建 20×20 图标按钮）+ 置顶段最前。行 =
@@ -538,14 +613,16 @@ function SideGroupHeader({
  * 导航——行自身 candidate.ref 构造 URL，project scope 下不被 scope.key 捷径覆盖，
  * WorkbenchRoute focusInstance 的 resolveProjectName 对跨项目行会生成错乱 URL）；当前
  * focusId 命中行 selrow 高亮。右键/触屏长按菜单（§4.8 桌面会话行交互，2026-11-02 拍板平板
- * 触屏对齐项目区）＝ SessionRowMenu 单源（置顶/重命名/关闭），触发行 dashed ring。行不可拖
- * （05g 无拖放语义）：拖源仍由项目树卡片 + 中栏 tab 承担。
+ * 触屏对齐项目区）＝ SessionRowMenu 单源（置顶/重命名/关闭），触发行 dashed ring。行可拖
+ * （2026-12-16 恢复拖拽：鼠标/触屏横向拖入中栏开 tab 分窗，SideSessionRow 单源；
+ * 见 drag-source allowTouch 与 frontend-notes 触屏拖拽条）。
  * 置顶 / 已了结两个特殊段仍用 microlabel 大写（无项目归属，不挂组头动作）。
  */
 export function AllSessionsGroupedList({
   candidates,
   closeInstance,
   createMenuTarget,
+  onCardDragStart,
   onOpenHistory,
   pinned,
   projectNames,
@@ -555,6 +632,8 @@ export function AllSessionsGroupedList({
   /** ⌘N 目标项目（project scope = 当前 scope.key；global = null）：组头创建菜单按此认领
    *  全局快捷键脉冲（布尔 atom + 目标派生，见 SideGroupHeader）。 */
   createMenuTarget: string | null;
+  /** 会话行拖拽启动（2026-12-16 恢复拖入中栏）；缺省 = 行不可拖（desktopMainPage 无落点）。 */
+  onCardDragStart?: CardDragStartHandler;
   /** 组头「历史」= 该项目的历史（2026-12-07 反馈⑤；由 side 切历史视图）。 */
   onOpenHistory: (projectName: string) => void;
   pinned: Set<string>;
@@ -629,16 +708,15 @@ export function AllSessionsGroupedList({
             {t("workbench.pinnedGroup")}
           </div>
           {pinnedCandidates.map((c) => (
-            <button
+            <SideSessionRow
+              candidate={c}
               className={rowClasses(c)}
+              dragEnabled={!!onCardDragStart}
               key={c.ref.sessionId}
-              onClick={() => {
-                if (longPress.guardClick()) return;
-                focusRow(c);
-              }}
+              longPress={longPress}
               onContextMenu={(e) => openRowMenu(c.ref.sessionId, e)}
-              type="button"
-              {...longPress.bind(c.ref.sessionId)}
+              onDragStart={onCardDragStart ?? DUMMY_DRAG_START}
+              onFocus={focusRow}
             >
               <InstanceTile density="panel" provider={c.provider} type={c.type} />
               <span className="min-w-0 flex-1 truncate">{c.displayName}</span>
@@ -647,7 +725,7 @@ export function AllSessionsGroupedList({
                 time={relativeTime(c.updatedAt ?? c.createdAt ?? "", t)}
                 timeClassName="text-micro text-ink-2"
               />
-            </button>
+            </SideSessionRow>
           ))}
         </>
       ) : null}
@@ -674,16 +752,15 @@ export function AllSessionsGroupedList({
               ) : (
                 <div className="animate-stagger-rows">
                   {group.candidates.map((c) => (
-                    <button
+                    <SideSessionRow
+                      candidate={c}
                       className={rowClasses(c)}
+                      dragEnabled={!!onCardDragStart}
                       key={c.ref.sessionId}
-                      onClick={() => {
-                        if (longPress.guardClick()) return;
-                        focusRow(c);
-                      }}
+                      longPress={longPress}
                       onContextMenu={(e) => openRowMenu(c.ref.sessionId, e)}
-                      type="button"
-                      {...longPress.bind(c.ref.sessionId)}
+                      onDragStart={onCardDragStart ?? DUMMY_DRAG_START}
+                      onFocus={focusRow}
                     >
                       {/* §4.8 统一行形：品牌件 + 名 + 行尾簇（状态点 + 时间）；置顶标识退出
                           列表行。 */}
@@ -694,7 +771,7 @@ export function AllSessionsGroupedList({
                         time={relativeTime(c.updatedAt ?? c.createdAt ?? "", t)}
                         timeClassName="text-micro text-ink-2"
                       />
-                    </button>
+                    </SideSessionRow>
                   ))}
                 </div>
               )}
@@ -711,16 +788,15 @@ export function AllSessionsGroupedList({
             {t("workbench.settledGroup", { count: split.settled.length })}
           </summary>
           {split.settled.map((c) => (
-            <button
+            <SideSessionRow
+              candidate={c}
               className={rowClasses(c, true)}
+              dragEnabled={!!onCardDragStart}
               key={c.ref.sessionId}
-              onClick={() => {
-                if (longPress.guardClick()) return;
-                focusRow(c);
-              }}
+              longPress={longPress}
               onContextMenu={(e) => openRowMenu(c.ref.sessionId, e)}
-              type="button"
-              {...longPress.bind(c.ref.sessionId)}
+              onDragStart={onCardDragStart ?? DUMMY_DRAG_START}
+              onFocus={focusRow}
             >
               <InstanceTile density="panel" provider={c.provider} type={c.type} />
               <span className="min-w-0 flex-1 truncate">{c.displayName}</span>
@@ -730,7 +806,7 @@ export function AllSessionsGroupedList({
                 })}
                 timeClassName="text-micro text-ink-3"
               />
-            </button>
+            </SideSessionRow>
           ))}
         </details>
       ) : null}
