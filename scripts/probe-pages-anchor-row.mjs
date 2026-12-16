@@ -9,8 +9,9 @@
 //    预览层不出现）、FAB「添加根」开 PagesRootDialog（pages tab 的 ＋）、行内操作按钮
 //    点击不触发导航（actions 容器 preventDefault 防线）。
 //  移动 PWA 段（mock navigator.standalone + 触屏能力 matchMedia）：点行开 app 内预览层
-//    （iframe src 正确、不导航、不开新页）、chrome 流内行 + 舞台铺满不裁剪（缩放落档
-//    pan 恒 0、松手 translate 过渡后归零）、底栏两端分置（左随历史 / 右分享+刷新）、
+//    （iframe src 正确、不导航、不开新页）、chrome 流内行 + 舞台铺满不裁剪（缩放 =
+//    视觉视口模型：布局盒恒 100%、落档保留锚点 pan 且舞台完整覆盖——不跳回左上角）、
+//    底栏两端分置（左随历史 / 右分享+刷新）、
 //    地址栏点击编辑 → 导航 404 自然呈现 + 顶栏跟随、iframe 内点站内链接地址跟随、刷新
 //    原地重载当前 entry 且保留历史栈（后退钮仍在）、关闭后重开回入口页、Ctrl+click 交
 //    浏览器原生开新页。
@@ -404,12 +405,12 @@ try {
   );
 
   // 2c3) 缩放：⋯ 菜单「放大」按档步进 → 捏合（同源子文档内合成双指 pointer 序列）→
-  //      菜单「实际大小」复位并验 disabled 态。几何 = width 100/zoom % + **独立属性**
-  //      `translate: λpx λpx` / `scale: z`（origin 0 0；2026-12-17 起松手只对 translate
-  //      过渡——§19：独立属性要按名字读/进 transition，`transform` 简写对它们零作用）。
-  //      **落档态 pan 恒 0** —— 视觉宽 = 舞台宽 × zoom × 100/zoom = 舞台宽，只有 pan
-  //      归零才铺满（2026-12-16 真机「缩放后内容被裁剪」的回归锁：旧锚点反解 pan 会把
-  //      iframe 推出舞台，被 overflow:hidden 裁掉）。
+  //      菜单「实际大小」复位并验 disabled 态。几何 = **布局盒恒 100%×100%（视觉视口
+  //      模型：不重排）** + 独立属性 `translate: λpx λpx` / `scale: z`（origin 0 0；
+  //      §19：独立属性要按名字读/进 transition，`transform` 简写对它们零作用）。
+  //      落档保留锚点 pan（不再归零——旧重排模型横向无解，2026-12-17 第四轮真机否证）；
+  //      **视觉盒必须完整覆盖舞台**（zoom ≥ 1；被 overflow 裁掉 = 真机「缩小后内容被
+  //      裁剪」回归）。布局宽用 offsetWidth 量（getBoundingClientRect 含 transform）。
   const readZoom = () =>
     page.evaluate(() => {
       const f = document.querySelector("[data-pages-preview] iframe");
@@ -421,7 +422,8 @@ try {
       const fr = f?.getBoundingClientRect();
       const near = (a, b) => Math.abs(a - b) <= 1;
       return {
-        width: f?.style.width ?? "",
+        layoutW: f?.offsetWidth ?? 0,
+        layoutH: f?.offsetHeight ?? 0,
         translate: f?.style.translate ?? "",
         scaleRaw: f?.style.scale ?? "",
         panX: tokens.length > 0 ? Number.parseFloat(tokens[0]) : null,
@@ -429,8 +431,16 @@ try {
         zoom: f?.style.scale ? Number(f.style.scale) : null,
         stageW: r?.width ?? 0,
         stageH: r?.height ?? 0,
-        // 视觉盒是否仍铺满舞台（未被 overflow 裁掉的必要条件）。
-        fits:
+        // 视觉盒完整覆盖舞台（zoom ≥ 1 时内容不裁剪的必要条件）。
+        covers:
+          r != null &&
+          fr != null &&
+          fr.left <= r.left + 0.5 &&
+          fr.top <= r.top + 0.5 &&
+          fr.right >= r.right - 0.5 &&
+          fr.bottom >= r.bottom - 0.5,
+        // 视觉盒与舞台重合（identity 态 / 复位后的铺满判据）。
+        matchesStage:
           r != null &&
           fr != null &&
           near(fr.left, r.left) &&
@@ -452,31 +462,36 @@ try {
   // 必须仍在舞台中心（2026-12-17 第二轮同源修复的按钮侧回归锁）。
   await page.evaluate(() => {
     const f = document.querySelector("[data-pages-preview] iframe");
-    const stage = document.querySelector("[data-pages-preview-stage]");
-    const r = stage.getBoundingClientRect();
     const doc = f.contentDocument;
-    window.__centerAnchorEl = doc?.elementFromPoint(r.width / 2, r.height / 2) ?? null;
+    window.__centerAnchorEl = doc?.elementFromPoint(f.clientWidth / 2, f.clientHeight / 2) ?? null;
   });
   await openMoreMenu();
   await clickMenuItem("放大");
   await page.waitForTimeout(300);
   const stepped = await readZoom();
+  // 锚点 = 舞台中心：identity 下 client 中心 = 舞台中心，pan = 中心 − 1.25 × 中心。
+  const stepExpectX = (-(stepped.zoom - 1) * stepped.stageW) / 2;
+  const stepExpectY = (-(stepped.zoom - 1) * stepped.stageH) / 2;
   record(
-    "zoom-in steps to 1.25 with pan 0 and fills the stage (no crop)",
-    stepped.width === "80%" &&
-      stepped.zoom === 1.25 &&
-      stepped.panX === 0 &&
-      stepped.panY === 0 &&
-      stepped.fits,
-    JSON.stringify({ stepped }),
+    "zoom-in steps to 1.25 keeping layout box full-stage and the stage covered",
+    stepped.zoom === 1.25 &&
+      stepped.layoutW === Math.round(stepped.stageW) &&
+      stepped.layoutH === Math.round(stepped.stageH) &&
+      Math.abs((stepped.panX ?? NaN) - stepExpectX) <= 1 &&
+      Math.abs((stepped.panY ?? NaN) - stepExpectY) <= 1 &&
+      stepped.covers,
+    JSON.stringify({ stepped, stepExpectX, stepExpectY }),
   );
   const stepCenter = await page.evaluate(() => {
     const f = document.querySelector("[data-pages-preview] iframe");
-    const stage = document.querySelector("[data-pages-preview-stage]");
-    const r = stage.getBoundingClientRect();
+    const tokens = (f.style.translate ?? "").split(/\s+/).filter(Boolean);
     const zoom = Number(f.style.scale);
+    const panX = tokens.length > 0 ? Number.parseFloat(tokens[0]) : 0;
+    const panY = tokens.length > 1 ? Number.parseFloat(tokens[1]) : 0;
     const doc = f.contentDocument;
-    const hit = doc?.elementFromPoint(r.width / 2 / zoom, r.height / 2 / zoom) ?? null;
+    const x = (f.clientWidth / 2 - panX) / zoom;
+    const y = (f.clientHeight / 2 - panY) / zoom;
+    const hit = doc?.elementFromPoint(x, y) ?? null;
     const el = window.__centerAnchorEl;
     return {
       hitIsAnchor:
@@ -494,7 +509,7 @@ try {
   // 物理点按**当前已应用视图**换算回子文档 client 坐标再派发。子文档坐标随缩放收缩
   // （同一物理点 = child × zoom），因此捏合实现必须用视觉间距比，用原生 child 间距比
   // 会把 zoom 拉回起点（真机「内容忽大忽小」的回归锁，2026-12-14 第二轮）。
-  // 手势期还必须**不重排**（width 保持 80%），松手落档才切回 reflow 几何。
+  // 视觉视口模型下布局盒全程恒等舞台（不重排），手势与落档都只写 translate/scale。
   await page.evaluate(() => {
     const doc = document.querySelector("[data-pages-preview] iframe")?.contentDocument;
     const win = doc?.defaultView;
@@ -543,20 +558,21 @@ try {
   await page.evaluate(({ x, y }) => window.__pinch("pointermove", 2, x, y), { x: cx + 300, y: cy });
   await page.waitForTimeout(80); // 等 rAF flush 落 DOM
   const midGesture = await readZoom();
-  // 锚点 = 手势开始时两指中点处的**元素坐标**（起始 zoom 1.25 下舞台物理中心 720 对应
-  // 元素坐标 720/1.25 = 576）——zoom 2.5 时该元素点钉在当前手指中点（物理中点右移 100
-  // 到 820）。pan = 中点视觉 − 2.5 × 锚点。
+  // 锚点 = 手势开始时两指中点处的 client 坐标：起始态 zoom 1.25 + 上一步落档 pan，
+  // 舞台中心映射回 client = (舞台中心 − pan)/zoom（= 720/401，视觉上正是舞台中心）。
+  // zoom 2.5 时该点钉在当前手指中点（物理中点右移 100 到 820）。pan = 中点视觉 − 2.5 × 锚点。
   const startZoom = stepped.zoom;
-  const anchorX = midGesture.stageW / 2 / startZoom;
-  const anchorY = midGesture.stageH / 2 / startZoom;
+  const anchorX = (midGesture.stageW / 2 - stepped.panX) / startZoom;
+  const anchorY = (midGesture.stageH / 2 - stepped.panY) / startZoom;
   const gesturePanX = midGesture.stageW / 2 + 100 - 2.5 * anchorX;
   const gesturePanY = midGesture.stageH / 2 - 2.5 * anchorY;
   record(
-    "pinch-zoom applies visual-distance ratio (1.25 → 2.5) without per-frame reflow",
+    "pinch-zoom applies visual-distance ratio (1.25 → 2.5) with a fixed layout box",
     midGesture.zoom === 2.5 &&
-      midGesture.width === "80%" && // 手势期布局宽未变 = 不重排
+      midGesture.layoutW === Math.round(midGesture.stageW) && // 布局盒恒等舞台 = 不重排
       Math.abs((midGesture.panX ?? NaN) - gesturePanX) <= 1 &&
-      Math.abs((midGesture.panY ?? NaN) - gesturePanY) <= 1,
+      Math.abs((midGesture.panY ?? NaN) - gesturePanY) <= 1 &&
+      midGesture.covers,
     JSON.stringify({ midGesture, gesturePanX, gesturePanY }),
   );
   // 停住：同一物理点再报一次 move——child 间距已随 zoom 收缩，若按 child 间距比
@@ -566,12 +582,12 @@ try {
   const held = await readZoom();
   record(
     "pinch holds steady while fingers rest (no zoom oscillation)",
-    held.zoom === 2.5 && held.width === "80%",
+    held.zoom === 2.5 && held.layoutW === Math.round(held.stageW) && held.covers,
     JSON.stringify(held),
   );
   // 松手前记下**手指中点下的元素**（物理中点 = cx+100：两指 cx-100 / cx+300）——落档后
-  // 同一元素必须仍在同一视觉点（2026-12-17 第二轮真机「靠近中心缩放，松手跳到左上角」
-  // 的回归锁：pan 归零必须由子文档滚动承接锚点，而不是把视角甩回文档原点）。
+  // 同一元素必须仍在同一视觉点（2026-12-17 第三轮真机「靠近中心缩放，松手跳到左上角」
+  // 的回归锁：落档吸附档位必须按同一锚点重算 pan，不归零、不碰子文档滚动）。
   await page.evaluate(
     ({ px, py }) => {
       const f = document.querySelector("[data-pages-preview] iframe");
@@ -588,7 +604,7 @@ try {
     },
     { px: cx + 100, py: cy },
   );
-  // 松手：落最近档 2.5 并切回 reflow 几何（width 40%）。
+  // 松手：手势 zoom 恰为 2.5（档位原值）→ 落档吸附是恒等变换，pan 原样保留。
   await page.evaluate(
     ({ x1, y1, x2, y2 }) => {
       window.__pinch("pointerup", 1, x1, y1);
@@ -596,22 +612,17 @@ try {
     },
     { x1: cx - 100, y1: cy, x2: cx + 300, y2: cy },
   );
-  // 落档提交是同步写 DOM；锚点路径不走 translate 过渡（滚动与 pan 同时到位，再挂过渡
-  // 反而会把刚锚定的内容推走）——读 style.transition 应已是 none。
-  const releaseTransition = await page.evaluate(
-    () => document.querySelector("[data-pages-preview] iframe")?.style.transition ?? "",
-  );
-  // 过渡窗（120ms）+ 余量后再量终态 + 锚点是否仍在松手点。
+  // 吸附过渡窗（120ms）+ 余量后再量终态 + 锚点是否仍在松手点。
   await page.waitForTimeout(350);
   const pinched = await readZoom();
   record(
-    "pinch release snaps to 2.5, clears pan and fills the stage (no crop)",
-    pinched.width === "40%" &&
-      pinched.zoom === 2.5 &&
-      pinched.panX === 0 &&
-      pinched.panY === 0 &&
-      pinched.fits,
-    JSON.stringify({ pinched }),
+    "pinch release keeps the anchored pan at 2.5 (stage stays covered, no crop)",
+    pinched.zoom === 2.5 &&
+      pinched.layoutW === Math.round(pinched.stageW) &&
+      Math.abs((pinched.panX ?? NaN) - gesturePanX) <= 1 &&
+      Math.abs((pinched.panY ?? NaN) - gesturePanY) <= 1 &&
+      pinched.covers,
+    JSON.stringify({ pinched, gesturePanX, gesturePanY }),
   );
   const anchorCheck = await page.evaluate(
     ({ px, py }) => {
@@ -624,7 +635,6 @@ try {
       const panY = tokens.length > 1 ? Number.parseFloat(tokens[1]) : 0;
       const doc = f.contentDocument;
       const el = window.__releaseAnchorEl;
-      // 落档态 pan=0：松手点换算回子文档 client 坐标。
       const x = (px - r.left - panX) / zoom;
       const y = (py - r.top - panY) / zoom;
       const hit = doc.elementFromPoint(x, y);
@@ -634,15 +644,14 @@ try {
           hit != null && el != null && (hit === el || el.contains(hit) || hit.contains(el)),
         scrollTop: scroller?.scrollTop ?? 0,
         scrollLeft: scroller?.scrollLeft ?? 0,
-        transition: f.style.transition,
       };
     },
     { px: cx + 100, py: cy },
   );
   record(
     "pinch release keeps the content under the fingers (no snap to document top-left)",
-    anchorCheck.hitIsAnchor && anchorCheck.transition === "none",
-    `hitIsAnchor=${anchorCheck.hitIsAnchor} scroll=${anchorCheck.scrollLeft},${anchorCheck.scrollTop} transition=${anchorCheck.transition ?? releaseTransition}`,
+    anchorCheck.hitIsAnchor && anchorCheck.scrollTop === 0 && anchorCheck.scrollLeft === 0,
+    `hitIsAnchor=${anchorCheck.hitIsAnchor} scroll=${anchorCheck.scrollLeft},${anchorCheck.scrollTop}`,
   );
 
   await page.locator("[data-pages-preview] button[aria-label='更多操作']").click();
@@ -678,12 +687,14 @@ try {
   await page.waitForTimeout(300);
   const reset = await readZoom();
   record(
-    "actual-size menu item resets zoom to 100%",
-    reset.width === "100%" &&
-      reset.zoom === 1 &&
+    "actual-size menu item resets zoom to 100% and fills the stage",
+    reset.zoom === 1 &&
       reset.panX === 0 &&
       reset.panY === 0 &&
-      reset.scaleRaw === "1",
+      reset.scaleRaw === "1" &&
+      reset.layoutW === Math.round(reset.stageW) &&
+      reset.layoutH === Math.round(reset.stageH) &&
+      reset.matchesStage,
     JSON.stringify(reset),
   );
 

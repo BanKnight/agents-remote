@@ -576,6 +576,8 @@
 
 ## 53. iframe 页面缩放 = `width/height 100/z` + `scale(z)`；捏合只能挂同源子文档
 
+> ⚠️ **2026-12-17 更正：本条正文的「`width/height 100/z %` 重排」模型已被真机否证并推翻**——现行为**视觉视口模型**（布局盒恒 100%、永不重排，纯 `translate`/`scale`），理由与边界见本条末尾「2026-12-17 更正」段。正文其余机制段（同源子文档挂捏合、视觉间距比、`origin 0 0` 映射公式、top layer 浮层）仍然有效。
+
 **现象**：PWA 内嵌预览要「页面内容支持缩放」（2026-12-14 pages 预览批）。三种做法里 CSS `zoom` 语义随引擎分化、只 `transform: scale()` 是位图拉伸会糊、只改 `width/height` 没有缩放视觉。
 
 **机制**：`transform: scale(z)` 的 iframe 是**合成层位图放大**（内容模糊，且视觉超出容器）；把 iframe 布局盒同时缩成 `100/z %` 再 `scale(z)`，两个效果相乘 = 视觉铺满容器，而 iframe 的**内部 viewport 宽度真实变成 容器宽/z**（Chromium 实测内层 `innerWidth` 随 width 重算）→ 页面按窄视口重新排版 = 真正的「页面缩放」，文字清晰、可滚动。**手势面**：iframe 是一个独立 browsing context，其内部指针事件**不冒泡到父文档**——捏合必须挂到 `iframe.contentWindow.document`（同源才可达，跨源抛 SecurityError 只能退回按钮档位），并配 non-passive `touchmove` preventDefault 防原生滚动抢占（§14 同一范式）。**父层 `touch-action` 不跨文档**：glisse panel 的 `touch-action: none`（自绘拖拽）不会阻止 iframe 内滚动，因为判定沿同一文档的祖先链。**top layer 浮层**：`<dialog>`（glisse Sheet/MobileSheet）在 top layer，**任何 body portal 的浮层（Radix 全部）都会被压在它下面**——dialog 内的菜单必须用 glisse 内联 `Menu`（`position: relative` 包裹 + absolute 卡片）。
@@ -588,7 +590,9 @@
 
 **两个真机坑（同一批实证）**：① **大面板入场动画 + backdrop-filter = 卡顿**：glisse sheet 面板是 `.lg-glass`（`--lg-blur: 16px`），960px 高面板在弹簧动画期每帧整屏模糊；iframe 铺满后玻璃无视觉价值——覆写 `--lg-glass: var(--lg-surface)` + `backdrop-filter: none`（圆角/scrim 不动）。② **深色主题玻璃叠浅色网页 = 白对白**：`--lg-glass` 深色是半透明深灰、前景白色，叠在白底页面上两样都看不清（真机截图：✕/⋯/地址几乎隐形）；chrome 与工具条改用**平铺实底 `--fill-search`**（字段类材质，§42 同族），双态前景 token 自动给出对比。
 
-**来源**：2026-12-14 pages 预览批（redesign-v2 §6.60；`pages-preview-layer.tsx`）；与 §14（pointer+touchmove 范式）、§38/§42（glisse 层叠）、§3（结构/上下文）同族。
+**2026-12-17 更正（重排模型 → 视觉视口模型）**：真机两轮否证后确认「落档把布局宽缩成 `100/zoom %`」模型有两个结构性缺陷：① **横向锚点物理上无解**——流体页面重排后文档宽 = viewport 宽，横向没有可滚量，`scrollTo` 的 x 恒被 clamp 到 0，靠近中部缩放必然水平跳回文档左缘（不是公式错，是模型表达不了）；② **纵向补偿依赖异步时序**——WebKit iframe 的重排后 rect 异步生效（读到旧布局 rect）+ 响应式断点在重排时来回切换导致坐标系漂移，`scrollTo` 会把页面滚到完全错误的位置。现模型 = **视觉视口缩放**（Safari 双指同款语义）：布局盒恒 100%×100%、永不重排，只写**独立属性** `translate: panXpx panYpx` + `scale: z`（origin `0 0`；§19 独立属性要按名字进 transition/读取），舞台坐标映射恒为 `视觉点 = zoom × 元素点 + pan`。落档（吸附档位）= **纯解析几何**：`client = (视觉点 − pan)/zoom` → 新 `pan = 视觉点 − 新 zoom × client` → clamp（zoom ≥ 1 视觉盒覆盖舞台 `[−(z−1)W, 0]`；zoom < 1 落在舞台内 `[0, (1−z)W]`），松手即所见即所得，无滚动、无重排、无时序依赖。上段「手势期双坑②（每帧改 width/height）」与「落档切回 reflow 几何」**均已作废**（手势期与落档都只写 translate/scale）；其余机制（同源子文档挂捏合、`touchmove` non-passive preventDefault、视觉间距比、`origin 0 0` 映射公式、top layer 菜单）继续有效。文字清晰度改为依赖浏览器按合成缩放重新栅格化（WebKit 真机清晰度待用户确认）。
+
+**来源**：2026-12-14 pages 预览批（redesign-v2 §6.60；`pages-preview-layer.tsx`）；2026-12-17 第四轮模型推翻（redesign-v2 §6.66 第四轮，真机「错的更离谱」→ 视觉视口模型）；与 §14（pointer+touchmove 范式）、§19（独立 transform 属性）、§38/§42（glisse 层叠）、§3（结构/上下文）同族。
 
 ## 54. 全站菜单单源 = glisse `ContextMenu` 卡片（`Menu` 是例外项，不是通用件）
 
