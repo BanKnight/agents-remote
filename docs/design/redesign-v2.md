@@ -3450,8 +3450,9 @@ aria-label → 写入剪贴板；右键开卡 + 应用接管（defaultPrevented�
    值）+ 1440 宽视口 = 平板接键盘场景，能开预览层即证 gate 走能力轴。
 
 **验收锚点**：`probe-pages-anchor-row.mjs` **43 条**（+面板 bg 不透明 / 胶囊 token 三处
-+ pill 半径 / 松手 translate 过渡与摘除 / 刷新后后退钮仍在 / any-pointer-only mock /
-⋯ 菜单玻璃面保留 / 深色档胶囊 ≠ 面板 / 仅 hash 刷新）。
++ pill 半径 / **松手落档 pan=0 且松手点下仍是同一元素（滚动承接锚点）/ 菜单放大后舞台
+中心元素不变** / 刷新后后退钮仍在 / any-pointer-only mock / ⋯ 菜单玻璃面保留 / 深色档
+胶囊 ≠ 面板 / 仅 hash 刷新）。
 
 #### 复审修订（同日，design-reviewer P1-1/P1-2 + P2）
 
@@ -3476,3 +3477,31 @@ aria-label → 写入剪贴板；右键开卡 + 应用接管（defaultPrevented�
    `src` prop 保持入口的反向锁、菜单玻璃面 blur/投影正向锁、仅 hash 刷新回归锁；弹簧
    落位等待补「面板 transform 为恒等阵」条件（旧只等 y 稳定，尾巴 2px 时整体几何偏 2px，
    桌面两条几何断言偶发假红——§18/§25 同族）。
+
+#### 第三轮（2026-12-17 真机反馈：靠近中心缩放，松手整页跳回左上角）
+
+**复现与根因**：未滚动页面时双指捏合（两指在舞台中部），松手后缩放大小时对的、位置
+整页跳回文档左上角。根因 = 落档 pan 硬归零只保证「铺满舞台」（⑧ 的裁剪修复），但
+pan 归零后 iframe 左上角 = 舞台左上角，而子文档 `scrollTop/scrollLeft` 仍是手势前的
+值（通常 0）→ 视角回到文档原点。上一轮的 translate 过渡只是把这一跳变「抹平」，目标
+位置本身错（所以真机「还是会跳」），① 不改目标只改动画就是症状端修复。
+
+**定案：pan 归零不变，锚点改由子文档滚动承接**。
+- 手势起始（第二指落下）冻结「两指中点下的元素 + 点内偏移」；
+- 落档：先写 reflow 几何（`width/height = 100/zoom %`、`scale`、`translate = 0`，瞬时、
+  无过渡），再读该元素**重排后的 rect**（读 rect 即强制子文档按新宽度完成重排）反推
+  文档坐标，`scrollTo(doc − 视觉点/zoom)` —— pan=0 映射下 client = 视觉点/zoom 是唯一
+  解（2026-12-14 第三坑「映射公式」复用）。换行漂移不影响锚定：按元素而非文档坐标。
+- **按钮步进 / 实际大小** 同口径，锚点 = 舞台中心（浏览器缩放围绕视口中心；旧实现同样
+  甩回左上角）。
+- 锚点不可得（跨源 / `elementFromPoint` 落空 / 元素随重排失效）才退回 translate 过渡
+  兜底；该路径保持 `PAN_SETTLE_RELEASE_MS` 摘除。
+- 滚动补偿与 translate 过渡**不可叠加**：滚动已把锚点搬到目标位后，过渡会把刚锚定的
+  内容再推走（落档路径 transition 必须为 none）。
+
+**探针回归锁**（`probe-pages-anchor-row.mjs`，43 条不变——替换 2 条旧过渡断言）：
+松手前记动手中点下的子文档元素，落档后按 pan=0 换算回 client 坐标 `elementFromPoint`，
+断言仍是同一元素（`hit === anchor || contains`）+ transition=none；菜单放大后舞台中心
+元素同样不变。Chromium 实测 scrollTop 240（1.25→2.5 中心缩放），与公式一致。
+**真机待验**：WebKit 下 `elementFromPoint` / iframe 重排后 rect 的时序（Chromium 同步
+成立），交真机清单。

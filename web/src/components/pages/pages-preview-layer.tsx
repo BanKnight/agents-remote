@@ -42,11 +42,25 @@ const nearestZoom = (zoom: number) =>
  * **落档态 pan 恒 0**（2026-12-16 真机「缩放后内容被裁剪」定案）：布局宽 `100/zoom %`
  * 使 iframe 视觉宽恒等于舞台宽（`舞台/zoom × zoom`），只有 pan = 0 恰好铺满——任何
  * 锚点反解出的 pan 都会把内容推出舞台被 `overflow:hidden` 裁掉。pan 只在**手势期**有意义
- * （锚点跟手 = 直接操纵手感），松手落档即归零、内容回到铺满。
+ * （锚点跟手 = 直接操纵手感），松手落档即归零。
+ *
+ * **锚点不回左上角**（2026-12-17 第二轮真机「靠近中心缩放，松手跳回左上角」）：pan 归零
+ * 后「保持手指下的内容不动」必须由**子文档滚动**承接——落档时把锚点元素在重排后的文档
+ * 坐标减去「锚点此刻应有的 client 坐标（视觉点/zoom）」，`scrollTo` 到该偏移。重排前
+ * 冻结「元素 + 点内偏移」，重排后按元素新 rect 反推文档坐标，重新排版换行不影响锚定。
  */
 type ZoomView = { zoom: number; panX: number; panY: number };
 const IDENTITY_VIEW: ZoomView = { zoom: 1, panX: 0, panY: 0 };
 const viewIsIdentity = (view: ZoomView) => view.zoom === 1 && view.panX === 0 && view.panY === 0;
+
+/** 落档锚点：手势起始点下的元素 + 点内偏移 + 该点此刻的舞台视觉坐标。 */
+type ZoomAnchor = {
+  el: Element | null;
+  offX: number;
+  offY: number;
+  visualX: number;
+  visualY: number;
+};
 
 /** 同源 iframe 的 Navigation API 句柄（前进/后退态与跳转）；跨源访问抛 SecurityError。 */
 type FrameNavigation = EventTarget & {
@@ -100,13 +114,15 @@ function frameNavigation(win: Window | null | undefined): FrameNavigation | null
  * 导航（内置浏览器语义），iframe 内点站内链接时顶栏地址跟随（同源读
  * contentWindow.location）；非 / 开头输入按站点根相对解析。
  *
- * 缩放（2026-12-14 起，2026-12-16 修正落档 pan）：standalone PWA 禁原生双指缩放，必须
- * 自实现——iframe 布局盒 `100/zoom %` + **独立属性** `translate(pan)` / `scale(zoom)`
- * （origin 0 0；独立属性而非 transform 简写是为让「pan 归零」能单独加过渡，§19）→
- * 内部 viewport 随宽度真实 reflow（文字清晰），视觉恰好铺满舞台（frontend-notes §53）。**落档态 pan 恒 0**（铺满即唯一成立值；保留锚点 pan = 内容被
- * 裁出舞台，2026-12-16 真机「缩放后内容被裁剪」）。手势期锚点 = 两指中点（页面随手指
- * 平移，直接操纵手感），松手落最近档即归零。捏合手势挂在**同源** iframe 文档（pointer
- * events + non-passive touchmove，§14 范式）；跨源降级为菜单档位。
+ * 缩放（2026-12-14 起，2026-12-16 修正落档 pan，2026-12-17 补锚点滚动承接）：
+ * standalone PWA 禁原生双指缩放，必须自实现——iframe 布局盒 `100/zoom %` + **独立属性**
+ * `translate(pan)` / `scale(zoom)`（origin 0 0，§19）→ 内部 viewport 随宽度真实 reflow
+ * （文字清晰），视觉恰好铺满舞台（frontend-notes §53）。**落档态 pan 恒 0**（铺满即唯一
+ * 成立值；保留锚点 pan = 内容被裁出舞台，2026-12-16 真机「缩放后内容被裁剪」）。手势期
+ * 锚点 = 两指中点（页面随手指平移，直接操纵手感）；松手落最近档时 pan 归零、**锚点内容
+ * 由子文档滚动留在手指位置**（不回文档左上角——2026-12-17 第二轮真机）。捏合手势挂在
+ * **同源** iframe 文档（pointer events + non-passive touchmove，§14 范式）；跨源降级为
+ * 菜单档位（按钮步进的锚点 = 舞台中心）。
  */
 export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewLayerProps) {
   const { t } = useT();
@@ -180,6 +196,62 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
     setView(next);
   };
 
+  // 落档 = pan 归零 + **子文档滚动承接锚点**（见 ZoomView 注释）。重排几何先写（瞬时），
+  // 再按锚点元素在重排后的 rect 反推文档坐标，scrollTo 把锚点内容留在落档视角下的
+  // 同一视觉位置——pan 归零 ≠ 视角回文档左上角。无锚点（跨源 / elementFromPoint 落空）
+  // 才退回旧的 translate 过渡兜底。
+  const applySettledZoom = (zoom: number, anchor: ZoomAnchor | null) => {
+    const next: ZoomView = { zoom, panX: 0, panY: 0 };
+    if (!anchor) {
+      commitView(next, true);
+      return;
+    }
+    writeFrame(next, true);
+    const win = frameRef.current?.contentWindow;
+    const el = anchor.el;
+    if (win && el && el.isConnected) {
+      try {
+        // rect 在元素自己的文档里量（child CSS px，与父级 scale 无关）；读 rect 即强制
+        // 子文档按新宽度完成重排，随后的 scroll 基于新布局坐标（换行漂移不影响锚定）。
+        const rect = el.getBoundingClientRect();
+        const docX = win.scrollX + rect.left + anchor.offX;
+        const docY = win.scrollY + rect.top + anchor.offY;
+        // 落档后映射 = 视觉点 = zoom × client + 0（pan 归零）→ 锚点应落回原视觉位置，
+        // 需要的 client 坐标 = 视觉点 / zoom。
+        win.scrollTo(docX - anchor.visualX / zoom, docY - anchor.visualY / zoom);
+        // WebKit 的 iframe 重排不保证在同一任务内完成（矩形可能仍是旧布局）→ 下一帧按
+        // 同一锚点复核一次，残留误差 >2px 才二次 scroll。Chromium 同步收敛，这是 no-op。
+        win.requestAnimationFrame(() => {
+          if (viewRef.current.zoom !== zoom) return;
+          try {
+            const late = el.getBoundingClientRect();
+            const dx = win.scrollX + late.left + anchor.offX - anchor.visualX / zoom;
+            const dy = win.scrollY + late.top + anchor.offY - anchor.visualY / zoom;
+            if (Math.abs(dx) > 2 || Math.abs(dy) > 2) win.scrollTo(dx, dy);
+          } catch {
+            // 元素已失效：保持当前落位。
+          }
+        });
+      } catch {
+        // 元素随重排失效（跨文档异常）：保持 pan 0 的铺满形态，不强求锚定。
+      }
+    }
+    setView(next);
+  };
+
+  // 按钮步进 / 重置的锚点 = 舞台中心处的元素（浏览器缩放围绕视口中心，而不是文档左上角）。
+  const anchorAtVisual = (x: number, y: number): ZoomAnchor | null => {
+    const doc = frameRef.current?.contentDocument;
+    if (!doc) return null;
+    const cur = viewRef.current;
+    const clientX = (x - cur.panX) / cur.zoom;
+    const clientY = (y - cur.panY) / cur.zoom;
+    const el = doc.elementFromPoint(clientX, clientY);
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    return { el, offX: clientX - rect.left, offY: clientY - rect.top, visualX: x, visualY: y };
+  };
+
   // 地址栏提交：非 / 开头按站点根相对解析（浏览器地址栏根相对直觉；./ ../ 相对解析
   // 不做——magic 步骤多、404 自然呈现已够用）。不 clamp 路径：输什么加载什么，失败态
   // 自然呈现（404 错误页 / app shell 被 frame-ancestors 'none' 拒——语义自洽护栏）。
@@ -211,6 +283,10 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
     let startZoom = 1;
     let anchorX = 0;
     let anchorY = 0;
+    // 落档锚点（手势起始点下的元素 + 点内偏移）：松手时交给子文档滚动保持在原位。
+    let anchorEl: Element | null = null;
+    let anchorOffX = 0;
+    let anchorOffY = 0;
     let pending: ZoomView | null = null;
     let pinching = false;
     let raf = 0;
@@ -242,6 +318,16 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
         const mid = midpoint();
         anchorX = mid.x;
         anchorY = mid.y;
+        // 冻结手指下的元素与点内偏移（落档时由子文档滚动把这段内容留在手上位置）。
+        anchorEl = doc.elementFromPoint(anchorX, anchorY);
+        if (anchorEl) {
+          const rect = anchorEl.getBoundingClientRect();
+          anchorOffX = anchorX - rect.left;
+          anchorOffY = anchorY - rect.top;
+        } else {
+          anchorOffX = 0;
+          anchorOffY = 0;
+        }
       }
     };
     const onMove = (event: PointerEvent) => {
@@ -272,11 +358,20 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
         pending = null;
       }
       // 落最近一档并切回 reflow 几何（页面按新视口宽重排、文字清晰）；pan 归零（铺满
-      // 舞台，保留锚点 pan 即裁剪——见 ZoomView 注释）。translate 走弹簧过渡：尺寸换档
-      // 是瞬时的（视觉宽不跳），只把「pan 归零」这段位移补平滑（2026-12-17 真机反馈②
-      // 「松手后位置会跳变一次」）。
-      const zoom = nearestZoom(viewRef.current.zoom);
-      commitView({ zoom, panX: 0, panY: 0 }, true);
+      // 舞台，保留锚点 pan 即裁剪——见 ZoomView 注释），同时把「手指下的内容」经子文档
+      // 滚动留在松手位置（不回文档左上角，2026-12-17 第二轮真机反馈）。手势期 pan 的
+      // 构造保证锚点元素此刻钉在手指中点：视觉点 = cur.zoom × anchor + cur.pan。
+      const cur = viewRef.current;
+      const anchor: ZoomAnchor | null = anchorEl
+        ? {
+            el: anchorEl,
+            offX: anchorOffX,
+            offY: anchorOffY,
+            visualX: cur.zoom * anchorX + cur.panX,
+            visualY: cur.zoom * anchorY + cur.panY,
+          }
+        : null;
+      applySettledZoom(nearestZoom(cur.zoom), anchor);
     };
     // 捏合期间必须挡下原生滚动（同一手势的第二指位移会被当成页面滚动）。
     const onTouchMove = (event: TouchEvent) => {
@@ -445,9 +540,13 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
       if (!(error instanceof DOMException && error.name === "AbortError")) copyLink();
     }
   };
-  // 档位入口在 ⋯ 菜单（2026-12-16：底栏改两端分置，缩放钮移入菜单）；落档 pan 恒 0。
-  const setZoom = (zoom: number) => commitView({ zoom, panX: 0, panY: 0 });
-  const resetZoom = () => commitView(IDENTITY_VIEW);
+  // 档位入口在 ⋯ 菜单（2026-12-16：底栏改两端分置，缩放钮移入菜单）；落档 pan 恒 0，
+  // 视角围绕舞台中心（浏览器缩放语义），不把页面甩回文档左上角。
+  const setZoom = (zoom: number) => {
+    const stage = stageRef.current?.getBoundingClientRect();
+    applySettledZoom(zoom, stage ? anchorAtVisual(stage.width / 2, stage.height / 2) : null);
+  };
+  const resetZoom = () => setZoom(IDENTITY_VIEW.zoom);
 
   const zoomIn = () => {
     const next = ZOOM_LADDER.find((value) => value > viewRef.current.zoom);

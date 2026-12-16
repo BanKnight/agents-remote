@@ -448,6 +448,15 @@ try {
   const clickMenuItem = async (label) => {
     await page.locator(".lg-menu-card .lg-menu-item", { hasText: label }).click();
   };
+  // 记下当前舞台中心处的子文档元素——按钮步进是「围绕视口中心缩放」，放大后同一元素
+  // 必须仍在舞台中心（2026-12-17 第二轮同源修复的按钮侧回归锁）。
+  await page.evaluate(() => {
+    const f = document.querySelector("[data-pages-preview] iframe");
+    const stage = document.querySelector("[data-pages-preview-stage]");
+    const r = stage.getBoundingClientRect();
+    const doc = f.contentDocument;
+    window.__centerAnchorEl = doc?.elementFromPoint(r.width / 2, r.height / 2) ?? null;
+  });
   await openMoreMenu();
   await clickMenuItem("放大");
   await page.waitForTimeout(300);
@@ -460,6 +469,25 @@ try {
       stepped.panY === 0 &&
       stepped.fits,
     JSON.stringify({ stepped }),
+  );
+  const stepCenter = await page.evaluate(() => {
+    const f = document.querySelector("[data-pages-preview] iframe");
+    const stage = document.querySelector("[data-pages-preview-stage]");
+    const r = stage.getBoundingClientRect();
+    const zoom = Number(f.style.scale);
+    const doc = f.contentDocument;
+    const hit = doc?.elementFromPoint(r.width / 2 / zoom, r.height / 2 / zoom) ?? null;
+    const el = window.__centerAnchorEl;
+    return {
+      hitIsAnchor:
+        hit != null && el != null && (hit === el || el.contains(hit) || hit.contains(el)),
+      scrollTop: (doc?.scrollingElement ?? doc?.documentElement)?.scrollTop ?? 0,
+    };
+  });
+  record(
+    "menu zoom-in keeps the viewport-center content in place (no snap to top-left)",
+    stepCenter.hitIsAnchor,
+    `hitIsAnchor=${stepCenter.hitIsAnchor} scrollTop=${stepCenter.scrollTop}`,
   );
 
   // 捏合：按**物理手指**跨帧模拟（真机等价）——手指固定在舞台视觉坐标上，每一帧把
@@ -541,6 +569,25 @@ try {
     held.zoom === 2.5 && held.width === "80%",
     JSON.stringify(held),
   );
+  // 松手前记下**手指中点下的元素**（物理中点 = cx+100：两指 cx-100 / cx+300）——落档后
+  // 同一元素必须仍在同一视觉点（2026-12-17 第二轮真机「靠近中心缩放，松手跳到左上角」
+  // 的回归锁：pan 归零必须由子文档滚动承接锚点，而不是把视角甩回文档原点）。
+  await page.evaluate(
+    ({ px, py }) => {
+      const f = document.querySelector("[data-pages-preview] iframe");
+      const stage = document.querySelector("[data-pages-preview-stage]");
+      const r = stage.getBoundingClientRect();
+      const tokens = (f.style.translate ?? "").split(/\s+/).filter(Boolean);
+      const zoom = Number(f.style.scale);
+      const panX = tokens.length > 0 ? Number.parseFloat(tokens[0]) : 0;
+      const panY = tokens.length > 1 ? Number.parseFloat(tokens[1]) : 0;
+      const doc = f.contentDocument;
+      const x = (px - r.left - panX) / zoom;
+      const y = (py - r.top - panY) / zoom;
+      window.__releaseAnchorEl = doc.elementFromPoint(x, y) ?? null;
+    },
+    { px: cx + 100, py: cy },
+  );
   // 松手：落最近档 2.5 并切回 reflow 几何（width 40%）。
   await page.evaluate(
     ({ x1, y1, x2, y2 }) => {
@@ -549,18 +596,12 @@ try {
     },
     { x1: cx - 100, y1: cy, x2: cx + 300, y2: cy },
   );
-  // 松手即挂 translate 过渡（只平滑 pan 归零，2026-12-17 真机反馈②「位置跳变一次」
-  // 的修复）——提交是同步写 DOM，届时读 style.transition 必含 translate。
+  // 落档提交是同步写 DOM；锚点路径不走 translate 过渡（滚动与 pan 同时到位，再挂过渡
+  // 反而会把刚锚定的内容推走）——读 style.transition 应已是 none。
   const releaseTransition = await page.evaluate(
     () => document.querySelector("[data-pages-preview] iframe")?.style.transition ?? "",
   );
-  record(
-    "pinch release animates pan via translate transition (no position jump)",
-    releaseTransition.includes("translate") &&
-      releaseTransition.includes("var(--spring-standard-duration"),
-    `transition=${releaseTransition}`,
-  );
-  // 过渡窗（120ms）+ 余量后再量终态。
+  // 过渡窗（120ms）+ 余量后再量终态 + 锚点是否仍在松手点。
   await page.waitForTimeout(350);
   const pinched = await readZoom();
   record(
@@ -572,14 +613,36 @@ try {
       pinched.fits,
     JSON.stringify({ pinched }),
   );
-  // 过渡窗过后摘掉 transition（菜单步进/下一次手势必须瞬时）。
-  const settledTransition = await page.evaluate(
-    () => document.querySelector("[data-pages-preview] iframe")?.style.transition ?? "",
+  const anchorCheck = await page.evaluate(
+    ({ px, py }) => {
+      const f = document.querySelector("[data-pages-preview] iframe");
+      const stage = document.querySelector("[data-pages-preview-stage]");
+      const r = stage.getBoundingClientRect();
+      const tokens = (f.style.translate ?? "").split(/\s+/).filter(Boolean);
+      const zoom = Number(f.style.scale);
+      const panX = tokens.length > 0 ? Number.parseFloat(tokens[0]) : 0;
+      const panY = tokens.length > 1 ? Number.parseFloat(tokens[1]) : 0;
+      const doc = f.contentDocument;
+      const el = window.__releaseAnchorEl;
+      // 落档态 pan=0：松手点换算回子文档 client 坐标。
+      const x = (px - r.left - panX) / zoom;
+      const y = (py - r.top - panY) / zoom;
+      const hit = doc.elementFromPoint(x, y);
+      const scroller = doc.scrollingElement ?? doc.documentElement;
+      return {
+        hitIsAnchor:
+          hit != null && el != null && (hit === el || el.contains(hit) || hit.contains(el)),
+        scrollTop: scroller?.scrollTop ?? 0,
+        scrollLeft: scroller?.scrollLeft ?? 0,
+        transition: f.style.transition,
+      };
+    },
+    { px: cx + 100, py: cy },
   );
   record(
-    "translate transition is removed after the settle window",
-    settledTransition === "none",
-    `transition=${settledTransition}`,
+    "pinch release keeps the content under the fingers (no snap to document top-left)",
+    anchorCheck.hitIsAnchor && anchorCheck.transition === "none",
+    `hitIsAnchor=${anchorCheck.hitIsAnchor} scroll=${anchorCheck.scrollLeft},${anchorCheck.scrollTop} transition=${anchorCheck.transition ?? releaseTransition}`,
   );
 
   await page.locator("[data-pages-preview] button[aria-label='更多操作']").click();
