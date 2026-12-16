@@ -4378,9 +4378,9 @@ function ComposerWithInterrupt({
               decideDesktopEnterAction({ shiftKey: e.shiftKey, metaKey: e.metaKey, isMac }) ===
               "newline"
             ) {
-              // Shift+Enter 交默认换行（不 preventDefault，库遇 shiftKey 亦 return）；Mac 的
-              // Cmd+Enter 库会当发送，故必须接管并手动插入换行。
-              if (e.shiftKey) return;
+              // Shift+Enter（通用）/ Cmd+Enter（Mac）一律显式插入换行并 preventDefault：
+              // 不再把 Shift+Enter 交原生默认——平板接硬件键盘时用户实测该默认路径不生效
+              //（库的 touch-primary 判定/系统输入层叠加会吞掉换行），显式插入两端一致。
               e.preventDefault();
               insertNewlineAtCursor(e.currentTarget, (text) => composer.setText(text));
               return;

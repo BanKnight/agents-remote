@@ -343,7 +343,8 @@ function ComposerWithInterruptCodex({
             decideDesktopEnterAction({ shiftKey: e.shiftKey, metaKey: e.metaKey, isMac }) ===
             "newline"
           ) {
-            if (e.shiftKey) return;
+            // Shift+Enter / Mac Cmd+Enter：显式插入换行（不依赖原生默认——平板接硬件键盘
+            // 时用户实测默认路径被吞，显式插入两端一致）。
             e.preventDefault();
             insertNewlineAtCursor(e.currentTarget, (text) => composer.setText(text));
             return;
