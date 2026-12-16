@@ -3449,5 +3449,30 @@ aria-label → 写入剪贴板；右键开卡 + 应用接管（defaultPrevented�
    探针锁：移动段 mock **只**打开 `(any-pointer: coarse)`（hover/pointer 主指针保持桌面
    值）+ 1440 宽视口 = 平板接键盘场景，能开预览层即证 gate 走能力轴。
 
-**验收锚点**：`probe-pages-anchor-row.mjs` 38 条（+面板 bg 不透明 / 胶囊 token 三处 +
-pill 半径 / 松手 translate 过渡与摘除 / 刷新后后退钮仍在 / any-pointer-only mock）。
+**验收锚点**：`probe-pages-anchor-row.mjs` **43 条**（+面板 bg 不透明 / 胶囊 token 三处
++ pill 半径 / 松手 translate 过渡与摘除 / 刷新后后退钮仍在 / any-pointer-only mock /
+⋯ 菜单玻璃面保留 / 深色档胶囊 ≠ 面板 / 仅 hash 刷新）。
+
+#### 复审修订（同日，design-reviewer P1-1/P1-2 + P2）
+
+1. **刷新保历史在「仅 hash 不同」时是假绿（P1-1）**：旧实现把当前地址写回 `src`——地址
+   只差 fragment 时引擎按同文档导航处理，**页面根本不重载**，700ms 兜底 remount 照样
+   清栈（用户投诉原样复现）。定案：改 **location 级导航**，两条同源分支——无 fragment →
+   `contentWindow.location.replace(当前 href)`（同 URL 导航 = reload 语义、替换当前
+   entry）；**有 fragment → `contentWindow.history.go(0)`**（相同 URL（含 hash）的
+   `location.replace` **与 iframe src 赋值都实测零重载**，只有 reload 遍历有效）。`src`
+   prop 不再回写（display→state 无回流），跨源退 `frame.src` 自赋值。成功判据 = 旧
+   window 标记随新文档消失（`load` 不可靠：无关刷新/慢加载无法区分）；兜底窗口 700ms →
+   **3s**（慢加载不误判），失败才 remount。
+2. **胶囊材质规则把 ⋯ 菜单卡拉平（P1-2）**：`--fill-capsule` 覆写选择器
+   `:not(.lg-sheet-panel):not(.lg-menu-card)` 漏了 `.lg-menu-surface`——它是菜单卡内的
+   **可见玻璃面**（`.lg-menu-card` 只是包外壳），玻璃/背景图/40px 投影全被扫掉；且面板级
+   `--lg-glass` 覆写经 CSS 变量继承同样污染它。定案：面板改**直接声明属性**
+   （`background-color: var(--bg-elevated)` + `background-image: none` +
+   `backdrop-filter: none`），胶囊规则补 `:not(.lg-menu-surface)`；胶囊恢复 glisse 默认
+   投影（去掉 `--lg-drop: transparent` 与 `box-shadow: none`——裸实底丢「浮起」语义）。
+3. **探针补齐（P2）**：深色档断言（浅色档 fill-capsule 值 = 旧 fill-search 值，只断浅色
+   测不出原始 bug；深色下胶囊 `rgb(44,44,46)` ≠ 面板 `rgb(28,28,30)`）、⋯ 触发钮 bg、
+   `src` prop 保持入口的反向锁、菜单玻璃面 blur/投影正向锁、仅 hash 刷新回归锁；弹簧
+   落位等待补「面板 transform 为恒等阵」条件（旧只等 y 稳定，尾巴 2px 时整体几何偏 2px，
+   桌面两条几何断言偶发假红——§18/§25 同族）。

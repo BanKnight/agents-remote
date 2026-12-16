@@ -209,9 +209,12 @@ try {
       const panel = document.querySelector("dialog.lg-sheet[open] .lg-sheet-panel");
       if (!panel) return false;
       const y = Math.round(panel.getBoundingClientRect().y);
-      // 落位目标 = top 覆写值 36px（Chromium 无 safe-area）；要求已到落位附近再判稳定，
-      // 防弹簧尾段「相邻采样相等但仍在半途」。
-      const stable = window.__arSheetY === y && y >= 30 && y <= 44;
+      // 落位目标 = top 覆写值 36px（Chromium 无 safe-area）；要求**弹簧已真正归位**：
+      // y 附近 + 面板自身 transform 是单位阵。只看 y 稳定会踩弹簧尾段——尾巴还剩 ~2px
+      // 时相邻采样相等（frontend-notes §18/§25 同族），舞台底/底栏会整体偏 2px。
+      const t = getComputedStyle(panel).transform;
+      const placed = t === "none" || t === "matrix(1, 0, 0, 1, 0, 0)";
+      const stable = window.__arSheetY === y && y >= 30 && y <= 44 && placed;
       window.__arSheetY = y;
       return stable;
     },
@@ -258,6 +261,9 @@ try {
       closeGlassBackdrop: closeGlassEl ? getComputedStyle(closeGlassEl).backdropFilter : "",
       addressGlassBg: addressGlassEl ? getComputedStyle(addressGlassEl).backgroundColor : "",
       groupGlassBg: glassStyle(group) ? glassStyle(group).backgroundColor : "",
+      menuTriggerBg: glassStyle(root?.querySelector("button[aria-label='更多操作']"))
+        ? glassStyle(root?.querySelector("button[aria-label='更多操作']")).backgroundColor
+        : "",
       stage: round(rect(stage)),
       stageBottom: stage ? Math.round(stage.getBoundingClientRect().bottom) : null,
       chromeRow: round(rect(chromeRow)),
@@ -387,8 +393,14 @@ try {
     chrome.closeGlassBg === fillCapsule &&
       chrome.addressGlassBg === fillCapsule &&
       chrome.groupGlassBg === fillCapsule &&
+      chrome.menuTriggerBg === fillCapsule &&
       closeRadiusPill,
-    JSON.stringify({ fillCapsule, closeRadius, bg: chrome.closeGlassBg }),
+    JSON.stringify({
+      fillCapsule,
+      closeRadius,
+      bg: chrome.closeGlassBg,
+      menuTriggerBg: chrome.menuTriggerBg,
+    }),
   );
 
   // 2c3) 缩放：⋯ 菜单「放大」按档步进 → 捏合（同源子文档内合成双指 pointer 序列）→
@@ -582,6 +594,22 @@ try {
     menuLabels.length === 5 &&
       ["分享", "复制链接", "缩小", "放大", "实际大小"].every((l) => menuLabels.includes(l)),
     JSON.stringify(menuLabels),
+  );
+  // 复审 P1 回归锁：胶囊材质规则不得扫掉 ⋯ 菜单卡——`.lg-menu-surface` 是卡内可见
+  // 玻璃面（`.lg-menu-card` 只是包外壳），必须保留 glisse 的模糊与投影（--lg-blur 12 /
+  // 0 12px 40px）。旧规则没排除它，实底规则把菜单一起拉平。
+  const menuMaterial = await page.evaluate(() => {
+    const face = document.querySelector(".lg-menu-surface");
+    if (!face) return null;
+    const s = getComputedStyle(face);
+    return { backdrop: s.backdropFilter, shadow: s.boxShadow, bg: s.backgroundColor };
+  });
+  record(
+    "⋯ menu surface keeps glisse glass (blur + lifted shadow)",
+    menuMaterial != null &&
+      menuMaterial.backdrop.includes("blur(") &&
+      menuMaterial.shadow.includes("40px"),
+    JSON.stringify(menuMaterial),
   );
   await page.locator(".lg-menu-card .lg-menu-item", { hasText: "实际大小" }).click();
   await page.waitForTimeout(300);
@@ -777,10 +805,11 @@ try {
   record("forward disappears again at stack top", forwardAbsentAgain);
 
   // 2k) 刷新 = **原地重载且保留历史栈**（2026-12-17 用户判定「刷新后返回钮消失不合理」）：
-  //     先把 frame 当前 location 写回 src（React 导航到该 entry，不依赖真机上无反应的
-  //     location.reload()）；marker 写在 iframe window 上，重载后消失 = 文档确实换新；
-  //     地址保持站内导航后的 entry（不回退到入口）；src 同步到该 entry；**后退钮仍在**
-  //     （历史栈不被换掉——旧实现的 key remount 会清栈，已被用户否决）。
+  //     实现走 `contentWindow.location.replace(当前 href)`（同 URL 导航 = reload 语义，
+  //     替换当前 entry、不换历史栈；`location.reload()` 在 WebKit top layer 无反应已被
+  //     真机否证）；marker 写在 iframe window 上，重载后消失 = 文档确实换新。地址保持
+  //     站内导航后的 entry（不回退到入口）；**src prop 不回写**（display state 不回流，
+  //     防双导航）；**后退钮仍在**（旧实现的 key remount 会清栈，已被用户否决）。
   await page.evaluate(() => {
     const w = document.querySelector("[data-pages-preview] iframe")?.contentWindow;
     if (w) w.__arProbeMarker = 1;
@@ -796,16 +825,21 @@ try {
   const reloadSrc = await page.locator("[data-pages-preview] iframe").getAttribute("src");
   record(
     "reload rebuilds the frame document and keeps the current address",
-    (await addressText()).includes("spa-view") && (reloadSrc ?? "").includes("spa-view"),
+    (await addressText()).includes("spa-view"),
     `address=${await addressText()} src=${reloadSrc}`,
+  );
+  record(
+    "reload leaves the src prop at the entry (no display→state writeback)",
+    (reloadSrc ?? "").includes("no-such-page.html"),
+    `src=${reloadSrc}`,
   );
   const backKeptAfterReload = await page.evaluate(
     () => document.querySelector("[data-pages-preview] button[aria-label='后退']") !== null,
   );
   record("reload keeps the in-frame history (back button still present)", backKeptAfterReload);
 
-  // 2k2) 第二次刷新走「src 与当前位置相同」分支（src 自赋值重载）：同样必须真重载且
-  //      不换历史栈——760ms 兜底 remount 会清栈，若走了兜底这条断言就红。
+  // 2k2) 第二次刷新（当前位置 == src 之外的相同 URL 分支）：同样必须真重载且不换历史
+  //      栈——3s 兜底 remount 会清栈，若走了兜底这条断言就红。
   await page.evaluate(() => {
     const w = document.querySelector("[data-pages-preview] iframe")?.contentWindow;
     if (w) w.__arProbeMarker = 2;
@@ -824,6 +858,81 @@ try {
   record(
     "same-src reload really reloads without remount (history kept)",
     backKeptAfterSameSrcReload,
+  );
+
+  // 2k3) **仅 hash 不同**时刷新也必须真重载（复审 P1 回归锁）：先同文档导航加 hash，
+  //      再刷新——旧实现把「当前地址」写回 src，hash 差异被引擎判成 fragment 导航、
+  //      页面根本不重载，700ms 后兜底 remount 清栈（用户投诉原样复现）。
+  await page.evaluate(() => {
+    const w = document.querySelector("[data-pages-preview] iframe")?.contentWindow;
+    if (!w) return;
+    w.location.hash = "#reload-hash";
+  });
+  await page.waitForFunction(
+    () =>
+      (
+        document.querySelector("[data-pages-preview] button[title^='http']")?.textContent ?? ""
+      ).includes("#reload-hash"),
+    { timeout: 8000 },
+  );
+  await page.evaluate(() => {
+    const w = document.querySelector("[data-pages-preview] iframe")?.contentWindow;
+    if (w) w.__arProbeMarker = 3;
+  });
+  await navBtn("刷新").click();
+  const hashReloaded = await page
+    .waitForFunction(
+      () => {
+        const w = document.querySelector("[data-pages-preview] iframe")?.contentWindow;
+        return !!w && w.__arProbeMarker === undefined && w.document.readyState === "complete";
+      },
+      { timeout: 5600 },
+    )
+    .then(
+      () => true,
+      () => false,
+    );
+  const backKeptAfterHashReload = await page.evaluate(
+    () => document.querySelector("[data-pages-preview] button[aria-label='后退']") !== null,
+  );
+  record(
+    "hash-only refresh still reloads the document (no 700ms remount fallback)",
+    hashReloaded && backKeptAfterHashReload,
+    JSON.stringify({ hashReloaded, backKeptAfterHashReload, address: await addressText() }),
+  );
+
+  // 2k4) 深色主题胶囊/面板对比（复审 P2）：浅色档 fill-capsule 值与旧 fill-search 相同，
+  //      只断浅色的话「深色同值融进面板」这个原始 bug 不会被这条断言抓到——切深色再断
+  //      面板 = elevated #1C1C1E (rgb 28,28,30)、胶囊 = fill-capsule #2C2C2E (rgb 44,44,46)，
+  //      两者必须不同。探针结束后由关闭流程直接销毁页面，无需切回浅色。
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  await page.waitForTimeout(150);
+  const darkChrome = await page.evaluate(() => {
+    const root = document.querySelector("[data-pages-preview]");
+    const panel = document.querySelector("dialog.lg-sheet[open] .lg-sheet-panel");
+    const glassOf = (el) => (el ? getComputedStyle(el.querySelector(".lg-glass") ?? el) : null);
+    const closeBtn = root?.querySelector("button[aria-label='关闭']");
+    const addressBtn = root?.querySelector("button[title^='http']");
+    const reloadBtn = root?.querySelector("button[aria-label='刷新']");
+    return {
+      panelBg: panel ? getComputedStyle(panel).backgroundColor : "",
+      closeBg: glassOf(closeBtn)?.backgroundColor ?? "",
+      addressBg: glassOf(addressBtn?.parentElement)?.backgroundColor ?? "",
+      groupBg: glassOf(reloadBtn?.parentElement)?.backgroundColor ?? "",
+    };
+  });
+  const darkPanel = "rgb(28, 28, 30)";
+  const darkCapsule = "rgb(44, 44, 46)";
+  record(
+    "dark theme: capsule fill stays a step above the panel",
+    darkChrome.panelBg === darkPanel &&
+      darkChrome.closeBg === darkCapsule &&
+      darkChrome.addressBg === darkCapsule &&
+      darkChrome.groupBg === darkCapsule &&
+      darkPanel !== darkCapsule,
+    JSON.stringify(darkChrome),
   );
 
   // 2d) 关闭钮 → 预览层卸载（exit 动画 + 300ms 桥，detached 等待天然容忍时长）。

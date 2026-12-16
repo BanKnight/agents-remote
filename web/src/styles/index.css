@@ -590,9 +590,12 @@ body {
      960px 高面板在入场弹簧动画期每帧对整屏 backdrop 模糊 = iOS 卡顿源；iframe 铺满后
      玻璃本就无视觉价值。实底 surface 保留圆角/scrim/阴影，只去掉模糊与半透明。
      **必须用不透明 token**（2026-12-17 真机反馈①「预览层顶部不需要透明」）：glisse
-     `--lg-surface` 自带 0.86 alpha，顶部 chrome 行会透出下面的工作台页面。 */
-  --lg-glass: var(--bg-elevated);
-  --lg-blur: 0px;
+     `--lg-surface` 自带 0.86 alpha，顶部 chrome 行会透出下面的工作台页面。
+     直接声明属性而**不覆写 `--lg-glass`/`--lg-blur` 变量**：CSS 变量向下继承，面板级
+     覆写会连带把内部浮层（`.lg-menu-surface.lg-glass` 的 ⋯ 菜单卡）一起拉平成实底、
+     蒙住 glisse 自带的模糊与投影。 */
+  background-color: var(--bg-elevated);
+  background-image: none;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
@@ -601,8 +604,9 @@ body {
    ✕/⋯/地址几乎隐形）。用 `--fill-capsule` 而非 fill-search：深色档 fill-search 与
    sheet 面板底（elevated #1C1C1E）同值，胶囊会「融进面板」看不出胶囊形（2026-12-17
    真机反馈④「四角按钮不太像胶囊」）。菜单卡片保持 glisse 自有材质（它是叠在页面上
-   的浮层）。 */
-.pages-preview-sheet .lg-glass:not(.lg-sheet-panel):not(.lg-menu-card) {
+   的浮层）：**`.lg-menu-surface` 必须排除**——它是 `.lg-menu-card` 内的可见玻璃面
+   （`.lg-menu-card` 只是包外壳），不排除就会被本规则一起拉平（模糊/投影全灭）。 */
+.pages-preview-sheet .lg-glass:not(.lg-sheet-panel):not(.lg-menu-card):not(.lg-menu-surface) {
   --lg-glass: var(--fill-capsule);
   --lg-glass-active: var(--fill-capsule);
   --lg-field-glass: var(--fill-capsule);
@@ -613,15 +617,11 @@ body {
   --lg-field-inner: transparent;
   --lg-field-outline: transparent;
   --lg-field-shade: transparent;
-  --lg-drop: transparent;
   background-image: none;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-}
-/* glisse 的 `[data-rim]` 高光/描边阴影是 0,3,0 且 unlayered——同层提到 0,4,0 压掉，
-   实底已自带边界，rim 光影只会让胶囊显得发灰。 */
-.pages-preview-sheet .lg-glass[data-rim]:not(.lg-sheet-panel):not(.lg-menu-card) {
-  box-shadow: none;
+  /* 投影/描边保留 glisse 默认（`0 1px 3px var(--lg-drop)`；深色档 --lg-drop 本身是
+     transparent）——完全裸实底会让浮动胶囊失去「浮起」语义（2026-12-17 复审 P2）。 */
 }
 /* 圆角裁切：glisse 面板自身不裁内容（普通 sheet 靠 20px 内距避开圆角），iframe 是通铺的，
    必须让 scroll 层裁到面板 radius。滚动发生在 .lg-sheet-body（本 sheet 覆写为 hidden），

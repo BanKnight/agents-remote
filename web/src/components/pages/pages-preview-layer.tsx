@@ -20,6 +20,14 @@ const MAX_ZOOM = ZOOM_LADDER[ZOOM_LADDER.length - 1];
 
 const clampZoom = (zoom: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
 
+/** 落档 pan 归零的平滑过渡窗（与 `--spring-standard-duration` 同档，留 ~100ms 余量）。 */
+const PAN_SETTLE_RELEASE_MS = 220;
+/**
+ * 刷新后等「新文档到位」的上限；超时才兜底 key remount（丢历史）。要给慢网络留足余量
+ * ——旧值 700ms 会把慢加载的原地重载误判为失败、清掉历史（2026-12-17 复审 P1）。
+ */
+const RELOAD_SETTLE_TIMEOUT_MS = 3000;
+
 /** 手势结束落最近一档（捏合是连续的，档位表是离散的）。 */
 const nearestZoom = (zoom: number) =>
   ZOOM_LADDER.reduce(
@@ -48,6 +56,9 @@ type FrameNavigation = EventTarget & {
   forward?: () => void;
 };
 
+/** 同源 iframe window + 刷新标记（文档被替换后标记随之消失，见 reload）。 */
+type ReloadMarkedWindow = Window & { __arReloadMarker?: boolean };
+
 function frameNavigation(win: Window | null | undefined): FrameNavigation | null {
   try {
     if (!win) return null;
@@ -59,11 +70,13 @@ function frameNavigation(win: Window | null | undefined): FrameNavigation | null
 }
 
 /**
- * pages 站点 app 内预览层（应用内浏览器语义，design_spec §7.12）。**只在「移动安装的
- * PWA」打开**：行点击的 gate 在 pages-panel（isMobileStandaloneDisplay = standalone +
- * 触屏 primary pointer）——其他一切平台（桌面/移动浏览器、桌面安装的 Chrome/Edge PWA）
- * 点行放行原生 target=_blank 新标签（2026-11-10 用户拍板两段式；iOS/Android WebKit
- * standalone 同源链接开不了新窗口是平台硬限制，2026-11-09 真机报障三轮定案）。
+ * pages 站点 app 内预览层（应用内浏览器语义，design_spec §7.12）。**只在「触屏设备上的
+ * standalone PWA」打开**：行点击的 gate 在 pages-panel（isMobileStandaloneDisplay =
+ * standalone + 触屏**能力**判定 `any-pointer: coarse || maxTouchPoints > 0`，与视口宽度
+ * 无关——平板宽屏/接键盘仍走预览，2026-12-17 真机反馈⑥）——其他一切平台（无触屏桌面、
+ * 移动浏览器里的普通标签页、桌面安装的 Chrome/Edge PWA）点行放行原生 target=_blank
+ * 新标签（2026-11-10 用户拍板两段式；iOS/Android WebKit standalone 同源链接开不了新
+ * 窗口是平台硬限制，2026-11-09 真机报障三轮定案）。
  *
  * 容器 = glisse Sheet `fullWidth`（贴边近全屏，2026-12-14 用户参考 bestlinks.ai 应用内
  * 浏览器截图拍板；2026-12-16 按 Safari 形态二次校准）：顶部 chrome 行（**流内**，左 ✕
@@ -88,9 +101,9 @@ function frameNavigation(win: Window | null | undefined): FrameNavigation | null
  * contentWindow.location）；非 / 开头输入按站点根相对解析。
  *
  * 缩放（2026-12-14 起，2026-12-16 修正落档 pan）：standalone PWA 禁原生双指缩放，必须
- * 自实现——iframe 布局盒 `100/zoom %` + `transform: translate(pan) scale(zoom)`
- * （origin 0 0）→ 内部 viewport 随宽度真实 reflow（文字清晰），视觉恰好铺满舞台
- * （frontend-notes §53）。**落档态 pan 恒 0**（铺满即唯一成立值；保留锚点 pan = 内容被
+ * 自实现——iframe 布局盒 `100/zoom %` + **独立属性** `translate(pan)` / `scale(zoom)`
+ * （origin 0 0；独立属性而非 transform 简写是为让「pan 归零」能单独加过渡，§19）→
+ * 内部 viewport 随宽度真实 reflow（文字清晰），视觉恰好铺满舞台（frontend-notes §53）。**落档态 pan 恒 0**（铺满即唯一成立值；保留锚点 pan = 内容被
  * 裁出舞台，2026-12-16 真机「缩放后内容被裁剪」）。手势期锚点 = 两指中点（页面随手指
  * 平移，直接操纵手感），松手落最近档即归零。捏合手势挂在**同源** iframe 文档（pointer
  * events + non-passive touchmove，§14 范式）；跨源降级为菜单档位。
@@ -150,7 +163,7 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
       settleTimerRef.current = setTimeout(() => {
         el.style.transition = "none";
         settleTimerRef.current = null;
-      }, 220);
+      }, PAN_SETTLE_RELEASE_MS);
     } else {
       el.style.transition = "none";
     }
@@ -332,6 +345,7 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
     () => () => {
       if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
       if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
+      if (reloadFallbackRef.current) clearTimeout(reloadFallbackRef.current);
       pinchCleanupRef.current?.();
     },
     [],
@@ -358,12 +372,16 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
   };
   // 刷新 = 原地重载，**保留 iframe 历史栈**（2026-12-17 用户判定：重载后后退钮消失
   // 「显然不合理」）。`location.reload()` 在 WebKit top layer 内无可观测效果
-  // （2026-12-16 真机定案），改用 src 驱动：
-  // - frame 位置与 src 不同（站内导航过）→ 先把当前位置写回 src，React 导航到该页；
-  // - 相同 → src 自赋值（src setter 每次都触发导航 = 重载，不换 history 条目语义同
-  //   reload）。
-  // 两条都走「同一 browsing context 导航」，历史栈保留。700ms 内没有 load = 引擎拒载，
-  // 兜底 key remount（确定性但清栈，最后手段）。
+  // （2026-12-16 真机定案），改用 location 级导航驱动：
+  // - 同源：`contentWindow.location.replace(loc.href)`——「导航到与当前完全相同的 URL」
+  //   按规范即 reload 语义（重建文档、**替换当前 entry**，不新增也不截断历史）。站内
+  //   导航过（位置 ≠ src）也照此落当前 entry 重载；src prop 只是入口串，display state
+  //   不回写它（防双导航契约不变）。**必须走 location 而非写回 src**：仅 hash 不同时
+  //   写回 src 会被引擎判成同文档 fragment 导航、根本不重载（复审 P1）。
+  // - 跨源（读 location 抛 SecurityError）：退回 `frame.src` 自赋值重载入口页。
+  // 成功判据 = **文档真被替换**：导航前在旧 window 写标记，新文档上没有它；`load` 事件
+  // 不可靠（无关刷新/慢加载无法区分，旧实现据此误清定时器）。到点标记仍在 = 引擎没
+  // 重载，才兜底 key remount（确定性但清栈，最后手段）。
   const reloadFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reload = () => {
     const frame = frameRef.current;
@@ -371,30 +389,46 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
     clearTimeout(reloadFallbackRef.current ?? undefined);
     reloadFallbackRef.current = setTimeout(() => {
       reloadFallbackRef.current = null;
-      setReloadKey((key) => key + 1);
-    }, 700);
-    frame.addEventListener(
-      "load",
-      () => {
-        clearTimeout(reloadFallbackRef.current ?? undefined);
-        reloadFallbackRef.current = null;
-      },
-      { once: true },
-    );
+      let replaced = false;
+      try {
+        replaced = (frame.contentWindow as ReloadMarkedWindow | null)?.__arReloadMarker !== true;
+      } catch {
+        // 新文档换了源（读不了标记）——导航确已发生，视为成功。
+        replaced = true;
+      }
+      if (!replaced) setReloadKey((key) => key + 1);
+    }, RELOAD_SETTLE_TIMEOUT_MS);
+    let win: ReloadMarkedWindow | null = null;
     let target: string | null = null;
     try {
-      const loc = frame.contentWindow?.location;
-      if (loc) target = loc.pathname + loc.search + loc.hash;
+      win = (frame.contentWindow as ReloadMarkedWindow | null) ?? null;
+      target = win?.location.href ?? null;
     } catch {
       // 跨源——只能自赋值重载当前 src。
     }
-    if (target && target !== frameUrl) {
-      setFrameUrl(target);
-      setAddressBarUrl(target);
+    if (win && target) {
+      win.__arReloadMarker = true;
+      if (win.location.hash) {
+        // 带 fragment 时「导航到相同 URL」被引擎判成同文档 fragment 导航、**根本不重载**
+        // （location.replace 与 iframe src 赋值都实测无效，复审 P1）；`history.go(0)`
+        // 是规范定义的 reload 遍历（delta 0），重建当前 entry 而不换历史栈。
+        win.history.go(0);
+      } else {
+        win.location.replace(target);
+      }
     } else {
       // 经变量中转（同一赋值直接写 self-assign 会被 lint 判 no-self-assign）。
       const src = frame.src;
       frame.src = src;
+      // 跨源拿不到文档标记，只能以 load 为成功信号（同源分支不用它）。
+      frame.addEventListener(
+        "load",
+        () => {
+          clearTimeout(reloadFallbackRef.current ?? undefined);
+          reloadFallbackRef.current = null;
+        },
+        { once: true },
+      );
     }
   };
 
@@ -538,8 +572,8 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
           {/* 缩放几何：布局盒 100/zoom% + 独立 `translate`/`scale` 属性（origin 0 0）→
               内部 viewport 真实变窄重排，视觉恰好铺满舞台（落档态 pan 恒 0，见 ZoomView
               注释）。独立属性而非 transform 简写：松手时只给 translate 加过渡，scale 与
-              宽高同步瞬时换档 → 只平滑「pan 归零」这段位移。手势期由 applyView 直写前三
-              个属性。 */}
+              宽高同步瞬时换档 → 只平滑「pan 归零」这段位移。手势期由 applyGestureView
+              直写 translate/scale 与 transition。 */}
           <iframe
             className="absolute left-0 top-0 border-0 bg-white"
             key={reloadKey}

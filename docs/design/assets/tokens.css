@@ -16,7 +16,7 @@
   --c-session-3:#E3D26F;      --c-session-4:#7BC96F;
   --c-session-5:#4DC4D9;      --c-session-6:#6FB1FF;
   --c-session-7:#96A8FF;      --c-session-8:#F272AB;
-  --scrim:rgba(0,0,0,.45);
+  --scrim:rgba(0,0,0,.20);
   /* neutral 底 */
   --bg-base:#000000;          /* 页面分组底 */
   --bg-canvas:#000000;        /* 工作区 / 输出流底 */
@@ -38,6 +38,7 @@
   /* 分隔与填充 */
   --sep:#38383A;  --sep-strong:#48484A;  --sep-row:#2C2C2E;
   --fill-search:#1C1C1E;  --fill-segmented:#1C1C1E;  --segmented-thumb:#3A3A3C;
+  --fill-capsule:#2C2C2E;     /* 浮动胶囊控件底：比 elevated panel 亮一档 */
   --fill-selected:rgba(10,132,255,.22);  /* Sidebar 选中行 */
   /* 彩色衬底（低透明 tint） */
   --tint-blue:rgba(10,132,255,.16);
@@ -65,7 +66,7 @@ html[data-theme="light"]{
   --c-session-3:#A38F1F;      --c-session-4:#3E9440;
   --c-session-5:#1D8FA3;      --c-session-6:#2F6FDB;
   --c-session-7:#5F6FD9;      --c-session-8:#D14B85;
-  --scrim:rgba(0,0,0,.40);
+  --scrim:rgba(0,0,0,.20);
   --bg-base:#F2F2F7;
   --bg-canvas:#FFFFFF;
   --bg-elevated:#FFFFFF;
@@ -84,6 +85,7 @@ html[data-theme="light"]{
   --ink-3:#C7C7CC;
   --sep:#E5E5EA;  --sep-strong:#D1D1D6;  --sep-row:#F0F0F2;
   --fill-search:#E9E9EB;  --fill-segmented:#E9E9EB;  --segmented-thumb:#FFFFFF;
+  --fill-capsule:#E9E9EB;     /* 浮动胶囊控件底（浅色同 fill-search 值，语义分列） */
   --fill-selected:#DCEDFF;
   --tint-blue:rgba(0,122,255,.12);
   --tint-green:rgba(52,199,89,.12);
