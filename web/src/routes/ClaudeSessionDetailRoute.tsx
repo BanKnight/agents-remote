@@ -55,6 +55,7 @@ import { ComposerStopSend } from "../components/ui/composer-actions";
 import { useComposerKeyboardAvoidance } from "../lib/use-composer-keyboard-avoidance";
 import {
   decideDesktopEnterAction,
+  handleTouchEnter,
   insertNewlineAtCursor,
   useComposerEnterPolicy,
 } from "../lib/composer-enter";
@@ -4366,8 +4367,12 @@ function ComposerWithInterrupt({
             if (e.nativeEvent.isComposing) return; // IME 组字中 → 默认换行/确认
             if (slashOpenRef.current) return; // slash 菜单打开 → popover 提交高亮项
             if (inputDisabled) return; // 等待用户动作 / 断开 → 已 disabled
-            // 移动模式（触屏+窄屏）：交库 unstable_insertNewlineOnTouchEnter（Enter 换行）+ 卡片内显式 Send。
-            if (isMobileComposer) return;
+            // 触屏模式（含平板接硬件键盘）：Enter 换行、⌘/Ctrl+Enter 发送（handleTouchEnter
+            // 显式插入换行并 preventDefault——硬件键盘接入时库的 touch-primary 判定可能失效）。
+            if (isMobileComposer) {
+              handleTouchEnter(e, sendComposer, (text) => composer.setText(text));
+              return;
+            }
             // 桌面：显式决策。Shift+Enter（通用）/ Cmd+Enter（Mac）换行，其余 Enter 发送。
             if (
               decideDesktopEnterAction({ shiftKey: e.shiftKey, metaKey: e.metaKey, isMac }) ===

@@ -34,10 +34,16 @@ type DragSourceHandlers<T extends Element> = {
 
 type DragSourceOptions = {
   /** 允许触屏拖起（宽屏触摸如平板横屏；iPad touch pointerType 与桌面宽布局正交）。
-   *  纵向滚动优先：仅横向意图（|dx| > |dy| 且位移 ≥ TOUCH_DRAG_MIN_PX）才起拖，
-   *  纵向滑动由 touch-action: pan-y 交浏览器并 pointercancel 放弃（见 useDragSource）。
+   *  位移需 ≥ TOUCH_DRAG_MIN_PX 才起拖；纵向滑动由 touch-action: pan-y 交浏览器并
+   *  pointercancel 放弃（见 useDragSource）。
    *  缺省 false = 既有行为（触屏早 return）；DraggableListRow 不传，桌面行拖拽仍鼠标专属。 */
   allowTouch?: boolean;
+  /** 触屏起拖的意图门（仅在 allowTouch 时生效）：
+   *  - "horizontal"（缺省）：横向主导才起拖——纵向滑动 = 列表滚动（侧栏会话行）。
+   *  - "any"：任意方向 ≥ TOUCH_DRAG_MIN_PX 即起拖——中栏 tab chip 横向拖动 = 跨窗格换组、
+   *    纵向 = 拖入内容区，两个方向都是拖放意图；tab 条横向滚动已被 touch-action: pan-y
+   *    屏蔽（横向手势本来就到不了滚动），故无需让位。 */
+  touchIntent?: "horizontal" | "any";
 };
 
 /** 起始 target 是否落在「嵌套」button 内（close/⋯/uninstall 等行内动作钮）：命中最近的 button
@@ -97,6 +103,7 @@ export function useDragSource<T extends Element>(
   }, []);
 
   const allowTouch = options?.allowTouch ?? false;
+  const touchIntent = options?.touchIntent ?? "horizontal";
 
   const onPointerDown = (event: PointerEvent<T>) => {
     // 移动端无拖放（触屏宽屏会话行除外——allowTouch 显式开，守横向意图门，见 onMove）。
@@ -127,10 +134,10 @@ export function useDragSource<T extends Element>(
       const dx = e.clientX - start.x;
       const dy = e.clientY - start.y;
       if (touch) {
-        // 触屏横向意图门：纵向主导的位移 = 列表滚动意图，绝不起拖（touch-action: pan-y 随后
-        // 由浏览器接管并补 pointercancel）。横向位移 ≥ TOUCH_DRAG_MIN_PX 才进拖动态。
-        if (Math.abs(dx) <= Math.abs(dy)) return;
+        // 触屏位移 ≥ TOUCH_DRAG_MIN_PX 才进拖动态；"horizontal" 门再要求横向主导
+        //（纵向主导 = 列表滚动意图，touch-action: pan-y 随后由浏览器接管并补 pointercancel）。
         if (Math.hypot(dx, dy) < TOUCH_DRAG_MIN_PX) return;
+        if (touchIntent === "horizontal" && Math.abs(dx) <= Math.abs(dy)) return;
       } else if (dx * dx + dy * dy < DRAG_THRESHOLD_PX * DRAG_THRESHOLD_PX) {
         return;
       }
@@ -202,25 +209,32 @@ type DragSourceCardProps = {
   onSelect: () => void;
   /** 透传包裹层（FileEntryList .frow 行传 "frow-host"——.frow+.frow 相邻分隔线经 host 接续）。 */
   className?: string;
+  /** 触屏拖起（中栏 tab chip 在平板宽屏下用；见 useDragSource options）。 */
+  allowTouch?: boolean;
+  touchIntent?: "horizontal" | "any";
 };
 
 /**
  * 拖动源包装（设计 §7.2）。用 div 包裹挂 useDragSource 的 onMouseDown/onPointerDown。
  * touch-action: pan-y 保留触摸纵向滚动（touch pointerType 缺省早 return；allowTouch 侧栏
  * 会话行不走本包装、行上自带同款 touch-action）。
- * §6.12k 后中栏 tabstrip tab chip 源（InstanceGrid 卡片源随 4→3 列退役）。
+ * §6.12k 后中栏 tabstrip tab chip 源（InstanceGrid 卡片源随 4→3 列退役）；平板宽屏触屏
+ * 拖 tab 传 allowTouch + touchIntent="any"（见 TabChip）。
  */
 export function DragSourceCard({
+  allowTouch,
   children,
   className,
   dragRef,
   onDragStart,
   onSelect,
+  touchIntent,
 }: DragSourceCardProps) {
   const { onMouseDown, onPointerDown } = useDragSource<HTMLDivElement>(
     dragRef,
     onDragStart,
     onSelect,
+    { allowTouch, touchIntent },
   );
   return (
     <div

@@ -10,6 +10,7 @@ import { useComposerKeyboardAvoidance } from "../lib/use-composer-keyboard-avoid
 import { useComposerDraft } from "../lib/composer-draft";
 import {
   decideDesktopEnterAction,
+  handleTouchEnter,
   insertNewlineAtCursor,
   useComposerEnterPolicy,
 } from "../lib/composer-enter";
@@ -127,7 +128,15 @@ function ComposerWithInterruptAcp({
           if (e.key !== "Enter") return;
           if (e.nativeEvent.isComposing) return;
           if (inputDisabled) return;
-          if (isMobileComposer) return;
+          // 触屏（含平板接硬件键盘）：Enter 换行、⌘/Ctrl+Enter 发送。
+          if (isMobileComposer) {
+            handleTouchEnter(
+              e,
+              () => void composer.send(),
+              (text) => composer.setText(text),
+            );
+            return;
+          }
           if (
             decideDesktopEnterAction({ shiftKey: e.shiftKey, metaKey: e.metaKey, isMac }) ===
             "newline"

@@ -3087,6 +3087,8 @@ type TabChipProps = {
  * 外层 DragSourceCard 启用拖动（设计 §7.3 tab 跨 group 拖动）：pointermove 超阈值 →
  * onCardDragStart → dragState → DropZoneOverlay 显示 drop zone。单击（未超阈值）select/close
  * button 仍走各自 onClick（DragSourceCard.inClose=true 跳过其 onSelect，避免双触发）。
+ * 触屏（平板宽屏）同样可拖：allowTouch + touchIntent="any"（任意方向起拖；静止长按仍是
+ * 系统 contextmenu → TabContextMenu，与侧栏会话行「按住即拖 / 静止长按出菜单」同语义）。
  *
  * 右键 tab（设计 §7.1）弹轻量菜单「最小化」+「关闭实例 kill」（onContextMenu 上传坐标，
  * InstanceArea 渲染 TabContextMenu）。浏览器原生 contextmenu 默认行为 preventDefault 抑制。
@@ -3107,7 +3109,13 @@ function TabChip({
   // + ✕。真机复验反馈①（2026-10-06）：tab 上的 AutoRetry 图标撤除（与 ✕ 并排挤占 tab
   // 宽度；自动重试开关在实例信息面板动作行仍有入口）。
   return (
-    <DragSourceCard dragRef={panelRef} onDragStart={onDragStart} onSelect={onSelect}>
+    <DragSourceCard
+      allowTouch
+      dragRef={panelRef}
+      onDragStart={onDragStart}
+      onSelect={onSelect}
+      touchIntent="any"
+    >
       {/* tabstrip .tb 单源形制（§6.12j，v2-primitives .tabstrip .tb）：12.5px 文本 + on 态
           ink-1 600 + ::after 2.5px 主色下划线（absolute bottom，随 .tb on 类自动来）。v1.5 批 7
           §6.2 行首类型 marker 回归（sparkles/terminal/message 同一 registry，与 DragGhost 同源
