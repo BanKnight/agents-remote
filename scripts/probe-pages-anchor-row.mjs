@@ -698,6 +698,114 @@ try {
     JSON.stringify(reset),
   );
 
+  // 缩放下限 = 实际大小（2026-12-17 真机打磨①「缩放不能比原始大小更小」）：identity 态
+  // 反向捏合（两指收拢）应被 clamp 在 1×，不能变成 0.5/0.75；zoom<1 的视觉盒会小于舞台。
+  await page.evaluate(
+    ({ x1, y1, x2, y2 }) => {
+      window.__pinch("pointerdown", 3, x1, y1);
+      window.__pinch("pointerdown", 4, x2, y2);
+    },
+    { x1: cx - 100, y1: cy, x2: cx + 100, y2: cy },
+  );
+  await page.waitForTimeout(60);
+  await page.evaluate(({ x, y }) => window.__pinch("pointermove", 4, x, y), { x: cx + 30, y: cy });
+  await page.waitForTimeout(80);
+  const zoomFloor = await readZoom();
+  record(
+    "pinch cannot zoom below actual size (clamped at 100%, stage-filling)",
+    zoomFloor.zoom === 1 &&
+      zoomFloor.panX === 0 &&
+      zoomFloor.panY === 0 &&
+      zoomFloor.layoutW === Math.round(zoomFloor.stageW) &&
+      zoomFloor.matchesStage,
+    JSON.stringify(zoomFloor),
+  );
+  await page.evaluate(
+    ({ x1, y1, x2, y2 }) => {
+      window.__pinch("pointerup", 3, x1, y1);
+      window.__pinch("pointerup", 4, x2, y2);
+    },
+    { x1: cx - 100, y1: cy, x2: cx + 30, y2: cy },
+  );
+  await page.waitForTimeout(80);
+
+  // 2c3b) 放大态单指拖动 = 平移视图（2026-12-17 真机打磨②「Safari 放大后还可以拖动」）。
+  // 先把视图放大到 2.5 并让 pan 处中段（identity 起 4 步真菜单「放大」会给中心锚点 pan），
+  // 再按物理手指跨帧模拟单指拖动：(cx,cy) → (cx+60,cy+40)。子文档 client 位移 = 物理
+  // 位移 / zoom，实现必须乘以 zoom 换算成视觉位移后加进 pan——断言 pan 精确增加 60/40。
+  for (let i = 0; i < 4; i += 1) {
+    await openMoreMenu();
+    await clickMenuItem("放大");
+    await page.waitForTimeout(300);
+  }
+  const beforeDrag = await readZoom();
+  await page.evaluate(
+    ({ px, py }) => {
+      const f = document.querySelector("[data-pages-preview] iframe");
+      const stage = document.querySelector("[data-pages-preview-stage]");
+      const r = stage.getBoundingClientRect();
+      const tokens = (f.style.translate ?? "").split(/\s+/).filter(Boolean);
+      const zoom = Number(f.style.scale);
+      const panX = tokens.length > 0 ? Number.parseFloat(tokens[0]) : 0;
+      const panY = tokens.length > 1 ? Number.parseFloat(tokens[1]) : 0;
+      window.__dragAnchorEl =
+        f.contentDocument.elementFromPoint(
+          (px - r.left - panX) / zoom,
+          (py - r.top - panY) / zoom,
+        ) ?? null;
+      window.__pinch("pointerdown", 7, px, py);
+    },
+    { px: cx, py: cy },
+  );
+  await page.waitForTimeout(60);
+  await page.evaluate(({ px, py }) => window.__pinch("pointermove", 7, px, py), {
+    px: cx + 60,
+    py: cy + 40,
+  });
+  await page.waitForTimeout(80);
+  const dragged = await readZoom();
+  record(
+    "one-finger drag pans the zoomed view 1:1 (layout box untouched)",
+    dragged.zoom === 2.5 &&
+      dragged.layoutW === Math.round(dragged.stageW) &&
+      Math.abs((dragged.panX ?? NaN) - ((beforeDrag.panX ?? NaN) + 60)) <= 1.5 &&
+      Math.abs((dragged.panY ?? NaN) - ((beforeDrag.panY ?? NaN) + 40)) <= 1.5 &&
+      dragged.covers,
+    JSON.stringify({ beforeDrag, dragged }),
+  );
+  const dragFollow = await page.evaluate(
+    ({ px, py }) => {
+      const f = document.querySelector("[data-pages-preview] iframe");
+      const stage = document.querySelector("[data-pages-preview-stage]");
+      const r = stage.getBoundingClientRect();
+      const tokens = (f.style.translate ?? "").split(/\s+/).filter(Boolean);
+      const zoom = Number(f.style.scale);
+      const panX = tokens.length > 0 ? Number.parseFloat(tokens[0]) : 0;
+      const panY = tokens.length > 1 ? Number.parseFloat(tokens[1]) : 0;
+      const hit = f.contentDocument.elementFromPoint(
+        (px - r.left - panX) / zoom,
+        (py - r.top - panY) / zoom,
+      );
+      const el = window.__dragAnchorEl;
+      return hit != null && el != null && (hit === el || el.contains(hit) || hit.contains(el));
+    },
+    { px: cx + 60, py: cy + 40 },
+  );
+  record(
+    "drag keeps the content under the finger (no lag)",
+    dragFollow === true,
+    `hitIsAnchor=${dragFollow}`,
+  );
+  await page.evaluate(({ px, py }) => window.__pinch("pointerup", 7, px, py), {
+    px: cx + 60,
+    py: cy + 40,
+  });
+  await page.waitForTimeout(60);
+  // 回归 identity：后续 2c4 / 菜单态断言都基于 100%（拖动测试把视图放大到了 2.5）。
+  await openMoreMenu();
+  await clickMenuItem("实际大小");
+  await page.waitForTimeout(300);
+
   // 2c4) ⋯ 菜单「点页面空白关闭」（2026-12-14 真机反馈②）：iframe 是独立 browsing
   //      context，页面里的 pointerdown 到不了父 document——靠 `.pages-preview-dismiss`
   //      接管层（`:has(.lg-menu-card)` 时打开 pointer-events）把点击落到父文档，
@@ -722,13 +830,21 @@ try {
 
   await page.locator("[data-pages-preview] button[aria-label='更多操作']").click();
   await page.waitForTimeout(400);
-  const actualSizeDisabled = await page.evaluate(() => {
-    const item = [...document.querySelectorAll(".lg-menu-card .lg-menu-item")].find(
-      (el) => el.textContent?.trim() === "实际大小",
-    );
-    return item?.disabled === true || item?.getAttribute("aria-disabled") === "true";
+  const menuStateAt100 = await page.evaluate(() => {
+    const find = (label) =>
+      [...document.querySelectorAll(".lg-menu-card .lg-menu-item")].find(
+        (el) => el.textContent?.trim() === label,
+      );
+    const disabled = (el) => el?.disabled === true || el?.getAttribute("aria-disabled") === "true";
+    return { zoomOut: disabled(find("缩小")), actual: disabled(find("实际大小")) };
   });
-  record("actual-size item is disabled at 100%", actualSizeDisabled === true);
+  record("actual-size item is disabled at 100%", menuStateAt100.actual === true);
+  // 2026-12-17 真机打磨①：档位下限 = 实际大小，100% 时「缩小」也必须是 disabled。
+  record(
+    "zoom-out is disabled at 100% (cannot go below actual size)",
+    menuStateAt100.zoomOut === true,
+    JSON.stringify(menuStateAt100),
+  );
   await page.keyboard.press("Escape");
   await page.waitForTimeout(300);
 

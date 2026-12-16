@@ -574,7 +574,7 @@
 
 **来源**：2026-12-14 图标笔画校准排障（redesign-v2 §6.59）；`web/src/main.tsx` registerSW 注释；与 §35（旧 SW precache 毒化）、§10（watch 配置只读一次）同链。
 
-## 53. iframe 页面缩放 = `width/height 100/z` + `scale(z)`；捏合只能挂同源子文档
+## 53. iframe 页面缩放 = 视觉视口模型（`translate`/`scale`，布局不重排；首版重排模型已真机否证）；捏合只能挂同源子文档
 
 > ⚠️ **2026-12-17 更正：本条正文的「`width/height 100/z %` 重排」模型已被真机否证并推翻**——现行为**视觉视口模型**（布局盒恒 100%、永不重排，纯 `translate`/`scale`），理由与边界见本条末尾「2026-12-17 更正」段。正文其余机制段（同源子文档挂捏合、视觉间距比、`origin 0 0` 映射公式、top layer 浮层）仍然有效。
 
@@ -592,7 +592,9 @@
 
 **2026-12-17 更正（重排模型 → 视觉视口模型）**：真机两轮否证后确认「落档把布局宽缩成 `100/zoom %`」模型有两个结构性缺陷：① **横向锚点物理上无解**——流体页面重排后文档宽 = viewport 宽，横向没有可滚量，`scrollTo` 的 x 恒被 clamp 到 0，靠近中部缩放必然水平跳回文档左缘（不是公式错，是模型表达不了）；② **纵向补偿依赖异步时序**——WebKit iframe 的重排后 rect 异步生效（读到旧布局 rect）+ 响应式断点在重排时来回切换导致坐标系漂移，`scrollTo` 会把页面滚到完全错误的位置。现模型 = **视觉视口缩放**（Safari 双指同款语义）：布局盒恒 100%×100%、永不重排，只写**独立属性** `translate: panXpx panYpx` + `scale: z`（origin `0 0`；§19 独立属性要按名字进 transition/读取），舞台坐标映射恒为 `视觉点 = zoom × 元素点 + pan`。落档（吸附档位）= **纯解析几何**：`client = (视觉点 − pan)/zoom` → 新 `pan = 视觉点 − 新 zoom × client` → clamp（zoom ≥ 1 视觉盒覆盖舞台 `[−(z−1)W, 0]`；zoom < 1 落在舞台内 `[0, (1−z)W]`），松手即所见即所得，无滚动、无重排、无时序依赖。上段「手势期双坑②（每帧改 width/height）」与「落档切回 reflow 几何」**均已作废**（手势期与落档都只写 translate/scale）；其余机制（同源子文档挂捏合、`touchmove` non-passive preventDefault、视觉间距比、`origin 0 0` 映射公式、top layer 菜单）继续有效。文字清晰度改为依赖浏览器按合成缩放重新栅格化（WebKit 真机清晰度待用户确认）。
 
-**来源**：2026-12-14 pages 预览批（redesign-v2 §6.60；`pages-preview-layer.tsx`）；2026-12-17 第四轮模型推翻（redesign-v2 §6.66 第四轮，真机「错的更离谱」→ 视觉视口模型）；与 §14（pointer+touchmove 范式）、§19（独立 transform 属性）、§38/§42（glisse 层叠）、§3（结构/上下文）同族。
+**2026-12-17 打磨（缩放下限 1× + 放大态单指拖动平移）**：视觉视口模型获用户确认后补两条 Safari 原生语义。① **下限 = 实际大小**：档位砍成 `[1, 1.25, 1.5, 2, 2.5, 3]`，双指收拢被钳在 1×（zoom 钳 1 后 clampPan 自然归 0），100% 时菜单「缩小」disabled；clampPan 的 zoom<1 分支只留作兜底公式。② **单指拖动 = 平移视图**：zoom>1 时单指按下建平移候选（起步阈值 8 client px 保 tap），`视觉位移 = client 位移 × zoom`——**iframe 被 scale 时浏览器不换算指针坐标**，不乘 zoom 会跟不动/漂移；pan 先吸收位移，撞 clamp 边界后余量 `rest` 转给子文档 `scrollLeft/Top -= rest/zoom`（拖到边继续拖 = 滚页面，Safari 同款衔接）；两指落下清 panDrag（捏合优先），`touchmove` preventDefault 条件扩为 `pinching || panDrag`。全程 1:1 跟手、布局盒不动——**平移是 pan 的事，滚动只在边界余量接手**。
+
+**来源**：2026-12-14 pages 预览批（redesign-v2 §6.60；`pages-preview-layer.tsx`）；2026-12-17 第四轮模型推翻（redesign-v2 §6.66 第四轮，真机「错的更离谱」→ 视觉视口模型）；2026-12-17 第五轮打磨（redesign-v2 §6.66 第五轮「没错，就是目前这种缩放，还有可以打磨的地方」）；与 §14（pointer+touchmove 范式）、§19（独立 transform 属性）、§38/§42（glisse 层叠）、§3（结构/上下文）同族。
 
 ## 54. 全站菜单单源 = glisse `ContextMenu` 卡片（`Menu` 是例外项，不是通用件）
 

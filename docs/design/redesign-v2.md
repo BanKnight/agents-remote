@@ -3158,9 +3158,12 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
   （standalone iOS 让开系统状态栏/模糊带，§6.47；其余环境保底 36 露出 scrim）；
   radius 28 = glisse 全宽值不覆写（§6.48 同族）；底边贴物理缘（覆写 padding-bottom 去 env，
   工具条 21px 固定浮动自理，§6.21）；body 覆写为无内距 / 无 max-width / 不滚动，iframe 铺满。
-- **缩放**：档位 `[0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3]`；几何 = iframe
+- **缩放**：~~档位 `[0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3]`；几何 = iframe
   `width/height = 100/zoom %` + `transform: scale(zoom)` origin `0 0`——Chromium 实测内部
-  viewport 随宽度真实 reflow（跨引擎确定），缩放后文字清晰；手势期 rAF 节流直写 DOM、松手
+  viewport 随宽度真实 reflow（跨引擎确定），缩放后文字清晰~~（**首版记录，已被视觉视口
+  模型迭代取代**：重排几何经 §6.65/§6.66 三轮真机否证，现行 = §6.66 第四/五轮视觉视口
+  模型，档位 `[1, 1.25, 1.5, 2, 2.5, 3]`、下限 1×、放大态单指拖动平移）。
+  手势期 rAF 节流直写 DOM、松手
   对最近档落 state。捏合只挂**同源** iframe 文档（pointer events + non-passive touchmove，
   §6.12p 范式）；跨源降级为按钮。standalone PWA 无原生双指缩放，必须自实现。
 - **浮层选型约束**：`<dialog>` 是 top layer，**body portal 的 Radix 浮层会被压在下面**——
@@ -3554,4 +3557,29 @@ pan 归零后 iframe 左上角 = 舞台左上角，而子文档 `scrollTop/scrol
 
 **待真机确认的边界**：① WebKit 合成缩放后的文字栅格化清晰度（Chromium 结构已验证）；
 ② 双指过程中 `touch-action` / 原生滚动是否被完整挡下（沿用旧 preventDefault 路径，
-机制未变）；③ 极小 zoom（0.5）下面板底留白的观感是否可接受。
+机制未变）；③ ~~极小 zoom（0.5）~~ 已随第五轮下线（下限 1×）。
+
+#### 第五轮（2026-12-17 真机打磨两条：缩放下限 1× + 放大态单指拖动）
+
+**真机判词**：第四轮视觉视口模型当场获用户确认——「没错，就是目前这种缩放，还有可以
+打磨的地方」。两条打磨需求，都是 Safari 原生缩放已有、我们缺的语义：
+
+1. **缩放不能比原始大小更小** → 档位表 `[0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3]` 砍成
+   `[1, 1.25, 1.5, 2, 2.5, 3]`；双指收拢捏合被 `clampPan` 等价的下限挡在 1×（zoom 钳
+   1 后 pan 自然归 0、视觉盒 == 舞台），100% 时 ⋯ 菜单「缩小」disabled（此前只挡在
+   0.5）。`clampPan` 的 zoom < 1 分支保留为兜底公式（正常路径不可达）。
+2. **放大后单指可拖动平移（Safari 同款）** → `installPinch` 升级为
+   `installFrameGestures`，手势状态机新增 `panDrag`：zoom > 1 时单指按下即建平移候选，
+   起步阈值 `DRAG_PAN_START_SLOP`（8 client px，保住 tap / 小位移手势）越过那帧补齐起步
+   位移；每帧 `视觉位移 = (client 位移) × zoom`（iframe 被 scale 时浏览器不换算指针
+   坐标）喂 `panByVisual`——pan 先吸收，撞 clamp 边界后余量 `rest` 转给子文档
+   `scrollLeft/Top -= rest / zoom`（拖到边继续拖 = 滚页面，与 Safari 衔接一致）；
+   两指落下即清 `panDrag`（捏合优先）；`touchmove` preventDefault 条件扩为
+   `pinching || panDrag`。全程 1:1 跟手、布局盒不动（仍是纯视觉模型）。
+
+**验证（`probe-pages-anchor-row.mjs` 43→47）**：+① 反向捏合（identity 两指 200→130px）
+zoom / pan 全部停在 1×0、布局盒 == 舞台；+② 放大到 2.5 后单指 drag 60/40px → pan 精确
++60/+40、布局盒逐帧不变、`elementFromPoint` 拖后仍命中拖前同一元素（无滞后）；
++③ 100% 时「缩小」「实际大小」双 disabled。曾 2 条 FAIL 是探针顺序问题（拖动测试把
+zoom 留在了 2.5，后续 100% disabled 断言在错误前提下执行）——拖动段末尾补「实际大小」
+复位，非实现缺陷（§29 同族：探针的**执行顺序**也是会过期的预置假设）。

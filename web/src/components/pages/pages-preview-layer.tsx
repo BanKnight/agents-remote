@@ -13,8 +13,11 @@ type PagesPreviewLayerProps = {
   onClose: () => void;
 };
 
-/** 缩放档位（design_spec §7.12）：捏合落档与按钮步进共用同一张表。 */
-const ZOOM_LADDER = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3] as const;
+/**
+ * 缩放档位（design_spec §7.12）：捏合落档与按钮步进共用同一张表。**下限 = 实际大小
+ * （1×）**——2026-12-17 真机打磨①「缩放不能比原始大小更小」，不再提供缩小档。
+ */
+const ZOOM_LADDER = [1, 1.25, 1.5, 2, 2.5, 3] as const;
 const MIN_ZOOM = ZOOM_LADDER[0];
 const MAX_ZOOM = ZOOM_LADDER[ZOOM_LADDER.length - 1];
 
@@ -22,6 +25,12 @@ const clampZoom = (zoom: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom))
 
 /** 落档吸附（translate/scale 过渡）的摘除窗（与 `--spring-standard-duration` 同档，留 ~100ms 余量）。 */
 const PAN_SETTLE_RELEASE_MS = 220;
+/**
+ * 放大态单指平移的起步阈值（client px）：小于它视为 tap / 抖动，不动视图——保住按钮
+ * 点击与小位移手势（与浏览器原生滚动 slop 同量级）。越过阈值的那一帧补齐起步位移
+ * （视觉 1:1 跟手，不丢内容）。
+ */
+const DRAG_PAN_START_SLOP = 8;
 /**
  * 刷新后等「新文档到位」的上限；超时才兜底 key remount（丢历史）。要给慢网络留足余量
  * ——旧值 700ms 会把慢加载的原地重载误判为失败、清掉历史（2026-12-17 复审 P1）。
@@ -49,8 +58,16 @@ const nearestZoom = (zoom: number) =>
  * 没有重排、没有时序），松手只是把 zoom 吸附到档位——**释手即所见即所得**。
  *
  * pan 区间（`clampPan` 单点收口）：zoom ≥ 1 时视觉盒必须**覆盖**舞台
- * （pan ∈ [−(zoom−1)·W, 0]），zoom < 1 时视觉盒必须**落在**舞台内
- * （pan ∈ [0, (1−zoom)·W]）——区间内即完整可见（不裁剪、不留缺角）。
+ * （pan ∈ [−(zoom−1)·W, 0]）。缩放下限 = 1（不再有 zoom < 1 态，2026-12-17 真机打磨①
+ * 「不能比原始大小更小」）；公式仍按统一式 `[min(0,(1−z)W), max(0,(1−z)W)]` 收口，
+ * zoom < 1 分支只是公式层兜底，产品里到不了。
+ *
+ * **放大态单指拖动 = 平移视图**（2026-12-17 真机打磨②「Safari 放大后还可以拖动」）：
+ * 手指在子文档里的位移 d（client px）对应视觉位移 `zoom × d`（指针坐标是子文档 CSS
+ * 像素，不是屏幕像素）——先加进 pan；pan 撞到区间边界后，**剩余视觉位移转给子文档
+ * 滚动**（`scrollTop/Left -= rest/zoom`，视觉上仍是 1:1 跟手），于是放大态既能看当前
+ * 视口的四周，也能继续滚到页面其余部分（Safari 同语义）。拖动期间 non-passive
+ * touchmove preventDefault，不让原生滚动抢占。
  */
 type ZoomView = { zoom: number; panX: number; panY: number };
 const IDENTITY_VIEW: ZoomView = { zoom: 1, panX: 0, panY: 0 };
@@ -108,12 +125,14 @@ function frameNavigation(win: Window | null | undefined): FrameNavigation | null
  * 导航（内置浏览器语义），iframe 内点站内链接时顶栏地址跟随（同源读
  * contentWindow.location）；非 / 开头输入按站点根相对解析。
  *
- * 缩放（2026-12-14 起；2026-12-17 第三轮收敛为视觉视口模型）：standalone PWA 禁原生
- * 双指缩放，必须自实现——iframe 布局盒恒 100%，用**独立属性** `translate(pan)` /
- * `scale(zoom)`（origin 0 0，§19）做纯视觉缩放（Safari 双指语义：布局不重排，文字由
- * 浏览器按合成缩放重新栅格化）。捏合中点下的内容全程钉在手指位置；松手只把 zoom 吸附
- * 到最近档位、pan 按同一锚点重算（再 clamp 到完整可见区间）——释手即所见即所得，不存在
- * 任何跳变（见 ZoomView 注释）。捏合手势挂在**同源** iframe 文档（pointer events +
+ * 缩放（2026-12-14 起；2026-12-17 第四轮收敛为视觉视口模型、第五轮打磨）：standalone
+ * PWA 禁原生双指缩放，必须自实现——iframe 布局盒恒 100%，用**独立属性**
+ * `translate(pan)` / `scale(zoom)`（origin 0 0，§19）做纯视觉缩放（Safari 双指语义：
+ * 布局不重排，文字由浏览器按合成缩放重新栅格化）。捏合中点下的内容全程钉在手指位置；
+ * 松手只把 zoom 吸附到最近档位、pan 按同一锚点重算（再 clamp 到完整可见区间）——释手
+ * 即所见即所得，不存在任何跳变（见 ZoomView 注释）。**档位下限 = 实际大小**（不能比
+ * 原始大小更小）；**放大态单指拖动 = 平移视图**（pan 到边界后剩余位移转给子文档滚动，
+ * 视觉 1:1 跟手，Safari 语义）。手势挂在**同源** iframe 文档（pointer events +
  * non-passive touchmove，§14 范式）；跨源降级为菜单档位（按钮步进的锚点 = 舞台中心）。
  */
 export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewLayerProps) {
@@ -219,12 +238,13 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
     setCanGoForward(Boolean(nav?.canGoForward));
   };
 
-  // 捏合缩放：挂在**同源** iframe 文档上（跨源抛 SecurityError → 只留按钮档位）。文档
-  // 每次重建（站内整页跳转 / 刷新）都由 onLoad 重挂，旧监听随旧文档销亡。
-  // 锚点 = 起始两指中点（iframe **元素坐标**，冻结）；每帧把手指中点换算成舞台视觉坐标
-  // 后反解 pan，让锚点内容始终跟着手指；松手只吸附档位、pan 按同一锚点重算（不归零、
-  // 不碰滚动/重排——见 ZoomView 注释）。
-  const installPinch = (win: Window) => {
+  // 缩放 / 平移手势：挂在**同源** iframe 文档上（跨源抛 SecurityError → 只留按钮档位）。
+  // 文档每次重建（站内整页跳转 / 刷新）都由 onLoad 重挂，旧监听随旧文档销亡。
+  // 捏合锚点 = 起始两指中点（iframe **元素坐标**，冻结）；每帧把手指中点换算成舞台视觉
+  // 坐标后反解 pan，让锚点内容始终跟着手指；松手只吸附档位、pan 按同一锚点重算（不归零、
+  // 不碰滚动/重排——见 ZoomView 注释）。放大态单指拖动 = 平移视图（pan 吸收位移，到边界
+  // 后剩余转给子文档滚动，见 ZoomView 注释）。
+  const installFrameGestures = (win: Window) => {
     pinchCleanupRef.current?.();
     const doc = win.document;
     const points = new Map<number, { x: number; y: number }>();
@@ -234,6 +254,15 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
     let anchorY = 0;
     let pending: ZoomView | null = null;
     let pinching = false;
+    // 放大态单指平移的候选/进行中状态（id + 起点与上一帧 client 坐标）。
+    let panDrag: {
+      id: number;
+      startX: number;
+      startY: number;
+      lastX: number;
+      lastY: number;
+      moved: boolean;
+    } | null = null;
     let raf = 0;
     const distance = () => {
       const [a, b] = [...points.values()];
@@ -248,12 +277,49 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
       if (pending) applyGestureView(pending);
       pending = null;
     };
+    // 放大态单指平移：先把「手指视觉位移」加进 pan；pan 撞到区间边界后的剩余量转给
+    // 子文档滚动（`rest` 是视觉 px、滚动是子文档 CSS px，故除以 zoom）——视觉上始终
+    // 1:1 跟手，放大态既能看当前视口四周、也能继续滚到页面其余部分（Safari 同语义）。
+    const panByVisual = (visualX: number, visualY: number) => {
+      const cur = viewRef.current;
+      const desiredX = cur.panX + visualX;
+      const desiredY = cur.panY + visualY;
+      const next = clampPan({ zoom: cur.zoom, panX: desiredX, panY: desiredY });
+      const restX = desiredX - next.panX;
+      const restY = desiredY - next.panY;
+      if (restX !== 0 || restY !== 0) {
+        const scroller =
+          frameRef.current?.contentWindow?.document.scrollingElement ??
+          frameRef.current?.contentWindow?.document.documentElement;
+        if (scroller) {
+          scroller.scrollLeft -= restX / cur.zoom;
+          scroller.scrollTop -= restY / cur.zoom;
+        }
+      }
+      writeFrame(next);
+    };
     const onDown = (event: PointerEvent) => {
       if (event.pointerType !== "touch") return;
       // 新手势的第一指清掉可能残留的旧点（指针失联时 map 会留 stale 项）。
-      if (event.isPrimary) points.clear();
+      if (event.isPrimary) {
+        points.clear();
+        panDrag = null;
+      }
       points.set(event.pointerId, { x: event.clientX, y: event.clientY });
-      if (points.size === 2) {
+      if (points.size === 1) {
+        // 放大态单指 = 平移候选（tap / 小位移不动视图，越过起步阈值才接管）。
+        if (viewRef.current.zoom > MIN_ZOOM) {
+          panDrag = {
+            id: event.pointerId,
+            startX: event.clientX,
+            startY: event.clientY,
+            lastX: event.clientX,
+            lastY: event.clientY,
+            moved: false,
+          };
+        }
+      } else if (points.size === 2) {
+        panDrag = null;
         pinching = true;
         startZoom = viewRef.current.zoom;
         // 间距必须在**舞台视觉坐标**里比：子文档 client 坐标随 iframe 缩放变化
@@ -268,19 +334,40 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
     const onMove = (event: PointerEvent) => {
       if (!points.has(event.pointerId)) return;
       points.set(event.pointerId, { x: event.clientX, y: event.clientY });
-      if (!pinching || startVisualDistance <= 0) return;
+      if (pinching) {
+        if (startVisualDistance <= 0) return;
+        const current = viewRef.current;
+        // 指中点用「已应用」视图换算成舞台视觉坐标（与重排无关：映射恒成立），再反解
+        // pan 让冻结锚点跟随手指；zoom 用视觉间距比（见 onDown 注释）。
+        const mid = midpoint();
+        const midX = current.zoom * mid.x + current.panX;
+        const midY = current.zoom * mid.y + current.panY;
+        const zoom = clampZoom(startZoom * ((distance() * current.zoom) / startVisualDistance));
+        pending = { zoom, panX: midX - zoom * anchorX, panY: midY - zoom * anchorY };
+        // rAF 节流直写 DOM；手势期不重排，落档前不碰 React state。
+        if (!raf) raf = requestAnimationFrame(flush);
+        return;
+      }
+      if (!panDrag || panDrag.id !== event.pointerId) return;
+      if (!panDrag.moved) {
+        const fromStart = Math.hypot(
+          event.clientX - panDrag.startX,
+          event.clientY - panDrag.startY,
+        );
+        if (fromStart < DRAG_PAN_START_SLOP) return; // 起步阈值内不动视图（保住 tap）
+        panDrag.moved = true;
+      }
+      // 手指坐标是**子文档 CSS px**（iframe 被 scale 时浏览器不换算），视觉位移 =
+      // zoom × client 位移；last 从未移动时的起点算起 → 越过阈值那帧补齐起步段（不丢内容）。
       const current = viewRef.current;
-      // 指中点用「已应用」视图换算成舞台视觉坐标（与重排无关：映射恒成立），再反解
-      // pan 让冻结锚点跟随手指；zoom 用视觉间距比（见 onDown 注释）。
-      const mid = midpoint();
-      const midX = current.zoom * mid.x + current.panX;
-      const midY = current.zoom * mid.y + current.panY;
-      const zoom = clampZoom(startZoom * ((distance() * current.zoom) / startVisualDistance));
-      pending = { zoom, panX: midX - zoom * anchorX, panY: midY - zoom * anchorY };
-      // rAF 节流直写 DOM；手势期不重排，落档前不碰 React state。
-      if (!raf) raf = requestAnimationFrame(flush);
+      const visualX = (event.clientX - panDrag.lastX) * current.zoom;
+      const visualY = (event.clientY - panDrag.lastY) * current.zoom;
+      panDrag.lastX = event.clientX;
+      panDrag.lastY = event.clientY;
+      panByVisual(visualX, visualY);
     };
     const onUp = (event: PointerEvent) => {
+      if (panDrag && panDrag.id === event.pointerId) panDrag = null;
       if (!points.delete(event.pointerId)) return;
       if (!pinching || points.size >= 2) return;
       pinching = false;
@@ -302,9 +389,10 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
         cur.zoom * anchorY + cur.panY,
       );
     };
-    // 捏合期间必须挡下原生滚动（同一手势的第二指位移会被当成页面滚动）。
+    // 手势期间必须挡下原生滚动：捏合的第二指位移会被当成页面滚动；放大态单指拖动
+    // 由我们自己平移视图（原生滚动会让内容按 1× 走、不跟手）。
     const onTouchMove = (event: TouchEvent) => {
-      if (pinching) event.preventDefault();
+      if (pinching || panDrag) event.preventDefault();
     };
     doc.addEventListener("pointerdown", onDown, true);
     doc.addEventListener("pointermove", onMove, true);
@@ -353,7 +441,7 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
       nav?.addEventListener("currententrychange", sync);
       setAddressBarUrl(loc.pathname + loc.search + loc.hash);
       refreshHistoryState();
-      installPinch(win);
+      installFrameGestures(win);
     } catch {
       // 跨源文档 location/事件面不可触——顶栏保持原值，按钮档位兜底。
     }
