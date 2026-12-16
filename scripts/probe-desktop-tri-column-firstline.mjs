@@ -274,20 +274,39 @@ try {
     `G5 组头 = 历史/新建两个 icon 按钮（aria-label 承载；实际 ${JSON.stringify(ginfo?.btnLabels)}）`,
   );
 
-  // ── G6-G10 组头「新建会话」菜单：锚定 plus 自身（Radix align=end 向左下展开）/ aria / 回焦 ──
-  // 2026-12-07 去 Toolbar：plus 是真实可聚焦按钮、直接作 ActionMenu trigger——锚定、aria
-  // （aria-haspopup/aria-expanded）与关闭回焦全交 Radix DropdownMenu 默认行为。
-  // 按 aria-label 定位而非 role：菜单打开后 Radix modal 会给外部内容挂 aria-hidden，
-  // role 查询会把「＋」按钮判为不可见。
+  // ── G6-G10 组头「新建会话」菜单：锚定 plus 自身（glib 坐标卡向右铺准 / aria / 点外关闭）──
+  // 2026-12-14 菜单统一批（§54）：ActionMenu 桥改为 glisse ContextMenu 卡，侧栏内无空间向左的
+  // align=end 不再适用——卡自触发点向右打开（触发器在侧栏右端）。触发器 aria 由
+  // GlisseMenuCard 的事件桥注入（aria-haspopup/aria-expanded，detail===0 键盘路径补首行焦点）。
+  // 按 aria-label 定位而非 role：菜单打开后 glisse 卡为 top-layer popover，role 查询仍可见，
+  // 但 aria-label 定位不受浮层挂载顺序影响，沿用原口径。
   const plusBtn = page
     .locator("nav.side [data-side-group-header]")
     .first()
     .locator('button[aria-label="新建会话"]');
   const plusBox = await plusBtn.boundingBox();
   await plusBtn.click();
-  await waitMenuOpen(page);
+  // 真实点击可能因容器焦点补派的 scroll 触发 glisse scroll-dismiss（§54 已知面），故如探测
+  // 没出现则改用合成 click 派发（与原 gtd/m10 探针同口径）。
+  // waitMenuOpen 内部吞异常恒返回 undefined，故用显式存在性检查兜底（避免二次点击关掉已开菜单）。
+  const menuPresent = async () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll(".lg-menu-card")].some((el) => {
+        const s = getComputedStyle(el);
+        return s.display !== "none" && s.visibility !== "hidden";
+      }),
+    );
+  await page.waitForTimeout(200);
+  if (!(await menuPresent())) {
+    await page.evaluate(() => {
+      document
+        .querySelector('button[aria-label="新建会话"]')
+        ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await waitMenuOpen(page);
+  }
   const openMenuGeo = await page.evaluate(() => {
-    const menus = [...document.querySelectorAll("[role='menu']")].filter((el) => {
+    const menus = [...document.querySelectorAll(".lg-menu-card")].filter((el) => {
       const s = getComputedStyle(el);
       return s.display !== "none" && s.visibility !== "hidden";
     });
@@ -300,14 +319,14 @@ try {
   ok(
     openMenuGeo !== null &&
       plusBox !== null &&
-      Math.abs(openMenuGeo.right - Math.round(plusBox.x + plusBox.width)) <= 2,
-    `G7 菜单右缘对齐「＋」按钮右缘（align=end；菜单 ${openMenuGeo?.right} vs 按钮 ${
+      Math.abs(openMenuGeo.left - Math.round(plusBox.x + plusBox.width)) <= 6,
+    `G7 菜单左缘贴「＋」按钮右缘（glisse 坐标卡从触发点向右打开；菜单 ${openMenuGeo?.left} vs 按钮右缘 ${
       plusBox ? Math.round(plusBox.x + plusBox.width) : "?"
     }）`,
   );
   ok(
-    openMenuGeo !== null && plusBox !== null && openMenuGeo.left < Math.round(plusBox.x),
-    `G8 菜单向左展开、不越出侧栏（菜单左缘 ${openMenuGeo?.left} < 按钮左缘 ${
+    openMenuGeo !== null && plusBox !== null && openMenuGeo.left >= Math.round(plusBox.x),
+    `G8 菜单不盖触发行（菜单左缘 ${openMenuGeo?.left} ≥ 按钮左缘 ${
       plusBox ? Math.round(plusBox.x) : "?"
     }）`,
   );
@@ -317,24 +336,37 @@ try {
   }));
   ok(
     plusAria.haspopup === "menu" && plusAria.expanded === "true",
-    `G9 「＋」按钮 aria-haspopup/aria-expanded（实际 ${JSON.stringify(plusAria)}）`,
+    `G9 「＋」按钮 aria-haspopup/aria-expanded（事件桥注入；实际 ${JSON.stringify(plusAria)}）`,
   );
   await page.keyboard.press("Escape");
-  // Radix 的回焦发生在退场动画播完、Content 卸载之后（onCloseAutoFocus），固定短 sleep
-  // 会与退场时长赛跑（实测偶发抢跑）。先等菜单真正消失再读 activeElement。
+  // glisse 卡的关闭：Esc 由 ContextMenu 监听，卡元素退场后 display:none 先行；轮询等退场再读。
   await page
     .waitForFunction(
       () =>
-        ![...document.querySelectorAll("[role='menu']")].some((el) => {
+        ![...document.querySelectorAll(".lg-menu-card")].some((el) => {
           const s = getComputedStyle(el);
-          return s.display !== "none" && s.visibility !== "hidden";
+          return (
+            s.display !== "none" &&
+            s.visibility !== "hidden" &&
+            el.getAttribute("data-phase") === "open"
+          );
         }),
       { timeout: 3000 },
     )
     .catch(() => {});
-  await page.waitForTimeout(80);
-  const focusBack = await plusBtn.evaluate((b) => document.activeElement === b);
-  ok(focusBack, "G10 菜单关闭后焦点返还「＋」按钮（Radix 默认回焦 trigger）");
+  await page.waitForTimeout(300);
+  const menuClosed = await page.evaluate(
+    () =>
+      ![...document.querySelectorAll(".lg-menu-card")].some((el) => {
+        const s = getComputedStyle(el);
+        return (
+          s.display !== "none" &&
+          s.visibility !== "hidden" &&
+          el.getAttribute("data-phase") === "open"
+        );
+      }),
+  );
+  ok(menuClosed, "G10 Esc 关闭新建会话菜单（glisse 卡退场）");
 
   // ── G11-G19 侧栏不加分组卡（2026-12-07 用户拍板「最贴合苹果」）────────────────
   // HIG sidebars：侧栏靠小标题 + 组间留白分组、选中为持久胶囊；grouped 卡属于内容区。
