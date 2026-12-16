@@ -800,7 +800,63 @@ try {
     px: cx + 60,
     py: cy + 40,
   });
-  await page.waitForTimeout(60);
+  // 2c3c) 停住再松手不起惯性：这次拖动只有 1 个 move、且在松手前 80ms 就停了——速度
+  // 窗口（100ms）里没有成对采样 → 视觉位移不继续（用户停在某处就是停在那里）。
+  await page.waitForTimeout(220);
+  const afterHoldUp = await readZoom();
+  record(
+    "holding still before release does not glide (windowed velocity)",
+    Math.abs((afterHoldUp.panX ?? NaN) - (dragged.panX ?? NaN)) <= 1.5 &&
+      Math.abs((afterHoldUp.panY ?? NaN) - (dragged.panY ?? NaN)) <= 1.5,
+    JSON.stringify({
+      dragged: [dragged.panX, dragged.panY],
+      afterHoldUp: [afterHoldUp.panX, afterHoldUp.panY],
+    }),
+  );
+  // 2c3d) 快速甩动松手 = 惯性滑行（Safari 甩感，2026-12-17 真机「拖动速度不如 Safari」）：
+  // 4 个 ~16ms 间隔的连续 move（-30px 方向）后立刻松手 → 指针已离开，pan 仍继续走一段
+  // 再停稳（iOS decelerationRate 0.998/ms 指数衰减）。
+  const beforeFlick = await readZoom();
+  await page.evaluate(({ px, py }) => window.__pinch("pointerdown", 7, px, py), {
+    px: cx,
+    py: cy,
+  });
+  for (let i = 1; i <= 4; i += 1) {
+    await page.evaluate(({ px, py }) => window.__pinch("pointermove", 7, px, py), {
+      px: cx - i * 15,
+      py: cy,
+    });
+    await page.waitForTimeout(16);
+  }
+  await page.evaluate(({ px, py }) => window.__pinch("pointerup", 7, px, py), {
+    px: cx - 60,
+    py: cy,
+  });
+  await page.waitForTimeout(150);
+  const afterFlick = await readZoom();
+  let glideSettled = afterFlick;
+  for (let i = 0; i < 12; i += 1) {
+    await page.waitForTimeout(130);
+    const probe = await readZoom();
+    const stable =
+      Math.abs((probe.panX ?? NaN) - (glideSettled.panX ?? NaN)) <= 1 &&
+      Math.abs((probe.panY ?? NaN) - (glideSettled.panY ?? NaN)) <= 1;
+    glideSettled = probe;
+    if (stable) break;
+  }
+  record(
+    "release velocity carries into an inertial glide, then decays to rest",
+    (afterFlick.panX ?? 0) < (beforeFlick.panX ?? 0) - 80 &&
+      Math.abs((afterFlick.panY ?? NaN) - (beforeFlick.panY ?? NaN)) <= 1.5 &&
+      (glideSettled.panX ?? 0) <= (afterFlick.panX ?? 0) + 1 &&
+      (glideSettled.panX ?? 0) >= (afterFlick.panX ?? 0) - 400 &&
+      glideSettled.covers,
+    JSON.stringify({
+      beforeFlick: [beforeFlick.panX, beforeFlick.panY],
+      afterFlick: [afterFlick.panX, afterFlick.panY],
+      glideSettled: [glideSettled.panX, glideSettled.panY],
+    }),
+  );
   // 回归 identity：后续 2c4 / 菜单态断言都基于 100%（拖动测试把视图放大到了 2.5）。
   await openMoreMenu();
   await clickMenuItem("实际大小");

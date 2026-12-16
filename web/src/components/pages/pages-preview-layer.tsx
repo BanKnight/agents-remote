@@ -32,6 +32,17 @@ const PAN_SETTLE_RELEASE_MS = 220;
  */
 const DRAG_PAN_START_SLOP = 8;
 /**
+ * 松手惯性滑行（Safari / UIScrollView 手感，2026-12-17 真机「拖动的速度不如 Safari」）：
+ * 松手时按**窗口净速度**（回看 100ms，与 frontend-notes §24 velocity handoff 同口径——
+ * 停顿期自然计入分母，停住再松手 = 0）继续滑行，速度按 iOS normal 档
+ * `decelerationRate = 0.998`（每毫秒乘数）指数衰减，低于停止阈值收手。拖动期本身仍是
+ * 手指 1:1 跟手，惯性只接管松手之后（Safari 的「甩」感）。
+ */
+const PAN_FLING_VELOCITY_WINDOW_MS = 100;
+const PAN_FLING_MIN_START_VELOCITY = 0.06; // 视觉 px/ms（≈60 px/s）：低于视为停稳松手，不起惯性
+const PAN_FLING_DECELERATION_PER_MS = 0.998; // iOS UIScrollView normal decelerationRate
+const PAN_FLING_MIN_VELOCITY = 0.02; // 停止阈值（视觉 px/ms）
+/**
  * 刷新后等「新文档到位」的上限；超时才兜底 key remount（丢历史）。要给慢网络留足余量
  * ——旧值 700ms 会把慢加载的原地重载误判为失败、清掉历史（2026-12-17 复审 P1）。
  */
@@ -162,6 +173,8 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
   // 手势期当前视图（state 只在落档时更新，避免 60fps 重渲染）。
   const viewRef = useRef<ZoomView>(IDENTITY_VIEW);
   const pinchCleanupRef = useRef<(() => void) | null>(null);
+  // 松手惯性滑行的停止器（手势闭包内创建；菜单步进 / 新手势 / 卸载都要能掐断它）。
+  const flingStopRef = useRef<(() => void) | null>(null);
   // 顶栏展示完整地址（含域名，2026-11-10 用户反馈「地址没有域名部分，看起来很奇怪」）；
   // iframe src 用相对 frameUrl（同源语义不变）。
   const displayUrl = window.location.origin + addressBarUrl;
@@ -203,6 +216,9 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
   };
   const applyGestureView = (next: ZoomView) => writeFrame(clampPan(next));
   const commitView = (next: ZoomView, animateSettle = false) => {
+    // 程序化改视图（菜单步进 / 实际大小 / 捏合落档）必须掐断残余惯性，否则 rAF 会与
+    // 新的 translate/scale 写打架（先把视图拖走再被 settle 覆盖）。
+    flingStopRef.current?.();
     writeFrame(next, animateSettle);
     setView(next);
   };
@@ -254,7 +270,8 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
     let anchorY = 0;
     let pending: ZoomView | null = null;
     let pinching = false;
-    // 放大态单指平移的候选/进行中状态（id + 起点与上一帧 client 坐标）。
+    // 放大态单指平移的候选/进行中状态（id + 起点与上一帧 client 坐标 + 速度采样，
+    // 采样用于松手时算窗口净速度 → 惯性滑行）。
     let panDrag: {
       id: number;
       startX: number;
@@ -262,6 +279,7 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
       lastX: number;
       lastY: number;
       moved: boolean;
+      samples: { x: number; y: number; t: number }[];
     } | null = null;
     let raf = 0;
     const distance = () => {
@@ -287,23 +305,57 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
       const next = clampPan({ zoom: cur.zoom, panX: desiredX, panY: desiredY });
       const restX = desiredX - next.panX;
       const restY = desiredY - next.panY;
+      let moved = next.panX !== cur.panX || next.panY !== cur.panY;
       if (restX !== 0 || restY !== 0) {
         const scroller =
           frameRef.current?.contentWindow?.document.scrollingElement ??
           frameRef.current?.contentWindow?.document.documentElement;
         if (scroller) {
+          const left = scroller.scrollLeft;
+          const top = scroller.scrollTop;
           scroller.scrollLeft -= restX / cur.zoom;
           scroller.scrollTop -= restY / cur.zoom;
+          moved ||= scroller.scrollLeft !== left || scroller.scrollTop !== top;
         }
       }
       writeFrame(next);
+      return moved;
     };
+    // 松手惯性：速度按 iOS normal 档指数衰减，每帧把速度积分成视觉位移喂给 pan（撞
+    // 边界且子文档也滚到头 → `panByVisual` 返回 false，立即收手，不空转 rAF）。
+    let fling = { vx: 0, vy: 0, raf: 0, last: 0 };
+    const stopFling = () => {
+      if (fling.raf) cancelAnimationFrame(fling.raf);
+      fling = { vx: 0, vy: 0, raf: 0, last: 0 };
+    };
+    const stepFling = (now: number) => {
+      fling.raf = 0;
+      const dt = Math.min(32, now - fling.last); // 卡顿帧不放大位移
+      fling.last = now;
+      if (dt > 0) {
+        if (!panByVisual(fling.vx * dt, fling.vy * dt)) {
+          stopFling();
+          return;
+        }
+        const decay = Math.pow(PAN_FLING_DECELERATION_PER_MS, dt);
+        fling.vx *= decay;
+        fling.vy *= decay;
+      }
+      if (Math.hypot(fling.vx, fling.vy) < PAN_FLING_MIN_VELOCITY) {
+        stopFling();
+        return;
+      }
+      fling.raf = requestAnimationFrame(stepFling);
+    };
+    flingStopRef.current = stopFling;
     const onDown = (event: PointerEvent) => {
       if (event.pointerType !== "touch") return;
       // 新手势的第一指清掉可能残留的旧点（指针失联时 map 会留 stale 项）。
       if (event.isPrimary) {
         points.clear();
         panDrag = null;
+        // 手指重新落下 = 接管惯性（滑行中的视图立刻停在手指位置，不再自己飘）。
+        stopFling();
       }
       points.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (points.size === 1) {
@@ -316,10 +368,13 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
             lastX: event.clientX,
             lastY: event.clientY,
             moved: false,
+            // 按下点也进速度采样：松手速度窗口从按下算起，停顿期自然计入分母。
+            samples: [{ x: event.clientX, y: event.clientY, t: event.timeStamp }],
           };
         }
       } else if (points.size === 2) {
         panDrag = null;
+        stopFling(); // 第二指落下 = 手势转捏合，惯性立即让位
         pinching = true;
         startZoom = viewRef.current.zoom;
         // 间距必须在**舞台视觉坐标**里比：子文档 client 坐标随 iframe 缩放变化
@@ -349,6 +404,9 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
         return;
       }
       if (!panDrag || panDrag.id !== event.pointerId) return;
+      // 速度采样（含阈值内的小位移，窗口净速度只回看最近 100ms）。
+      panDrag.samples.push({ x: event.clientX, y: event.clientY, t: event.timeStamp });
+      if (panDrag.samples.length > 40) panDrag.samples.shift();
       if (!panDrag.moved) {
         const fromStart = Math.hypot(
           event.clientX - panDrag.startX,
@@ -367,7 +425,29 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
       panByVisual(visualX, visualY);
     };
     const onUp = (event: PointerEvent) => {
-      if (panDrag && panDrag.id === event.pointerId) panDrag = null;
+      const drag = panDrag && panDrag.id === event.pointerId ? panDrag : null;
+      if (drag) {
+        panDrag = null;
+        // 惯性 = 窗口净速度（最近 100ms 的位移 ÷ 时间，frontend-notes §24）：停住再
+        // 松手时窗口里没有新采样 → 速度 0 → 不起惯性（用户停在某处就是停在那里）。
+        const samples = drag.samples.filter(
+          (s) => event.timeStamp - s.t <= PAN_FLING_VELOCITY_WINDOW_MS,
+        );
+        if (drag.moved && samples.length >= 2) {
+          const first = samples[0]!;
+          const last = samples[samples.length - 1]!;
+          const dt = last.t - first.t;
+          if (dt >= 8) {
+            const zoom = viewRef.current.zoom;
+            const vx = ((last.x - first.x) * zoom) / dt;
+            const vy = ((last.y - first.y) * zoom) / dt;
+            if (Math.hypot(vx, vy) >= PAN_FLING_MIN_START_VELOCITY) {
+              stopFling();
+              fling = { vx, vy, raf: requestAnimationFrame(stepFling), last: event.timeStamp };
+            }
+          }
+        }
+      }
       if (!points.delete(event.pointerId)) return;
       if (!pinching || points.size >= 2) return;
       pinching = false;
@@ -401,6 +481,8 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
     doc.addEventListener("touchmove", onTouchMove, { capture: true, passive: false });
     pinchCleanupRef.current = () => {
       if (raf) cancelAnimationFrame(raf);
+      stopFling();
+      flingStopRef.current = null;
       doc.removeEventListener("pointerdown", onDown, true);
       doc.removeEventListener("pointermove", onMove, true);
       doc.removeEventListener("pointerup", onUp, true);
