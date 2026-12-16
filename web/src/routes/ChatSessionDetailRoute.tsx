@@ -19,6 +19,7 @@ import {
   insertNewlineAtCursor,
   useComposerEnterPolicy,
 } from "../lib/composer-enter";
+import { composerImeHandlers } from "../lib/composer-ime-watch";
 import { ComposerStopSend } from "../components/ui/composer-actions";
 import { MobileNavBar, useHeaderCollapseIn } from "../components/shell/mobile-nav-bar";
 import { ComposerCard } from "../components/shell/shell-primitives";
@@ -255,6 +256,7 @@ function ComposerWithInterruptPi({
         </div>
       ) : null}
       <ComposerPrimitive.Input
+        {...composerImeHandlers}
         placeholder={disconnected ? t("claude.disconnected") : t("pi.inputPlaceholder")}
         disabled={inputDisabled}
         unstable_insertNewlineOnTouchEnter

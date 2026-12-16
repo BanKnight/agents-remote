@@ -59,6 +59,7 @@ import {
   insertNewlineAtCursor,
   useComposerEnterPolicy,
 } from "../lib/composer-enter";
+import { composerImeHandlers } from "../lib/composer-ime-watch";
 import { measureFrom, timed } from "../lib/perf-trace";
 import { useComposerDraft } from "../lib/composer-draft";
 import { useIsMobile } from "../lib/use-is-mobile";
@@ -4345,6 +4346,7 @@ function ComposerWithInterrupt({
           </div>
         ) : null}
         <ComposerPrimitive.Input
+          {...composerImeHandlers}
           placeholder={
             blocked
               ? t("claude.blockedByPendingAction")

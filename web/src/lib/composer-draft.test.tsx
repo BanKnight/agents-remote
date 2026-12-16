@@ -10,7 +10,7 @@ import {
   useAuiState,
   useExternalStoreRuntime,
 } from "@assistant-ui/react";
-import { useComposerDraft } from "./composer-draft";
+import { createDraftWriter, useComposerDraft } from "./composer-draft";
 
 // bun:test 的 afterEach 不是裸全局，RTL auto-cleanup 不注册（同 claude/pi-adapter.hook.test）。
 afterEach(() => cleanup());
@@ -106,4 +106,41 @@ test("useComposerDraft keeps sessions isolated when the mount slot switches key"
   await waitFor(() => expect(result.current.text).toBe("B 会话草稿"));
   expect(localStorage.getItem("composerDraft:claude:a")).toBe("A 会话草稿");
   expect(localStorage.getItem("composerDraft:claude:b")).toBe("B 会话草稿");
+});
+
+// —— createDraftWriter 纯对象单测（IME 取证批的落盘节流；不依赖 React / DOM）——
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test("createDraftWriter debounces non-empty writes and keeps only the latest", async () => {
+  const saved: Array<[string, string]> = [];
+  const writer = createDraftWriter((key, text) => saved.push([key, text]), 20);
+
+  writer.schedule("k", "a");
+  writer.schedule("k", "ab");
+  await sleep(40);
+
+  expect(saved).toEqual([["k", "ab"]]);
+});
+
+test("createDraftWriter flush lands pending immediately and prevents a second write", async () => {
+  const saved: Array<[string, string]> = [];
+  const writer = createDraftWriter((key, text) => saved.push([key, text]), 20);
+
+  writer.schedule("k", "a");
+  writer.flush();
+  await sleep(40);
+
+  expect(saved).toEqual([["k", "a"]]);
+});
+
+test("createDraftWriter saveNow cancels scheduled work (clear-draft is immediate)", async () => {
+  const saved: Array<[string, string]> = [];
+  const writer = createDraftWriter((key, text) => saved.push([key, text]), 20);
+
+  writer.schedule("k", "draft");
+  writer.saveNow("k", "");
+  await sleep(40);
+
+  expect(saved).toEqual([["k", ""]]);
 });

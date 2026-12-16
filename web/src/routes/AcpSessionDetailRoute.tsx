@@ -14,6 +14,7 @@ import {
   insertNewlineAtCursor,
   useComposerEnterPolicy,
 } from "../lib/composer-enter";
+import { composerImeHandlers } from "../lib/composer-ime-watch";
 import { OptionMenu } from "../components/ui/option-menu";
 import { ComposerStopSend } from "../components/ui/composer-actions";
 import { useAcpSession, type AcpConfigOption } from "./acp-adapter";
@@ -119,6 +120,7 @@ function ComposerWithInterruptAcp({
   return (
     <ComposerCard>
       <ComposerPrimitive.Input
+        {...composerImeHandlers}
         placeholder={disconnected ? t("claude.disconnected") : t("acp.inputPlaceholder")}
         disabled={inputDisabled}
         unstable_insertNewlineOnTouchEnter

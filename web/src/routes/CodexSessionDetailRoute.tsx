@@ -35,6 +35,7 @@ import {
   insertNewlineAtCursor,
   useComposerEnterPolicy,
 } from "../lib/composer-enter";
+import { composerImeHandlers } from "../lib/composer-ime-watch";
 import { OptionMenu, type OptionMenuAccent } from "../components/ui/option-menu";
 import { ComposerStopSend } from "../components/ui/composer-actions";
 import {
@@ -322,6 +323,7 @@ function ComposerWithInterruptCodex({
         />
       ) : null}
       <ComposerPrimitive.Input
+        {...composerImeHandlers}
         placeholder={disconnected ? t("claude.disconnected") : t("codex.inputPlaceholder")}
         disabled={inputDisabled}
         unstable_insertNewlineOnTouchEnter

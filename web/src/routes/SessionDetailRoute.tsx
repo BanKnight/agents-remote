@@ -18,6 +18,7 @@ import {
   useState,
 } from "react";
 import TextareaAutosize from "react-textarea-autosize";
+import { composerImeHandlers } from "../lib/composer-ime-watch";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import { WebglAddon } from "@xterm/addon-webgl";
@@ -1329,6 +1330,7 @@ function SessionInputDrawer({
                     空白 52 vs 38px、卡高 120 vs 108px（真机反馈 2026-10-14「终端高度明显比
                     agent 高」）。空隙移交 textarea/底行自带后两端卡高一致。 */}
                 <TextareaAutosize
+                  {...composerImeHandlers}
                   autoCapitalize="none"
                   autoComplete="off"
                   autoCorrect="off"
