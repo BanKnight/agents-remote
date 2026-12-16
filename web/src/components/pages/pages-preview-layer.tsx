@@ -20,10 +20,6 @@ const MAX_ZOOM = ZOOM_LADDER[ZOOM_LADDER.length - 1];
 
 const clampZoom = (zoom: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
 
-/** 工具条按钮的不可用态（档位边界 / 无历史）：压暗 + 不可点（HIG：不可用不是隐藏）。 */
-const NAV_DISABLED_CLASS =
-  "disabled:pointer-events-none disabled:cursor-default disabled:opacity-40";
-
 /** 手势结束落最近一档（捏合是连续的，档位表是离散的）。 */
 const nearestZoom = (zoom: number) =>
   ZOOM_LADDER.reduce(
@@ -33,20 +29,16 @@ const nearestZoom = (zoom: number) =>
 
 /**
  * 缩放视图：zoom + 平移（**舞台视觉坐标**，px）。`transform-origin` 恒为 `0 0`，所以舞台
- * 坐标映射恒为 `视觉点 = zoom × iframe 元素点 + pan`——任意锚点都能用
- * `pan = 锚点视觉坐标 − zoom × 锚点元素坐标` 精确反解，缩放围绕手指 / 舞台中心进行
- * （2026-12-14 真机反馈③：原先 origin 恒 0 0 且 pan 恒 0，缩放永远朝左上角）。
+ * 坐标映射恒为 `视觉点 = zoom × iframe 元素点 + pan`。
+ *
+ * **落档态 pan 恒 0**（2026-12-16 真机「缩放后内容被裁剪」定案）：布局宽 `100/zoom %`
+ * 使 iframe 视觉宽恒等于舞台宽（`舞台/zoom × zoom`），只有 pan = 0 恰好铺满——任何
+ * 锚点反解出的 pan 都会把内容推出舞台被 `overflow:hidden` 裁掉。pan 只在**手势期**有意义
+ * （锚点跟手 = 直接操纵手感），松手落档即归零、内容回到铺满。
  */
 type ZoomView = { zoom: number; panX: number; panY: number };
 const IDENTITY_VIEW: ZoomView = { zoom: 1, panX: 0, panY: 0 };
 const viewIsIdentity = (view: ZoomView) => view.zoom === 1 && view.panX === 0 && view.panY === 0;
-
-/** 以舞台视觉点 (x, y) 为锚把视图缩放到 zoom（该点下的内容保持不动）。 */
-const zoomAround = (view: ZoomView, x: number, y: number, zoom: number): ZoomView => {
-  const anchorX = (x - view.panX) / view.zoom;
-  const anchorY = (y - view.panY) / view.zoom;
-  return { zoom, panX: x - zoom * anchorX, panY: y - zoom * anchorY };
-};
 
 /** 同源 iframe 的 Navigation API 句柄（前进/后退态与跳转）；跨源访问抛 SecurityError。 */
 type FrameNavigation = EventTarget & {
@@ -74,8 +66,9 @@ function frameNavigation(win: Window | null | undefined): FrameNavigation | null
  * standalone 同源链接开不了新窗口是平台硬限制，2026-11-09 真机报障三轮定案）。
  *
  * 容器 = glisse Sheet `fullWidth`（贴边近全屏，2026-12-14 用户参考 bestlinks.ai 应用内
- * 浏览器截图拍板）：顶部 chrome（左 ✕ 圆钮 / 中地址胶囊 / 右 ⋯ 菜单）+ iframe 舞台 +
- * 底部浮动玻璃工具条（后退·前进·缩小·放大·刷新）。
+ * 浏览器截图拍板；2026-12-16 按 Safari 形态二次校准）：顶部 chrome 行（**流内**，左 ✕
+ * 圆钮 / 中地址胶囊 / 右 ⋯ 菜单——不覆在页面上，页面顶部可滚入视野）+ iframe 舞台 +
+ * 底部两端浮动工具条（左 后退/前进 随历史出现；右 分享/刷新；缩放进 ⋯ 菜单）。
  *
  * 三个刻意取舍（后续维护易误改，记档）：
  * ① iframe 不加 sandbox——技术前提：allow-scripts+allow-same-origin 等价于无隔离；
@@ -94,11 +87,13 @@ function frameNavigation(win: Window | null | undefined): FrameNavigation | null
  * 导航（内置浏览器语义），iframe 内点站内链接时顶栏地址跟随（同源读
  * contentWindow.location）；非 / 开头输入按站点根相对解析。
  *
- * 缩放（2026-12-14）：standalone PWA 禁原生双指缩放，必须自实现——iframe 布局盒
- * `100/zoom %` + `transform: translate(pan) scale(zoom)`（origin 0 0）→ 内部 viewport
- * 随宽度真实 reflow（文字清晰），视觉恰好铺满舞台（frontend-notes §53）；平移量按锚点
- * 反解（捏合 = 两指中点、按钮 = 舞台中心），缩放不往左上角跑。捏合手势挂在**同源**
- * iframe 文档（pointer events + non-passive touchmove，§14 范式）；跨源降级为按钮档位。
+ * 缩放（2026-12-14 起，2026-12-16 修正落档 pan）：standalone PWA 禁原生双指缩放，必须
+ * 自实现——iframe 布局盒 `100/zoom %` + `transform: translate(pan) scale(zoom)`
+ * （origin 0 0）→ 内部 viewport 随宽度真实 reflow（文字清晰），视觉恰好铺满舞台
+ * （frontend-notes §53）。**落档态 pan 恒 0**（铺满即唯一成立值；保留锚点 pan = 内容被
+ * 裁出舞台，2026-12-16 真机「缩放后内容被裁剪」）。手势期锚点 = 两指中点（页面随手指
+ * 平移，直接操纵手感），松手落最近档即归零。捏合手势挂在**同源** iframe 文档（pointer
+ * events + non-passive touchmove，§14 范式）；跨源降级为菜单档位。
  */
 export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewLayerProps) {
   const { t } = useT();
@@ -172,8 +167,9 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
 
   // 捏合缩放：挂在**同源** iframe 文档上（跨源抛 SecurityError → 只留按钮档位）。文档
   // 每次重建（站内整页跳转 / 刷新）都由 onLoad 重挂，旧监听随旧文档销亡。
-  // 锚点 = 手势起始两指中点（iframe **元素坐标**，冻结）；每帧把手指中点换算成舞台
-  // 视觉坐标后反解 pan，让锚点内容始终跟着手指（2026-12-14 真机反馈③）。
+  // 手势期锚点 = 起始两指中点（iframe **元素坐标**，冻结）；每帧把手指中点换算成舞台
+  // 视觉坐标后反解 pan，让锚点内容始终跟着手指（2026-12-14 真机反馈③）。松手落档时
+  // **pan 归零**（落档态唯一铺满的取值，保留即裁剪，2026-12-16 定案）。
   const installPinch = (win: Window) => {
     pinchCleanupRef.current?.();
     const doc = win.document;
@@ -182,9 +178,6 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
     let startZoom = 1;
     let anchorX = 0;
     let anchorY = 0;
-    // 最近一次手指中点的**舞台视觉坐标**（松手落档据此保持锚点不动）。
-    let midX = 0;
-    let midY = 0;
     let pending: ZoomView | null = null;
     let pinching = false;
     let raf = 0;
@@ -216,9 +209,6 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
         const mid = midpoint();
         anchorX = mid.x;
         anchorY = mid.y;
-        // 元素点 → 舞台视觉坐标：`视觉 = zoom × 元素 + pan`（当前已应用视图）。
-        midX = startZoom * mid.x + viewRef.current.panX;
-        midY = startZoom * mid.y + viewRef.current.panY;
       }
     };
     const onMove = (event: PointerEvent) => {
@@ -229,8 +219,8 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
       // 指中点用「已应用」视图换算成舞台视觉坐标（与重排无关：映射恒成立），再反解
       // pan 让冻结锚点跟随手指；zoom 用视觉间距比（见 onDown 注释）。
       const mid = midpoint();
-      midX = current.zoom * mid.x + current.panX;
-      midY = current.zoom * mid.y + current.panY;
+      const midX = current.zoom * mid.x + current.panX;
+      const midY = current.zoom * mid.y + current.panY;
       const zoom = clampZoom(startZoom * ((distance() * current.zoom) / startVisualDistance));
       pending = { zoom, panX: midX - zoom * anchorX, panY: midY - zoom * anchorY };
       // rAF 节流直写 DOM；手势期不重排，落档前不碰 React state。
@@ -248,9 +238,10 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
         applyGestureView(pending);
         pending = null;
       }
-      // 落最近一档并切回 reflow 几何（页面按新视口宽重排、文字清晰）；锚点视觉位置不动。
+      // 落最近一档并切回 reflow 几何（页面按新视口宽重排、文字清晰）；pan 归零（铺满
+      // 舞台，保留锚点 pan 即裁剪——见 ZoomView 注释）。
       const zoom = nearestZoom(viewRef.current.zoom);
-      commitView({ zoom, panX: midX - zoom * anchorX, panY: midY - zoom * anchorY });
+      commitView({ zoom, panX: 0, panY: 0 });
     };
     // 捏合期间必须挡下原生滚动（同一手势的第二指位移会被当成页面滚动）。
     const onTouchMove = (event: TouchEvent) => {
@@ -342,13 +333,22 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
       // 同上。
     }
   };
+  // 刷新 = 重建（2026-12-16 真机「刷新按钮完全没反应」定案）：顶层 sheet 的 top layer 内
+  // `contentWindow.location.reload()` 在 WebKit 真机无可观测效果（Chromium 探针能过，
+  // §22 证据纪律：以真机数据为准）。先把当前 frame 位置快照写回 src（刷新保持用户当前
+  // 页，不回入口页），再 key remount——确定性路径，跨引擎一致。代价 = iframe 历史栈
+  // 随重建清空（后退/前进钮消失），刷新语义优先。
   const reload = () => {
     try {
-      frameRef.current?.contentWindow?.location.reload();
+      const loc = frameRef.current?.contentWindow?.location;
+      if (loc) {
+        setFrameUrl(loc.pathname + loc.search + loc.hash);
+        setAddressBarUrl(loc.pathname + loc.search + loc.hash);
+      }
     } catch {
-      // 跨源读不到 location——重挂 iframe（等价 reload）。
-      setReloadKey((key) => key + 1);
+      // 跨源——沿用当前 src 重建。
     }
+    setReloadKey((key) => key + 1);
   };
 
   const copyLink = () => copy(displayUrl);
@@ -364,16 +364,18 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
       if (!(error instanceof DOMException && error.name === "AbortError")) copyLink();
     }
   };
-  // 按钮档位以舞台中心为锚（捏合以两指中点为锚）；「实际大小」回无平移的原点。
-  const stageCenter = () => {
-    const rect = stageRef.current?.getBoundingClientRect();
-    return { x: (rect?.width ?? 0) / 2, y: (rect?.height ?? 0) / 2 };
-  };
-  const setZoomLevel = (zoom: number) => {
-    const center = stageCenter();
-    commitView(zoomAround(viewRef.current, center.x, center.y, zoom));
-  };
+  // 档位入口在 ⋯ 菜单（2026-12-16：底栏改两端分置，缩放钮移入菜单）；落档 pan 恒 0。
+  const setZoom = (zoom: number) => commitView({ zoom, panX: 0, panY: 0 });
   const resetZoom = () => commitView(IDENTITY_VIEW);
+
+  const zoomIn = () => {
+    const next = ZOOM_LADDER.find((value) => value > viewRef.current.zoom);
+    if (next != null) setZoom(next);
+  };
+  const zoomOut = () => {
+    const next = [...ZOOM_LADDER].reverse().find((value) => value < viewRef.current.zoom);
+    if (next != null) setZoom(next);
+  };
 
   const menuItems: MenuEntry[] = [
     { label: t("pages.share"), icon: <ShellIcon name="share" />, onSelect: share },
@@ -383,21 +385,24 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
       onSelect: copyLink,
     },
     {
+      label: t("pages.zoomOut"),
+      icon: <ShellIcon name="zoom-out" />,
+      disabled: view.zoom <= MIN_ZOOM,
+      onSelect: zoomOut,
+    },
+    {
+      label: t("pages.zoomIn"),
+      icon: <ShellIcon name="zoom-in" />,
+      disabled: view.zoom >= MAX_ZOOM,
+      onSelect: zoomIn,
+    },
+    {
       label: t("pages.actualSize"),
       icon: <ShellIcon name="restore" />,
       disabled: viewIsIdentity(view),
       onSelect: resetZoom,
     },
   ];
-
-  const zoomIn = () => {
-    const next = ZOOM_LADDER.find((value) => value > viewRef.current.zoom);
-    if (next != null) setZoomLevel(next);
-  };
-  const zoomOut = () => {
-    const next = [...ZOOM_LADDER].reverse().find((value) => value < viewRef.current.zoom);
-    if (next != null) setZoomLevel(next);
-  };
 
   return (
     <MobileSheet
@@ -410,42 +415,13 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
       }}
       open={open}
     >
-      {/* data-pages-preview = 探针锚点（作用域内全部断言基于它）。舞台铺满面板内容区；
-          absolute 子元素（chrome/工具条）的定位基准就是它（padding box 到物理底缘）。 */}
-      <div
-        className="absolute inset-0 overflow-hidden bg-white"
-        data-pages-preview=""
-        ref={stageRef}
-      >
-        {/* 缩放几何：布局盒 100/zoom% + translate(pan) scale(zoom)（origin 0 0）→ 内部
-            viewport 真实变窄重排，视觉恰好铺满舞台；pan 按锚点反解。手势期由 applyView
-            直写同三个属性。 */}
-        <iframe
-          className="border-0 bg-white"
-          key={reloadKey}
-          onLoad={syncFromFrame}
-          ref={frameRef}
-          src={frameUrl}
-          style={{
-            width: `${100 / view.zoom}%`,
-            height: `${100 / view.zoom}%`,
-            transform: `translate(${view.panX}px, ${view.panY}px) scale(${view.zoom})`,
-            transformOrigin: "0 0",
-          }}
-          title={displayUrl}
-        />
-
-        {/* ⋯ 菜单的「点空白关闭」接管层：iframe 是独立 browsing context，页面内的
-            pointerdown 冒泡不到父 document，glisse Menu 注册在父 document 的
-            outside 判定永远收不到 → 真机点页面空白关不掉菜单（2026-12-14 第二轮）。
-            默认 pointer-events:none 完全透传（页面交互/捏合不受影响）；`.lg-menu-card`
-            在场（打开与退场期都在）时由 `:has()` 打开接管，点击落到父文档 → glisse
-            正常 dismiss；卡片卸载即恢复透传。 */}
-        <div className="pages-preview-dismiss absolute inset-0" />
-
-        {/* 顶部 chrome：容器 pointer-events-none，只有控件本身接管触摸——空白处
-            的触摸与拖拽落到下面的页面（sheet 拖拽收起从 chrome 条起手）。 */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 px-2.5 pt-2.5">
+      {/* data-pages-preview = 探针锚点（作用域内全部断言基于它）。内容区 = **纵向流式**：
+          chrome 行（shrink-0）+ 舞台（flex-1）；chrome 不覆在页面上，页面顶部可滚入视野
+          （2026-12-16 真机：原 absolute 覆层使页面顶部 54px 永久不可见）。 */}
+      <div className="flex h-full min-h-0 flex-col" data-pages-preview="">
+        {/* 顶部 chrome：容器 pointer-events-none，只有控件本身接管触摸——空白处的触摸
+            落到面板（sheet 拖拽收起从本行起手）。 */}
+        <div className="pointer-events-none flex shrink-0 items-center gap-2 px-2.5 pt-2.5 pb-2">
           <button
             aria-label={t("session.close")}
             className="pointer-events-auto inline-flex h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center"
@@ -506,45 +482,65 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
           />
         </div>
 
-        {/* 底部工具条：玻璃胶囊浮在页面之上（fixed 21px 底距 token，不叠 env——§36）。 */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-[var(--shell-floating-bottom-inset)] flex justify-center px-3">
-          <NavActionGroup className="pointer-events-auto">
-            <NavActionButton
-              aria-label={t("pages.back")}
-              className={NAV_DISABLED_CLASS}
-              disabled={!canGoBack}
-              onClick={goBack}
-            >
-              <ShellIcon className="size-5 shrink-0" name="chevron-left" />
-            </NavActionButton>
-            <NavActionButton
-              aria-label={t("pages.forward")}
-              className={NAV_DISABLED_CLASS}
-              disabled={!canGoForward}
-              onClick={goForward}
-            >
-              <ShellIcon className="size-5 shrink-0" name="chevron-right" />
-            </NavActionButton>
-            <NavActionButton
-              aria-label={t("pages.zoomOut")}
-              className={NAV_DISABLED_CLASS}
-              disabled={view.zoom <= MIN_ZOOM}
-              onClick={zoomOut}
-            >
-              <ShellIcon className="size-5 shrink-0" name="zoom-out" />
-            </NavActionButton>
-            <NavActionButton
-              aria-label={t("pages.zoomIn")}
-              className={NAV_DISABLED_CLASS}
-              disabled={view.zoom >= MAX_ZOOM}
-              onClick={zoomIn}
-            >
-              <ShellIcon className="size-5 shrink-0" name="zoom-in" />
-            </NavActionButton>
-            <NavActionButton aria-label={t("pages.reload")} onClick={reload}>
-              <ShellIcon className="size-5 shrink-0" name="refresh" />
-            </NavActionButton>
-          </NavActionGroup>
+        {/* 舞台：iframe 铺满，底部工具条浮于其上。 */}
+        <div
+          className="relative min-h-0 flex-1 overflow-hidden bg-white"
+          data-pages-preview-stage=""
+          ref={stageRef}
+        >
+          {/* 缩放几何：布局盒 100/zoom% + translate(pan) scale(zoom)（origin 0 0）→ 内部
+              viewport 真实变窄重排，视觉恰好铺满舞台（落档态 pan 恒 0，见 ZoomView 注释）。
+              手势期由 applyView 直写同三个属性。 */}
+          <iframe
+            className="absolute left-0 top-0 border-0 bg-white"
+            key={reloadKey}
+            onLoad={syncFromFrame}
+            ref={frameRef}
+            src={frameUrl}
+            style={{
+              width: `${100 / view.zoom}%`,
+              height: `${100 / view.zoom}%`,
+              transform: `translate(${view.panX}px, ${view.panY}px) scale(${view.zoom})`,
+              transformOrigin: "0 0",
+            }}
+            title={displayUrl}
+          />
+
+          {/* ⋯ 菜单的「点空白关闭」接管层：iframe 是独立 browsing context，页面内的
+              pointerdown 冒泡不到父 document，glisse Menu 注册在父 document 的
+              outside 判定永远收不到 → 真机点页面空白关不掉菜单（2026-12-14 第二轮）。
+              默认 pointer-events:none 完全透传（页面交互/捏合不受影响）；`.lg-menu-card`
+              在场（打开与退场期都在）时由 `:has()` 打开接管，点击落到父文档 → glisse
+              正常 dismiss；卡片卸载即恢复透传。 */}
+          <div className="pages-preview-dismiss absolute inset-0" />
+
+          {/* 底部工具条：两端分置（2026-12-16 用户拍板，对齐 Safari 形态）——左 = 随历史
+              出现的后退/前进（无历史整组不出现），右 = 分享 + 刷新（ml-auto 恒靠右）。
+              胶囊浮在页面之上（fixed 21px 底距 token，不叠 env——§36）。 */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-[var(--shell-floating-bottom-inset)] flex items-center gap-2 px-3">
+            {canGoBack || canGoForward ? (
+              <NavActionGroup className="pointer-events-auto">
+                {canGoBack ? (
+                  <NavActionButton aria-label={t("pages.back")} onClick={goBack}>
+                    <ShellIcon className="size-5 shrink-0" name="chevron-left" />
+                  </NavActionButton>
+                ) : null}
+                {canGoForward ? (
+                  <NavActionButton aria-label={t("pages.forward")} onClick={goForward}>
+                    <ShellIcon className="size-5 shrink-0" name="chevron-right" />
+                  </NavActionButton>
+                ) : null}
+              </NavActionGroup>
+            ) : null}
+            <NavActionGroup className="pointer-events-auto ml-auto">
+              <NavActionButton aria-label={t("pages.share")} onClick={share}>
+                <ShellIcon className="size-5 shrink-0" name="share" />
+              </NavActionButton>
+              <NavActionButton aria-label={t("pages.reload")} onClick={reload}>
+                <ShellIcon className="size-5 shrink-0" name="refresh" />
+              </NavActionButton>
+            </NavActionGroup>
+          </div>
         </div>
       </div>
     </MobileSheet>

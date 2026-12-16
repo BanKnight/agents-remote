@@ -9,8 +9,10 @@
 //    预览层不出现）、FAB「添加根」开 PagesRootDialog（pages tab 的 ＋）、行内操作按钮
 //    点击不触发导航（actions 容器 preventDefault 防线）。
 //  移动 PWA 段（mock navigator.standalone + 触屏 matchMedia）：点行开 app 内预览层（iframe
-//    src 正确、不导航、不开新页）、地址栏点击编辑 → 导航 404 自然呈现 + 顶栏跟随、
-//    iframe 内点站内链接地址跟随、关闭后重开回入口页、Ctrl+click 交浏览器原生开新页。
+//    src 正确、不导航、不开新页）、chrome 流内行 + 舞台铺满不裁剪（缩放落档 pan 恒 0）、
+//    底栏两端分置（左随历史 / 右分享+刷新）、地址栏点击编辑 → 导航 404 自然呈现 + 顶栏
+//    跟随、iframe 内点站内链接地址跟随、刷新确定性重建当前 entry、关闭后重开回入口页、
+//    Ctrl+click 交浏览器原生开新页。
 //  桌面 PWA 段（mock navigator.standalone、无触屏 mock）：点行放行原生新标签跳出浏览器，
 //    预览层不出现——桌面 Chrome/Edge PWA 的 Chromium _blank 能正常开新标签。
 // 跑法：bun scripts/probe-pages-anchor-row.mjs（dev api 43011 + web 43012 在跑）。
@@ -192,8 +194,8 @@ try {
     `src=${frameSrc} topbar=${topbarUrl} url=${origUrl} pages=${context.pages().length}`,
   );
 
-  // 2c2) 应用内浏览器 sheet 几何（2026-12-14 重做）：贴边近全屏 fullWidth、四角 chrome
-  //      齐备、底部浮动工具条 5 钮。全部 DOM 几何硬数据（禁截图，design_spec §7.12）。
+  // 2c2) 应用内浏览器 sheet 几何（2026-12-14 重做；2026-12-16 三 bug 修后：chrome 改流内行、
+  //      底栏两端分置）。全部 DOM 几何硬数据（禁截图，design_spec §7.12）。
   //      glisse sheet 用 rAF 弹簧升起（无 CSS animation 可等），先轮询面板 y 连续两次
   //      稳定再取几何——否则读到半途位移（frontend-notes §18 同族）。
   await page.evaluate(() => {
@@ -214,12 +216,17 @@ try {
   );
   const chrome = await page.evaluate(() => {
     const panel = document.querySelector("dialog.lg-sheet[open] .lg-sheet-panel");
-    const stage = document.querySelector("[data-pages-preview]");
-    const closeBtn = document.querySelector("[data-pages-preview] button[aria-label='关闭']");
-    const addressBtn = document.querySelector("[data-pages-preview] button[title^='http']");
-    const reloadBtn = document.querySelector("[data-pages-preview] button[aria-label='刷新']");
+    const root = document.querySelector("[data-pages-preview]");
+    const stage = document.querySelector("[data-pages-preview-stage]");
+    const frame = stage?.querySelector("iframe");
+    const closeBtn = root?.querySelector("button[aria-label='关闭']");
+    const addressBtn = root?.querySelector("button[title^='http']");
+    const reloadBtn = root?.querySelector("button[aria-label='刷新']");
+    // 底栏两端分置：刷新钮所在组 = 右组（分享 + 刷新），其父 = 底部两端容器。
     const group = reloadBtn?.parentElement ?? null;
     const toolbar = group?.parentElement ?? null;
+    // chrome 行 = 关闭钮所在行（流内行，舞台在其下）。
+    const chromeRow = closeBtn?.parentElement ?? null;
     const rect = (el) => (el ? el.getBoundingClientRect() : null);
     const round = (r) =>
       r
@@ -245,11 +252,14 @@ try {
       closeGlassBackdrop: closeGlassEl ? getComputedStyle(closeGlassEl).backdropFilter : "",
       addressGlassBg: addressGlassEl ? getComputedStyle(addressGlassEl).backgroundColor : "",
       groupGlassBg: glassStyle(group) ? glassStyle(group).backgroundColor : "",
+      stage: round(rect(stage)),
       stageBottom: stage ? Math.round(stage.getBoundingClientRect().bottom) : null,
+      chromeRow: round(rect(chromeRow)),
+      frame: round(rect(frame)),
       close: round(rect(closeBtn)),
       closeGlass: round(rect(closeBtn?.querySelector(".lg-glass"))),
       menu: (() => {
-        const el = document.querySelector("[data-pages-preview] button[aria-label='更多操作']");
+        const el = root?.querySelector("button[aria-label='更多操作']");
         const r = el?.getBoundingClientRect();
         return r
           ? {
@@ -268,6 +278,8 @@ try {
             return { w: Math.round(r.width), h: Math.round(r.height) };
           })
         : [],
+      backCount: root ? root.querySelectorAll("button[aria-label='后退']").length : 0,
+      forwardCount: root ? root.querySelectorAll("button[aria-label='前进']").length : 0,
     };
   });
   record(
@@ -276,7 +288,7 @@ try {
       chrome.panel.w === chrome.vw &&
       chrome.panel.y >= 35 &&
       chrome.panelRadius === "28px" &&
-      chrome.stageBottom === chrome.vh,
+      Math.abs(chrome.stageBottom - chrome.vh) <= 1,
     JSON.stringify({
       panel: chrome.panel,
       vw: chrome.vw,
@@ -284,6 +296,17 @@ try {
       radius: chrome.panelRadius,
       stageBottom: chrome.stageBottom,
     }),
+  );
+  // 顶栏遮挡回归锁（2026-12-16 真机「顶部是内容区无法滚入的」）：chrome 是流内行，
+  // 舞台（iframe 顶）必须从 chrome 行下沿开始——覆层方案下 frame 顶会小于 chrome 底。
+  record(
+    "stage starts below the chrome row (page top is not occluded)",
+    chrome.chromeRow != null &&
+      chrome.stage != null &&
+      chrome.stage.y >= chrome.chromeRow.bottom &&
+      chrome.frame != null &&
+      chrome.frame.y >= chrome.chromeRow.bottom,
+    JSON.stringify({ chromeRow: chrome.chromeRow, stage: chrome.stage, frame: chrome.frame }),
   );
   record(
     "corner chrome: 44 hit-area close / 40px circle / 40px address capsule",
@@ -300,13 +323,20 @@ try {
     chrome.menu?.w === 40 && chrome.menu?.h === 40 && chrome.menu?.radius === "20px",
     JSON.stringify(chrome.menu),
   );
+  // 底栏形态（2026-12-16 用户拍板，Safari 形态）：右组 = 分享 + 刷新（2×40，底距 21）；
+  // 左组随历史出现——无历史（入口页首次打开）时后退/前进都不渲染。
   record(
-    "bottom toolbar: 5 × 40px inside glass group floated 21px",
-    chrome.buttons.length === 5 &&
+    "bottom bar: right group share + reload (2 × 40px) floated 21px",
+    chrome.buttons.length === 2 &&
       chrome.buttons.every((b) => b.w === 40 && b.h === 40) &&
       chrome.group != null &&
       Math.abs(chrome.vh - chrome.group.bottom - 21) <= 1,
     JSON.stringify({ buttons: chrome.buttons, groupBottom: chrome.group?.bottom, vh: chrome.vh }),
+  );
+  record(
+    "bottom bar: back/forward hidden with no history",
+    chrome.backCount === 0 && chrome.forwardCount === 0,
+    JSON.stringify({ back: chrome.backCount, forward: chrome.forwardCount }),
   );
   // 2c2b) 材质（2026-12-14 真机反馈①②）：面板不跑 backdrop blur（入场弹簧卡顿），
   //      chrome / 工具条是平铺实底（不透明），不靠半透明玻璃叠在任意页面底色上。
@@ -332,17 +362,21 @@ try {
     }),
   );
 
-  // 2c3) 缩放：按钮按档步进 → 捏合（同源子文档内合成双指 pointer 序列）→ 菜单「实际
-  //      大小」复位并验 disabled 态。几何 = width 100/zoom % + translate(pan) scale(zoom)
-  //      （origin 0 0，pan 按锚点反解——§7.12；真机反馈③「缩放中心朝左上角」的回归锁）。
+  // 2c3) 缩放：⋯ 菜单「放大」按档步进 → 捏合（同源子文档内合成双指 pointer 序列）→
+  //      菜单「实际大小」复位并验 disabled 态。几何 = width 100/zoom % + translate(pan)
+  //      scale(zoom)（origin 0 0）。**落档态 pan 恒 0** —— 视觉宽 = 舞台宽 × zoom × 100/zoom
+  //      = 舞台宽，只有 pan 归零才铺满（2026-12-16 真机「缩放后内容被裁剪」的回归锁：
+  //      旧锚点反解 pan 会把 iframe 推出舞台，被 overflow:hidden 裁掉）。
   const readZoom = () =>
     page.evaluate(() => {
       const f = document.querySelector("[data-pages-preview] iframe");
-      const stage = document.querySelector("[data-pages-preview]");
+      const stage = document.querySelector("[data-pages-preview-stage]");
       const m = /translate\((-?[\d.]+)px, (-?[\d.]+)px\) scale\(([\d.]+)\)/.exec(
         f?.style.transform ?? "",
       );
       const r = stage?.getBoundingClientRect();
+      const fr = f?.getBoundingClientRect();
+      const near = (a, b) => Math.abs(a - b) <= 1;
       return {
         width: f?.style.width ?? "",
         transform: f?.style.transform ?? "",
@@ -351,23 +385,37 @@ try {
         zoom: m ? Number(m[3]) : null,
         stageW: r?.width ?? 0,
         stageH: r?.height ?? 0,
+        // 视觉盒是否仍铺满舞台（未被 overflow 裁掉的必要条件）。
+        fits:
+          r != null &&
+          fr != null &&
+          near(fr.left, r.left) &&
+          near(fr.top, r.top) &&
+          near(fr.right, r.right) &&
+          near(fr.bottom, r.bottom),
       };
     });
-  await page.locator("[data-pages-preview] button[aria-label='放大']").click();
-  await page.waitForTimeout(200);
+  const openMoreMenu = async () => {
+    await page.locator("[data-pages-preview] button[aria-label='更多操作']").click();
+    await page.waitForFunction(() => document.querySelector(".lg-menu-card") != null, {
+      timeout: 3000,
+    });
+  };
+  const clickMenuItem = async (label) => {
+    await page.locator(".lg-menu-card .lg-menu-item", { hasText: label }).click();
+  };
+  await openMoreMenu();
+  await clickMenuItem("放大");
+  await page.waitForTimeout(300);
   const stepped = await readZoom();
-  // 锚点 = 舞台中心：pan = 中心 − 1.25 × 中心 = −0.25 × 中心（容差 1px 收布局取整）。
-  const stepPanX = -0.25 * (stepped.stageW / 2);
-  const stepPanY = -0.25 * (stepped.stageH / 2);
   record(
-    "zoom-in steps to 1.25 and anchors at stage center (not top-left)",
+    "zoom-in steps to 1.25 with pan 0 and fills the stage (no crop)",
     stepped.width === "80%" &&
       stepped.zoom === 1.25 &&
-      Math.abs((stepped.panX ?? NaN) - stepPanX) <= 1 &&
-      Math.abs((stepped.panY ?? NaN) - stepPanY) <= 1 &&
-      stepPanX < 0 &&
-      stepPanY < 0,
-    JSON.stringify({ stepped, stepPanX, stepPanY }),
+      stepped.panX === 0 &&
+      stepped.panY === 0 &&
+      stepped.fits,
+    JSON.stringify({ stepped }),
   );
 
   // 捏合：按**物理手指**跨帧模拟（真机等价）——手指固定在舞台视觉坐标上，每一帧把
@@ -381,7 +429,7 @@ try {
     if (!doc || !win) return;
     const view = () => {
       const f = document.querySelector("[data-pages-preview] iframe");
-      const stage = document.querySelector("[data-pages-preview]");
+      const stage = document.querySelector("[data-pages-preview-stage]");
       const m = /translate\((-?[\d.]+)px, (-?[\d.]+)px\) scale\(([\d.]+)\)/.exec(f.style.transform);
       const r = stage.getBoundingClientRect();
       return { zoom: Number(m[3]), panX: Number(m[1]), panY: Number(m[2]), r };
@@ -402,7 +450,7 @@ try {
       );
     };
   });
-  const stageBox = await page.locator("[data-pages-preview]").boundingBox();
+  const stageBox = await page.locator("[data-pages-preview-stage]").boundingBox();
   const cx = stageBox.x + stageBox.width / 2;
   const cy = stageBox.y + stageBox.height / 2;
   // 起始两指：中心左右各 100（物理间距 200，视觉中点 = 舞台中心）。
@@ -418,10 +466,14 @@ try {
   await page.evaluate(({ x, y }) => window.__pinch("pointermove", 2, x, y), { x: cx + 300, y: cy });
   await page.waitForTimeout(80); // 等 rAF flush 落 DOM
   const midGesture = await readZoom();
-  // 锚点 = 起始两指中点（元素坐标 stageW/2）；zoom 2.5 时锚点视觉位置钉在当前手指
-  // 中点 = stageW/2 + 100（第二指外移 200 使中点右移 100）。pan = 中点视觉 − 2.5 × 锚点。
-  const gesturePanX = midGesture.stageW / 2 + 100 - 2.5 * (midGesture.stageW / 2);
-  const gesturePanY = midGesture.stageH / 2 - 2.5 * (midGesture.stageH / 2);
+  // 锚点 = 手势开始时两指中点处的**元素坐标**（起始 zoom 1.25 下舞台物理中心 720 对应
+  // 元素坐标 720/1.25 = 576）——zoom 2.5 时该元素点钉在当前手指中点（物理中点右移 100
+  // 到 820）。pan = 中点视觉 − 2.5 × 锚点。
+  const startZoom = stepped.zoom;
+  const anchorX = midGesture.stageW / 2 / startZoom;
+  const anchorY = midGesture.stageH / 2 / startZoom;
+  const gesturePanX = midGesture.stageW / 2 + 100 - 2.5 * anchorX;
+  const gesturePanY = midGesture.stageH / 2 - 2.5 * anchorY;
   record(
     "pinch-zoom applies visual-distance ratio (1.25 → 2.5) without per-frame reflow",
     midGesture.zoom === 2.5 &&
@@ -451,8 +503,12 @@ try {
   await page.waitForTimeout(200);
   const pinched = await readZoom();
   record(
-    "pinch release snaps to the nearest rung and reflows the page",
-    pinched.width === "40%" && pinched.zoom === 2.5 && (pinched.panY ?? NaN) <= 0,
+    "pinch release snaps to 2.5, clears pan and fills the stage (no crop)",
+    pinched.width === "40%" &&
+      pinched.zoom === 2.5 &&
+      pinched.panX === 0 &&
+      pinched.panY === 0 &&
+      pinched.fits,
     JSON.stringify({ pinched }),
   );
 
@@ -464,8 +520,9 @@ try {
     ),
   );
   record(
-    "⋯ menu lists share / copy / actual size",
-    menuLabels.length === 3 && menuLabels.some((l) => l === "实际大小"),
+    "⋯ menu lists share / copy / zoom out / zoom in / actual size",
+    menuLabels.length === 5 &&
+      ["分享", "复制链接", "缩小", "放大", "实际大小"].every((l) => menuLabels.includes(l)),
     JSON.stringify(menuLabels),
   );
   await page.locator(".lg-menu-card .lg-menu-item", { hasText: "实际大小" }).click();
@@ -490,7 +547,7 @@ try {
   const menuOpenBeforeDismiss = await page.evaluate(
     () => !!document.querySelector(".lg-menu-card"),
   );
-  const dismissBox = await page.locator("[data-pages-preview]").boundingBox();
+  const dismissBox = await page.locator("[data-pages-preview-stage]").boundingBox();
   await page.mouse.click(dismissBox.x + dismissBox.width / 2, dismissBox.y + dismissBox.height / 2);
   const menuDismissed = await page
     .waitForFunction(() => !document.querySelector(".lg-menu-card"), { timeout: 3000 })
@@ -620,13 +677,17 @@ try {
     page.evaluate(
       () => document.querySelector("[data-pages-preview] button[title^='http']")?.textContent ?? "",
     );
-  await page.waitForFunction(
-    () =>
-      document.querySelector("[data-pages-preview] button[aria-label='后退']")?.disabled === false,
-    { timeout: 8000 },
+  // 2j) 前进/后退：底栏**左组随历史条件渲染**（2026-12-16 用户拍板，不用 disabled 占位）——
+  //     栈顶 = 后退在场、前进不渲染；后退后前进出现；前进回栈顶后前进再次消失。
+  //     Navigation API 的 canGoBack/canGoForward 经 currententrychange 同步（§7.12 导航行）。
+  await navBtn("后退").waitFor({ timeout: 8000 });
+  const forwardAbsentAtTop = await page.evaluate(
+    () => document.querySelector("[data-pages-preview] button[aria-label='前进']") === null,
   );
-  const forwardDisabledAtTop = await navBtn("前进").evaluate((el) => el.disabled === true);
-  record("history buttons: back enabled, forward disabled at stack top", forwardDisabledAtTop);
+  record(
+    "history buttons: back appears with history, forward absent at stack top",
+    forwardAbsentAtTop,
+  );
   await navBtn("后退").click();
   await page.waitForFunction(
     () =>
@@ -635,7 +696,14 @@ try {
       ).includes("#anchor-2h"),
     { timeout: 8000 },
   );
-  record("back rewinds address to the hash entry", true, await addressText());
+  const forwardPresentAfterBack = await page.evaluate(
+    () => document.querySelector("[data-pages-preview] button[aria-label='前进']") !== null,
+  );
+  record(
+    "back rewinds address to the hash entry and reveals forward",
+    forwardPresentAfterBack,
+    await addressText(),
+  );
   await navBtn("前进").click();
   await page.waitForFunction(
     () =>
@@ -645,11 +713,16 @@ try {
     { timeout: 8000 },
   );
   record("forward returns to the pushState entry", true, await addressText());
-  const forwardDisabledAgain = await navBtn("前进").evaluate((el) => el.disabled === true);
-  record("forward is disabled again at stack top", forwardDisabledAgain);
+  const forwardAbsentAgain = await page.evaluate(
+    () => document.querySelector("[data-pages-preview] button[aria-label='前进']") === null,
+  );
+  record("forward disappears again at stack top", forwardAbsentAgain);
 
-  // 2k) 刷新：contentWindow.location.reload() 真重载当前 entry（站内导航后地址不回退到
-  //     入口）。marker 写在 iframe window 上，重载后消失 = 文档确实重建。
+  // 2k) 刷新 = **确定性重建**（2026-12-16 真机「刷新完全没反应」定案）：快照 frame 当前
+  //     location 写回 src + key remount——不依赖 location.reload()（真机上无反应）。
+  //     marker 写在 iframe window 上，重建后消失 = 文档确实换新；地址保持站内导航后的
+  //     entry（不回退到入口）；src 也应快照到该 entry。代价 = iframe 历史栈清空
+  //     （重置后左组消失，属预期，见 spec §7.12）。
   await page.evaluate(() => {
     const w = document.querySelector("[data-pages-preview] iframe")?.contentWindow;
     if (w) w.__arProbeMarker = 1;
@@ -662,11 +735,16 @@ try {
     },
     { timeout: 8000 },
   );
+  const reloadSrc = await page.locator("[data-pages-preview] iframe").getAttribute("src");
   record(
     "reload rebuilds the frame document and keeps the current address",
-    (await addressText()).includes("spa-view"),
-    await addressText(),
+    (await addressText()).includes("spa-view") && (reloadSrc ?? "").includes("spa-view"),
+    `address=${await addressText()} src=${reloadSrc}`,
   );
+  const historyClearedAfterReload = await page.evaluate(
+    () => document.querySelector("[data-pages-preview] button[aria-label='后退']") === null,
+  );
+  record("reload clears the in-frame history stack (left group hidden)", historyClearedAfterReload);
 
   // 2d) 关闭钮 → 预览层卸载（exit 动画 + 300ms 桥，detached 等待天然容忍时长）。
   await page.locator("[data-pages-preview] button[aria-label='关闭']").click();

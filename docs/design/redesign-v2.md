@@ -3375,3 +3375,33 @@ popover（打开时 `card.focus()`），点菜单项 → glisse `close()` 把焦
 aria-label → 写入剪贴板；右键开卡 + 应用接管（defaultPrevented）+ 菜单「复制」写入；
 有选区右键不接管、不开应用卡）；`web/src/lib/clipboard.test.ts`（5 断言，含拒权→回退、
 两路皆失败→false）；`probe-desktop-instance-info` 层叠断言。
+
+### §6.65 pages 应用内预览三 bug：缩放裁剪 / 刷新无反应 / 顶栏遮挡内容（2026-12-16 真机反馈）
+
+用户真机三条（附参考截图 = Safari 应用内浏览器形态）：
+
+1. **「缩放后内容就被裁剪，行为明显不像真正的 iframe」**——根因是**落档几何自相矛盾**：
+   落档时 `width/height = 100/zoom %` 使 iframe 视觉宽恒等于舞台宽（`stage/zoom × zoom`），
+   **只有 pan = 0 才铺满**；但实现按锚点反解 pan（`zoomAround` / 捏合 `onUp`），任何非零
+   pan 都把内容的一半推出舞台被 `overflow:hidden` 裁掉（实测 1.5× 时 frame
+   `left −360 / right 1080` vs 舞台 `0..1440`）。定案：**落档态 pan 恒 0**——手势期保留
+   锚点跟手（直接操纵手感），松手落最近档即归零（内容回到铺满、页面已按新视口重排）。
+2. **「下方的刷新按钮并没有起效」**——Chromium 探针证明 `contentWindow.location.reload()`
+   在探针环境确实重载，但**用户真机「完全没反应」**（§22 证据纪律：真机数据优先，不据
+   探针推断）。定案：刷新改为**确定性重建**——先把当前 frame 位置（`pathname+search+hash`）
+   快照写回 `src`（刷新保持用户当前页，不回入口页），再 `key` remount iframe。代价 =
+   iframe 历史栈清空（刷新后后退/前进钮消失），刷新语义优先。
+3. **「顶部的胶囊体会遮挡内容……顶部是内容区无法滚入的；底部布局和截图不够一致」**——
+   顶部 chrome 原为 `absolute` 覆层（舞台顶 36、chrome 底 90 → 页面顶部 54px 永久不可见）。
+   定案：面板内容区改**纵向流式**（chrome 行 shrink-0 + 舞台 `flex-1 min-h-0`），页面从
+   chrome 行下沿开始，顶部内容可滚入视野；sheet 拖拽起手区随之变为 chrome 行空白处。
+
+**底部布局（用户 AskUserQuestion 拍板）**：左 = **随历史出现**的后退/前进（`canGoBack` /
+`canGoForward` 才渲染，无历史整组不出现，不用 disabled 态）；右 = 分享 + 刷新（`ml-auto`
+恒靠右）；**缩放钮移入 ⋯ 菜单**（缩小 / 放大 / 实际大小，档位边界 disabled）——对齐参考
+截图的两端分置形态。
+
+**验收锚点**：`probe-pages-anchor-row.mjs` 移动 PWA 段更新——舞台顶 ≥ chrome 行底（不遮挡）、
+落档 pan=0 且 **iframe 视觉盒 == 舞台盒**（防裁剪回潮，1.25× 与捏合 2.5× 两处断言）、
+底栏右侧 2×40 且底距 21 / 左侧后退钮存在而前进钮不渲染（无历史即消失）、缩放步进走 ⋯ 菜单、
+菜单 5 项、刷新保地址且文档重建（marker 消失）。
