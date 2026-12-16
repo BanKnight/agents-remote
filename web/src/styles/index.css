@@ -234,6 +234,7 @@
   --sep-row: #2c2c2e; /* 行内分隔 */
   --fill-search: #1c1c1e;
   --fill-segmented: #1c1c1e;
+  --fill-capsule: #2c2c2e; /* 浮动胶囊控件底：深色须比 elevated panel 亮一档（见 tokens.json） */
   --segmented-thumb: #3a3a3c;
   --seg-track: var(--fill-segmented); /* components.css seg4 容器底别名（tokens.css 同值）*/
   --seg-thumb: var(--segmented-thumb); /* 同上别名 */
@@ -400,6 +401,7 @@ html[data-theme="light"] {
   --sep-row: #f0f0f2;
   --fill-search: #e9e9eb;
   --fill-segmented: #e9e9eb;
+  --fill-capsule: #e9e9eb;
   --segmented-thumb: #ffffff;
   --fill-selected: #dcedff;
 
@@ -586,21 +588,25 @@ body {
   padding-bottom: var(--lg-sheet-tail, 96px);
   /* 面板去玻璃（2026-12-14 真机反馈②卡顿）：glisse 面板是 --lg-blur: 16px 的玻璃，
      960px 高面板在入场弹簧动画期每帧对整屏 backdrop 模糊 = iOS 卡顿源；iframe 铺满后
-     玻璃本就无视觉价值。实底 surface 保留圆角/scrim/阴影，只去掉模糊与半透明。 */
-  --lg-glass: var(--lg-surface);
+     玻璃本就无视觉价值。实底 surface 保留圆角/scrim/阴影，只去掉模糊与半透明。
+     **必须用不透明 token**（2026-12-17 真机反馈①「预览层顶部不需要透明」）：glisse
+     `--lg-surface` 自带 0.86 alpha，顶部 chrome 行会透出下面的工作台页面。 */
+  --lg-glass: var(--bg-elevated);
   --lg-blur: 0px;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
-/* chrome / 工具条材质 = 平铺实底 fill-search（字段类，frontend-notes §42 同族；
+/* chrome / 工具条材质 = 平铺实底胶囊（字段类，frontend-notes §42 同族；
    2026-12-14 真机反馈①：深色主题的 ~35–62% 灰玻璃 + 白色前景叠浅色网页 = 白对白，
-   ✕/⋯/地址几乎隐形）。双态前景 token 自动给出对比：深色主题深灰底白字 / 浅色主题
-   浅灰底黑字。菜单卡片保持 glisse 自有材质（它是叠在页面上的浮层）。 */
+   ✕/⋯/地址几乎隐形）。用 `--fill-capsule` 而非 fill-search：深色档 fill-search 与
+   sheet 面板底（elevated #1C1C1E）同值，胶囊会「融进面板」看不出胶囊形（2026-12-17
+   真机反馈④「四角按钮不太像胶囊」）。菜单卡片保持 glisse 自有材质（它是叠在页面上
+   的浮层）。 */
 .pages-preview-sheet .lg-glass:not(.lg-sheet-panel):not(.lg-menu-card) {
-  --lg-glass: var(--fill-search);
-  --lg-glass-active: var(--fill-search);
-  --lg-field-glass: var(--fill-search);
-  --lg-field-glass-active: var(--fill-search);
+  --lg-glass: var(--fill-capsule);
+  --lg-glass-active: var(--fill-capsule);
+  --lg-field-glass: var(--fill-capsule);
+  --lg-field-glass-active: var(--fill-capsule);
   --lg-field-saturate: 1;
   --lg-field-gain: 1;
   --lg-field-shine: 0;

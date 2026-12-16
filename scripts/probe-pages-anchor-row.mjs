@@ -8,11 +8,12 @@
 //  普通浏览器段：行根是真链接（href/target/rel 正确）、左键点行 = 原生新标签（popup，
 //    预览层不出现）、FAB「添加根」开 PagesRootDialog（pages tab 的 ＋）、行内操作按钮
 //    点击不触发导航（actions 容器 preventDefault 防线）。
-//  移动 PWA 段（mock navigator.standalone + 触屏 matchMedia）：点行开 app 内预览层（iframe
-//    src 正确、不导航、不开新页）、chrome 流内行 + 舞台铺满不裁剪（缩放落档 pan 恒 0）、
-//    底栏两端分置（左随历史 / 右分享+刷新）、地址栏点击编辑 → 导航 404 自然呈现 + 顶栏
-//    跟随、iframe 内点站内链接地址跟随、刷新确定性重建当前 entry、关闭后重开回入口页、
-//    Ctrl+click 交浏览器原生开新页。
+//  移动 PWA 段（mock navigator.standalone + 触屏能力 matchMedia）：点行开 app 内预览层
+//    （iframe src 正确、不导航、不开新页）、chrome 流内行 + 舞台铺满不裁剪（缩放落档
+//    pan 恒 0、松手 translate 过渡后归零）、底栏两端分置（左随历史 / 右分享+刷新）、
+//    地址栏点击编辑 → 导航 404 自然呈现 + 顶栏跟随、iframe 内点站内链接地址跟随、刷新
+//    原地重载当前 entry 且保留历史栈（后退钮仍在）、关闭后重开回入口页、Ctrl+click 交
+//    浏览器原生开新页。
 //  桌面 PWA 段（mock navigator.standalone、无触屏 mock）：点行放行原生新标签跳出浏览器，
 //    预览层不出现——桌面 Chrome/Edge PWA 的 Chromium _blank 能正常开新标签。
 // 跑法：bun scripts/probe-pages-anchor-row.mjs（dev api 43011 + web 43012 在跑）。
@@ -154,17 +155,19 @@ try {
   await page.keyboard.press("Escape");
   await page.waitForSelector('[role="dialog"]', { state: "detached", timeout: 8000 });
 
-  // ── 移动 PWA 段：mock navigator.standalone + 触屏 matchMedia（iPhone PWA 语义——
-  //    gate = isMobileStandaloneDisplay = standalone + (hover:none)+(pointer:coarse)，
-  //    addInitScript 对后续导航生效）→ 点行进 app 内预览层（唯一出路：同源链接开不了
-  //    新窗口的平台硬限制）。matchMedia mock 用 defineProperty 覆盖 MediaQueryList.matches
-  //    （getter 不可直接赋值）。
+  // ── 移动 PWA 段：mock navigator.standalone + 触屏**能力**（平板/iPhone PWA 语义——
+  //    gate = isMobileStandaloneDisplay = standalone + (any-pointer: coarse | maxTouchPoints)
+  //    按设备而非 primary pointer，2026-12-17 用户拍板「平板也是宽屏，但应走移动端预览」）。
+  //    mock **只**打开 `(any-pointer: coarse)`、hover/pointer 主指针保持桌面值——这正是
+  //    「iPad 接键盘/触控板后 primary pointer 变 fine」的场景，视口又是 1440 宽屏：能开
+  //    预览层即证明 gate 走的是能力轴不是主指针/宽度轴。addInitScript 对后续导航生效；
+  //    matchMedia mock 用 defineProperty 覆盖 MediaQueryList.matches（getter 不可直接赋值）。
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "standalone", { value: true, configurable: true });
     const orig = window.matchMedia.bind(window);
     window.matchMedia = (query) => {
       const mql = orig(query);
-      if (query === "(hover: none) and (pointer: coarse)") {
+      if (query === "(any-pointer: coarse)") {
         Object.defineProperty(mql, "matches", { value: true, configurable: true });
       }
       return mql;
@@ -246,8 +249,11 @@ try {
       vh: window.innerHeight,
       panel: round(rect(panel)),
       panelRadius: panel ? getComputedStyle(panel).borderTopLeftRadius : "",
-      // 材质（2026-12-14 真机反馈①②）：面板关 backdrop-filter；chrome/工具条平铺实底。
+      // 材质（2026-12-14 真机反馈①②）：面板关 backdrop-filter、**且背景不透明**
+      // （2026-12-17 反馈①「预览层顶部不需要透明」——glisse --lg-surface 自带 0.86
+      // alpha，顶部 chrome 区会透出下方工作台）；chrome/工具条平铺实底。
       panelBackdrop: panel ? getComputedStyle(panel).backdropFilter : "",
+      panelBg: panel ? getComputedStyle(panel).backgroundColor : "",
       closeGlassBg: closeGlassEl ? getComputedStyle(closeGlassEl).backgroundColor : "",
       closeGlassBackdrop: closeGlassEl ? getComputedStyle(closeGlassEl).backdropFilter : "",
       addressGlassBg: addressGlassEl ? getComputedStyle(addressGlassEl).backgroundColor : "",
@@ -349,40 +355,66 @@ try {
   record(
     "panel glass disabled + chrome/toolbar are flat opaque fills",
     chrome.panelBackdrop === "none" &&
+      isOpaque(chrome.panelBg) &&
       chrome.closeGlassBackdrop === "none" &&
       isOpaque(chrome.closeGlassBg) &&
       isOpaque(chrome.addressGlassBg) &&
       isOpaque(chrome.groupGlassBg),
     JSON.stringify({
       panelBackdrop: chrome.panelBackdrop,
+      panelBg: chrome.panelBg,
       closeBg: chrome.closeGlassBg,
       closeBackdrop: chrome.closeGlassBackdrop,
       addressBg: chrome.addressGlassBg,
       groupBg: chrome.groupGlassBg,
     }),
   );
+  // 胶囊统一材质（2026-12-17 反馈④「四角按钮不像苹果胶囊了」）：chrome 圆形与胶囊
+  // 全部吃 `--fill-capsule` token（浅 #E9E9EB / 深 #2C2C2E）——深色档 panel 底
+  // = #1C1C1E 时须比它亮一档才看得见（旧值直接复用 fill-search，深色同值 → 融进面板）。
+  // 胶囊形状 = rounded-full（computed 是超大 px 值，按 ≥ 半高判圆形，Chromium 序列化量级
+  // 因版本而异不再写死）。
+  const fillCapsule = "rgb(233, 233, 235)";
+  const closeRadius = await page.evaluate(
+    () =>
+      getComputedStyle(
+        document.querySelector("[data-pages-preview] button[aria-label='关闭'] .lg-glass"),
+      ).borderTopLeftRadius,
+  );
+  const closeRadiusPill = Number.parseFloat(closeRadius) >= 20;
+  record(
+    "capsule chrome uses fill-capsule token with pill radius",
+    chrome.closeGlassBg === fillCapsule &&
+      chrome.addressGlassBg === fillCapsule &&
+      chrome.groupGlassBg === fillCapsule &&
+      closeRadiusPill,
+    JSON.stringify({ fillCapsule, closeRadius, bg: chrome.closeGlassBg }),
+  );
 
   // 2c3) 缩放：⋯ 菜单「放大」按档步进 → 捏合（同源子文档内合成双指 pointer 序列）→
-  //      菜单「实际大小」复位并验 disabled 态。几何 = width 100/zoom % + translate(pan)
-  //      scale(zoom)（origin 0 0）。**落档态 pan 恒 0** —— 视觉宽 = 舞台宽 × zoom × 100/zoom
-  //      = 舞台宽，只有 pan 归零才铺满（2026-12-16 真机「缩放后内容被裁剪」的回归锁：
-  //      旧锚点反解 pan 会把 iframe 推出舞台，被 overflow:hidden 裁掉）。
+  //      菜单「实际大小」复位并验 disabled 态。几何 = width 100/zoom % + **独立属性**
+  //      `translate: λpx λpx` / `scale: z`（origin 0 0；2026-12-17 起松手只对 translate
+  //      过渡——§19：独立属性要按名字读/进 transition，`transform` 简写对它们零作用）。
+  //      **落档态 pan 恒 0** —— 视觉宽 = 舞台宽 × zoom × 100/zoom = 舞台宽，只有 pan
+  //      归零才铺满（2026-12-16 真机「缩放后内容被裁剪」的回归锁：旧锚点反解 pan 会把
+  //      iframe 推出舞台，被 overflow:hidden 裁掉）。
   const readZoom = () =>
     page.evaluate(() => {
       const f = document.querySelector("[data-pages-preview] iframe");
       const stage = document.querySelector("[data-pages-preview-stage]");
-      const m = /translate\((-?[\d.]+)px, (-?[\d.]+)px\) scale\(([\d.]+)\)/.exec(
-        f?.style.transform ?? "",
-      );
+      // CSSOM 会把 `translate: 0px 0px` 序列化成 `0px`（第二项默认 0 可省），所以按
+      // token 解析，缺省 y 记 0。
+      const tokens = (f?.style.translate ?? "").split(/\s+/).filter(Boolean);
       const r = stage?.getBoundingClientRect();
       const fr = f?.getBoundingClientRect();
       const near = (a, b) => Math.abs(a - b) <= 1;
       return {
         width: f?.style.width ?? "",
-        transform: f?.style.transform ?? "",
-        panX: m ? Number(m[1]) : null,
-        panY: m ? Number(m[2]) : null,
-        zoom: m ? Number(m[3]) : null,
+        translate: f?.style.translate ?? "",
+        scaleRaw: f?.style.scale ?? "",
+        panX: tokens.length > 0 ? Number.parseFloat(tokens[0]) : null,
+        panY: tokens.length > 1 ? Number.parseFloat(tokens[1]) : tokens.length === 1 ? 0 : null,
+        zoom: f?.style.scale ? Number(f.style.scale) : null,
         stageW: r?.width ?? 0,
         stageH: r?.height ?? 0,
         // 视觉盒是否仍铺满舞台（未被 overflow 裁掉的必要条件）。
@@ -430,9 +462,14 @@ try {
     const view = () => {
       const f = document.querySelector("[data-pages-preview] iframe");
       const stage = document.querySelector("[data-pages-preview-stage]");
-      const m = /translate\((-?[\d.]+)px, (-?[\d.]+)px\) scale\(([\d.]+)\)/.exec(f.style.transform);
+      const tokens = (f.style.translate ?? "").split(/\s+/).filter(Boolean);
       const r = stage.getBoundingClientRect();
-      return { zoom: Number(m[3]), panX: Number(m[1]), panY: Number(m[2]), r };
+      return {
+        zoom: Number(f.style.scale),
+        panX: Number.parseFloat(tokens[0]),
+        panY: tokens.length > 1 ? Number.parseFloat(tokens[1]) : 0,
+        r,
+      };
     };
     window.__pinch = (type, id, px, py) => {
       const v = view();
@@ -500,7 +537,19 @@ try {
     },
     { x1: cx - 100, y1: cy, x2: cx + 300, y2: cy },
   );
-  await page.waitForTimeout(200);
+  // 松手即挂 translate 过渡（只平滑 pan 归零，2026-12-17 真机反馈②「位置跳变一次」
+  // 的修复）——提交是同步写 DOM，届时读 style.transition 必含 translate。
+  const releaseTransition = await page.evaluate(
+    () => document.querySelector("[data-pages-preview] iframe")?.style.transition ?? "",
+  );
+  record(
+    "pinch release animates pan via translate transition (no position jump)",
+    releaseTransition.includes("translate") &&
+      releaseTransition.includes("var(--spring-standard-duration"),
+    `transition=${releaseTransition}`,
+  );
+  // 过渡窗（120ms）+ 余量后再量终态。
+  await page.waitForTimeout(350);
   const pinched = await readZoom();
   record(
     "pinch release snaps to 2.5, clears pan and fills the stage (no crop)",
@@ -510,6 +559,15 @@ try {
       pinched.panY === 0 &&
       pinched.fits,
     JSON.stringify({ pinched }),
+  );
+  // 过渡窗过后摘掉 transition（菜单步进/下一次手势必须瞬时）。
+  const settledTransition = await page.evaluate(
+    () => document.querySelector("[data-pages-preview] iframe")?.style.transition ?? "",
+  );
+  record(
+    "translate transition is removed after the settle window",
+    settledTransition === "none",
+    `transition=${settledTransition}`,
   );
 
   await page.locator("[data-pages-preview] button[aria-label='更多操作']").click();
@@ -534,7 +592,7 @@ try {
       reset.zoom === 1 &&
       reset.panX === 0 &&
       reset.panY === 0 &&
-      reset.transform === "translate(0px, 0px) scale(1)",
+      reset.scaleRaw === "1",
     JSON.stringify(reset),
   );
 
@@ -718,11 +776,11 @@ try {
   );
   record("forward disappears again at stack top", forwardAbsentAgain);
 
-  // 2k) 刷新 = **确定性重建**（2026-12-16 真机「刷新完全没反应」定案）：快照 frame 当前
-  //     location 写回 src + key remount——不依赖 location.reload()（真机上无反应）。
-  //     marker 写在 iframe window 上，重建后消失 = 文档确实换新；地址保持站内导航后的
-  //     entry（不回退到入口）；src 也应快照到该 entry。代价 = iframe 历史栈清空
-  //     （重置后左组消失，属预期，见 spec §7.12）。
+  // 2k) 刷新 = **原地重载且保留历史栈**（2026-12-17 用户判定「刷新后返回钮消失不合理」）：
+  //     先把 frame 当前 location 写回 src（React 导航到该 entry，不依赖真机上无反应的
+  //     location.reload()）；marker 写在 iframe window 上，重载后消失 = 文档确实换新；
+  //     地址保持站内导航后的 entry（不回退到入口）；src 同步到该 entry；**后退钮仍在**
+  //     （历史栈不被换掉——旧实现的 key remount 会清栈，已被用户否决）。
   await page.evaluate(() => {
     const w = document.querySelector("[data-pages-preview] iframe")?.contentWindow;
     if (w) w.__arProbeMarker = 1;
@@ -741,10 +799,32 @@ try {
     (await addressText()).includes("spa-view") && (reloadSrc ?? "").includes("spa-view"),
     `address=${await addressText()} src=${reloadSrc}`,
   );
-  const historyClearedAfterReload = await page.evaluate(
-    () => document.querySelector("[data-pages-preview] button[aria-label='后退']") === null,
+  const backKeptAfterReload = await page.evaluate(
+    () => document.querySelector("[data-pages-preview] button[aria-label='后退']") !== null,
   );
-  record("reload clears the in-frame history stack (left group hidden)", historyClearedAfterReload);
+  record("reload keeps the in-frame history (back button still present)", backKeptAfterReload);
+
+  // 2k2) 第二次刷新走「src 与当前位置相同」分支（src 自赋值重载）：同样必须真重载且
+  //      不换历史栈——760ms 兜底 remount 会清栈，若走了兜底这条断言就红。
+  await page.evaluate(() => {
+    const w = document.querySelector("[data-pages-preview] iframe")?.contentWindow;
+    if (w) w.__arProbeMarker = 2;
+  });
+  await navBtn("刷新").click();
+  await page.waitForFunction(
+    () => {
+      const w = document.querySelector("[data-pages-preview] iframe")?.contentWindow;
+      return !!w && w.__arProbeMarker === undefined && w.document.readyState === "complete";
+    },
+    { timeout: 8000 },
+  );
+  const backKeptAfterSameSrcReload = await page.evaluate(
+    () => document.querySelector("[data-pages-preview] button[aria-label='后退']") !== null,
+  );
+  record(
+    "same-src reload really reloads without remount (history kept)",
+    backKeptAfterSameSrcReload,
+  );
 
   // 2d) 关闭钮 → 预览层卸载（exit 动画 + 300ms 桥，detached 等待天然容忍时长）。
   await page.locator("[data-pages-preview] button[aria-label='关闭']").click();

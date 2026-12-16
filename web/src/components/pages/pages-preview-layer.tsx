@@ -127,23 +127,43 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
   const displayUrl = window.location.origin + addressBarUrl;
 
   // 手势直写 DOM 与 React style 写同一组属性——落档时 setState 让两者汇合（同值幂等）。
-  // 手势期只写 transform、**不改 width/height**：每帧改宽高 = 页面逐帧重排，响应式断点
-  // 来回跳（真机「内容忽大忽小」）且元素坐标系随重排漂移（锚点失准）；松手落档才切回
+  // 手势期只写 translate/scale、**不改 width/height**：每帧改宽高 = 页面逐帧重排，响应式
+  // 断点来回跳（真机「内容忽大忽小」）且元素坐标系随重排漂移（锚点失准）；松手落档才切回
   // reflow 几何，文字重新排版变清晰（§7.12）。
-  const writeFrame = (next: ZoomView, reflow: boolean) => {
+  //
+  // 用**独立 translate/scale 属性**（而非 transform 简写）是为了让落档回正只过渡平移：
+  // 松手时 width 按新 zoom 重排、scale 同时换档——两者相乘后视觉宽恒等于舞台宽，瞬时
+  // 切换观感不变；唯一需要补平滑的是 pan 归零（否则内容整块瞬移一次，2026-12-17 真机
+  // 反馈②）。transition 只列 `translate`，scale/width 的换档保持瞬时（frontend-notes §19：
+  // 独立属性要按名字进 transition-property，`transform` 对它们零作用）。
+  const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const writeFrame = (next: ZoomView, reflow: boolean, animatePan = false) => {
     viewRef.current = next;
     const el = frameRef.current;
     if (!el) return;
+    clearTimeout(settleTimerRef.current ?? undefined);
+    settleTimerRef.current = null;
+    if (animatePan) {
+      el.style.transition = `translate var(--spring-standard-duration, 120ms) var(--spring-standard, ease-out)`;
+      // 过渡窗过后摘掉：菜单步进/手势必须瞬时（带 transition 的 scale 换档会与 width
+      // 重排相乘出中间态，视觉会先缩后胀）。
+      settleTimerRef.current = setTimeout(() => {
+        el.style.transition = "none";
+        settleTimerRef.current = null;
+      }, 220);
+    } else {
+      el.style.transition = "none";
+    }
     if (reflow) {
       el.style.width = `${100 / next.zoom}%`;
       el.style.height = `${100 / next.zoom}%`;
     }
-    el.style.transform = `translate(${next.panX}px, ${next.panY}px) scale(${next.zoom})`;
+    el.style.translate = `${next.panX}px ${next.panY}px`;
+    el.style.scale = String(next.zoom);
   };
-  const applyView = (next: ZoomView) => writeFrame(next, true);
   const applyGestureView = (next: ZoomView) => writeFrame(next, false);
-  const commitView = (next: ZoomView) => {
-    applyView(next);
+  const commitView = (next: ZoomView, animatePan = false) => {
+    writeFrame(next, true, animatePan);
     setView(next);
   };
 
@@ -239,9 +259,11 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
         pending = null;
       }
       // 落最近一档并切回 reflow 几何（页面按新视口宽重排、文字清晰）；pan 归零（铺满
-      // 舞台，保留锚点 pan 即裁剪——见 ZoomView 注释）。
+      // 舞台，保留锚点 pan 即裁剪——见 ZoomView 注释）。translate 走弹簧过渡：尺寸换档
+      // 是瞬时的（视觉宽不跳），只把「pan 归零」这段位移补平滑（2026-12-17 真机反馈②
+      // 「松手后位置会跳变一次」）。
       const zoom = nearestZoom(viewRef.current.zoom);
-      commitView({ zoom, panX: 0, panY: 0 });
+      commitView({ zoom, panX: 0, panY: 0 }, true);
     };
     // 捏合期间必须挡下原生滚动（同一手势的第二指位移会被当成页面滚动）。
     const onTouchMove = (event: TouchEvent) => {
@@ -309,6 +331,7 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
   useEffect(
     () => () => {
       if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+      if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
       pinchCleanupRef.current?.();
     },
     [],
@@ -333,22 +356,46 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
       // 同上。
     }
   };
-  // 刷新 = 重建（2026-12-16 真机「刷新按钮完全没反应」定案）：顶层 sheet 的 top layer 内
-  // `contentWindow.location.reload()` 在 WebKit 真机无可观测效果（Chromium 探针能过，
-  // §22 证据纪律：以真机数据为准）。先把当前 frame 位置快照写回 src（刷新保持用户当前
-  // 页，不回入口页），再 key remount——确定性路径，跨引擎一致。代价 = iframe 历史栈
-  // 随重建清空（后退/前进钮消失），刷新语义优先。
+  // 刷新 = 原地重载，**保留 iframe 历史栈**（2026-12-17 用户判定：重载后后退钮消失
+  // 「显然不合理」）。`location.reload()` 在 WebKit top layer 内无可观测效果
+  // （2026-12-16 真机定案），改用 src 驱动：
+  // - frame 位置与 src 不同（站内导航过）→ 先把当前位置写回 src，React 导航到该页；
+  // - 相同 → src 自赋值（src setter 每次都触发导航 = 重载，不换 history 条目语义同
+  //   reload）。
+  // 两条都走「同一 browsing context 导航」，历史栈保留。700ms 内没有 load = 引擎拒载，
+  // 兜底 key remount（确定性但清栈，最后手段）。
+  const reloadFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reload = () => {
+    const frame = frameRef.current;
+    if (!frame) return;
+    clearTimeout(reloadFallbackRef.current ?? undefined);
+    reloadFallbackRef.current = setTimeout(() => {
+      reloadFallbackRef.current = null;
+      setReloadKey((key) => key + 1);
+    }, 700);
+    frame.addEventListener(
+      "load",
+      () => {
+        clearTimeout(reloadFallbackRef.current ?? undefined);
+        reloadFallbackRef.current = null;
+      },
+      { once: true },
+    );
+    let target: string | null = null;
     try {
-      const loc = frameRef.current?.contentWindow?.location;
-      if (loc) {
-        setFrameUrl(loc.pathname + loc.search + loc.hash);
-        setAddressBarUrl(loc.pathname + loc.search + loc.hash);
-      }
+      const loc = frame.contentWindow?.location;
+      if (loc) target = loc.pathname + loc.search + loc.hash;
     } catch {
-      // 跨源——沿用当前 src 重建。
+      // 跨源——只能自赋值重载当前 src。
     }
-    setReloadKey((key) => key + 1);
+    if (target && target !== frameUrl) {
+      setFrameUrl(target);
+      setAddressBarUrl(target);
+    } else {
+      // 经变量中转（同一赋值直接写 self-assign 会被 lint 判 no-self-assign）。
+      const src = frame.src;
+      frame.src = src;
+    }
   };
 
   const copyLink = () => copy(displayUrl);
@@ -488,9 +535,11 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
           data-pages-preview-stage=""
           ref={stageRef}
         >
-          {/* 缩放几何：布局盒 100/zoom% + translate(pan) scale(zoom)（origin 0 0）→ 内部
-              viewport 真实变窄重排，视觉恰好铺满舞台（落档态 pan 恒 0，见 ZoomView 注释）。
-              手势期由 applyView 直写同三个属性。 */}
+          {/* 缩放几何：布局盒 100/zoom% + 独立 `translate`/`scale` 属性（origin 0 0）→
+              内部 viewport 真实变窄重排，视觉恰好铺满舞台（落档态 pan 恒 0，见 ZoomView
+              注释）。独立属性而非 transform 简写：松手时只给 translate 加过渡，scale 与
+              宽高同步瞬时换档 → 只平滑「pan 归零」这段位移。手势期由 applyView 直写前三
+              个属性。 */}
           <iframe
             className="absolute left-0 top-0 border-0 bg-white"
             key={reloadKey}
@@ -500,7 +549,8 @@ export function PagesPreviewLayer({ onClose, serveUrl: entryUrl }: PagesPreviewL
             style={{
               width: `${100 / view.zoom}%`,
               height: `${100 / view.zoom}%`,
-              transform: `translate(${view.panX}px, ${view.panY}px) scale(${view.zoom})`,
+              translate: `${view.panX}px ${view.panY}px`,
+              scale: String(view.zoom),
               transformOrigin: "0 0",
             }}
             title={displayUrl}

@@ -564,23 +564,23 @@ Apple 设置页每行以「彩色圆角方块 + 白色实心字形」起头，�
 
 ### 7.12 应用内页面预览（PWA 内嵌浏览器 sheet，2026-12-14）
 
-移动安装的 PWA 里点 pages 行 → app 内浏览器语义（iOS/Android standalone 同源链接开不了新窗口是平台硬限制）。桌面与移动浏览器仍走原生 `target="_blank"` 新标签，不出此层。
+移动安装的 PWA 里点 pages 行 → app 内浏览器语义（iOS/Android standalone 同源链接开不了新窗口是平台硬限制）。**gate 按设备能力不按视口宽**（2026-12-17 拍板）：`standalone + (any-pointer: coarse | maxTouchPoints > 0)`——平板宽屏（含接键盘/触控板后 primary pointer 变 fine）仍走本层；无触屏的桌面（含桌面 Chrome/Edge PWA）与移动浏览器走原生 `target="_blank"` 新标签，不出此层。
 
 | 项 | 规格 |
 | --- | --- |
 | 容器 | glisse `Sheet` + `fullWidth`（`MobileSheet fullWidth handle={false}`）：自下弹起、贴边近全屏、radius 28（glisse 全宽值，不覆写，§46）、底边贴物理缘（内容延伸进 home indicator 区，浮动工具条自行让位） |
 | 面板顶 | `max(calc(var(--shell-safe-area-top) + 8px), 36px)`——standalone iOS 落在系统状态栏/模糊带之下（§51），其余环境保底 36px 露出 scrim |
 | 内容区 | `.lg-sheet-body` 覆写为无内距、无 max-width、不滚动，内部 = **纵向流式**：顶部 chrome 行（shrink-0）+ 舞台（`flex-1 min-h-0`）。`data-pages-preview` 锚点在面板内容根，舞台另有 `data-pages-preview-stage` 锚点（探针几何以舞台为准） |
-| 顶部 chrome | **流内行，不覆在页面上**（2026-12-16 真机：覆层使页面顶部永远滚不进视野）：左 40 圆关闭钮（44 热区，`MobileNavBackButton` 同形制；✕）；中 地址胶囊（h-10、mono caption、截断、`title` = 完整 URL；点按变输入框，Enter 提交 / Esc·blur 取消）；右 glisse `Menu`（⋯，40 圆；内联非 portal——`<dialog>` top layer 内 body portal 会被压在下面）。**材质 = 平铺实底 `--fill-search`（字段类，§42 同族）**：应用深色主题时半透明玻璃叠浅色网页 = 白对白不可读（2026-12-14 真机实锤），实底 + 双态前景 token 在任何页面底色上都可辨。行容器 `pointer-events: none`、控件自身接管——空白处指针落到面板，sheet 拖拽收起从本行起手 |
-| 底部工具条 | **两端分置**（Safari 形态，2026-12-16 用户拍板）：左 = `NavActionGroup` **随历史出现**——`canGoBack` 渲染后退、`canGoForward` 渲染前进（两者皆无则整组不渲染，不用 disabled 态）；右 = `NavActionGroup` 分享 + 刷新，`ml-auto` 恒靠右（左侧空位不改变其位置）。两胶囊各自浮于页面之上，`bottom: var(--shell-floating-bottom-inset)`（21px，固定值不叠 env，§36）；材质同 chrome = 平铺实底 `--fill-search`。缩放钮不进底栏 |
+| 顶部 chrome | **流内行，不覆在页面上**（2026-12-16 真机：覆层使页面顶部永远滚不进视野）：左 40 圆关闭钮（44 热区，`MobileNavBackButton` 同形制；✕）；中 地址胶囊（h-10、mono caption、截断、`title` = 完整 URL；点按变输入框，Enter 提交 / Esc·blur 取消）；右 glisse `Menu`（⋯，40 圆；内联非 portal——`<dialog>` top layer 内 body portal 会被压在下面）。**材质 = 平铺实底 `--fill-capsule`（胶囊专用 token：浅 `#E9E9EB` / 深 `#2C2C2E`，2026-12-17 反馈④——深色档不能与面板 `--bg-elevated` 同值否则胶囊融进面板；形状 `rounded-full`）**：应用深色主题时半透明玻璃叠浅色网页 = 白对白不可读（2026-12-14 真机实锤），实底 + 双态前景 token 在任何页面底色上都可辨。行容器 `pointer-events: none`、控件自身接管——空白处指针落到面板，sheet 拖拽收起从本行起手 |
+| 底部工具条 | **两端分置**（Safari 形态，2026-12-16 用户拍板）：左 = `NavActionGroup` **随历史出现**——`canGoBack` 渲染后退、`canGoForward` 渲染前进（两者皆无则整组不渲染，不用 disabled 态）；右 = `NavActionGroup` 分享 + 刷新，`ml-auto` 恒靠右（左侧空位不改变其位置）。两胶囊各自浮于页面之上，`bottom: var(--shell-floating-bottom-inset)`（21px，固定值不叠 env，§36）；材质同 chrome = 平铺实底 `--fill-capsule`（胶囊语义）。缩放钮不进底栏 |
 | ⋯ 菜单 | 分享（`navigator.share`，取消静默；不可用降级复制）/ 复制链接（`useCopyFeedback`，成功后标签变「已复制」）/ 缩小（`zoom <= 0.5` 时 disabled）/ 放大（`zoom >= 3` 时 disabled）/ 实际大小（`zoom === 1` 时 disabled）——缩放档位入口在菜单。**点页面空白 = 关闭菜单**——iframe 是独立 browsing context，页面内 pointerdown 不冒泡到父 document，glisse `Menu` 的 outside 判定收不到；舞台上的 `.pages-preview-dismiss` 接管层在 `.lg-menu-card` 在场时由 `:has()` 打开 `pointer-events`，把点按落回父文档（2026-12-14 真机反馈②） |
-| 缩放 | 档位 `[0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3]`；双指捏合 + 菜单档位同一档位表；几何 = iframe `width/height = 100/zoom %` + `transform: translate(pan) scale(zoom)`（origin `0 0`；落档后内部 viewport 随宽度真实 reflow，缩放后文字清晰）。**落档态 pan 恒为 0**（`stage/zoom × zoom ≡ stage`，视觉恰好铺满舞台；任何非零 pan 都会把内容推出去被裁——2026-12-16 真机「缩放后内容被裁剪」的根因）。**手势期**：锚点 = 捏合两指中点，冻结为元素坐标 `p`，任意帧按 `pan = 中点视觉坐标 − zoom × p` 反解（缩放围绕手指进行、页面随手指平移，捏合手感是直接操纵）；松手落最近档并 **pan 归零**（内容回到铺满状态，锚点不保留——保留即裁剪）。**手势期只改写 transform、不动 width/height**（纯视觉缩放）：每帧改布局宽 = 页面逐帧重排，响应式断点来回跳 + 元素坐标系漂移 = 真机「内容忽大忽小」；松手落最近档时才切回 reflow 几何。**手指间距必须在舞台视觉坐标里比**（子文档 client 间距随缩放按 1/zoom 收缩，直接比会把 zoom 拉回起点——同一 bug 的第二半） |
-| 面板材质 | **平铺实底（`--lg-surface`）+ 关 backdrop-filter**：iframe 铺满面板后玻璃只剩开销，而 16px 全屏 backdrop blur 参与入场弹簧动画是 iOS 卡顿源（2026-12-14 真机实锤）；圆角/scrim/阴影仍取 glisse 值 |
+| 缩放 | 档位 `[0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3]`；双指捏合 + 菜单档位同一档位表；几何 = iframe `width/height = 100/zoom %` + **独立属性** `translate: λpx λpx` / `scale: z`（origin `0 0`；落档后内部 viewport 随宽度真实 reflow，缩放后文字清晰）。**用独立属性而非 `transform` 简写**：松手只给 `translate` 挂 `var(--spring-standard-duration) var(--spring-standard)` 过渡（scale 与宽高同步瞬时换档 → 视觉宽恒等舞台宽，只平滑「pan 归零」位移；220ms 后摘 transition，菜单步进/下一次手势瞬时——2026-12-17 反馈②「松手后位置跳变一次」）。**落档态 pan 恒为 0**（`stage/zoom × zoom ≡ stage`，视觉恰好铺满舞台；任何非零 pan 都会把内容推出去被裁——2026-12-16 真机「缩放后内容被裁剪」的根因）。**手势期**：锚点 = 捏合两指中点，冻结为元素坐标 `p`，任意帧按 `pan = 中点视觉坐标 − zoom × p` 反解（缩放围绕手指进行、页面随手指平移，捏合手感是直接操纵）；松手落最近档并 **pan 归零**（内容回到铺满状态，锚点不保留——保留即裁剪）。**手势期只改写 translate/scale、不动 width/height**（纯视觉缩放）：每帧改布局宽 = 页面逐帧重排，响应式断点来回跳 + 元素坐标系漂移 = 真机「内容忽大忽小」；松手落最近档时才切回 reflow 几何。**手指间距必须在舞台视觉坐标里比**（子文档 client 间距随缩放按 1/zoom 收缩，直接比会把 zoom 拉回起点——同一 bug 的第二半） |
+| 面板材质 | **不透明实底 `--bg-elevated`（浅 `#FFFFFF` / 深 `#1C1C1E`，`--lg-glass` 覆写）+ 关 backdrop-filter**（2026-12-17 反馈①「预览层顶部不需要透明」：glisse `--lg-surface` 自带 0.86 alpha，顶部 chrome 区会透出下方工作台）；iframe 铺满面板后玻璃只剩开销，而 16px 全屏 backdrop blur 参与入场弹簧动画是 iOS 卡顿源（2026-12-14 真机实锤）；圆角/scrim/阴影仍取 glisse 值 |
 | 捏合条件 | 手势只挂**同源** iframe 文档（pointer events 驱动 + non-passive `touchmove` preventDefault，§14 范式）；跨源时仅按钮可用。standalone PWA 无原生双指缩放，必须自实现 |
-| 导航 | 地址跟随同源 `hashchange` / `popstate` / `navigation.currententrychange`；前进后退走 Navigation API（不可用时不渲染后退/前进钮）；**刷新 = 快照当前 frame 位置（`pathname + search + hash`）写回 `src` 后重建 iframe（`key` remount）**——顶层 sheet 的 top layer 内 WebKit 对 `contentWindow.location.reload()` 无可观测效果（2026-12-16 真机「完全没反应」），重挂是确定性路径；代价 = iframe 历史栈随重建清空（刷新后后退/前进钮消失），刷新语义优先「重新加载当前页」 |
+| 导航 | 地址跟随同源 `hashchange` / `popstate` / `navigation.currententrychange`；前进后退走 Navigation API（不可用时不渲染后退/前进钮）；**刷新 = 原地重载且保留历史栈**（2026-12-17 用户判定「刷新后返回钮消失不合理」）：frame 当前位置 ≠ `src` → 快照写回 `src`（React 导航到该 entry，历史栈保留）；相同 → `frame.src` 自赋值触发重载；`location.reload()` 在 WebKit top layer 内无可观测效果（2026-12-16 真机「完全没反应」），不再依赖。700ms 内无 `load` → 兜底 `key` remount（确定性但换栈，仅最后手段） |
 | 手势边界 | iframe 内指针事件不冒泡到父面板 → sheet 拖拽收起从顶部 chrome 行（流内流空白处）起手，不从页面区 |
 
-证据：`probe-pages-anchor-row.mjs` 移动 PWA 段——panel 全宽 / top ≥36 / radius 28、四角 chrome 40 圆且**舞台顶 ≥ chrome 行底**（内容不被覆层遮挡）、底栏两端分置（右侧 分享+刷新 2×40 且底距 21；左侧后退/前进随历史出现/消失）、缩放档位与捏合接线（**物理手指跨帧模拟**：手势中 zoom 跟随视觉间距、布局宽不变、停住不回退、松手落档重排且 **pan=0 + iframe 视觉盒 == 舞台盒**，防「缩放裁剪」回潮）、点页面空白关菜单、前进后退态、菜单项与 disabled 态、刷新保地址且文档重建。
+证据：`probe-pages-anchor-row.mjs` 移动 PWA 段（gate mock **只**打开 `(any-pointer: coarse)` + 1440 宽视口 = 平板接键盘场景）——panel 全宽 / top ≥36 / radius 28 / **面板背景不透明**、四角 chrome 40 圆且 **胶囊 bg == fill-capsule token + pill 半径**、**舞台顶 ≥ chrome 行底**（内容不被覆层遮挡）、底栏两端分置（右侧 分享+刷新 2×40 且底距 21；左侧后退/前进随历史出现/消失）、缩放档位与捏合接线（**物理手指跨帧模拟**：手势中 zoom 跟随视觉间距、布局宽不变、停住不回退、**松手挂 translate 过渡后落档重排且 pan=0 + iframe 视觉盒 == 舞台盒**，防「缩放裁剪/松手跳变」回潮；过渡窗后 transition 摘除）、点页面空白关菜单、前进后退态、菜单项与 disabled 态、**刷新保地址 + 文档重建 + 后退钮仍在**（历史栈保留）。
 
 ### 7.13 菜单浮层（族A 单源：glisse 卡片，2026-12-14）
 
@@ -659,9 +659,9 @@ Skill      { id, scope, name, desc, source, version, installed }
 - [ ] 横向标签条（ptabs/tabstrip/chips）：鼠标滚轮映射横向滚动；溢出边缘 12px 渐隐提示（§7.2）
 - [ ] 插件：作用域切换生效（注入对应会话）；更新需确认；市场一步触达（市场分组 chips / 搜索态专用结果分组）；更新聚合角标
 - [ ] 文件 Tab：全局作用域；点项目文件夹进工作台
-- [ ] pages 预览（移动安装的 PWA）：自下弹起贴边近全屏 sheet，顶部 chrome **流内行**（不遮挡页面，页面顶部可滚入视野）——左上 40 圆关闭 / 中部地址胶囊 / 右上 ⋯ 菜单；底部两端浮动工具条（左 后退/前进 随历史出现 + 右 分享/刷新）；桌面与移动浏览器点行出原生新标签（不做内嵌）
-- [ ] pages 预览工具条底距 21px 固定（不叠 env）；缩放档位 0.5–3 档（捏合 + ⋯ 菜单），落档后 pan=0、iframe 视觉盒铺满舞台（不裁剪），页面真实重排（文字清晰）
-- [ ] pages 预览导航语义齐备：地址跟随站内跳转、前进/后退（无历史即不渲染）、刷新重建 iframe 且保持当前地址；分享走系统 share，复制链接有反馈
+- [ ] pages 预览（移动/平板安装的 PWA，gate 按触屏**能力**：平板接键盘仍走内嵌）：自下弹起贴边近全屏 sheet，**面板不透明实底**（顶部不透出下方工作台），顶部 chrome **流内行**（不遮挡页面，页面顶部可滚入视野）——左上 40 圆关闭 / 中部地址胶囊 / 右上 ⋯ 菜单，胶囊材质 = `fill-capsule` token + pill 形；底部两端浮动工具条（左 后退/前进 随历史出现 + 右 分享/刷新）；无触屏桌面与移动浏览器点行出原生新标签（不做内嵌）
+- [ ] pages 预览工具条底距 21px 固定（不叠 env）；缩放档位 0.5–3 档（捏合 + ⋯ 菜单），落档后 pan=0、iframe 视觉盒铺满舞台（不裁剪），页面真实重排（文字清晰）；**松手只平滑 translate**（位置不跳变）、手势期不重排
+- [ ] pages 预览导航语义齐备：地址跟随站内跳转、前进/后退（无历史即不渲染）、**刷新原地重载当前页且保留历史栈**（后退/前进钮不因刷新消失）；分享走系统 share，复制链接有反馈
 
 **三端**
 - [ ] iPhone Tab ×4 与桌面 Sidebar 目的地一一对应（同名同图标）

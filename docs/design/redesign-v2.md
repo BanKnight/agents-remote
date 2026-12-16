@@ -3405,3 +3405,49 @@ aria-label → 写入剪贴板；右键开卡 + 应用接管（defaultPrevented�
 落档 pan=0 且 **iframe 视觉盒 == 舞台盒**（防裁剪回潮，1.25× 与捏合 2.5× 两处断言）、
 底栏右侧 2×40 且底距 21 / 左侧后退钮存在而前进钮不渲染（无历史即消失）、缩放步进走 ⋯ 菜单、
 菜单 5 项、刷新保地址且文档重建（marker 消失）。
+
+### §6.66 pages 预览层第二轮六条：面板不透明 / 松手平滑 / 刷新保历史 / 胶囊观感 / 桌面跳出 / 平板走预览（2026-12-17 真机反馈）
+
+用户真机六条（4 主 + 2 补充），定案如下。
+
+1. **「预览层顶部不需要透明」**——sheet 面板 `.lg-sheet-panel.lg-glass` 的 `--lg-glass`
+   默认取 glisse `--lg-surface`（`rgb(250 250 252 / 0.86)`，0.86 alpha），顶部 chrome 区
+   会透出下面的工作台页面。定案：面板 `--lg-glass: var(--bg-elevated)`（浅 `#FFFFFF` /
+   深 `#1C1C1E`，不透明 token）+ `--lg-blur: 0px`、`backdrop-filter: none`——背景层语义
+   必须是实底，玻璃在这层没有可折射内容（§42 同族判据）。
+2. **「双指缩放过程正常，松手后大小对，但位置会跳变一次」**——松手落档把 pan 硬清零
+   （且旧实现走 `transform` 简写，无从只动平移）。定案：iframe 几何改**独立属性**
+   `translate: λpx λpx` / `scale: z`（`transform-origin: 0 0`）；松手 `commitView(..., true)`
+   只给 `translate` 挂 `var(--spring-standard-duration) var(--spring-standard)` 过渡，scale
+   与 `width/height`（`100/z%`）同步瞬时换档 → 视觉宽恒等舞台宽不变、只平滑「pan 归零」
+   这段位移；220ms 后摘掉 transition（下一次手势/菜单步进必须瞬时，否则 scale 换档与
+   重排相乘出中间态）。探针锁：松手时 `style.transition` 含 translate + spring 变量，
+   ≥350ms 后 `transition === "none"`，终态 pan=0 且铺满。
+3. **「出现返回按钮后点刷新，返回钮消失，不合理」**——推翻 §6.65「刷新 = key remount 换
+   历史栈」的代价（用户明确不接受）。定案：刷新 = **原地重载且保留历史栈**，两条路径都
+   走同一 browsing context 导航——① frame 当前位置 ≠ `frameUrl`（站内导航过）→ 快照写回
+   `src`（React 导航到该 entry，新增一条历史、后退钮保留）；② 相同 → `frame.src =
+   frame.src` 自赋值触发重载。`location.reload()` 在 WebKit top layer 内无效果（§6.65 已
+   证），不再依赖。700ms 内无 `load` → 兜底 key remount（确定性但换栈，最后手段，正常
+   路径不触发）。注意：`style.translate` 的 CSSOM 序列化会把 `0px 0px` 压成 `0px`（第二
+   项默认 0 可省），探针按 token 解析而不是正则双值。
+4. **「四角按钮之前是苹果规范的胶囊，现在不太像了」**——机制两条：面板半透明（上条）导致
+   胶囊与背后内容混色、弱化胶囊感；且深色档 `--fill-search`（`#1C1C1E`）与面板
+   `--bg-elevated` 同值，胶囊直接融进面板。定案：新增 token `color.fillCapsule`（浅
+   `#E9E9EB` / 深 `#2C2C2E`），预览层 chrome 圆形/胶囊全部改吃它（`--fill-capsule`），
+   形状仍 `rounded-full`；深色档保证比 panel 亮一档。探针锁：三处胶囊 computed bg 等于
+   token 浅色值 + 关闭钮 computed radius ≥ 半高（`rounded-full` 的 computed 是超大 px，
+   按数值判圆形不写死序列化）。
+5. **「桌面端没必要自实现预览（样式是移动端不适配）→ 跳出；不行就把操作组件放顶栏」**——
+   维持既有分流：桌面（无触屏）行点击走原生 `target=_blank` 新标签，桌面 Chrome/Edge
+   PWA 的 `_blank` 正常开新标签（§6.60）；不做桌面内嵌容器改造（跳出路径已成立，无需
+   顶栏替代方案）。
+6. **「平板也是宽屏，但采用移动端的预览更合适」**——gate `isMobileStandaloneDisplay` 由
+   `standalone + (hover:none)+(pointer:coarse)` 改为 `standalone + (any-pointer: coarse ||
+   maxTouchPoints > 0)`：按**设备能力**不按 primary pointer / 视口宽（iPad 接键盘/触控板
+   后 primary pointer 变 fine，旧判据会把平板误落桌面侧）；无触屏桌面两者皆假仍落跳出。
+   探针锁：移动段 mock **只**打开 `(any-pointer: coarse)`（hover/pointer 主指针保持桌面
+   值）+ 1440 宽视口 = 平板接键盘场景，能开预览层即证 gate 走能力轴。
+
+**验收锚点**：`probe-pages-anchor-row.mjs` 38 条（+面板 bg 不透明 / 胶囊 token 三处 +
+pill 半径 / 松手 translate 过渡与摘除 / 刷新后后退钮仍在 / any-pointer-only mock）。
