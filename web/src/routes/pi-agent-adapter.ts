@@ -642,6 +642,21 @@ export function usePiAgentSession(
     sendToSocket({ type: "interrupt" });
   }, [sendToSocket]);
 
+  // 配置热切换（M2）：pi 的 set_model / set_thinking_level 即时生效（app-server 不同，
+  // 无需「下轮生效」cue）；服务端收到 response 后 refreshState → pi_state 帧回读当前值。
+  const setModel = useCallback(
+    (provider: string, modelId: string) => {
+      sendToSocket({ type: "set_model", provider, modelId });
+    },
+    [sendToSocket],
+  );
+  const setThinking = useCallback(
+    (level: string) => {
+      sendToSocket({ type: "set_thinking", level });
+    },
+    [sendToSocket],
+  );
+
   const respondUi = useCallback(
     (response: { id: string; value?: string; confirmed?: boolean; cancelled?: boolean }) => {
       sendToSocket({ type: "respond_ui", ...response });
@@ -682,5 +697,7 @@ export function usePiAgentSession(
     pendingUi,
     respondUi,
     onCancel,
+    setModel,
+    setThinking,
   };
 }

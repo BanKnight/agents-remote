@@ -36,15 +36,13 @@ import {
   useComposerEnterPolicy,
 } from "../lib/composer-enter";
 import { composerImeHandlers } from "../lib/composer-ime-watch";
-import { OptionMenu, type OptionMenuAccent } from "../components/ui/option-menu";
 import { ComposerStopSend } from "../components/ui/composer-actions";
 import {
   AttachmentChipRow,
   ComposerAttachMenu,
   useComposerAttachments,
 } from "../components/ui/composer-attach";
-import { ContextUsageIndicator, SelectorTrigger } from "../components/ui/composer-controls";
-import type { PhosphorIconName } from "../components/shell/phosphor-icon";
+import { ConfigSelector, ContextUsageIndicator } from "../components/ui/composer-controls";
 import {
   useCodexSession,
   SKILL_REF_FORM,
@@ -470,79 +468,6 @@ function ComposerWithInterruptCodex({
   );
 }
 
-/**
- * 单个配置选择器（SelectorTrigger 双形态 + anchored 菜单，03a 单源——claude/codex 同一
- * composer 设计语言；pill 文本 = 当前项裸值，语义由 accent 色 + 图标承载）。options 为
- * 空时整体不渲染（不伪造能力）。pending = 当前值尚未生效（下轮 turn 应用）：trigger 挂
- * warning 圆点（trailing 插槽，形态无关尾缀）+ title，不用文字标签。
- */
-function CodexConfigSelector({
-  label,
-  accent,
-  icon,
-  pillIcon,
-  currentLabel,
-  activeValue,
-  options,
-  onSelect,
-  pending,
-}: {
-  label: string;
-  /** 03a 语义色（.iicn/.ipill/.mh 三处共用）。 */
-  accent: "model" | "eff" | "perm";
-  icon: PhosphorIconName;
-  /** 宽端 pill 前置图标（原型 04f 口径：model 全名已长省图标——claude 同款）。 */
-  pillIcon?: PhosphorIconName;
-  currentLabel: string;
-  /** 当前选中项的 value（菜单勾选按 value）。 */
-  activeValue: string;
-  options: { value: string; label: string; description?: string }[];
-  onSelect: (value: string) => void;
-  /** 配置已写、等下一轮 turn 应用（下轮生效 cue）。 */
-  pending?: boolean;
-}) {
-  const { t } = useT();
-  const nextTurnHint = t("workbench.codexConfigNextTurn");
-  // 菜单高亮色按语义分流（claude 同款三色：模型 cyan / 深度琥珀 / 权限紫）——
-  // OptionMenu accent 用三值角色色（design review L1）。
-  const menuAccent: OptionMenuAccent =
-    accent === "model" ? "user" : accent === "eff" ? "assistant" : "permission";
-  return (
-    <OptionMenu
-      accent={menuAccent}
-      align="start"
-      trigger={
-        <SelectorTrigger
-          accent={accent}
-          // pending 提示由 title + 圆点承载（design review L3：aria-label 恒为 label，
-          // 不拼全角括号——en 环境产出混合全角括号）。
-          aria-label={label}
-          icon={icon}
-          pillIcon={pillIcon}
-          title={pending ? nextTurnHint : undefined}
-          trailing={
-            pending ? (
-              <span
-                className="size-1.5 shrink-0 rounded-full bg-warning"
-                aria-hidden="true"
-                data-pending="true"
-              />
-            ) : null
-          }
-        >
-          {currentLabel || label}
-        </SelectorTrigger>
-      }
-      items={options.map((o) => ({
-        label: o.label,
-        description: o.description,
-        isActive: o.value === activeValue,
-        onSelect: () => onSelect(o.value),
-      }))}
-    />
-  );
-}
-
 function CodexModelSelector({
   config,
   onSelect,
@@ -556,7 +481,7 @@ function CodexModelSelector({
   if (config.models.length === 0) return null;
   const current = config.models.find((m) => m.id === config.current.model);
   return (
-    <CodexConfigSelector
+    <ConfigSelector
       accent="model"
       icon="sparkle"
       label={t("workbench.codexModelLabel")}
@@ -595,7 +520,7 @@ function CodexEffortSelector({
   if (efforts.length === 0) return null;
   const current = config.current.effort ?? model?.defaultReasoningEffort ?? "";
   return (
-    <CodexConfigSelector
+    <ConfigSelector
       accent="eff"
       icon="brain"
       pillIcon="brain"
@@ -627,7 +552,7 @@ function CodexPermissionSelector({
     ? (config.current.approvalPolicy as CodexPermissionMode)
     : "default";
   return (
-    <CodexConfigSelector
+    <ConfigSelector
       accent="perm"
       icon="shield-check"
       pillIcon="shield-check"

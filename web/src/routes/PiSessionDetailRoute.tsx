@@ -1,12 +1,15 @@
-import { useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   AssistantRuntimeProvider,
   ComposerPrimitive,
   ThreadPrimitive,
+  unstable_useSlashCommandAdapter,
   useAui,
   useAuiState,
+  type Unstable_SlashCommand,
 } from "@assistant-ui/react";
+import type { PiRpcModelInfo, PiRpcSlashCommand } from "@agents-remote/shared";
 import { useT } from "../i18n";
 import { useComposerKeyboardAvoidance } from "../lib/use-composer-keyboard-avoidance";
 import { useComposerDraft } from "../lib/composer-draft";
@@ -27,6 +30,19 @@ import { usePiAgentSession } from "./pi-agent-adapter";
 import { VirtualizedThreadContent } from "./ClaudeSessionDetailRoute";
 import { ClaudeBridgeContext } from "./claude-adapter";
 import { ComposerCard, shellSurfaceClasses } from "../components/shell/shell-primitives";
+import {
+  plainTextFormatter,
+  triggerPopoverPanelClasses,
+  TriggerPopoverItemRow,
+  useTriggerPopoverActiveRef,
+} from "../components/ui/composer-trigger";
+import { ConfigSelector } from "../components/ui/composer-controls";
+
+/** slash 弹层的「Enter 提交」时间窗（keydown Enter → onExecute 是同一事件循环内同步的，
+ *  400ms 只用于排除残留状态；超窗视作鼠标点项 = 仅回填不发送）。 */
+const SLASH_ENTER_COMMIT_MS = 400;
+/** pi notify（fire-and-forget 通知，如 `/llama` 的 RPC 不可用提示）的横幅驻留时长。 */
+const NOTICE_VISIBLE_MS = 8_000;
 
 /**
  * Pi 会话 detail 主体（RPC 直连，workbench 面板 embedded 形态）。数据源
@@ -49,24 +65,46 @@ export function PiChatPanel({
 }) {
   const composerAttachments = useComposerAttachments({ projectName });
   const queryClient = useQueryClient();
-  const { runtime, connected, loading, streamError, onCancel } = usePiAgentSession(
-    projectName,
-    sessionId,
-    {
-      takePendingAttachments: composerAttachments.takeSnapshot,
-      clearPendingAttachments: composerAttachments.clear,
-      // 双模式多端跟随：会话被其它端切成 terminal → 失效 detail，AgentPanelRouter 重读
-      // mode 换渲染终端面板（本端 PiPanel 随之分流撤下）。
-      onModeConflict: () => {
-        void queryClient.invalidateQueries({
-          exact: true,
-          queryKey: ["projects", projectName, "agent-sessions", sessionId],
-        });
-      },
+  const {
+    runtime,
+    connected,
+    loading,
+    streamError,
+    state,
+    models,
+    thinkingLevels,
+    thinkingCurrent,
+    commands,
+    notice,
+    pendingUi,
+    respondUi,
+    onCancel,
+    setModel,
+    setThinking,
+  } = usePiAgentSession(projectName, sessionId, {
+    takePendingAttachments: composerAttachments.takeSnapshot,
+    clearPendingAttachments: composerAttachments.clear,
+    // 双模式多端跟随：会话被其它端切成 terminal → 失效 detail，AgentPanelRouter 重读
+    // mode 换渲染终端面板（本端 PiPanel 随之分流撤下）。
+    onModeConflict: () => {
+      void queryClient.invalidateQueries({
+        exact: true,
+        queryKey: ["projects", projectName, "agent-sessions", sessionId],
+      });
     },
-  );
+  });
 
   useComposerKeyboardAvoidance();
+
+  // pi notify 是无清除通道的 fire-and-forget 帧（adapter 只在重连 reset 清）：横幅
+  // 自动驻留 8s 后隐藏，避免常驻占位；同文案再次到达按「已显示过」处理（不重弹）。
+  const { t } = useT();
+  const [hiddenNotice, setHiddenNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setHiddenNotice(notice.message), NOTICE_VISIBLE_MS);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   // 本次挂载后曾连上过（VirtualizedThreadContent 离线条的防伪状态门）。
   const everConnectedRef = useRef(false);
@@ -103,6 +141,39 @@ export function PiChatPanel({
               {streamError}
             </div>
           ) : null}
+          {notice && hiddenNotice !== notice.message ? (
+            // pi notify 横幅（design review P1）：extension 命令在 RPC 下可能只发 notice
+            // （如 `/llama` 的交互模式提示）；此前 adapter 有状态而 UI 零消费，点菜单项后
+            // 完全无回声。消息是 pi 原文（不翻译）。
+            <div
+              className="shrink-0 border-b border-on-surface/10 bg-surface-raised/70 px-4 py-1.5 text-center text-caption text-on-surface-soft"
+              role="status"
+              data-pi-notice="true"
+            >
+              {notice.message}
+            </div>
+          ) : null}
+          {pendingUi ? (
+            // 阻塞型扩展 UI（select/confirm/input/editor）请求横幅（M2 只读兜底）：M3 前
+            // 交互面未渲染，此前 composer 假空闲、消息静默排队直到 5 分钟超时（design
+            // review P1）。取消走 adapter respondUi（服务端回 extension_ui_response）。
+            <div
+              className="flex shrink-0 items-center gap-2 border-b border-warning/20 bg-warning/10 px-4 py-1.5 text-caption"
+              role="status"
+              data-pi-ui-request="true"
+            >
+              <span className="min-w-0 flex-1 truncate text-warning">
+                {t("pi.uiRequestPending")}：{pendingUi.title}
+              </span>
+              <button
+                type="button"
+                className="shrink-0 text-warning underline decoration-warning/40 underline-offset-2"
+                onClick={() => respondUi({ id: pendingUi.id, cancelled: true })}
+              >
+                {t("pi.uiRequestCancel")}
+              </button>
+            </div>
+          ) : null}
           <ThreadPrimitive.Root className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
             <VirtualizedThreadContent
               loading={loading}
@@ -120,14 +191,25 @@ export function PiChatPanel({
                 className="pointer-events-auto mx-auto w-full max-w-2xl transition-transform duration-200 ease-out lg:transition-none"
                 style={{ transform: "translateY(calc(-1 * var(--composer-keyboard-offset, 0px)))" }}
               >
-                <ComposerPrimitive.Root>
-                  <ComposerWithInterruptPi
-                    connected={connected}
-                    onCancel={onCancel}
-                    sessionId={sessionId}
-                    attachments={composerAttachments}
-                  />
-                </ComposerPrimitive.Root>
+                {/* TriggerPopoverRoot：slash（pi get_commands 目录）补全弹层的根上下文
+                    （claude/codex composer 同款包裹层级）。 */}
+                <ComposerPrimitive.TriggerPopoverRoot>
+                  <ComposerPrimitive.Root>
+                    <ComposerWithInterruptPi
+                      connected={connected}
+                      onCancel={onCancel}
+                      sessionId={sessionId}
+                      attachments={composerAttachments}
+                      state={state}
+                      models={models}
+                      thinkingLevels={thinkingLevels}
+                      thinkingCurrent={thinkingCurrent}
+                      commands={commands}
+                      onSetModel={setModel}
+                      onSetThinking={setThinking}
+                    />
+                  </ComposerPrimitive.Root>
+                </ComposerPrimitive.TriggerPopoverRoot>
               </div>
             </div>
           </ThreadPrimitive.Root>
@@ -139,19 +221,35 @@ export function PiChatPanel({
 
 /**
  * Pi composer：卡片结构镜像 codex composer（Enter 策略 / Stop-Send 互斥 / 键盘避让 /
- * 附件 chips 全部复用）。M1 无配置选择器（模型/thinking 在 M2）——底部行只留附件加号 +
- * 右组发送/停止，不用占位伪造能力。
+ * 附件 chips 全部复用）。底部行 = 附件加号 + 模型/思考深度选择器 + 右组发送/停止；
+ * slash 弹层数据源 = `get_commands` 目录（extension / prompt / skill 三源，pi 的
+ * `/rewind`、`/permissions` 等扩展命令由此可达）。目录为空 = 诚实降级不渲染（不伪造）。
  */
 function ComposerWithInterruptPi({
   connected,
   onCancel,
   sessionId,
   attachments,
+  state,
+  models,
+  thinkingLevels,
+  thinkingCurrent,
+  commands,
+  onSetModel,
+  onSetThinking,
 }: {
   connected: boolean;
   onCancel?: () => void;
   sessionId: string;
   attachments: ReturnType<typeof useComposerAttachments>;
+  /** 最近一次 get_state 快照（当前模型/思考档的唯一回读源）。 */
+  state: Record<string, unknown> | null;
+  models: PiRpcModelInfo[];
+  thinkingLevels: string[];
+  thinkingCurrent: string | null;
+  commands: PiRpcSlashCommand[];
+  onSetModel: (provider: string, modelId: string) => void;
+  onSetThinking: (level: string) => void;
 }) {
   const { t } = useT();
   const isRunning = useAuiState((s) => s.thread.isRunning);
@@ -159,6 +257,51 @@ function ComposerWithInterruptPi({
   const aui = useAui();
   const composer = aui.composer;
   const { isMac, isMobileComposer } = useComposerEnterPolicy();
+
+  // slash 补全目录（claude/codex 同构）：id = 命令名（pi 端 `skill:` 前缀已含在 name），
+  // 项执行 no-op——提交走 Action.onExecute 回填 `/name`。三源（extension/prompt/skill）
+  // 可能同名：按 name 保留首条（pi 展开 `prompt()` 也是首匹配语义），否则重复 React key
+  // + 图标源后写覆盖前写。
+  const uniqueCommands = useMemo<PiRpcSlashCommand[]>(() => {
+    const seen = new Set<string>();
+    const out: PiRpcSlashCommand[] = [];
+    for (const c of commands) {
+      if (seen.has(c.name)) continue;
+      seen.add(c.name);
+      out.push(c);
+    }
+    return out;
+  }, [commands]);
+  const slashItems = useMemo<readonly Unstable_SlashCommand[]>(
+    () =>
+      uniqueCommands.map((c) => ({
+        id: c.name,
+        description: c.description,
+        execute: () => undefined,
+      })),
+    [uniqueCommands],
+  );
+  const kindById = useMemo(() => {
+    const map = new Map<string, "command" | "skill">();
+    for (const c of uniqueCommands) map.set(c.name, c.source === "skill" ? "skill" : "command");
+    return map;
+  }, [uniqueCommands]);
+  // Enter 提交判定只认「弹层打开时的 Enter」这一条路径（时间窗内有效）：鼠标点项、粘贴 /
+  // 草稿回填、Shift+Enter 换行、IME 上屏都不置位，残留状态不会把点项误判成「直接发送」。
+  const slashEnterAtRef = useRef<number>(-Infinity);
+  const slash = unstable_useSlashCommandAdapter({ commands: slashItems });
+  // 弹层激活时 Enter 让位 popover（提交高亮项），不触发 composer 发送。
+  const slashOpenRef = useTriggerPopoverActiveRef();
+
+  // 当前模型（pi_state.state.model = 模型对象 {provider,id,name}）；目录为空诚实隐藏。
+  const currentModel = state?.model as
+    | { provider?: unknown; id?: unknown; name?: unknown }
+    | undefined;
+  const currentProvider =
+    typeof currentModel?.provider === "string" ? currentModel.provider : undefined;
+  const currentModelId = typeof currentModel?.id === "string" ? currentModel.id : undefined;
+  const currentThinking =
+    thinkingCurrent ?? (typeof state?.thinkingLevel === "string" ? state.thinkingLevel : null);
 
   // 草稿持久化（同 claude/codex composer，key 按 runtime 类型 + 会话隔离）。
   useComposerDraft(`pi:${sessionId}`);
@@ -201,6 +344,11 @@ function ComposerWithInterruptPi({
         onKeyDown={(e) => {
           if (e.key !== "Enter") return;
           if (e.nativeEvent.isComposing) return;
+          if (slashOpenRef.current) {
+            // slash 菜单打开 → popover 提交高亮项；置位供 Action.onExecute 判「Enter 提交」
+            slashEnterAtRef.current = performance.now();
+            return;
+          }
           if (inputDisabled) return;
           if (isMobileComposer) {
             handleTouchEnter(e, sendComposer, (text) => composer.setText(text));
@@ -233,7 +381,24 @@ function ComposerWithInterruptPi({
         }}
       />
       <div className="flex h-9 items-center gap-2 px-2.5 pb-2 pt-0.5">
+        {/* 顺序对齐 claude/03a 口径：附件加号 → 模型 → 思考深度 → send。pi 无权限模式
+            （审批走扩展 UI，M3），故无 perm 选择器。 */}
         <ComposerAttachMenu onFiles={attachments.pick} />
+        {!disconnected ? (
+          <>
+            <PiModelSelector
+              models={models}
+              provider={currentProvider}
+              modelId={currentModelId}
+              onSelect={onSetModel}
+            />
+            <PiThinkingSelector
+              levels={thinkingLevels}
+              current={currentThinking}
+              onSelect={onSetThinking}
+            />
+          </>
+        ) : null}
         <div className="ml-auto flex items-center gap-2">
           <ComposerStopSend
             onCancel={onCancel}
@@ -245,6 +410,110 @@ function ComposerWithInterruptPi({
           />
         </div>
       </div>
+      {/* slash 弹层（pi get_commands 目录）：项执行 = 回填 `/name`；Enter 提交时直接发送
+          （IDE 式，非 Enter 只回填不发送）。目录为空不渲染（诚实降级）。 */}
+      {slashItems.length > 0 ? (
+        <ComposerPrimitive.TriggerPopover
+          char="/"
+          adapter={slash.adapter}
+          className={triggerPopoverPanelClasses}
+        >
+          <ComposerPrimitive.TriggerPopover.Action
+            formatter={plainTextFormatter}
+            onExecute={(item) => {
+              slash.action.onExecute?.(item);
+              const committed =
+                performance.now() - slashEnterAtRef.current <= SLASH_ENTER_COMMIT_MS;
+              slashEnterAtRef.current = -Infinity;
+              if (committed) {
+                aui.thread.append(`/${item.id}`);
+                composer.setText("");
+              }
+            }}
+          />
+          <ComposerPrimitive.TriggerPopoverItems>
+            {(items) =>
+              items.map((item, index) => {
+                const kind = kindById.get(item.id);
+                return (
+                  <TriggerPopoverItemRow
+                    key={item.id}
+                    item={item}
+                    index={index}
+                    iconName={kind === "skill" ? "skill" : "command"}
+                    iconClassName={kind === "skill" ? "text-assistant/70" : "text-user/70"}
+                  />
+                );
+              })
+            }
+          </ComposerPrimitive.TriggerPopoverItems>
+        </ComposerPrimitive.TriggerPopover>
+      ) : null}
     </ComposerCard>
+  );
+}
+
+/** 模型目录为空整体隐藏（不伪造能力）。菜单 value 用目录下标（provider/id 拼接在
+ *  provider 自身含 `/` 时会碰撞；下标无歧义），副行仍展示 `provider/id`。 */
+function PiModelSelector({
+  models,
+  provider,
+  modelId,
+  onSelect,
+}: {
+  models: PiRpcModelInfo[];
+  provider: string | undefined;
+  modelId: string | undefined;
+  onSelect: (provider: string, modelId: string) => void;
+}) {
+  const { t } = useT();
+  if (models.length === 0) return null;
+  const currentIndex = models.findIndex((m) => m.provider === provider && m.id === modelId);
+  const current = currentIndex >= 0 ? models[currentIndex] : undefined;
+  return (
+    <ConfigSelector
+      accent="model"
+      icon="sparkle"
+      label={t("workbench.piModelLabel")}
+      currentLabel={current?.name ?? modelId ?? ""}
+      activeValue={currentIndex >= 0 ? String(currentIndex) : undefined}
+      options={models.map((m, index) => ({
+        value: String(index),
+        label: m.name,
+        description: `${m.provider}/${m.id}`,
+      }))}
+      onSelect={(value) => {
+        const hit = models[Number(value)];
+        if (hit) onSelect(hit.provider, hit.id);
+      }}
+    />
+  );
+}
+
+/** 思考档目录为空整体隐藏；档位词表是 pi 原值（off/minimal/low/medium/high/xhigh）。 */
+function PiThinkingSelector({
+  levels,
+  current,
+  onSelect,
+}: {
+  levels: string[];
+  current: string | null;
+  onSelect: (level: string) => void;
+}) {
+  const { t } = useT();
+  // 与 codex effort 同口径：目录非空即渲染（单档时选择器仍准确展示当前档，隐藏会让
+  // 「当前 thinking」这个状态从 UI 消失）；空目录才是能力缺失，不伪造。
+  if (levels.length === 0) return null;
+  return (
+    <ConfigSelector
+      accent="eff"
+      icon="brain"
+      pillIcon="brain"
+      label={t("workbench.piThinkingLabel")}
+      currentLabel={current ?? ""}
+      activeValue={current ?? undefined}
+      options={levels.map((level) => ({ value: level, label: level }))}
+      onSelect={onSelect}
+    />
   );
 }

@@ -20,7 +20,7 @@ import {
 } from "@/lib/model-labels";
 import { PhosphorIcon, type PhosphorIconName } from "@/components/shell/phosphor-icon";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
-import { OptionMenu } from "./option-menu";
+import { OptionMenu, type OptionMenuAccent } from "./option-menu";
 
 /**
  * composer 控制行三选择器（权限/模型/推理深度；v1.4 03a 单源，自 ClaudeSessionDetailRoute
@@ -84,6 +84,79 @@ export const SelectorTrigger = forwardRef<
     </button>
   );
 });
+
+/**
+ * 单个配置选择器（SelectorTrigger 双形态 + 原位 glisse 菜单）。codex / pi composer 共用
+ * 单源（design review M2：第三次手抄前收敛）。选项为空由调用方决定是否渲染——本组件
+ * 不做能力边界判断（空目录 = 调用方隐藏，不伪造）。pending = 配置已写、待下轮 turn
+ * 生效（codex 语义：warning 圆点 + title，形态无关由 SelectorTrigger trailing/ title
+ * 承载）；pi 的 set_model / set_thinking_level 即时生效，不传。
+ */
+export function ConfigSelector({
+  label,
+  accent,
+  icon,
+  pillIcon,
+  currentLabel,
+  activeValue,
+  options,
+  onSelect,
+  pending,
+}: {
+  label: string;
+  /** 03a 语义色（.iicn/.ipill 共用；pi 用 model/eff，codex 另有 perm）。 */
+  accent: "model" | "eff" | "perm";
+  icon?: PhosphorIconName;
+  /** 宽端 pill 前置图标（原型 04f 口径：model 全名已长省图标——claude 同款）。 */
+  pillIcon?: PhosphorIconName;
+  currentLabel: string;
+  /** 当前选中项的 value（菜单勾选按 value；空 = 无选中，如 pi 目录未命中当前值）。 */
+  activeValue?: string;
+  options: { value: string; label: string; description?: string }[];
+  onSelect: (value: string) => void;
+  /** 配置已写、等下一轮 turn 应用（下轮生效 cue）。 */
+  pending?: boolean;
+}) {
+  const { t } = useT();
+  const nextTurnHint = t("workbench.codexConfigNextTurn");
+  // 菜单高亮色按语义分流（claude 同款三色：模型 cyan / 深度琥珀 / 权限紫）。
+  const menuAccent: OptionMenuAccent =
+    accent === "model" ? "user" : accent === "eff" ? "assistant" : "permission";
+  return (
+    <OptionMenu
+      accent={menuAccent}
+      align="start"
+      trigger={
+        <SelectorTrigger
+          accent={accent}
+          // pending 提示由 title + 圆点承载（design review L3：aria-label 恒为 label，
+          // 不拼全角括号——en 环境产出混合全角括号）。
+          aria-label={label}
+          icon={icon}
+          pillIcon={pillIcon}
+          title={pending ? nextTurnHint : undefined}
+          trailing={
+            pending ? (
+              <span
+                className="size-1.5 shrink-0 rounded-full bg-warning"
+                aria-hidden="true"
+                data-pending="true"
+              />
+            ) : null
+          }
+        >
+          {currentLabel || label}
+        </SelectorTrigger>
+      }
+      items={options.map((o) => ({
+        label: o.label,
+        description: o.description,
+        isActive: o.value === activeValue,
+        onSelect: () => onSelect(o.value),
+      }))}
+    />
+  );
+}
 
 /** 切换中的占位（对齐原 ModelSelector/PermissionModeSelector 的 spinner 行为）。 */
 function SwitchingHint({ label }: { label: string }) {
