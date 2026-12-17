@@ -16,6 +16,7 @@ import { HEARTBEAT_INTERVAL_MS, PONG_TIMEOUT_MS } from "../lib/ws-heartbeat";
 import { applyPiFrame, piFramesToThreadMessages } from "./pi-adapter";
 import type { PiRawItem } from "./pi-adapter";
 import {
+  PI_AGENT_REPLAY_CACHE_MAX_LINES,
   loadPiAgentReplayCache,
   piAgentReplayCacheKey,
   savePiAgentReplayCache,
@@ -24,8 +25,8 @@ import {
 // ── Pi agent（项目级 provider）会话流 ──────────────────────────────────────────
 //
 // 服务端 spawn `pi --mode rpc`，把 RPC 事件归一成与全局聊天页 pi 同形的 pi_event 帧
-// （message_update 已由服务端按 delta 累积重建完整 message 快照）。因此消息层直接复用
-// pi-adapter 的 applyPiFrame / piFramesToThreadMessages——同一管道消费实时与回放
+// （message_update 为 delta 透传，累积在 applyPiFrame 内做；message_start/end 带完整
+// message）。消息层直接复用 pi-adapter 的 applyPiFrame / piFramesToThreadMessages——同一管道消费实时与回放
 // （data-flow：UI = f(state)，实时/历史不分叉）。本文件只负责：
 //   1) WS 生命周期（心跳 / 重连 / 批处理解压 / 双模式守卫）——镜像 codex-adapter；
 //   2) 帧族分流：消息帧进 raw 日志，标量帧（state/models/thinking/commands/ui/...）进
@@ -38,8 +39,10 @@ const REPLAY_FLUSH_MAX_WAIT_MS = 10_000;
 // 跨 remount 恢复的 IDB 读超时竞速（与 claude/codex 同值）。
 const PI_AGENT_RESTORE_TIMEOUT_MS = 3_000;
 
-/** 扩展 UI 的 fire-and-forget 通知（pi_notify 帧，toast 语义）。 */
-export type PiAgentNotice = { message: string; notifyType?: string };
+/** 扩展 UI 的 fire-and-forget 通知（pi_notify 帧，toast 语义）。`seq` 是客户端自增序号：
+ *  同样的文案再次到达也必须重新展示（按文案比较会把「同一条通知」和「新的一条同文案
+ *  通知」混为一谈，design review P2）。 */
+export type PiAgentNotice = { message: string; notifyType?: string; seq: number };
 
 /**
  * pi 事件 → running 判定（agent 层权威信号）。较全局聊天页 pi-adapter 的判定更宽：
@@ -69,9 +72,12 @@ function isMessageFrame(msg: PiAgentStreamServerMessage): boolean {
   if (type !== "message_start" && type !== "message_update" && type !== "message_end") {
     return false;
   }
-  // 服务端累积器在极端情况下无快照（message_update 缺 message）——不进 raw，
-  // 否则 applyPiFrame 读 message.role 会炸；快照恢复后由后续帧补齐。
-  return typeof msg.event.message === "object" && msg.event.message !== null;
+  // 项目级 provider 的 message_update 是服务端透传的 RPC delta（无 message，带
+  // assistantMessageEvent）——必须进 raw，由 applyPiFrame 以尾部未完成 assistant 为 base
+  // 累积。message_start/end 仍带完整 message（无该字段的帧按非消息帧丢弃）。
+  const event = msg.event;
+  if (typeof event.message === "object" && event.message !== null) return true;
+  return event.type === "message_update" && typeof event.assistantMessageEvent === "object";
 }
 
 export function usePiAgentSession(
@@ -100,6 +106,7 @@ export function usePiAgentSession(
   const [commands, setCommands] = useState<PiRpcSlashCommand[]>([]);
   const [title, setTitle] = useState<string | null>(null);
   const [notice, setNotice] = useState<PiAgentNotice | null>(null);
+  const noticeSeqRef = useRef(0);
   const [statusLine, setStatusLine] = useState<{ key: string; text?: string } | null>(null);
   // 阻塞型扩展 UI 请求（select/confirm/input/editor）：队列而非单槽——pi 的 select 可能
   // 在扩展内部继续发 input（后一条在前一条 resolved 后到达），多端重连时服务端也会一次
@@ -126,6 +133,8 @@ export function usePiAgentSession(
    *  所以落盘锚单独在 raw 变更点推进（含 applyPiFrame 去重帧——其内容已由等价条目
    *  表达，跳过不算空洞）。 */
   const rawAnchorRef = useRef<string | null>(null);
+  /** 锚所属 runtime 纪元（session_init 下发；seq 跨进程重排，缓存/增量都带它校验）。 */
+  const epochRef = useRef<string | null>(null);
   const sessionKeyRef = useRef<string | null>(null);
   const replayRawRef = useRef<PiRawItem[]>([]);
   const replayKeyRef = useRef<string | null>(null);
@@ -143,8 +152,17 @@ export function usePiAgentSession(
       replayMaxWaitRef.current = null;
     }
     if (replayCleanRef.current || !replayKeyRef.current) return;
-    const lines = replayRawRef.current.map((item) => JSON.stringify(item));
-    void savePiAgentReplayCache(replayKeyRef.current, lines, rawAnchorRef.current);
+    // 只序列化会被保存的窗口（savePiAgentReplayCache 内部同样截头保尾到同一行数上限）——
+    // 全量 map 每次 flush 都是 O(会话总长) 的写放大（perf review P1）。
+    const lines = replayRawRef.current
+      .slice(-PI_AGENT_REPLAY_CACHE_MAX_LINES)
+      .map((item) => JSON.stringify(item));
+    void savePiAgentReplayCache(
+      replayKeyRef.current,
+      lines,
+      rawAnchorRef.current,
+      epochRef.current,
+    );
     replayCleanRef.current = true;
   }, []);
   const scheduleReplayFlush = useCallback(() => {
@@ -251,6 +269,8 @@ export function usePiAgentSession(
           resetScalars();
           setLoading(true);
         }
+        // 纪元以服务端为准（delta 时是同一 runtime；全量时是新 runtime → 旧缓存锚作废）。
+        epochRef.current = typeof msg.epoch === "string" && msg.epoch.length > 0 ? msg.epoch : null;
         setStreamError(null);
         return;
       }
@@ -311,9 +331,11 @@ export function usePiAgentSession(
         return;
       }
       if (msg.type === "pi_notify") {
+        noticeSeqRef.current += 1;
         setNotice({
           message: msg.message,
           ...(msg.notifyType ? { notifyType: msg.notifyType } : {}),
+          seq: noticeSeqRef.current,
         });
         return;
       }
@@ -401,6 +423,7 @@ export function usePiAgentSession(
       replayRawRef.current = [];
       anchorRef.current = null;
       rawAnchorRef.current = null;
+      epochRef.current = null;
       resetScalars();
       setConnected(false);
       setLoading(true);
@@ -428,6 +451,7 @@ export function usePiAgentSession(
               replayRawRef.current = parsed;
               anchorRef.current = cached.anchorId;
               rawAnchorRef.current = cached.anchorId;
+              epochRef.current = cached.epoch;
               setRawMessages(parsed);
               setLoading(false);
             }
@@ -442,7 +466,7 @@ export function usePiAgentSession(
 
     function openConnection() {
       const socket = new WebSocket(
-        piAgentStreamUrl(projectName, sessionId, anchorRef.current ?? undefined),
+        piAgentStreamUrl(projectName, sessionId, anchorRef.current ?? undefined, epochRef.current),
       );
       socket.binaryType = "arraybuffer";
       socketRef.current = socket;
@@ -475,6 +499,11 @@ export function usePiAgentSession(
         for (const msg of batch) handleScalars(msg);
         const messageFrames = batch.filter(isMessageFrame);
         if (messageFrames.length === 0) return;
+        // 批路径同样推进 raw 锚（code review P1）：只推 handleScalars 的 anchorRef 时，
+        // rawAnchorRef 恒为 null/滞后 → 回放 flush 写出 null 锚会硬删缓存、delta 重连
+        // 后的批还会把旧锚配新 raw。取批内最后一条消息帧的 seq，与单帧路径同口径。
+        const tailSeq = (messageFrames[messageFrames.length - 1] as { seq?: unknown }).seq;
+        if (typeof tailSeq === "number") rawAnchorRef.current = String(tailSeq);
         setRawMessages((prev) => {
           let next = prev;
           for (const msg of messageFrames) {
@@ -669,8 +698,10 @@ export function usePiAgentSession(
 
   const respondUi = useCallback(
     (response: { id: string; value?: string; confirmed?: boolean; cancelled?: boolean }) => {
+      // 不做本地乐观删除（code review P2）：sendToSocket 在断线/half-open/延迟到 onopen
+      // 时可能没送出去，先删卡片会让「服务端仍在等应答」的用户失去重试入口。以服务端
+      // pi_ui_resolved 为准（它进 relay 回放，重连也会补到）。
       sendToSocket({ type: "respond_ui", ...response });
-      setUiRequests((prev) => prev.filter((r) => r.id !== response.id));
     },
     [sendToSocket],
   );

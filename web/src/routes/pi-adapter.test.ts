@@ -112,6 +112,129 @@ describe("applyPiFrame", () => {
     expect(piFramesToThreadMessages(raw)[0].content).toEqual([{ type: "text", text: "Hello" }]);
   });
 
+  // 项目级 provider 路径：message_update 是服务端透传的 RPC delta（无 message），
+  // 客户端以尾部未完 assistant 为 base 累积（perf P0：服务端不再广播全量快照）。
+  test("delta 流：text_start/delta/end 累积成单条目，message_end 落终态", () => {
+    let raw = applyPiFrame(
+      [],
+      piEvent({
+        type: "message_start",
+        message: assistantMsg([{ type: "text", text: "" }], "pending"),
+      }),
+    );
+    raw = applyPiFrame(
+      raw,
+      piEvent({
+        type: "message_update",
+        assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "Hel" },
+      }),
+    );
+    raw = applyPiFrame(
+      raw,
+      piEvent({
+        type: "message_update",
+        assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "lo" },
+      }),
+    );
+    raw = applyPiFrame(
+      raw,
+      piEvent({
+        type: "message_update",
+        assistantMessageEvent: { type: "text_end", contentIndex: 0, content: "Hello" },
+      }),
+    );
+    expect(raw).toHaveLength(1);
+    expect(raw[0]).toMatchObject({ kind: "message", final: false });
+    expect(piFramesToThreadMessages(raw)[0].content).toEqual([{ type: "text", text: "Hello" }]);
+
+    raw = applyPiFrame(
+      raw,
+      piEvent({
+        type: "message_end",
+        message: assistantMsg([{ type: "text", text: "Hello" }], "stop"),
+      }),
+    );
+    expect(raw).toHaveLength(1);
+    expect(raw[0]).toMatchObject({ kind: "message", final: true });
+  });
+
+  test("delta 流：thinking + toolcall（start/delta/end 覆盖完整 toolCall）", () => {
+    let raw = applyPiFrame(
+      [],
+      piEvent({
+        type: "message_start",
+        message: assistantMsg([], "pending"),
+      }),
+    );
+    const delta = (assistantMessageEvent: Record<string, unknown>) =>
+      applyPiFrame(
+        raw,
+        piEvent({ type: "message_update", assistantMessageEvent }) as PiStreamServerMessage,
+      );
+    raw = delta({ type: "thinking_start", contentIndex: 0 });
+    raw = delta({ type: "thinking_delta", contentIndex: 0, delta: "hmm" });
+    raw = delta({ type: "toolcall_start", contentIndex: 1 });
+    raw = delta({ type: "toolcall_delta", contentIndex: 1, delta: '{"path":' });
+    raw = delta({
+      type: "toolcall_end",
+      contentIndex: 1,
+      toolCall: toolCall("t1", "read", { path: "/x" }),
+    });
+    const bubble = piFramesToThreadMessages(raw)[0];
+    expect(bubble.content).toEqual([
+      { type: "reasoning", text: "hmm" },
+      {
+        type: "tool-call",
+        toolCallId: "t1",
+        toolName: "read",
+        args: { path: "/x" },
+        argsText: JSON.stringify({ path: "/x" }),
+      },
+    ]);
+  });
+
+  test("delta 无 base（回放从消息中间开始）→ 丢弃，message_end 完整消息兜底", () => {
+    let raw = applyPiFrame(
+      [],
+      piEvent({
+        type: "message_update",
+        assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "lo" },
+      }),
+    );
+    expect(raw).toHaveLength(0);
+    raw = applyPiFrame(
+      raw,
+      piEvent({
+        type: "message_end",
+        message: assistantMsg([{ type: "text", text: "Hello" }], "stop"),
+      }),
+    );
+    expect(raw).toHaveLength(1);
+    expect(piFramesToThreadMessages(raw)[0].content).toEqual([{ type: "text", text: "Hello" }]);
+  });
+
+  test("delta done 携带完整 message → 用作终态基座（后续 message_end 幂等替换）", () => {
+    let raw = applyPiFrame(
+      [],
+      piEvent({
+        type: "message_start",
+        message: assistantMsg([{ type: "text", text: "par" }], "pending"),
+      }),
+    );
+    raw = applyPiFrame(
+      raw,
+      piEvent({
+        type: "message_update",
+        assistantMessageEvent: {
+          type: "done",
+          message: assistantMsg([{ type: "text", text: "full" }], "stop"),
+        },
+      }),
+    );
+    expect(raw).toHaveLength(1);
+    expect(piFramesToThreadMessages(raw)[0].content).toEqual([{ type: "text", text: "full" }]);
+  });
+
   test("tool_execution_* 等其他事件不进消息日志", () => {
     let raw = applyPiFrame([], piEvent({ type: "agent_start" }));
     raw = applyPiFrame(raw, piEvent({ type: "tool_execution_start", toolCallId: "t1" }));

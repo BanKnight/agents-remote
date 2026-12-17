@@ -1,12 +1,18 @@
 import { useState } from "react";
-import { Button, Dialog as GlisseDialog, Input as GlisseInput } from "glisse";
+import { Button, Dialog as GlisseDialog, Input as GlisseInput, Modal as GlisseModal } from "glisse";
 import type { PiAgentUiRequest } from "@agents-remote/shared";
 
 import { useIsMobile } from "@/lib/use-is-mobile";
 
 import { useT } from "../../i18n";
+import { ConfirmDialog as SharedConfirmDialog } from "../shell/confirm-dialog";
 import { useMobileDialogFocus } from "../shell/dialog-focus";
+import { MobileSheet } from "../shell/mobile-sheet";
 import { glisseDialogBodyClassName } from "../shell/shell-primitives";
+
+/** 选项行（select 请求）：触屏 44 高 + 按压反馈（§31：只有 hover 的触屏零反馈）。 */
+const piUiOptionClasses =
+  "min-h-11 w-full cursor-pointer rounded-input px-3 py-2 text-left text-subhead text-on-surface transition-colors hover:bg-on-surface/5 active:bg-on-surface/10";
 
 export type PiUiResponse = {
   id: string;
@@ -84,7 +90,53 @@ function SelectDialog({
   request: Extract<PiAgentUiRequest, { method: "select" }>;
   onRespond: (response: PiUiResponse) => void;
 }) {
+  const isMobile = useIsMobile();
   const { t, dialogRef, cancel, title } = useRequestShell(open, request, onRespond);
+  // 选项行 = 原生 button 列表（逐项 Tab / Enter 可达；触屏 44 高 + 按压反馈）。
+  const options = (
+    <div className="flex flex-col gap-1" data-pi-ui-options="true">
+      {request.options.map((option) => (
+        <button
+          key={option}
+          type="button"
+          className={piUiOptionClasses}
+          onClick={() => onRespond({ id: request.id, value: option })}
+        >
+          {option}
+        </button>
+      ))}
+    </div>
+  );
+  // 容器按内容复杂度分流（design review P2）：≤3 个短选项 = 一问一答 Alert；
+  // 更长列表（pi-kit 审批/选择器）走 Modal（桌面）/ Sheet（移动），操作行固定不随滚。
+  if (request.options.length > 3) {
+    const footer = <Button onClick={cancel}>{t("pi.uiRequestCancel")}</Button>;
+    if (isMobile) {
+      return (
+        <MobileSheet onOpenChange={(next) => !next && cancel()} open={open} title={title}>
+          <div className="pb-2">
+            {options}
+            <div className="kbtns">
+              <button className="c cursor-pointer" onClick={cancel} type="button">
+                {t("pi.uiRequestCancel")}
+              </button>
+            </div>
+          </div>
+        </MobileSheet>
+      );
+    }
+    return (
+      <GlisseModal
+        closeButton={false}
+        footer={footer}
+        onOpenChange={(next) => !next && cancel()}
+        open={open}
+        title={title}
+      >
+        {options}
+      </GlisseModal>
+    );
+  }
   return (
     <GlisseDialog
       actions={<Button onClick={cancel}>{t("pi.uiRequestCancel")}</Button>}
@@ -93,21 +145,7 @@ function SelectDialog({
       ref={dialogRef}
       title={title}
     >
-      <div className={glisseDialogBodyClassName}>
-        {/* 选项行 = 原生 button 列表（逐项 Tab / Enter 可达；触屏 44 高）。 */}
-        <div className="flex flex-col gap-1" data-pi-ui-options="true">
-          {request.options.map((option) => (
-            <button
-              key={option}
-              type="button"
-              className="min-h-11 w-full rounded-input px-3 py-2 text-left text-body text-on-surface transition-colors hover:bg-on-surface/5"
-              onClick={() => onRespond({ id: request.id, value: option })}
-            >
-              {option}
-            </button>
-          ))}
-        </div>
-      </div>
+      <div className={glisseDialogBodyClassName}>{options}</div>
     </GlisseDialog>
   );
 }
@@ -122,25 +160,19 @@ function ConfirmDialog({
   onRespond: (response: PiUiResponse) => void;
 }) {
   const { t, dialogRef, cancel, title } = useRequestShell(open, request, onRespond);
+  // 共享 ConfirmDialog 单源（design review P2）：协议无 danger 标记 → 中性档。
   return (
-    <GlisseDialog
-      actions={
-        <>
-          <Button onClick={cancel}>{t("pi.uiRequestCancel")}</Button>
-          <Button
-            onClick={() => onRespond({ id: request.id, confirmed: true })}
-            tint="var(--primary)"
-            variant="filled"
-          >
-            {t("pi.uiRequestConfirm")}
-          </Button>
-        </>
-      }
-      description={request.message}
-      onOpenChange={(next) => !next && cancel()}
+    <SharedConfirmDialog
+      cancelLabel={t("pi.uiRequestCancel")}
+      confirmLabel={t("pi.uiRequestConfirm")}
+      dialogRef={dialogRef}
+      // 协议里 confirm 的 message 可缺省（只有标题的场景）：空串让 glisse 省掉描述行。
+      message={request.message ?? ""}
+      onCancel={cancel}
+      onConfirm={() => onRespond({ id: request.id, confirmed: true })}
       open={open}
-      ref={dialogRef}
       title={title}
+      tone="default"
     />
   );
 }
@@ -199,34 +231,56 @@ function EditorDialog({
   onRespond: (response: PiUiResponse) => void;
 }) {
   const isMobile = useIsMobile();
-  const { t, dialogRef, cancel, title } = useRequestShell(open, request, onRespond);
+  const { t, cancel, title } = useRequestShell(open, request, onRespond);
   const [value, setValue] = useState(request.prefill ?? "");
   const submit = () => onRespond({ id: request.id, value });
+  // 多行编辑 = 复杂内容（design review P1）：Alert 的 300px 装不下；移动 Sheet /
+  // 桌面 Modal 分流（同一表单容器先例见添加 MCP）。字段走 `.kfield` 单源（复杂表单
+  // 字段档，不再用搜索框填充色 `bg-fill-search`）。
+  const field = (
+    <textarea
+      aria-label={title}
+      autoFocus={!isMobile}
+      className="kfield mono plain h-auto min-h-40 cursor-text items-start py-2"
+      onChange={(e) => setValue(e.target.value)}
+      rows={8}
+      value={value}
+    />
+  );
+  const footer = (
+    <>
+      <Button onClick={cancel}>{t("pi.uiRequestCancel")}</Button>
+      <Button onClick={submit} tint="var(--primary)" variant="filled">
+        {t("pi.uiRequestSubmit")}
+      </Button>
+    </>
+  );
+  if (isMobile) {
+    return (
+      <MobileSheet onOpenChange={(next) => !next && cancel()} open={open} title={title}>
+        <div className="pb-2">
+          {field}
+          <div className="kbtns">
+            <button className="c cursor-pointer" onClick={cancel} type="button">
+              {t("pi.uiRequestCancel")}
+            </button>
+            <button className="p cursor-pointer" onClick={submit} type="button">
+              {t("pi.uiRequestSubmit")}
+            </button>
+          </div>
+        </div>
+      </MobileSheet>
+    );
+  }
   return (
-    <GlisseDialog
-      actions={
-        <>
-          <Button onClick={cancel}>{t("pi.uiRequestCancel")}</Button>
-          <Button onClick={submit} tint="var(--primary)" variant="filled">
-            {t("pi.uiRequestSubmit")}
-          </Button>
-        </>
-      }
+    <GlisseModal
+      closeButton={false}
+      footer={footer}
       onOpenChange={(next) => !next && cancel()}
       open={open}
-      ref={dialogRef}
       title={title}
     >
-      <div className={glisseDialogBodyClassName}>
-        <textarea
-          aria-label={title}
-          autoFocus={!isMobile}
-          className="min-h-40 w-full resize-y rounded-input bg-fill-search px-3 py-2 text-body text-on-surface outline-none placeholder:text-on-surface-muted"
-          onChange={(e) => setValue(e.target.value)}
-          rows={8}
-          value={value}
-        />
-      </div>
-    </GlisseDialog>
+      {field}
+    </GlisseModal>
   );
 }

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,8 +21,10 @@ import { PiSessionRelay } from "./pi-relay";
 //   `tool_execution_*`/`agent_settled`）、`extension_ui_request`（扩展 UI 对话框/
 //   通知）、`extension_error`。
 // - **`message_update` 不含完整 `message`**（`toJsonEvent` 只留 `{type,usage,
-//   assistantMessageEvent}` 且剥掉 `partial`）→ 服务端按 delta 累积重建完整快照再广播，
-//   帧形状与 SDK 路径（全局 chat 页 PiRuntime）同形，web 侧 applyPiFrame 直接复用。
+//   assistantMessageEvent}` 且剥掉 `partial`）→ 服务端**原样透传 delta**（不再累积重建
+//   全量快照：每 delta 广播整条消息是 O(T²) 线上字节 + live 缓冲内存平方增长，perf
+//   review P0）。累积在 web 侧 applyPiFrame 内做（以 raw 尾部未完 assistant 为 base，
+//   copy-on-write），raw/回放/派生全部不变；message_start/end 仍带完整 message。
 // - 历史权威源 = `get_messages`（active branch context，含 compaction 后上下文）——
 //   ensureRunning 时合成 message_start/message_end 历史行定格进 relay。
 // - 扩展 UI 阻塞方法（select/confirm/input/editor）需回 `{type:"extension_ui_response",
@@ -147,14 +150,6 @@ export type PiAgentSpawnTarget = {
   thinkingLevel?: string;
 };
 
-type PiAssistantContentBlock = Record<string, unknown> & { type: string };
-
-/** 累积中的 assistant 消息快照（message_start 建基座，delta 逐块累积）。 */
-type PiAssistantSnapshot = Record<string, unknown> & {
-  role: "assistant";
-  content: PiAssistantContentBlock[];
-};
-
 type PiSessionEntry = {
   sessionId: string;
   projectName: string;
@@ -163,13 +158,13 @@ type PiSessionEntry = {
   proc: Bun.Subprocess<"pipe", "pipe", "pipe">;
   conn: PiRpcConn;
   relay: PiSessionRelay;
+  /** runtime 纪元（每次启动新值）：seq 从 0 重排，跨进程的旧锚靠它失效。 */
+  epoch: string;
   /** 下一条 relay 行的顶层 seq（历史与 live 共用同一单调计数——增量回放锚）。 */
   nextSeq: number;
   status: "working" | "blocked" | "done" | "error" | "closed";
   /** 扩展 UI 阻塞前的状态（resolve 后回落）。 */
   statusBeforeBlocked: "working" | "done";
-  /** 正在累积的 assistant 消息（message_end 清空）。 */
-  assistant: PiAssistantSnapshot | null;
   /** 等待用户应答的扩展 UI 请求（respond_ui 校验 + 多端补发用）。 */
   pendingUi: Map<string, PiAgentUiRequest>;
   /** 阻塞请求的应答倒计时（超时自动取消，见 PI_UI_RESPONSE_TIMEOUT_MS）。 */
@@ -544,10 +539,10 @@ export class PiAgentRuntime {
       proc,
       conn: null as unknown as PiRpcConn,
       relay: new PiSessionRelay(),
+      epoch: randomUUID(),
       nextSeq: 0,
       status: "done",
       statusBeforeBlocked: "done",
-      assistant: null,
       pendingUi: new Map(),
       uiTimers: new Map(),
       state: {},
@@ -576,6 +571,7 @@ export class PiAgentRuntime {
         | undefined;
       const historyLines = this.buildHistoryLines(entry, history?.messages ?? []);
       entry.relay.loadHistory(historyLines);
+      entry.relay.setEpoch(entry.epoch);
       entry.relay.setResume(historyLines.length > 0);
 
       await this.refreshState(entry);
@@ -712,36 +708,25 @@ export class PiAgentRuntime {
     this.onActivity?.(entry.sessionId);
 
     if (type === "message_start") {
-      const message = event.message as Record<string, unknown> | undefined;
-      if (message?.role === "assistant") {
-        entry.assistant = {
-          ...message,
-          content: Array.isArray(message.content)
-            ? ([...message.content] as PiAssistantContentBlock[])
-            : [],
-        } as PiAssistantSnapshot;
-      }
       this.emitEvent(entry, event);
       this.touchWorking(entry);
       return;
     }
 
     if (type === "message_update") {
-      const delta = event.assistantMessageEvent as Record<string, unknown> | undefined;
-      const snapshot = this.accumulate(entry, delta, event.usage);
+      // delta 透传（含 done/error 携带的完整 message）：累积在 web 侧 applyPiFrame 做。
+      // `usage` 每个 delta 都带且客户端不消费——丢掉以缩小帧（线上字节是 perf P0）。
       this.emitEvent(
         entry,
-        snapshot
-          ? { type: "message_update", message: snapshot, usage: event.usage }
-          : { type: "message_update", usage: event.usage, assistantMessageEvent: delta },
+        event.assistantMessageEvent === undefined || event.assistantMessageEvent === null
+          ? { type: "message_update" }
+          : { type: "message_update", assistantMessageEvent: event.assistantMessageEvent },
       );
       this.touchWorking(entry);
       return;
     }
 
     if (type === "message_end") {
-      const message = event.message as Record<string, unknown> | undefined;
-      if (message?.role === "assistant") entry.assistant = null;
       this.emitEvent(entry, event);
       return;
     }
@@ -778,99 +763,6 @@ export class PiAgentRuntime {
     if (type === "agent_end" && event.willRetry === true) {
       this.touchWorking(entry);
     }
-  }
-
-  /**
-   * message_update 的 delta 累积（toJsonEvent 剥掉了 partial，无法回读完整消息）：
-   * text/thinking 按 contentIndex 累积，text_end/thinking_end 用权威 content 覆盖，
-   * toolcall_end 用完整 toolCall 覆盖（start/delta 阶段无 name/id），done/error 直接返回
-   * 事件自带的完整 message。
-   */
-  private accumulate(
-    entry: PiSessionEntry,
-    delta: Record<string, unknown> | undefined,
-    usage: unknown,
-  ): PiAssistantSnapshot | undefined {
-    const base = entry.assistant;
-    if (!base || !delta || typeof delta.type !== "string") return undefined;
-    if (usage !== undefined) base.usage = usage;
-    const content = base.content;
-    const rawIndex = typeof delta.contentIndex === "number" ? delta.contentIndex : -1;
-    // contentIndex 缺失（协议异常）时按「同类型尾块」定位，再不行追加到尾部——不能
-    // 用 -1 当索引写 `content[-1]`（数组非索引属性，JSON 化时静默丢失 = 该 delta 白算，
-    // code review P2）。
-    const resolveIndex = (expected: PiAssistantContentBlock["type"]): number => {
-      if (rawIndex >= 0) return rawIndex;
-      return content.length > 0 && content[content.length - 1]?.type === expected
-        ? content.length - 1
-        : content.length;
-    };
-    const setBlockAt = (at: number, block: PiAssistantContentBlock): PiAssistantContentBlock => {
-      while (content.length <= at) content.push({ type: "text", text: "" });
-      content[at] = block;
-      return block;
-    };
-    const setBlock = (block: PiAssistantContentBlock): PiAssistantContentBlock =>
-      setBlockAt(resolveIndex(block.type), block);
-
-    switch (delta.type) {
-      case "start":
-        break;
-      case "text_start":
-        setBlock({ type: "text", text: "" });
-        break;
-      case "text_delta": {
-        const at = resolveIndex("text");
-        const block =
-          content[at]?.type === "text" ? content[at]! : setBlockAt(at, { type: "text", text: "" });
-        block.text = String(block.text ?? "") + String(delta.delta ?? "");
-        break;
-      }
-      case "text_end":
-        setBlock({ type: "text", text: String(delta.content ?? "") });
-        break;
-      case "thinking_start":
-        setBlock({ type: "thinking", thinking: "" });
-        break;
-      case "thinking_delta": {
-        const at = resolveIndex("thinking");
-        const block =
-          content[at]?.type === "thinking"
-            ? content[at]!
-            : setBlockAt(at, { type: "thinking", thinking: "" });
-        block.thinking = String(block.thinking ?? "") + String(delta.delta ?? "");
-        break;
-      }
-      case "thinking_end":
-        setBlock({ type: "thinking", thinking: String(delta.content ?? "") });
-        break;
-      case "toolcall_start":
-        setBlock({ type: "toolCall", id: "", name: "", arguments: {} });
-        break;
-      case "toolcall_delta": {
-        // arguments 是 JSON 字符串片段，结束前无法解析成对象——toolcall_end 覆盖完整
-        // toolCall（含 id/name/arguments），流式期只保证块位存在。
-        const at = resolveIndex("toolCall");
-        if (content[at]?.type !== "toolCall") {
-          setBlockAt(at, { type: "toolCall", id: "", name: "", arguments: {} });
-        }
-        break;
-      }
-      case "toolcall_end": {
-        const toolCall = delta.toolCall as Record<string, unknown> | undefined;
-        if (toolCall && typeof toolCall === "object") {
-          setBlock({ ...toolCall, type: "toolCall" } as PiAssistantContentBlock);
-        }
-        break;
-      }
-      case "done":
-        return delta.message as PiAssistantSnapshot | undefined;
-      case "error":
-        return delta.error as PiAssistantSnapshot | undefined;
-      default:
-        break;
-    }
-    return base;
   }
 
   private touchWorking(entry: PiSessionEntry): void {
@@ -931,6 +823,9 @@ export class PiAgentRuntime {
     this.appendFrame(entry, { type: "pi_ui_resolved", id });
     if (entry.pendingUi.size === 0) {
       this.setStatus(entry, entry.statusBeforeBlocked);
+      // 阻塞期间入队的消息在状态回落后才有跑的机会（blocked 前的状态可能已是 done，
+      // 没有后续 agent_settled 来触发 flush——code review P1）。
+      this.flushQueue(entry);
     }
   }
 
@@ -943,19 +838,20 @@ export class PiAgentRuntime {
   ): void {
     const entry = this.sessions.get(runtimeKey);
     if (!entry) throw new Error("pi agent session is not running");
+    if (entry.queue.length >= PI_PENDING_QUEUE_CAP) {
+      // 队满拒收新消息（对齐 codex 口径）：丢最旧的会让已发出的 echo 变成「从未发送」
+      // 的幽灵气泡（code review P1），只剩「拒收 + 不发 echo + 如实通知」这一个自洽选项。
+      this.appendFrame(entry, {
+        type: "pi_notify",
+        message: "pi message queue is full: message was not sent",
+        notifyType: "error",
+      });
+      return;
+    }
     if (uuid) {
       this.appendFrame(entry, { type: "pi_user_echo", seq: entry.nextSeq++, text, uuid });
     }
     entry.queue.push({ text, uuid, images });
-    if (entry.queue.length > PI_PENDING_QUEUE_CAP) {
-      // 静默丢弃会让用户以为消息已发送（P2）——丢最早一条并如实通知（toast 语义帧）。
-      entry.queue.shift();
-      this.appendFrame(entry, {
-        type: "pi_notify",
-        message: "pi message queue is full: the oldest queued message was dropped",
-        notifyType: "error",
-      });
-    }
     this.flushQueue(entry);
   }
 
@@ -1056,13 +952,17 @@ export class PiAgentRuntime {
     onData: (line: string) => void,
     onError: (err: Error) => void,
     sinceId?: string,
+    sinceEpoch?: string,
   ): RuntimeStream {
     const entry = this.sessions.get(runtimeKey);
     if (!entry) {
       queueMicrotask(() => onError(new Error("pi agent session is not running")));
       return { close: () => {} };
     }
-    const stream = entry.relay.addSubscriber(onData, onError, { sinceId });
+    const stream = entry.relay.addSubscriber(onData, onError, {
+      sinceId,
+      ...(sinceEpoch ? { epoch: sinceEpoch } : {}),
+    });
     // 订阅接入补发（code review P1）：标量帧（status/state/catalogs/title）与阻塞中的
     // 扩展 UI 请求是 latest-wins 语义、**不进回放缓冲**——delta 重连/多端接入必须用
     // 当前快照补齐，否则刷新后目录与状态丢失、审批卡消失而 pi 仍停在 blocked 等应答。

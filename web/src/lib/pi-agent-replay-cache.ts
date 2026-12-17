@@ -25,9 +25,15 @@ export type PiAgentReplayCacheEntry = {
   v: 1;
   /** 定格态锚（顶层 seq 的字符串形式）；恢复端直接作为 ?since= 使用。 */
   anchorId: string;
+  /** 锚所属 runtime 纪元（服务端 session_init 下发）；null = 旧缓存无纪元 → 服务端
+   *  收不到 epoch 即按全量回放（安全降级）。 */
+  epoch: string | null;
   savedAt: number;
   raw: string[];
 };
+
+/** 存储层 cursorUuid 是单串：`<epoch>|<seq>`（epoch 为 UUID、seq 为数字，分隔无歧义）。 */
+const EPOCH_SEPARATOR = "|";
 
 export function piAgentReplayCacheKey(projectName: string, sessionId: string): string {
   // 项目名可含 `/`（目录型项目），与 piAgentStreamUrl 同款编码防 key 歧义。
@@ -58,7 +64,8 @@ export async function loadPiAgentReplayCache(key: string): Promise<PiAgentReplay
     if (record.v !== 1 || !record.cursorUuid || typeof record.raw !== "string") return null;
     const raw = record.raw.length > 0 ? record.raw.split("\n") : [];
     if (raw.length === 0) return null;
-    return { v: 1, anchorId: record.cursorUuid, savedAt: record.savedAt, raw };
+    const [anchorId, epoch] = splitAnchor(record.cursorUuid);
+    return { v: 1, anchorId, epoch, savedAt: record.savedAt, raw };
   } catch {
     return null;
   }
@@ -66,12 +73,14 @@ export async function loadPiAgentReplayCache(key: string): Promise<PiAgentReplay
 
 /**
  * 保存：raw 是序列化行数组（adapter 端 JSON.stringify 每条目）；anchorId 为最后一条
- * 可锚帧的 seq——null = 窗口内无可锚帧 → 硬删（恢复端推不出锚）。
+ * 可锚帧的 seq——null = 窗口内无可锚帧 → 硬删（恢复端推不出锚）。epoch = 该锚所属
+ * runtime 进程（session_init 下发），null 时按旧形态存单串（恢复端不带 epoch）。
  */
 export async function savePiAgentReplayCache(
   key: string,
   raw: string[],
   anchorId: string | null,
+  epoch: string | null,
 ): Promise<void> {
   try {
     const store = getStore();
@@ -84,7 +93,7 @@ export async function savePiAgentReplayCache(
     const entry: StoredEntry = {
       savedAt: Date.now(),
       v: 1,
-      cursorUuid: anchorId,
+      cursorUuid: epoch ? `${epoch}${EPOCH_SEPARATOR}${anchorId}` : anchorId,
       resume: false,
       raw: lines.join("\n"),
     };
@@ -122,6 +131,13 @@ export async function clearProjectPiAgentReplayCache(projectName: string): Promi
   } catch {
     // ignore
   }
+}
+
+/** `<epoch>|<seq>` → [seq, epoch]；无分隔 = 旧缓存（[原串, null]）。 */
+function splitAnchor(composite: string): [anchorId: string, epoch: string | null] {
+  const at = composite.lastIndexOf(EPOCH_SEPARATOR);
+  if (at < 0) return [composite, null];
+  return [composite.slice(at + 1), composite.slice(0, at)];
 }
 
 /** 截头保尾：只行数 cap（字符截断已废除——IDB 配额下落盘不截断）。 */

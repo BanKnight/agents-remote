@@ -3,9 +3,9 @@ import { Button, Dialog as GlisseDialog } from "glisse";
 
 import { SHEET_UNMOUNT_DELAY_MS } from "./mobile-sheet";
 
-type ConfirmTone = "danger" | "accent" | "default";
+export type ConfirmTone = "danger" | "accent" | "default";
 
-type ConfirmConfig = {
+export type ConfirmConfig = {
   cancelLabel: string;
   confirmLabel: string;
   message: string;
@@ -65,16 +65,27 @@ export function useConfirm() {
   return { confirm, holder };
 }
 
-function ConfirmDialog({
+/**
+ * 受控确认框壳（浮层单源）：`useConfirm` 的命令式路径与外部受控场景（如 pi 扩展 UI 的
+ * confirm 请求）共用同一形制，关闭策略/材质/危险档只此一份（design review P2）。
+ * `dialogRef` 供移动端 focus shim（`useMobileDialogFocus`）使用。
+ */
+export function ConfirmDialog({
   cancelLabel,
   confirmLabel,
+  dialogRef,
   message,
   onCancel,
   onConfirm,
   open,
   title,
   tone,
-}: ConfirmConfig & { onCancel: () => void; onConfirm: () => void; open: boolean }) {
+}: ConfirmConfig & {
+  onCancel: () => void;
+  onConfirm: () => void;
+  open: boolean;
+  dialogRef?: (node: HTMLDialogElement | null) => void;
+}) {
   // 双端同款 = glisse Dialog（原生 top layer + 玻璃材质，一问一答的 alert 语义）。
   // 2026-12-08 浮层对齐批：移动端的底部 action sheet 分支删除——「除非承载复杂内容，
   // 否则不用 sheet」，确认框是最纯粹的「一问一答」（HIG alerts：iOS 的确认也是居中）。
@@ -105,6 +116,7 @@ function ConfirmDialog({
       dismissible={tone === "danger" ? false : undefined}
       onOpenChange={(next) => !next && onCancel()}
       open={open}
+      ref={dialogRef}
       title={title}
     />
   );

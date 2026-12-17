@@ -1421,11 +1421,19 @@ export function codexStreamUrl(projectName: string, sessionId: string, since?: s
   return since ? `${base}?since=${encodeURIComponent(since)}` : base;
 }
 
-export function piAgentStreamUrl(projectName: string, sessionId: string, since?: string) {
+export function piAgentStreamUrl(
+  projectName: string,
+  sessionId: string,
+  since?: string,
+  epoch?: string | null,
+) {
   const protocol = globalThis.location.protocol === "https:" ? "wss:" : "ws:";
   const base = `${protocol}//${globalThis.location.host}/api/projects/${encodeURIComponent(projectName)}/agent-sessions/${encodeURIComponent(sessionId)}/pi-agent-stream`;
   // 增量回放锚（镜像 codexStreamUrl）：最后一条可锚帧的顶层 seq（pi 消息无 id）。
-  return since ? `${base}?since=${encodeURIComponent(since)}` : base;
+  // epoch = 锚所属 runtime 进程；seq 跨重启不可比，服务端不匹配即按全量（code review P2）。
+  if (!since) return base;
+  const query = `since=${encodeURIComponent(since)}`;
+  return epoch ? `${base}?${query}&epoch=${encodeURIComponent(epoch)}` : `${base}?${query}`;
 }
 
 export function piChatStreamUrl(chatId: string) {

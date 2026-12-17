@@ -2133,9 +2133,10 @@ export type PiStreamClientMessage =
 
 // -- Pi Agent Stream Messages（/api/projects/:p/agent-sessions/:id/pi-stream）--
 // 项目级 pi provider：服务端 spawn `pi --mode rpc` 子进程，把 RPC 事件归一成与全局 chat
-// pi 同形的 `pi_event` 帧（message_update 已由服务端按 delta 累积重建完整 message 快照——
-// RPC 的 toJsonEvent 会剥掉 partial 与 message），web 侧直接复用 pi-adapter 的
-// applyPiFrame。信封（session_init/history_*/live_*/ended/pong）与其它 agent 流一致。
+// pi 同形的 `pi_event` 帧。RPC 的 toJsonEvent 对 message_update 剥掉 partial 与 message →
+// 服务端原样**透传 delta**（不再每条累积重建全量快照，O(T²) 字节），web 侧 applyPiFrame
+// 以 raw 尾部未完成 assistant 为 base 做 delta 累积。信封（session_init/history_*/
+// live_*/ended/pong）与其它 agent 流一致。
 
 export type PiRpcModelInfo = {
   id: string;
@@ -2222,6 +2223,9 @@ export type PiAgentStreamServerMessage =
       resume: boolean;
       /** 增量回放：客户端持 since 锚且命中 → delta（保留既有 raw state）。 */
       replay?: "delta";
+      /** runtime 纪元（RPC 进程身份）：seq 每次 ensureRunning 从 0 重排，跨重启的旧锚
+       *  必须靠它失效（code review P2）——客户端缓存与 ?since 都带 epoch，不匹配全量。 */
+      epoch?: string;
     }
   | { type: "history_start"; count: number }
   | { type: "history_end" }

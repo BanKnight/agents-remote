@@ -39,6 +39,8 @@ export type PiAgentWebSocketData = {
   thinkingLevel?: string;
   /** 增量回放锚（URL ?since=<seq>）：客户端最后持有行的顶层 seq。 */
   sinceId?: string;
+  /** 锚所属 runtime 纪元（URL ?epoch=）：进程重启后 seq 重排，不匹配一律全量。 */
+  sinceEpoch?: string;
 };
 
 type StreamSocket = {
@@ -257,6 +259,7 @@ export class PiAgentStreamController {
         );
       },
       data.sinceId,
+      data.sinceEpoch,
     );
     this.streams.set(socket, stream);
     let set = this.socketsByRuntimeKey.get(data.runtimeKey);
@@ -347,6 +350,8 @@ export const handlePiAgentStreamUpgrade = async (
 
     const since = url.searchParams.get("since");
     const sinceId = since && since.length <= 128 ? since : undefined;
+    const epoch = url.searchParams.get("epoch");
+    const sinceEpoch = epoch && epoch.length <= 64 ? epoch : undefined;
 
     if (
       server.upgrade(request, {
@@ -362,6 +367,7 @@ export const handlePiAgentStreamUpgrade = async (
           // 不传 thinkingLevel：metadata.effort 是 claude 的 effort 词表，与 pi 的
           // thinking level 不同域（M2 引入独立字段再接线，code review P2）。
           ...(sinceId ? { sinceId } : {}),
+          ...(sinceEpoch ? { sinceEpoch } : {}),
         } satisfies PiAgentWebSocketData,
       })
     ) {

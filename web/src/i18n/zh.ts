@@ -1017,6 +1017,7 @@ export const zh: Record<TranslationKey, string> = {
   "settings.piPackageSourceHint": "npm 包名，如 npm:pi-kit（仅支持 npm: 来源）。",
   "settings.piPackageInstall": "安装",
   "settings.piPackageInstallRunning": "安装中…",
+  "settings.piPackageRemoveRunning": "卸载中…",
   "settings.piPackageRemove": "卸载",
   "settings.piPackageRemoveConfirm":
     "卸载扩展「{{source}}」？它对新会话不再生效，运行中的会话不受影响。",

@@ -1038,6 +1038,7 @@ export const en = {
   "settings.piPackageSourceHint": "npm package, e.g. npm:pi-kit (npm: sources only).",
   "settings.piPackageInstall": "Install",
   "settings.piPackageInstallRunning": "Installing…",
+  "settings.piPackageRemoveRunning": "Removing…",
   "settings.piPackageRemove": "Remove",
   "settings.piPackageRemoveConfirm":
     'Remove extension "{{source}}"? It will no longer load for new sessions; running sessions are unaffected.',

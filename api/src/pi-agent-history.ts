@@ -1,5 +1,5 @@
 import { createReadStream, createWriteStream } from "node:fs";
-import { readdir, rename, rmdir, stat, unlink } from "node:fs/promises";
+import { mkdir, readdir, rename, rmdir, stat, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -210,12 +210,17 @@ export async function deletePiHistoryProject(projectPath: string): Promise<void>
 }
 
 /**
- * 项目重命名：pi session 目录整体跟迁到新 cwd 编码目录，并改写目录内 session 文件
- * header 的 `cwd`——列表/项目删除都以 header.cwd 判归属（见 headerBelongsToProject），
- * 不改写会让改名后的历史「消失」、也留下列表归属歧义。源不存在幂等。
+ * 项目重命名：pi session 目录跟迁到新 cwd 编码目录，并改写 session 文件 header 的
+ * `cwd`——列表/项目删除都以 header.cwd 判归属（见 headerBelongsToProject），不改写
+ * 会让改名后的历史「消失」、也留下列表归属歧义。
  *
- * 目标已存在时仍不冒险合并（同旧契约：session 文件含活跃树状态，逐文件 link/unlink
- * 易产生半态），抛错交用户处理。
+ * **逐文件按 header 归属迁移（security review P2）**：编码目录是多对一映射（`a:b`
+ * 与 `a-b` 落同一目录），整目录 rename + 无条件重写全部 header 会把碰撞项目的会话
+ * 一并搬走/改写（跨项目污染历史）。这里只处理 header.cwd === 旧项目路径的 `.jsonl`；
+ * 他项目文件原地保留（目录因此清空才移除）。源目录不存在 → 幂等返回。
+ *
+ * 目标目录已存在（碰撞项目的编码目录）时不冒险合并（session 文件含活跃树状态，
+ * 逐文件 link/unlink 易产生半态），抛错交用户处理。
  */
 export async function migratePiHistoryProject(
   oldProjectPath: string,
@@ -223,26 +228,56 @@ export async function migratePiHistoryProject(
 ): Promise<void> {
   const from = piSessionsDir(oldProjectPath);
   const to = piSessionsDir(newProjectPath);
-  if (from === to) return;
+  const nextCwd = resolve(newProjectPath);
+
+  let files: string[];
   try {
-    await rename(from, to);
+    files = await readdir(from);
   } catch (error) {
     if ((error as { code?: string } | null)?.code === "ENOENT") return; // 无历史
     throw error;
   }
-  const files = await readdir(to).catch(() => [] as string[]);
-  const nextCwd = resolve(newProjectPath);
-  await Promise.all(
-    files
-      .filter((file) => file.endsWith(".jsonl"))
-      .map((file) =>
-        rewriteSessionCwd(join(to, file), nextCwd).catch((error: unknown) => {
-          // 单个文件改写失败不阻断迁移（目录已迁到位，其余文件照常）——但不能静默：
-          // 该文件的历史此后在列表里「消失」，日志是唯一的诊断线索（code review P2）。
-          console.warn(`[pi-agent-history] rewrite cwd failed: ${file}`, error);
+
+  const owned = (
+    await Promise.all(
+      files
+        .filter((file) => file.endsWith(".jsonl"))
+        .map(async (file) =>
+          (await headerBelongsToProject(join(from, file), oldProjectPath)) ? file : null,
+        ),
+    )
+  ).filter((file): file is string => file !== null);
+  if (owned.length === 0) return; // 无本项目历史：目录（可能全属碰撞项目）原样保留
+
+  // 编码碰撞：新旧路径同一目录 → 只改写归属本项目的 header，不搬目录。
+  if (from !== to) {
+    const targetExists = await stat(to)
+      .then(() => true)
+      .catch(() => false);
+    if (targetExists) {
+      throw new Error(`pi session dir already exists for ${newProjectPath}: ${to}`);
+    }
+    await mkdir(to, { recursive: true });
+    await Promise.all(
+      owned.map((file) =>
+        rename(join(from, file), join(to, file)).catch((error: unknown) => {
+          console.warn(`[pi-agent-history] move failed: ${file}`, error);
         }),
       ),
+    );
+  }
+
+  await Promise.all(
+    owned.map((file) =>
+      rewriteSessionCwd(join(to, file), nextCwd).catch((error: unknown) => {
+        // 单个文件改写失败不阻断迁移（其余文件照常）——但不能静默：该文件的历史此后
+        // 在列表里「消失」，日志是唯一的诊断线索（code review P2）。
+        console.warn(`[pi-agent-history] rewrite cwd failed: ${file}`, error);
+      }),
+    ),
   );
+
+  if (from !== to) await rmdir(from).catch(() => {}); // 非空（碰撞项目文件）→ 保留
 }
 
 /**

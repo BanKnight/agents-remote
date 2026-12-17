@@ -70,6 +70,9 @@ export class PiSessionRelay {
   private subscribers = new Set<Subscriber>();
   private resume = false;
   private destroyed = false;
+  /** runtime 纪元（每次 ensureRunning 新进程一个）。seq 从 0 重排在进程内可靠，跨进程
+   *  不可比——客户端持久化的旧锚必须与当前纪元匹配才允许增量回放（code review P2）。 */
+  private epoch = "";
 
   constructor() {
     // no-op
@@ -77,6 +80,11 @@ export class PiSessionRelay {
 
   setResume(resume: boolean): void {
     this.resume = resume;
+  }
+
+  /** runtime 纪元（与 entry 同源；session_init 下发、增量锚校验用）。 */
+  setEpoch(epoch: string): void {
+    this.epoch = epoch;
   }
 
   /** 定格历史回放行（ensureRunning 时一次性调用；再次调用覆盖，幂等供测试）。 */
@@ -87,11 +95,14 @@ export class PiSessionRelay {
   addSubscriber(
     onData: (line: string) => void,
     onError: (err: Error) => void,
-    opts?: { sinceId?: string },
+    opts?: { sinceId?: string; epoch?: string },
   ): RuntimeStream {
     // 增量回放（claude locateReplayAnchor 同款结构）：客户端锚仍命中缓冲 → 只发锚后行；
     // miss（缓冲裁剪/进程重启后历史变化）→ 全量回放，客户端按 session_init.replay 复位。
-    const anchor = opts?.sinceId ? this.locateReplayAnchor(opts.sinceId) : null;
+    // epoch 不匹配 = 锚来自另一个 runtime 进程（seq 已重排），一律按 miss 全量。
+    // 未设 epoch（纯 relay 单测/嵌入场景）不校验——生产路径 runtime 必然先 setEpoch。
+    const epochOk = this.epoch === "" || opts?.epoch === this.epoch;
+    const anchor = opts?.sinceId && epochOk ? this.locateReplayAnchor(opts.sinceId) : null;
     const historyFrom = anchor
       ? anchor.buffer === "history"
         ? anchor.index + 1
@@ -109,6 +120,7 @@ export class PiSessionRelay {
         JSON.stringify({
           type: "session_init",
           resume: this.resume,
+          epoch: this.epoch,
           ...(anchor ? { replay: "delta" } : {}),
         }),
       );
@@ -229,10 +241,30 @@ export class PiSessionRelay {
   }
 
   private capLive(): void {
-    if (this.liveLines.length > LIVE_BUFFER_CAP) {
-      // 批量裁剪：codex 是 token 级 delta 流，cap 触顶后是稳态热路径——逐条 slice(-CAP)
-      // 每条 delta 全量重建数组（perf review P1-1），一次裁 1/16 摊薄均摊成本。
-      this.liveLines = this.liveLines.slice(-Math.floor((LIVE_BUFFER_CAP * 15) / 16));
+    if (this.liveLines.length <= LIVE_BUFFER_CAP) return;
+    // 批量裁剪：codex 是 token 级 delta 流，cap 触顶后是稳态热路径——逐条 slice(-CAP)
+    // 每条 delta 全量重建数组（perf review P1-1），一次裁 1/16 摊薄均摊成本。
+    const keepFrom = this.liveLines.length - Math.floor((LIVE_BUFFER_CAP * 15) / 16);
+    // 裁剪点对齐消息边界：项目级 pi 的 message_update 是 delta（客户端以尾部未完 assistant
+    // 为 base 累积）。若从某条消息的中间开始回放，客户端缺 base 会丢弃这些 delta（终态由
+    // message_end 兜底，但流式期会空一段）。向后找到首条 message_start / user_echo（新消息
+    // 起点）再切；找不到（整窗都是一条超长消息）则不裁，宁可暂时超 cap。
+    for (let i = keepFrom; i < this.liveLines.length; i++) {
+      if (this.isMessageBoundaryLine(this.liveLines[i])) {
+        this.liveLines = this.liveLines.slice(i);
+        return;
+      }
+    }
+  }
+
+  /** 该行是否是新消息的起点（可作回放切分边界）。解析失败按边界处理（保守不丢行）。 */
+  private isMessageBoundaryLine(line: string): boolean {
+    try {
+      const msg = JSON.parse(line) as { type?: unknown; event?: { type?: unknown } };
+      if (msg.type === "pi_user_echo") return true;
+      return msg.type === "pi_event" && msg.event?.type === "message_start";
+    } catch {
+      return true;
     }
   }
 

@@ -102,11 +102,12 @@ export function PiChatPanel({
   useComposerKeyboardAvoidance();
 
   // pi notify 是无清除通道的 fire-and-forget 帧（adapter 只在重连 reset 清）：横幅
-  // 自动驻留 8s 后隐藏，避免常驻占位；同文案再次到达按「已显示过」处理（不重弹）。
-  const [hiddenNotice, setHiddenNotice] = useState<string | null>(null);
+  // 自动驻留 8s 后隐藏，避免常驻占位。隐藏记录按 adapter 自增的 `seq` 比较——同文案的
+  // 新通知仍然重弹（按文案比较会吞掉后一条，design review P2）。
+  const [hiddenNoticeSeq, setHiddenNoticeSeq] = useState<number | null>(null);
   useEffect(() => {
     if (!notice) return;
-    const timer = setTimeout(() => setHiddenNotice(notice.message), NOTICE_VISIBLE_MS);
+    const timer = setTimeout(() => setHiddenNoticeSeq(notice.seq), NOTICE_VISIBLE_MS);
     return () => clearTimeout(timer);
   }, [notice]);
 
@@ -155,7 +156,7 @@ export function PiChatPanel({
               {streamError}
             </div>
           ) : null}
-          {notice && hiddenNotice !== notice.message ? (
+          {notice && hiddenNoticeSeq !== notice.seq ? (
             // pi notify 横幅（design review P1）：extension 命令在 RPC 下可能只发 notice
             // （如 `/llama` 的交互模式提示）；此前 adapter 有状态而 UI 零消费，点菜单项后
             // 完全无回声。消息是 pi 原文（不翻译）。
@@ -173,6 +174,8 @@ export function PiChatPanel({
             <div
               className="shrink-0 truncate border-b border-on-surface/10 px-4 py-1 text-center text-caption text-on-surface-muted"
               data-pi-status={statusLine.key}
+              role="status"
+              title={statusLine.text ?? statusLine.key}
             >
               {statusLine.text ?? statusLine.key}
             </div>

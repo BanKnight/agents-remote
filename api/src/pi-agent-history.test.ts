@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { access, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
@@ -221,6 +221,40 @@ describe("cwd 编码碰撞（多对一：`:` 与 `-` 同编码）", () => {
     const remaining = await readdir(dir);
     expect(remaining.some((f) => f.endsWith(`_${dashId}.jsonl`))).toBe(true);
     expect(remaining.some((f) => f.endsWith(`_${colonId}.jsonl`))).toBe(false);
+  });
+
+  test("碰撞项目改名：只迁/改本项目的文件，他项目文件原地保留、header 不变", async () => {
+    const colonId = await createFor(colonPath(), "colon session");
+    const dashId = await createFor(dashPath(), "dash session");
+    const newPath = join(testRoot, "workspace", "renamed plain");
+    await mkdir(newPath, { recursive: true });
+
+    await migratePiHistoryProject(colonPath(), newPath);
+
+    // 本项目历史随改名迁到新编码目录、header 已改；旧碰撞目录仍保留（他项目文件在）。
+    expect(
+      await listPiHistory(newPath, new Map()).then((e) => e.map((x) => x.piSessionId)),
+    ).toEqual([colonId]);
+    expect(
+      await listPiHistory(dashPath(), new Map()).then((e) => e.map((x) => x.piSessionId)),
+    ).toEqual([dashId]);
+    expect(await listPiHistory(colonPath(), new Map())).toEqual([]);
+
+    const dashFile = (await readdir(piSessionsDir(dashPath()))).find((f) =>
+      f.endsWith(`_${dashId}.jsonl`),
+    )!;
+    const dashHeader = JSON.parse(
+      (await readFile(join(piSessionsDir(dashPath()), dashFile), "utf8")).split("\n")[0]!,
+    ) as { cwd?: string };
+    expect(dashHeader.cwd).toBe(dashPath());
+
+    const movedFile = (await readdir(piSessionsDir(newPath))).find((f) =>
+      f.endsWith(`_${colonId}.jsonl`),
+    )!;
+    const movedHeader = JSON.parse(
+      (await readFile(join(piSessionsDir(newPath), movedFile), "utf8")).split("\n")[0]!,
+    ) as { cwd?: string };
+    expect(movedHeader.cwd).toBe(newPath);
   });
 
   test("项目重命名改写 header.cwd，迁移后列表仍可见、删除仍命中", async () => {

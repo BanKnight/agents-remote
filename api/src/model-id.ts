@@ -32,3 +32,15 @@ export function sanitizePersistedModel(raw: string | undefined): string | undefi
   }
   return MODEL_TOKEN_PATTERN.test(s) ? s : undefined;
 }
+
+// pi 的 model id 是 provider 自己的命名空间（openrouter `ai21/jamba-large-1.7`、
+// `anthropic/claude-sonnet-4` 等含 `/ . : @ +`），与 claude 的 echo 归一白名单不同域
+// （code review P2）。与 session-routes 的 pi model 校验同字符集、同首字符约束（不以
+// `-` 开头防 argv 选项注入）。
+const PI_MODEL_TOKEN_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@/+_-]{0,159}$/;
+
+/** pi model 的持久化归一（只判形状，不剥 claude 显示串——pi 无该回执形态）。 */
+export function sanitizePiPersistedModel(raw: string | undefined): string | undefined {
+  const s = raw?.trim();
+  return s && PI_MODEL_TOKEN_PATTERN.test(s) ? s : undefined;
+}

@@ -291,6 +291,35 @@ describe("PiSessionRelay sinceId 增量回放（codex 行形状）", () => {
     relay.destroy();
   });
 
+  test("epoch 不匹配 → 锚作废全量回放；epoch 匹配才 delta（跨进程 seq 重排防护）", () => {
+    const relay = new PiSessionRelay();
+    relay.setEpoch("runtime-a");
+    relay.appendAndBroadcast(JSON.stringify({ type: "pi_event", seq: 7, event: { type: "t" } }));
+
+    const collect = (epoch: string) => {
+      const received: string[] = [];
+      relay.addSubscriber(
+        (line) => received.push(line),
+        (err) => {
+          throw err;
+        },
+        { sinceId: "7", epoch },
+      );
+      return received.map((line) => JSON.parse(line) as Record<string, unknown>);
+    };
+
+    const stale = collect("runtime-b");
+    expect(stale[0]).toMatchObject({ type: "session_init", epoch: "runtime-a" });
+    expect(stale[0]).not.toHaveProperty("replay");
+    expect(stale[3]).toMatchObject({ type: "live_start", count: 1 });
+
+    const fresh = collect("runtime-a");
+    expect(fresh[0]).toMatchObject({ type: "session_init", replay: "delta" });
+    expect(fresh[3]).toMatchObject({ type: "live_start", count: 0 });
+
+    relay.destroy();
+  });
+
   test("miss / 非法字符集 / 超长 sinceId → 全量回放（session_init 无 replay）", () => {
     const relay = new PiSessionRelay();
     relay.appendAndBroadcast(codexEchoLine("q1", "l-echo-1"));

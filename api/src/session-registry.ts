@@ -21,7 +21,7 @@ import { getAgentProviderProfile } from "./agent-provider-profiles";
 import type { ResolvedProjectPath } from "./project-paths";
 import { extractLastCommand } from "./tmux-runtime";
 import { getLastAssistantMessage } from "./agent-history";
-import { sanitizePersistedModel } from "./model-id";
+import { sanitizePersistedModel, sanitizePiPersistedModel } from "./model-id";
 
 export type SessionMetadata = {
   schemaVersion: 1;
@@ -1049,8 +1049,15 @@ export class SessionRegistry {
       piSessionId: input.piSessionId,
       piSessionFile: input.piSessionFile,
       // model 与 modelAlias 同源同归一（model 供 --resume 传给 CLI、modelAlias 供前端显示）。
-      model: sanitizePersistedModel(input.model),
-      modelAlias: sanitizePersistedModel(input.model),
+      // pi 的 model id 是 provider 命名空间（可含 `/` 等），走专属形状闸（code review P2）。
+      model:
+        input.provider === "pi"
+          ? sanitizePiPersistedModel(input.model)
+          : sanitizePersistedModel(input.model),
+      modelAlias:
+        input.provider === "pi"
+          ? sanitizePiPersistedModel(input.model)
+          : sanitizePersistedModel(input.model),
       permissionMode: input.permissionMode,
       effort: input.effort,
       createdBy: input.createdBy,

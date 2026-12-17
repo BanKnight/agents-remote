@@ -3,7 +3,7 @@
 // 覆盖：模型 / thinking 选择器的「目录驱动显隐 + 当前值回读（pi_state）+ 切换闭环
 // （仅目录 ≥2 时，set_model → refreshState → 按钮文案更新；本机未登录 pi 即跳过）」、
 // slash 弹层（get_commands 目录 → 前缀过滤 → 点项回填 `/name` 不发送）、页面无
-// console error、piSessionFile 落盘可见性、清理。
+// console error、piSessionFile 惰性落盘语义（首条消息前不暴露）、清理。
 //
 // 环境自适应：catalogs 由探针自己的 WS 订阅先取第一手帧（pi_models / pi_thinking_levels /
 // pi_commands / pi_state），DOM 断言按帧内容分流——不把「本机未登录」写死成预期；
@@ -337,12 +337,14 @@ try {
       { headers: auth },
     )
   ).json();
-  // 模型/thinking 持久化单源在 pi 会话文件（resume 由 pi 自己恢复，我们不写
-  // SessionMetadata.model）——detail 必须回读得到 piSessionFile（M1 接线验收面）。
+  // pi 的会话文件是**惰性落盘**：首条消息前 get_state 报的 sessionFile 只是计划路径，
+  // 磁盘上并没有文件；M4 已改为只持久化真实存在的文件（否则下次 spawn 走
+  // `--session <不存在路径>` 会静默换新 session id）。本探针全程不发 prompt → detail
+  // 应回读为 null；模型/thinking 的持久化在文件真实生成后由 pi 自己维护。
   const piSessionFile = detail.session?.piSessionFile;
   check(
-    "detail 暴露 piSessionFile（模型/thinking 持久化在 pi 会话文件）",
-    typeof piSessionFile === "string" && piSessionFile.length > 0,
+    "首条消息前 detail 不暴露 piSessionFile（惰性落盘，计划路径不落盘）",
+    piSessionFile === null || piSessionFile === undefined,
     JSON.stringify(piSessionFile ?? null),
   );
 } catch (error) {

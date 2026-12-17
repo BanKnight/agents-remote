@@ -47,6 +47,17 @@ export type PiMessage = PiUserMessage | PiAssistantMessage | PiToolResultMessage
 
 type PiEvent = { type: string } & Record<string, unknown>;
 
+/** RPC assistantMessageEvent 的 delta 形状（pi-ai 子集；服务端透传，见 pi-agent-runtime）。 */
+type PiAssistantDelta = {
+  type?: string;
+  contentIndex?: number;
+  delta?: unknown;
+  content?: unknown;
+  toolCall?: unknown;
+  message?: unknown;
+  error?: unknown;
+};
+
 export type PiUserEchoFrame = { type: "pi_user_echo"; text: string; uuid: string };
 export type PiEventFrameMsg = { type: "pi_event"; event: PiEvent };
 
@@ -70,6 +81,107 @@ export type PiAttachment = {
 export type PiRawItem =
   | { kind: "echo"; text: string; uuid: string; confirmed: boolean }
   | { kind: "message"; message: PiMessage; final: boolean };
+
+/**
+ * RPC message_update 的 delta 累积（copy-on-write）：项目级 provider 的服务端**透传**
+ * pi 原始 assistantMessageEvent（不再每条 delta 广播全量快照——那是 O(T²) 线上字节 +
+ * live 缓冲内存平方增长，perf review P0）。以 raw 尾部未完成的 assistant 条目为 base：
+ * text/thinking 按 contentIndex 累积、*_end 用权威 content 覆盖、toolcall_end 用完整
+ * toolCall 覆盖（start/delta 阶段无 name/id）、done/error 返回事件自带的完整 message。
+ * 返回 null = 该 delta 无法应用（由调用方丢弃；message_end 的完整 message 兜底终态）。
+ */
+export function accumulatePiAssistantDelta(
+  base: PiAssistantMessage,
+  delta: PiAssistantDelta,
+): PiAssistantMessage | null {
+  if (!delta || typeof delta.type !== "string") return null;
+  if (delta.type === "done") {
+    const message = delta.message as PiAssistantMessage | undefined;
+    return message && typeof message === "object" ? message : null;
+  }
+  if (delta.type === "error") {
+    const message = delta.error as PiAssistantMessage | undefined;
+    return message && typeof message === "object" ? message : null;
+  }
+  const content = base.content.map((block) => ({ ...block })) as PiAssistantMessage["content"];
+  const rawIndex = typeof delta.contentIndex === "number" ? delta.contentIndex : -1;
+  // contentIndex 缺失（协议异常）时按「同类型尾块」定位，再不行追加到尾部——不能用
+  // -1 写 `content[-1]`（数组非索引属性，JSON 化时静默丢失 = 该 delta 白算）。
+  const resolveIndex = (expected: string): number => {
+    if (rawIndex >= 0) return rawIndex;
+    return content.length > 0 && content[content.length - 1]?.type === expected
+      ? content.length - 1
+      : content.length;
+  };
+  const setBlockAt = (
+    at: number,
+    block: PiAssistantMessage["content"][number],
+  ): PiAssistantMessage["content"][number] => {
+    while (content.length <= at) content.push({ type: "text", text: "" });
+    content[at] = block;
+    return block;
+  };
+  const setBlock = (
+    block: PiAssistantMessage["content"][number],
+  ): PiAssistantMessage["content"][number] => setBlockAt(resolveIndex(block.type), block);
+
+  switch (delta.type) {
+    case "start":
+      break;
+    case "text_start":
+      setBlock({ type: "text", text: "" });
+      break;
+    case "text_delta": {
+      const at = resolveIndex("text");
+      const block =
+        content[at]?.type === "text" ? content[at]! : setBlockAt(at, { type: "text", text: "" });
+      if (block.type === "text") block.text = String(block.text ?? "") + String(delta.delta ?? "");
+      break;
+    }
+    case "text_end":
+      setBlock({ type: "text", text: String(delta.content ?? "") });
+      break;
+    case "thinking_start":
+      setBlock({ type: "thinking", thinking: "" });
+      break;
+    case "thinking_delta": {
+      const at = resolveIndex("thinking");
+      const block =
+        content[at]?.type === "thinking"
+          ? content[at]!
+          : setBlockAt(at, { type: "thinking", thinking: "" });
+      if (block.type === "thinking") {
+        block.thinking = String(block.thinking ?? "") + String(delta.delta ?? "");
+      }
+      break;
+    }
+    case "thinking_end":
+      setBlock({ type: "thinking", thinking: String(delta.content ?? "") });
+      break;
+    case "toolcall_start":
+      setBlock({ type: "toolCall", id: "", name: "", arguments: {} });
+      break;
+    case "toolcall_delta": {
+      // arguments 是 JSON 字符串片段，结束前无法解析成对象——toolcall_end 覆盖完整
+      // toolCall（含 id/name/arguments），流式期只保证块位存在。
+      const at = resolveIndex("toolCall");
+      if (content[at]?.type !== "toolCall") {
+        setBlockAt(at, { type: "toolCall", id: "", name: "", arguments: {} });
+      }
+      break;
+    }
+    case "toolcall_end": {
+      const toolCall = delta.toolCall as Record<string, unknown> | undefined;
+      if (toolCall && typeof toolCall === "object") {
+        setBlock({ ...toolCall, type: "toolCall" } as PiAssistantMessage["content"][number]);
+      }
+      break;
+    }
+    default:
+      break;
+  }
+  return { ...base, content };
+}
 
 /** message_start{user} 与 pending echo 的文本对齐：命中则确认（复用条目），否则新建。 */
 function reconcileUserStart(raw: PiRawItem[], message: PiUserMessage): PiRawItem[] {
@@ -188,7 +300,22 @@ export function applyPiFrame(raw: PiRawItem[], msg: PiStreamServerMessage): PiRa
       }
       case "message_update":
       case "message_end": {
-        const message = event.message as unknown as PiMessage;
+        const message = event.message as unknown as PiMessage | undefined;
+        // 项目级 provider：服务端透传 RPC 原始 delta（无 message）→ 以尾部未完 assistant
+        // 为 base 累积。无 base（回放窗口从消息中间开始/缓存缺失）→ 丢弃该 delta，
+        // message_end 的完整 message 兜底终态。全局 chat 页（SDK 路径）始终带 message，
+        // 走下面原有快照替换分支。
+        if ((typeof message !== "object" || message === null) && event.type === "message_update") {
+          const delta = event.assistantMessageEvent as PiAssistantDelta | undefined;
+          const tail = raw[raw.length - 1];
+          if (!delta || !tail || tail.kind !== "message" || tail.message.role !== "assistant") {
+            return raw;
+          }
+          const next = accumulatePiAssistantDelta(tail.message, delta);
+          if (!next) return raw;
+          return [...raw.slice(0, -1), { kind: "message", message: next, final: false }];
+        }
+        if (typeof message !== "object" || message === null) return raw;
         // user 消息：start 即终态（echo 文本对齐确认 或 message 条目 final:true）。
         // end 只是流式终态标记——echo + message_start + message_end 三帧都代表同一条
         // user 消息，若尾部已有其表示则幂等保持，否则追加（无 echo 的 server 侧消息）。

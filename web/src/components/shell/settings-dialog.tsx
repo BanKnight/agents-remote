@@ -1561,11 +1561,13 @@ function PiPackagesSection() {
           <p className="py-2.5 text-footnote text-ink-2">{t("settings.piPackagesEmpty")}</p>
         ) : (
           packages.map((pkg) => (
+            // 行主文本块走 setrow 唯一结构 `.tx > .tt(.mono) + .st`（design review P1）：
+            // 包名 = 等宽 13（长 npm 来源名不撑破行），未自动加载 = 副行 12。
             <div className="setrow gap-2" key={pkg.source}>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-mono text-caption">{pkg.source}</span>
+              <span className="tx">
+                <span className="tt mono">{pkg.source}</span>
                 {pkg.filtered ? (
-                  <span className={settingsHintClasses}>{t("settings.piPackageFiltered")}</span>
+                  <span className="st">{t("settings.piPackageFiltered")}</span>
                 ) : null}
               </span>
               <button
@@ -1594,7 +1596,11 @@ function PiPackagesSection() {
         </CardField>
         <div className="setrow">
           <span className="text-footnote text-ink-2">
-            {busy === "install" ? t("settings.piPackageInstallRunning") : ""}
+            {busy === "install"
+              ? t("settings.piPackageInstallRunning")
+              : busy === "remove"
+                ? t("settings.piPackageRemoveRunning")
+                : ""}
           </span>
           <button
             className={`ml-auto ${settingsPrimaryButtonClasses}`}

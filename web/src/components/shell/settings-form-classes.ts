@@ -26,9 +26,10 @@ export const settingsPrimaryBlockButtonClasses =
 export const settingsGhostButtonClasses =
   "cursor-pointer rounded-pill border border-sep-strong bg-elevated2 px-3 py-1.5 text-footnote text-ink-1 transition-[scale,background-color] active:scale-[0.98] disabled:cursor-default disabled:opacity-40";
 
-// 文字钮（取消）：无面 muted 文字 + hover 淡底。
+// 文字钮（取消）：无面 muted 文字 + hover 淡底；disabled 与主钮同档（不可点 = 无触感、
+// 降透明度——design review P2：此前禁用态与常态同物化，用户看不出不可用）。
 export const settingsTextButtonClasses =
-  "cursor-pointer rounded-pill px-3 py-1.5 text-footnote text-ink-2 transition-[scale,background-color] hover:bg-ink-1/5 active:scale-[0.98]";
+  "cursor-pointer rounded-pill px-3 py-1.5 text-footnote text-ink-2 transition-[scale,background-color] hover:bg-ink-1/5 active:scale-[0.98] disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent";
 
 /** 行内副文本（12px ink-2）——值行/开关行/输入行的 hint 与 sgroup 脚注共用档。 */
 export const settingsHintClasses = "mt-0.5 block text-caption leading-5 text-ink-2";
