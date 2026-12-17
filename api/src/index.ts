@@ -2614,7 +2614,13 @@ export const startApi = async () => {
         }
         return tmuxRuntime.exists(sessionName);
       }
-      if (isPiSessionName(sessionName)) return piAgentRuntime.exists(sessionName);
+      if (isPiSessionName(sessionName)) {
+        // pi 双形态（M4）：terminal 形态的存活面在 tmux pane（RPC 子进程已让位）。
+        if ((await sessionRegistry.getAgentModeByRuntimeKey(sessionName)) === "terminal") {
+          return tmuxRuntime.exists(sessionName);
+        }
+        return piAgentRuntime.exists(sessionName);
+      }
       return tmuxRuntime.exists(sessionName);
     },
     close: async (sessionName) => {
@@ -2646,7 +2652,14 @@ export const startApi = async () => {
         return tmuxRuntime.close(sessionName);
       }
       if (isPiSessionName(sessionName)) {
-        return piAgentRuntime.close(sessionName);
+        // terminal 形态：RPC 侧 close 是 no-op，pane 才是真实存活面——两路都关；chat 形态
+        // 也对 tmux 兜底探测一次（切换异常残留 pane 防孤儿，同 codex P2-8 理由）。
+        const mode = await sessionRegistry.getAgentModeByRuntimeKey(sessionName);
+        await piAgentRuntime.close(sessionName);
+        if (mode === "terminal" || (await tmuxRuntime.exists(sessionName))) {
+          await tmuxRuntime.close(sessionName);
+        }
+        return;
       }
       return tmuxRuntime.close(sessionName);
     },
@@ -2863,6 +2876,9 @@ export const startApi = async () => {
     // codex 会话双模式(codex 一等 provider 批):terminal = codex resume TUI pane,
     // chat = app-server 复位;缺省时 codex 会话切模式报错(claude-only 测试可省)。
     codexRuntime,
+    // pi 会话双模式（M4）：terminal = `pi --session/--session-id` 交互 TUI pane，
+    // chat = RPC 子进程复位；未装配时 pi 会话切模式明确报错。
+    piRuntime: piAgentRuntime,
     approvalCenter,
     // 多端跟随（2026-10-16）：切换完成后关该会话全部 claude-stream WS——未切换端重连被
     // terminal 守卫拒（SESSION_STATE_CONFLICT），客户端失效 detail 自动换渲染形态。

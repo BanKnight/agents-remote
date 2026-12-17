@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
@@ -78,6 +79,39 @@ export function piSpawnEnv(): Record<string, string> {
   const agentDirOverride = process.env.AGENTS_REMOTE_PI_AGENT_DIR;
   if (agentDirOverride) env.PI_CODING_AGENT_DIR = agentDirOverride;
   return env;
+}
+
+/**
+ * terminal 形态 argv（agent-tui 的 switchPiToTerminal 用）：`node <cli> --session <file>`
+ * 或 `--session-id <id>`（creating it if missing）——**不带 `--mode rpc`**，CLI 缺省即交互
+ * TUI；模型/thinking/历史由 session 自身恢复（我们不重复持久化进 metadata）。
+ * 不带 `--no-approve`：终端是用户亲手操作的 TUI，项目本地 `.pi` 资源的信任交给 CLI 的
+ * 交互确认面（与 RPC 形态「不信任项目资源」有意不同，形态不同语义也不同）。
+ */
+export function buildPiTerminalArgs(
+  target: { piSessionId?: string; piSessionFile?: string },
+  command: string[] = [resolveNodeBin(), resolvePiCliPath()],
+): string[] {
+  const args = [...command];
+  // `--session` 只认真实存在的文件：pi 的 get_state 在首条消息前就报告 sessionFile
+  // （计划路径，磁盘上还没有文件，实测 0.84.2）——拿不存在的路径喂 `--session` 时 pi
+  // 会**静默生成一个全新随机 session id**（实测），会话身份漂移。文件不存在 → 回落
+  // `--session-id`（id 被尊重，首条消息后才落盘）。
+  if (target.piSessionFile && existsSync(target.piSessionFile)) {
+    args.push("--session", target.piSessionFile);
+  } else if (target.piSessionId) {
+    args.push("--session-id", target.piSessionId);
+  }
+  return args;
+}
+
+/**
+ * terminal 形态的 tmux -e 覆盖：只放测试隔离 seam 覆盖的 agent 目录；其余基础 env
+ * （PATH/HOME/代理）由 tmux server 继承，重放既无意义又会把键值摊进 tmux client argv。
+ */
+export function piTerminalEnv(): Record<string, string> | undefined {
+  const agentDir = piSpawnEnv().PI_CODING_AGENT_DIR;
+  return agentDir ? { PI_CODING_AGENT_DIR: agentDir } : undefined;
 }
 
 /** RPC 请求超时（prompt 响应在 preflight 成功即回，不等整轮；compact 是完整压缩）。 */
@@ -481,7 +515,9 @@ export class PiAgentRuntime {
     if (this.sessions.has(target.runtimeKey)) return;
 
     const args = [...(this.command ?? [resolveNodeBin(), resolvePiCliPath()]), "--mode", "rpc"];
-    if (target.piSessionFile) {
+    // `--session` 只认真实存在的文件（同 buildPiTerminalArgs 注释：不存在的路径会让 pi
+    // 静默换新 id）；否则回落 `--session-id` 保住会话身份。
+    if (target.piSessionFile && existsSync(target.piSessionFile)) {
       args.push("--session", target.piSessionFile);
     } else if (target.piSessionId) {
       args.push("--session-id", target.piSessionId);
@@ -565,7 +601,12 @@ export class PiAgentRuntime {
     if (!state) return;
     entry.state = state;
     const piSessionId = typeof state.sessionId === "string" ? state.sessionId : undefined;
-    const piSessionFile = typeof state.sessionFile === "string" ? state.sessionFile : undefined;
+    // sessionFile 在首条消息前只是计划路径（磁盘上没有文件）——**只持久化真实存在的文件**，
+    // 否则下次启动走 `--session <不存在路径>` 会静默换新 id（会话身份漂移，探针实锤）。
+    const piSessionFile =
+      typeof state.sessionFile === "string" && existsSync(state.sessionFile)
+        ? state.sessionFile
+        : undefined;
     if (piSessionId) this.onPiSessionId?.(entry.sessionId, piSessionId, piSessionFile);
     this.appendFrame(entry, { type: "pi_state", state, status: entry.status });
   }

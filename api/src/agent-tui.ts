@@ -25,6 +25,7 @@ import type { ClaudeRuntime } from "./claude-runtime";
 import { codexConfigOverrideArgs } from "./codex-home";
 import type { CodexRuntime } from "./codex-runtime";
 import { getAgentProviderProfile } from "./agent-provider-profiles";
+import { buildPiTerminalArgs, piTerminalEnv, type PiAgentRuntime } from "./pi-agent-runtime";
 import type { SessionMetadata, SessionRegistry } from "./session-registry";
 import type { TmuxRuntime } from "./tmux-runtime";
 
@@ -162,6 +163,9 @@ export class AgentTuiController {
       tmuxRuntime: TmuxRuntime;
       /** codex app-server 运行时（codex 会话双模式切换用；claude-only 测试可省）。 */
       codexRuntime?: CodexRuntime;
+      /** pi RPC 运行时（pi 会话双模式切换用；未装配时 pi 会话切模式明确报错，不静默
+       *  落到 claude 路径——claude-only 测试可省）。 */
+      piRuntime?: PiAgentRuntime;
       approvalCenter?: ApprovalCenter;
       /** 切换完成回调（两个方向都发）：index.ts 接 claude-stream 关该会话全部 WS——
        *  多端打开同一会话时，未切换端靠「重连被守卫拒 / 面板 ended」跟随新形态。 */
@@ -224,8 +228,14 @@ export class AgentTuiController {
     return getAgentProviderProfile(metadata.provider)?.transport === "codex";
   }
 
+  /** pi 会话判据(provider profile transport,与 pi-agent-stream upgrade 同判据)。 */
+  private isPiSession(metadata: SessionMetadata): boolean {
+    return getAgentProviderProfile(metadata.provider)?.transport === "pi";
+  }
+
   private async switchToTerminal(metadata: SessionMetadata): Promise<void> {
     if (this.isCodexSession(metadata)) return this.switchCodexToTerminal(metadata);
+    if (this.isPiSession(metadata)) return this.switchPiToTerminal(metadata);
     const { claudeRuntime, tmuxRuntime, registry, approvalCenter } = this.deps;
     const runtimeKey = metadata.runtimeKey;
     // 0) 先解析 spawn argv + env（纯解析，不触任何状态）：env 要在步骤 1 写进 settings
@@ -278,6 +288,7 @@ export class AgentTuiController {
 
   private async switchToChat(metadata: SessionMetadata): Promise<void> {
     if (this.isCodexSession(metadata)) return this.switchCodexToChat(metadata);
+    if (this.isPiSession(metadata)) return this.switchPiToChat(metadata);
     const { claudeRuntime, tmuxRuntime, registry } = this.deps;
     const runtimeKey = metadata.runtimeKey;
     this.teardownTerminal(runtimeKey);
@@ -387,6 +398,73 @@ export class AgentTuiController {
     });
     // 多端跟随:terminal→chat 方向未切换端经「pane 被 kill → 面板收 ended → 失效 detail」
     // 跟随;此处关 codex-stream WS 是防御性 no-op(terminal 期本就没有 chat WS)。
+    this.deps.onModeSwitched?.(runtimeKey);
+  }
+
+  /**
+   * pi terminal 形态:tmux 起 `node <pi cli> --session <file> | --session-id <id>`(交互
+   * TUI,精确恢复同一 session;模型/thinking/历史随 session 自身恢复)。pi 无 hooks 机制
+   * → 无状态文件/watcher 面(TUI 期状态点停更,以 pane 内 TUI 为准);teardownTerminal 的
+   * 文件拆除无对应物。close 不广播 ended——socket 由 onModeSwitched 统一关闭。
+   */
+  private async switchPiToTerminal(metadata: SessionMetadata): Promise<void> {
+    const { piRuntime, tmuxRuntime, registry } = this.deps;
+    if (!piRuntime) throw new Error("pi runtime not configured");
+    const runtimeKey = metadata.runtimeKey;
+    // 形态先落盘(fail-closed 同 claude/codex):mode=terminal 后 pi-agent-stream 一律拒绝,
+    // 此后才关 RPC 子进程。
+    await registry.setAgentSessionMode(metadata.id, "terminal");
+    await piRuntime.close(runtimeKey);
+    try {
+      // piSessionId 是 chat 面板的准入判据(gate 已保证非空);缺失 = 半启动会话,
+      // 防御性 throw 走回滚——tmux 里缺省会新建一个空 session,不是用户要的恢复目标。
+      if (!metadata.piSessionId) throw new Error("pi session id missing");
+      await tmuxRuntime.startCommand(
+        metadata,
+        buildPiTerminalArgs(metadata).map(shellQuote).join(" "),
+        { env: piTerminalEnv() },
+      );
+    } catch (error) {
+      // 起 pane 失败(tmux server 不可达等):形态退回 chat + 重拉 RPC 子进程——不留
+      // 「档案说 terminal 却无 pane 且进程已死」的全堵半态(镜像 claude/codex 回滚方向)。
+      await registry.setAgentSessionMode(metadata.id, "chat");
+      await piRuntime.ensureRunning({
+        sessionId: metadata.id,
+        projectName: metadata.projectName,
+        runtimeKey,
+        projectPath: metadata.projectPath,
+        piSessionId: metadata.piSessionId,
+        piSessionFile: metadata.piSessionFile,
+        model: metadata.model,
+      });
+      throw error;
+    }
+    this.deps.onModeSwitched?.(runtimeKey);
+  }
+
+  /**
+   * pi 回对话:pane 关闭 → mode 落盘 → RPC 子进程复位(`--session`/`--session-id` 恢复,
+   * 「进程内存活 = 会话存活」恢复语义与 ws open ensureRunning 同参)。mode 先于
+   * ensureRunning 落盘(claude/codex 同款纪律):失败态 = 档案 chat + 无进程,下次打开
+   * 会话时 pi-agent-stream ensureRunning 正常拉起,半态自愈。
+   */
+  private async switchPiToChat(metadata: SessionMetadata): Promise<void> {
+    const { piRuntime, tmuxRuntime, registry } = this.deps;
+    if (!piRuntime) throw new Error("pi runtime not configured");
+    const runtimeKey = metadata.runtimeKey;
+    await tmuxRuntime.close(runtimeKey);
+    await registry.setAgentSessionMode(metadata.id, "chat");
+    await piRuntime.ensureRunning({
+      sessionId: metadata.id,
+      projectName: metadata.projectName,
+      runtimeKey,
+      projectPath: metadata.projectPath,
+      piSessionId: metadata.piSessionId,
+      piSessionFile: metadata.piSessionFile,
+      model: metadata.model,
+    });
+    // 多端跟随:terminal→chat 方向未切换端经「pane 被 kill → 面板收 ended → 失效 detail」
+    // 跟随;此处关 pi-agent-stream WS 是防御性 no-op(terminal 期本就没有 chat WS)。
     this.deps.onModeSwitched?.(runtimeKey);
   }
 

@@ -13,6 +13,7 @@ import {
 } from "./agent-tui";
 import type { ClaudeRuntime } from "./claude-runtime";
 import type { CodexRuntime } from "./codex-runtime";
+import type { PiAgentRuntime } from "./pi-agent-runtime";
 import { SessionRegistry } from "./session-registry";
 import type { TmuxRuntime } from "./tmux-runtime";
 
@@ -719,5 +720,181 @@ test("codex 切换但未装配 codexRuntime → 明确报错（不静默降级�
   });
   await expect(bare.switchMode(h.metadata, "terminal")).rejects.toThrow(
     "codex runtime not configured",
+  );
+});
+
+// ── pi 双模式（RPC 子进程 ↔ `pi --session/--session-id` pane）────────────────
+
+/** pi RPC 编排器 fake（记录 close/ensureRunning 参数）。 */
+async function seedPi(extra: { piSessionFile?: string; model?: string } = {}) {
+  const session = await registry.createAgentSession({
+    project,
+    provider: "pi",
+    ...extra,
+  });
+  const metadata = (await registry.getAgentMetadata(project.name, session.id))!;
+  const piClosed: string[] = [];
+  const ensureCalls: Record<string, unknown>[] = [];
+  const tmuxStartCalls: { command: string; env?: Record<string, string> }[] = [];
+  let tmuxClosed = 0;
+  const modeSwitched: string[] = [];
+  const piRuntime = {
+    async close(key: string) {
+      piClosed.push(key);
+    },
+    async ensureRunning(args: Record<string, unknown>) {
+      ensureCalls.push(args);
+    },
+  } as unknown as PiAgentRuntime;
+  const tmuxRuntime = {
+    async startCommand(
+      _metadata: unknown,
+      command: string,
+      opts?: { env?: Record<string, string> },
+    ) {
+      tmuxStartCalls.push({ command, env: opts?.env });
+    },
+    async close() {
+      tmuxClosed += 1;
+    },
+  } as unknown as TmuxRuntime;
+  const controller = new AgentTuiController({
+    runtimeDir: runDir,
+    registry,
+    claudeRuntime: {} as unknown as ClaudeRuntime,
+    tmuxRuntime,
+    piRuntime,
+    onModeSwitched: (key) => modeSwitched.push(key),
+  });
+  return {
+    controller,
+    sessionId: session.id,
+    metadata,
+    runtimeKey: metadata.runtimeKey,
+    piClosed,
+    ensureCalls,
+    tmuxStartCalls,
+    modeSwitched,
+    tmuxClosed: () => tmuxClosed,
+  };
+}
+
+test("pi switchToTerminal：mode 落盘 → 关 RPC 子进程 → tmux 起 `pi --session-id` 交互 TUI（无 --mode rpc / --no-approve）", async () => {
+  const h = await seedPi();
+  await h.controller.switchMode(h.metadata, "terminal");
+
+  expect(h.piClosed).toEqual([h.runtimeKey]);
+  const command = h.tmuxStartCalls[0]!.command;
+  expect(command).toContain("'--session-id'");
+  expect(command).toContain(`'${h.metadata.piSessionId}'`);
+  // 交互 TUI = 不带 --mode（rpc 是显式 opt-in）；终端形态信任项目本地资源由 CLI 交互确认。
+  expect(command).not.toContain("--mode");
+  expect(command).not.toContain("--no-approve");
+  expect((await registry.getAgentSession(project.name, h.sessionId))?.mode).toBe("terminal");
+  expect(h.modeSwitched).toEqual([h.runtimeKey]);
+  // pi 无 hooks 文件面：不写 settings/状态文件（teardownTerminal 无对应物）。
+  await expect(readFile(settingsPath(h.runtimeKey), "utf8")).rejects.toThrow();
+  await expect(readFile(statusPath(h.runtimeKey), "utf8")).rejects.toThrow();
+});
+
+test("pi switchToTerminal：已有 session 文件时 `--session <file>` 优先（精确恢复同一份 JSONL）", async () => {
+  // 必须是真实存在的文件：pi 0.84.2 的 get_state 在首条消息前就报 sessionFile（计划
+  // 路径，磁盘上没有）；拿不存在路径喂 `--session` 时 pi 静默生成全新随机 id（实测）。
+  const file = join(runDir, "sessions", "--tmp--", "1_abc.jsonl");
+  await mkdir(join(runDir, "sessions", "--tmp--"), { recursive: true });
+  await writeFile(file, "{}\n");
+  const h = await seedPi({ piSessionFile: file });
+  await h.controller.switchMode(h.metadata, "terminal");
+  const command = h.tmuxStartCalls[0]!.command;
+  expect(command).toContain("'--session'");
+  expect(command).toContain(`'${file}'`);
+  expect(command).not.toContain("--session-id");
+});
+
+test("pi switchToTerminal：session 文件不存在时回落 `--session-id`（防 pi 静默换新 id）", async () => {
+  const h = await seedPi({ piSessionFile: join(runDir, "sessions", "--tmp--", "missing.jsonl") });
+  await h.controller.switchMode(h.metadata, "terminal");
+  const command = h.tmuxStartCalls[0]!.command;
+  expect(command).toContain("'--session-id'");
+  expect(command).toContain(`'${h.metadata.piSessionId}'`);
+  expect(command).not.toContain("'--session'");
+});
+
+test("pi switchToTerminal：AGENTS_REMOTE_PI_AGENT_DIR 经 tmux -e 透传（测试隔离 seam）", async () => {
+  const saved = process.env.AGENTS_REMOTE_PI_AGENT_DIR;
+  process.env.AGENTS_REMOTE_PI_AGENT_DIR = "/tmp/isolated-pi-agent";
+  try {
+    const h = await seedPi();
+    await h.controller.switchMode(h.metadata, "terminal");
+    expect(h.tmuxStartCalls[0]?.env).toEqual({
+      PI_CODING_AGENT_DIR: "/tmp/isolated-pi-agent",
+    });
+  } finally {
+    if (saved === undefined) delete process.env.AGENTS_REMOTE_PI_AGENT_DIR;
+    else process.env.AGENTS_REMOTE_PI_AGENT_DIR = saved;
+  }
+});
+
+test("pi switchToTerminal 起 pane 失败：mode 退回 chat + 重拉 RPC（不留全堵半态）", async () => {
+  const h = await seedPi();
+  const failing = new AgentTuiController({
+    runtimeDir: runDir,
+    registry,
+    claudeRuntime: {} as unknown as ClaudeRuntime,
+    tmuxRuntime: {
+      async startCommand() {
+        throw new Error("tmux down");
+      },
+      async close() {},
+    } as unknown as TmuxRuntime,
+    piRuntime: {
+      async close() {},
+      async ensureRunning(args: Record<string, unknown>) {
+        h.ensureCalls.push(args);
+      },
+    } as unknown as PiAgentRuntime,
+  });
+
+  await expect(failing.switchMode(h.metadata, "terminal")).rejects.toThrow("tmux down");
+  expect((await registry.getAgentSession(project.name, h.sessionId))?.mode).toBe("chat");
+  expect(h.ensureCalls).toHaveLength(1);
+  expect(h.ensureCalls[0]).toMatchObject({
+    runtimeKey: h.runtimeKey,
+    piSessionId: h.metadata.piSessionId,
+  });
+});
+
+test("pi switchToChat：关 pane → mode 落盘 → RPC 子进程按 session 复位", async () => {
+  // pi 的模型/thinking 持久化单源在会话 JSONL（`provider/id` 含 `/`，过不了 metadata 的
+  // sanitizePersistedModel）——ensureRunning 参数只按 session id/文件恢复，模型由 pi 自己恢复。
+  const h = await seedPi({ piSessionFile: "/sessions/--tmp--/1_abc.jsonl" });
+  await h.controller.switchMode(h.metadata, "terminal");
+  await h.controller.switchMode(
+    (await registry.getAgentMetadata(project.name, h.sessionId))!,
+    "chat",
+  );
+
+  expect(h.tmuxClosed()).toBe(1);
+  expect((await registry.getAgentSession(project.name, h.sessionId))?.mode).toBe("chat");
+  expect(h.ensureCalls).toHaveLength(1);
+  expect(h.ensureCalls[0]).toMatchObject({
+    sessionId: h.sessionId,
+    runtimeKey: h.runtimeKey,
+    piSessionId: h.metadata.piSessionId,
+    piSessionFile: "/sessions/--tmp--/1_abc.jsonl",
+  });
+  expect(h.modeSwitched).toEqual([h.runtimeKey, h.runtimeKey]);
+});
+
+test("pi 切换但未装配 piRuntime → 明确报错（不静默落到 claude 路径）", async () => {
+  const h = await seedPi();
+  const bare = new AgentTuiController({
+    runtimeDir: runDir,
+    registry,
+    claudeRuntime: {} as unknown as ClaudeRuntime,
+    tmuxRuntime: {} as unknown as TmuxRuntime,
+  });
+  await expect(bare.switchMode(h.metadata, "terminal")).rejects.toThrow(
+    "pi runtime not configured",
   );
 });

@@ -171,9 +171,9 @@ const profiles: Record<AgentProvider, AgentProviderProfile> = {
       // 历史 = `~/.pi/agent/sessions/--<cwd>--/` 扫描 + `--session-id`/`--session` 恢复。
       history: "native",
       mcpInject: "unsupported", // RPC CLI 无 MCP 注入通道（pi 有自己的扩展体系）。
-      // 双模式留待 M4（agent-tui 尚无 pi 分支；此刻声明 native 会让「在终端打开」
-      // 菜单点亮后点击 500——code review P0）。
-      modes: { dualMode: "unsupported" },
+      // 双模式（M4）：terminal = tmux 里 `pi --session <file>|--session-id <id>` 交互
+      // TUI（同一 session 精确恢复，模型/thinking/历史随 session）；chat = RPC 子进程。
+      modes: { dualMode: "native", terminalResumeId: "piSessionId" },
       // 审批走扩展 UI 对话框（select 多值不适合 allow/deny 二值中心）。
       approvals: { center: "unsupported", oneClick: "partial" },
       autoRetry: "unsupported", // 无 headless stdin 注入桥（RPC 命令面不同）。
