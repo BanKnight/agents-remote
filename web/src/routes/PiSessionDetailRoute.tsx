@@ -37,6 +37,7 @@ import {
   useTriggerPopoverActiveRef,
 } from "../components/ui/composer-trigger";
 import { ConfigSelector } from "../components/ui/composer-controls";
+import { PiUiRequestDialog } from "../components/pi/pi-ui-request";
 
 /** slash 弹层的「Enter 提交」时间窗（keydown Enter → onExecute 是同一事件循环内同步的，
  *  400ms 只用于排除残留状态；超窗视作鼠标点项 = 仅回填不发送）。 */
@@ -75,8 +76,12 @@ export function PiChatPanel({
     thinkingLevels,
     thinkingCurrent,
     commands,
+    title,
     notice,
-    pendingUi,
+    statusLine,
+    uiRequests,
+    editorText,
+    clearEditorText,
     respondUi,
     onCancel,
     setModel,
@@ -98,13 +103,22 @@ export function PiChatPanel({
 
   // pi notify 是无清除通道的 fire-and-forget 帧（adapter 只在重连 reset 清）：横幅
   // 自动驻留 8s 后隐藏，避免常驻占位；同文案再次到达按「已显示过」处理（不重弹）。
-  const { t } = useT();
   const [hiddenNotice, setHiddenNotice] = useState<string | null>(null);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setHiddenNotice(notice.message), NOTICE_VISIBLE_MS);
     return () => clearTimeout(timer);
   }, [notice]);
+
+  // 扩展 setTitle（如 pi-kit rewind 改会话名）→ 服务端已 renameAgentSession，这里让
+  // detail 查询失效，workbench 面板标题随之更新。
+  useEffect(() => {
+    if (!title) return;
+    void queryClient.invalidateQueries({
+      exact: true,
+      queryKey: ["projects", projectName, "agent-sessions", sessionId],
+    });
+  }, [title, queryClient, projectName, sessionId]);
 
   // 本次挂载后曾连上过（VirtualizedThreadContent 离线条的防伪状态门）。
   const everConnectedRef = useRef(false);
@@ -153,25 +167,14 @@ export function PiChatPanel({
               {notice.message}
             </div>
           ) : null}
-          {pendingUi ? (
-            // 阻塞型扩展 UI（select/confirm/input/editor）请求横幅（M2 只读兜底）：M3 前
-            // 交互面未渲染，此前 composer 假空闲、消息静默排队直到 5 分钟超时（design
-            // review P1）。取消走 adapter respondUi（服务端回 extension_ui_response）。
+          {statusLine ? (
+            // 扩展 setStatus（如 rewind 的进度提示）：细状态行，随下一次 setStatus 或
+            // 重连重置消失（pi 不提供显式清除通道时由 text 为空置 null）。
             <div
-              className="flex shrink-0 items-center gap-2 border-b border-warning/20 bg-warning/10 px-4 py-1.5 text-caption"
-              role="status"
-              data-pi-ui-request="true"
+              className="shrink-0 truncate border-b border-on-surface/10 px-4 py-1 text-center text-caption text-on-surface-muted"
+              data-pi-status={statusLine.key}
             >
-              <span className="min-w-0 flex-1 truncate text-warning">
-                {t("pi.uiRequestPending")}：{pendingUi.title}
-              </span>
-              <button
-                type="button"
-                className="shrink-0 text-warning underline decoration-warning/40 underline-offset-2"
-                onClick={() => respondUi({ id: pendingUi.id, cancelled: true })}
-              >
-                {t("pi.uiRequestCancel")}
-              </button>
+              {statusLine.text ?? statusLine.key}
             </div>
           ) : null}
           <ThreadPrimitive.Root className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -205,14 +208,18 @@ export function PiChatPanel({
                       thinkingLevels={thinkingLevels}
                       thinkingCurrent={thinkingCurrent}
                       commands={commands}
+                      editorText={editorText}
                       onSetModel={setModel}
                       onSetThinking={setThinking}
+                      clearEditorText={clearEditorText}
                     />
                   </ComposerPrimitive.Root>
                 </ComposerPrimitive.TriggerPopoverRoot>
               </div>
             </div>
           </ThreadPrimitive.Root>
+          {/* 阻塞型扩展 UI（select/confirm/input/editor）→ glisse Dialog（M3 审批卡）。 */}
+          <PiUiRequestDialog onRespond={respondUi} requests={uiRequests} />
         </div>
       </AssistantRuntimeProvider>
     </ClaudeBridgeContext.Provider>
@@ -235,8 +242,10 @@ function ComposerWithInterruptPi({
   thinkingLevels,
   thinkingCurrent,
   commands,
+  editorText,
   onSetModel,
   onSetThinking,
+  clearEditorText,
 }: {
   connected: boolean;
   onCancel?: () => void;
@@ -248,8 +257,11 @@ function ComposerWithInterruptPi({
   thinkingLevels: string[];
   thinkingCurrent: string | null;
   commands: PiRpcSlashCommand[];
+  /** set_editor_text 的一次性写入（扩展把文本回填编辑器）；消费后清空。 */
+  editorText: string | null;
   onSetModel: (provider: string, modelId: string) => void;
   onSetThinking: (level: string) => void;
+  clearEditorText: () => void;
 }) {
   const { t } = useT();
   const isRunning = useAuiState((s) => s.thread.isRunning);
@@ -257,6 +269,13 @@ function ComposerWithInterruptPi({
   const aui = useAui();
   const composer = aui.composer;
   const { isMac, isMobileComposer } = useComposerEnterPolicy();
+
+  // 扩展 set_editor_text（如 rewind 回填原 prompt）：写入 composer 后清空，一次性消费。
+  useEffect(() => {
+    if (editorText === null) return;
+    composer.setText(editorText);
+    clearEditorText();
+  }, [editorText, composer, clearEditorText]);
 
   // slash 补全目录（claude/codex 同构）：id = 命令名（pi 端 `skill:` 前缀已含在 name），
   // 项执行 no-op——提交走 Action.onExecute 回填 `/name`。三源（extension/prompt/skill）

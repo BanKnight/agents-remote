@@ -163,6 +163,117 @@ type PiPendingMessage = {
 
 export type PiUiResponse = { value?: string; confirmed?: boolean; cancelled?: boolean };
 
+/** extension_ui_request 的白名单投影结果（阻塞四方法 → 请求，其余 → 帧/title/忽略）。 */
+export type PiExtensionUiRoute =
+  | { kind: "frame"; frame: Record<string, unknown> }
+  | { kind: "title"; title: string }
+  | { kind: "blocking"; request: PiAgentUiRequest }
+  | { kind: "ignore" };
+
+/**
+ * 扩展 UI 帧的纯映射（数据流规则：可独立测试的转换抽纯函数）。未知 method 与
+ * setWidget（RPC 只支持字符串行、组件工厂被忽略）一律忽略——不伪造渲染面。
+ */
+export function routeExtensionUiFrame(frame: Record<string, unknown>): PiExtensionUiRoute {
+  const id = typeof frame.id === "string" ? frame.id : "";
+  const method = typeof frame.method === "string" ? frame.method : "";
+  if (!id || !method) return { kind: "ignore" };
+  const stringField = (key: string) =>
+    typeof frame[key] === "string" ? (frame[key] as string) : undefined;
+  switch (method) {
+    case "notify":
+      return {
+        kind: "frame",
+        frame: {
+          type: "pi_notify",
+          message: String(frame.message ?? ""),
+          ...(stringField("notifyType") ? { notifyType: stringField("notifyType") } : {}),
+        },
+      };
+    case "setStatus":
+      return {
+        kind: "frame",
+        frame: {
+          type: "pi_status",
+          statusKey: String(frame.statusKey ?? ""),
+          ...(stringField("statusText") !== undefined
+            ? { statusText: stringField("statusText") }
+            : {}),
+        },
+      };
+    case "setTitle": {
+      const title = String(frame.title ?? "");
+      return title ? { kind: "title", title } : { kind: "ignore" };
+    }
+    case "set_editor_text":
+      return { kind: "frame", frame: { type: "pi_editor_text", text: String(frame.text ?? "") } };
+    case "select":
+      return {
+        kind: "blocking",
+        request: {
+          type: "pi_ui_request",
+          id,
+          method: "select",
+          title: String(frame.title ?? ""),
+          options: Array.isArray(frame.options) ? frame.options.map(String) : [],
+        },
+      };
+    case "confirm":
+      return {
+        kind: "blocking",
+        request: {
+          type: "pi_ui_request",
+          id,
+          method: "confirm",
+          title: String(frame.title ?? ""),
+          ...(stringField("message") !== undefined ? { message: stringField("message") } : {}),
+        },
+      };
+    case "input":
+      return {
+        kind: "blocking",
+        request: {
+          type: "pi_ui_request",
+          id,
+          method: "input",
+          title: String(frame.title ?? ""),
+          ...(stringField("placeholder") !== undefined
+            ? { placeholder: stringField("placeholder") }
+            : {}),
+        },
+      };
+    case "editor":
+      return {
+        kind: "blocking",
+        request: {
+          type: "pi_ui_request",
+          id,
+          method: "editor",
+          title: String(frame.title ?? ""),
+          ...(stringField("prefill") !== undefined ? { prefill: stringField("prefill") } : {}),
+        },
+      };
+    default:
+      return { kind: "ignore" };
+  }
+}
+
+/** 客户端应答 → extension_ui_response 载荷（cancelled 优先；confirmed 即使 false 也输出）。 */
+export function buildUiResponsePayload(
+  id: string,
+  response: PiUiResponse,
+): Record<string, unknown> {
+  const payload: Record<string, unknown> = { type: "extension_ui_response", id };
+  if (response.cancelled) {
+    payload.cancelled = true;
+  } else if (response.confirmed !== undefined) {
+    payload.confirmed = response.confirmed;
+  } else {
+    payload.value = response.value ?? "";
+  }
+  return payload;
+}
+
 /**
  * JSONL over stdio 的连接层：严格行解析（残行回填）、id→Promise 关联、退出时拒绝全部
  * 在飞请求。非 response 行交给 onFrame（agent 事件 / 扩展 UI）。
@@ -733,81 +844,23 @@ export class PiAgentRuntime {
     this.appendFrame(entry, { type: "pi_state", state: entry.state, status });
   }
 
-  /** 扩展 UI 请求分流：阻塞方法登记待答 + 广播；fire-and-forget 直接映射帧。 */
+  /** 扩展 UI 请求分流：纯映射（routeExtensionUiFrame）+ 阻塞登记/超时/状态迁移。 */
   private handleUiRequest(entry: PiSessionEntry, frame: Record<string, unknown>): void {
-    const id = typeof frame.id === "string" ? frame.id : undefined;
-    const method = frame.method;
-    if (!id || typeof method !== "string") return;
+    const route = routeExtensionUiFrame(frame);
+    if (route.kind === "ignore") return;
+    if (route.kind === "frame") {
+      this.appendFrame(entry, route.frame);
+      return;
+    }
+    if (route.kind === "title") {
+      entry.title = route.title;
+      this.appendFrame(entry, { type: "pi_title", title: route.title });
+      this.onTitle?.(entry.sessionId, route.title);
+      return;
+    }
 
-    if (method === "notify") {
-      this.appendFrame(entry, {
-        type: "pi_notify",
-        message: String(frame.message ?? ""),
-        ...(typeof frame.notifyType === "string" ? { notifyType: frame.notifyType } : {}),
-      });
-      return;
-    }
-    if (method === "setStatus") {
-      this.appendFrame(entry, {
-        type: "pi_status",
-        statusKey: String(frame.statusKey ?? ""),
-        ...(typeof frame.statusText === "string" ? { statusText: frame.statusText } : {}),
-      });
-      return;
-    }
-    if (method === "setTitle") {
-      const title = String(frame.title ?? "");
-      if (title) {
-        entry.title = title;
-        this.appendFrame(entry, { type: "pi_title", title });
-        this.onTitle?.(entry.sessionId, title);
-      }
-      return;
-    }
-    if (method === "set_editor_text") {
-      this.appendFrame(entry, { type: "pi_editor_text", text: String(frame.text ?? "") });
-      return;
-    }
-    // setWidget：RPC 只支持字符串行（组件工厂被忽略）——首期不渲染，静默丢弃（计划）。
-    if (method === "setWidget") return;
-
-    // 阻塞方法：select / confirm / input / editor
-    let request: PiAgentUiRequest;
-    if (method === "select") {
-      request = {
-        type: "pi_ui_request",
-        id,
-        method: "select",
-        title: String(frame.title ?? ""),
-        options: Array.isArray(frame.options) ? frame.options.map(String) : [],
-      };
-    } else if (method === "confirm") {
-      request = {
-        type: "pi_ui_request",
-        id,
-        method: "confirm",
-        title: String(frame.title ?? ""),
-        ...(typeof frame.message === "string" ? { message: frame.message } : {}),
-      };
-    } else if (method === "input") {
-      request = {
-        type: "pi_ui_request",
-        id,
-        method: "input",
-        title: String(frame.title ?? ""),
-        ...(typeof frame.placeholder === "string" ? { placeholder: frame.placeholder } : {}),
-      };
-    } else if (method === "editor") {
-      request = {
-        type: "pi_ui_request",
-        id,
-        method: "editor",
-        title: String(frame.title ?? ""),
-        ...(typeof frame.prefill === "string" ? { prefill: frame.prefill } : {}),
-      };
-    } else {
-      return;
-    }
+    const request = route.request;
+    const id = request.id;
     if (entry.status !== "blocked")
       entry.statusBeforeBlocked = entry.status === "working" ? "working" : "done";
     entry.pendingUi.set(id, request);
@@ -833,15 +886,7 @@ export class PiAgentRuntime {
     entry.pendingUi.delete(id);
     clearTimeout(entry.uiTimers.get(id));
     entry.uiTimers.delete(id);
-    const payload: Record<string, unknown> = { type: "extension_ui_response", id };
-    if (response.cancelled) {
-      payload.cancelled = true;
-    } else if (response.confirmed !== undefined) {
-      payload.confirmed = response.confirmed;
-    } else {
-      payload.value = response.value ?? "";
-    }
-    entry.conn.write(payload);
+    entry.conn.write(buildUiResponsePayload(id, response));
     this.appendFrame(entry, { type: "pi_ui_resolved", id });
     if (entry.pendingUi.size === 0) {
       this.setStatus(entry, entry.statusBeforeBlocked);

@@ -284,27 +284,39 @@ try {
     // 「点了没任何回声」。发送后若出现阻塞请求横幅，点取消回 extension_ui_response。
     if (pick.source === "extension") {
       await input.press("Enter");
-      // 契约锚点 = route 的两条横幅 data 属性（`[role=status]` 会命中全局连接状态条，
-      // 「已连接·N/M 实例运行中」会让断言假绿）。
-      const feedbackBar = page.locator("[data-pi-notice], [data-pi-ui-request]").first();
-      await feedbackBar.waitFor({ timeout: 12_000 }).catch(() => {});
-      const feedbackCount = await page.locator("[data-pi-notice], [data-pi-ui-request]").count();
+      // 反馈面两条路（M3 起阻塞请求是 glisse Dialog，不再是横幅）：
+      //   notify → `[data-pi-notice]` 横幅；select/confirm/input/editor → `dialog.lg-dialog[open]`。
+      // `[role=status]` 会命中全局连接状态条（「已连接·N/M 实例运行中」）让断言假绿，
+      // 所以只认契约锚点。
+      const noticeBar = page.locator("[data-pi-notice]").first();
+      const uiDialog = page.locator("dialog.lg-dialog[open]").first();
+      await Promise.race([
+        noticeBar.waitFor({ timeout: 12_000 }).catch(() => {}),
+        uiDialog.waitFor({ timeout: 12_000 }).catch(() => {}),
+      ]);
+      const noticeCount = await page.locator("[data-pi-notice]").count();
+      const dialogCount = await page.locator("dialog.lg-dialog[open]").count();
       const feedbackText =
-        feedbackCount > 0 ? ((await feedbackBar.textContent()) ?? "").trim() : "";
+        noticeCount > 0
+          ? ((await noticeBar.textContent()) ?? "").trim()
+          : dialogCount > 0
+            ? ((await uiDialog.textContent()) ?? "").trim()
+            : "";
       check(
-        "extension 命令执行有反馈横幅（notify 或阻塞请求）",
-        feedbackCount > 0 && feedbackText.length > 0,
+        "extension 命令执行有反馈（notify 横幅或阻塞请求对话框）",
+        (noticeCount > 0 || dialogCount > 0) && feedbackText.length > 0,
         feedbackText,
       );
-      const uiRequestBar = page.locator("[data-pi-ui-request]");
-      const cancelButton = uiRequestBar.getByRole("button", { name: "取消请求" });
-      if ((await cancelButton.count()) > 0) {
-        await cancelButton.first().click();
-        const cancelled = await uiRequestBar
-          .waitFor({ state: "detached", timeout: 10_000 })
+      if (dialogCount > 0) {
+        await uiDialog.getByRole("button", { name: "取消" }).click();
+        // glisse Dialog 关闭只移除 `open` 属性、元素常驻（frontend-notes §45）。
+        const cancelled = await page
+          .waitForFunction(() => !document.querySelector("dialog.lg-dialog[open]"), undefined, {
+            timeout: 10_000,
+          })
           .then(() => true)
           .catch(() => false);
-        check("阻塞请求横幅可取消（respond_ui cancelled）", cancelled);
+        check("阻塞请求对话框可取消（respond_ui cancelled）", cancelled);
       }
     }
   } else {

@@ -101,9 +101,13 @@ export function usePiAgentSession(
   const [title, setTitle] = useState<string | null>(null);
   const [notice, setNotice] = useState<PiAgentNotice | null>(null);
   const [statusLine, setStatusLine] = useState<{ key: string; text?: string } | null>(null);
-  // 阻塞型扩展 UI 请求（select/confirm/input/editor）：应答走 respondUi；多端跟随由
-  // 服务端在 open 时补发 pending 请求。
-  const [pendingUi, setPendingUi] = useState<PiAgentUiRequest | null>(null);
+  // 阻塞型扩展 UI 请求（select/confirm/input/editor）：队列而非单槽——pi 的 select 可能
+  // 在扩展内部继续发 input（后一条在前一条 resolved 后到达），多端重连时服务端也会一次
+  // 补发全部 pending（pi-agent-runtime 的 replayPendingState 遍历 Map）。UI 一次只呈现
+  // 队首，应答后自动推进下一条。应答走 respondUi。
+  const [uiRequests, setUiRequests] = useState<PiAgentUiRequest[]>([]);
+  /** set_editor_text 的一次性写入（composer 消费后调 clearEditorText 清空）。 */
+  const [editorText, setEditorText] = useState<string | null>(null);
 
   const [isRunning, setIsRunning] = useState(false);
   const [connected, setConnected] = useState(false);
@@ -228,7 +232,8 @@ export function usePiAgentSession(
     setTitle(null);
     setNotice(null);
     setStatusLine(null);
-    setPendingUi(null);
+    setUiRequests([]);
+    setEditorText(null);
     setIsRunning(false);
   }, []);
 
@@ -296,12 +301,13 @@ export function usePiAgentSession(
         return;
       }
       if (msg.type === "pi_ui_request") {
-        setPendingUi(msg);
+        // 去重：重连补发可能与已有请求同 id（服务端补发全部 pending）。
+        setUiRequests((prev) => (prev.some((r) => r.id === msg.id) ? prev : [...prev, msg]));
         setIsRunning(false);
         return;
       }
       if (msg.type === "pi_ui_resolved") {
-        setPendingUi((prev) => (prev?.id === msg.id ? null : prev));
+        setUiRequests((prev) => prev.filter((r) => r.id !== msg.id));
         return;
       }
       if (msg.type === "pi_notify") {
@@ -312,8 +318,11 @@ export function usePiAgentSession(
         return;
       }
       if (msg.type === "pi_status") {
+        // setStatus 是持续状态：空 statusKey（且无文本）视为清除；只给 key 时以 key 作文本。
         setStatusLine(
-          msg.statusText !== undefined ? { key: msg.statusKey, text: msg.statusText } : null,
+          msg.statusKey === "" && !msg.statusText
+            ? null
+            : { key: msg.statusKey, text: msg.statusText },
         );
         return;
       }
@@ -322,7 +331,8 @@ export function usePiAgentSession(
         return;
       }
       if (msg.type === "pi_editor_text") {
-        // M3 消费（composer 写入）；M1 仅保留帧（无 editor 注入面）。
+        // 扩展把文本写回编辑器（如 rewind 后回填原 prompt）：composer 一次性消费。
+        setEditorText(msg.text);
         return;
       }
       if (msg.type === "pi_error") {
@@ -660,10 +670,11 @@ export function usePiAgentSession(
   const respondUi = useCallback(
     (response: { id: string; value?: string; confirmed?: boolean; cancelled?: boolean }) => {
       sendToSocket({ type: "respond_ui", ...response });
-      setPendingUi((prev) => (prev?.id === response.id ? null : prev));
+      setUiRequests((prev) => prev.filter((r) => r.id !== response.id));
     },
     [sendToSocket],
   );
+  const clearEditorText = useCallback(() => setEditorText(null), []);
 
   const storeAdapter = useMemo<ExternalStoreAdapter<ThreadMessageLike>>(
     () => ({
@@ -694,7 +705,9 @@ export function usePiAgentSession(
     title,
     notice,
     statusLine,
-    pendingUi,
+    uiRequests,
+    editorText,
+    clearEditorText,
     respondUi,
     onCancel,
     setModel,
