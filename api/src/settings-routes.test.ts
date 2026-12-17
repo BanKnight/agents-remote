@@ -138,7 +138,7 @@ test("GET agent-providers：返回注册表投影（omp 带 credentialsEnv；不
   expect(res?.status).toBe(200);
   const body = (await res!.json()) as { providers: Array<Record<string, unknown>> };
   const byId = new Map(body.providers.map((p) => [p.provider as string, p]));
-  expect(byId.size).toBe(3);
+  expect(byId.size).toBe(4);
   const omp = byId.get("omp");
   expect(omp).toMatchObject({
     label: "omp",

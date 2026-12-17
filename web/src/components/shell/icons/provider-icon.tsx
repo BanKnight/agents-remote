@@ -6,6 +6,9 @@ const PROVIDER_BRAND = {
   claude: "claude",
   codex: "codex",
   omp: "omp",
+  // pi 无官方品牌件（lobe icons 无 pi-coding-agent）→ 复用 omp 的 π 单色件（Pi 官方
+  // 标识同为 π 字形）；不染色走 currentColor，与 omp 的 warning 橙区分。
+  pi: "omp",
 } as const satisfies Record<AgentProvider, keyof typeof BRAND_ICONS_SVG>;
 
 /** 单色品牌件消费端染色（claude/codex 彩色件自带品牌 fill 不染色）。omp = π 单色件染

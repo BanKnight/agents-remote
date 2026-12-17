@@ -6,6 +6,7 @@ import { open, read, close } from "node:fs";
 import type { AgentHistoryEntry, AgentHistoryRange } from "@agents-remote/shared";
 import type { ActiveAgentSessionRefMap } from "./session-registry";
 import { ompSessionSlug } from "./omp-history";
+import { deletePiHistoryProject, migratePiHistoryProject } from "./pi-agent-history";
 
 /**
  * 单文件扫描的行数安全上限。正常路径在首条 user 行就 early-exit（前 ~5-20 行）；此上限仅
@@ -561,7 +562,7 @@ export const HISTORY_PAGE_SIZE = 20;
 const historySortKey = (e: AgentHistoryEntry): string => e.lastActivityAt ?? e.startedAt ?? "";
 
 const historySessionId = (e: AgentHistoryEntry): string =>
-  e.claudeSessionId ?? e.acpSessionId ?? e.codexThreadId ?? "";
+  e.claudeSessionId ?? e.acpSessionId ?? e.codexThreadId ?? e.piSessionId ?? "";
 
 const historyTiebreak = (e: AgentHistoryEntry): string =>
   `${e.provider ?? "claude"}|${historySessionId(e)}`;
@@ -741,6 +742,8 @@ const isEnoent = (error: unknown) => (error as { code?: string } | null)?.code =
  * 不存在即幂等成功；claude 侧同步释放 entryCache（下次列表不再命中已删文件的缓存）。
  */
 export async function deleteAgentHistoryProject(projectPath: string): Promise<void> {
+  // pi = ~/.pi/agent/sessions/--<cwd 编码>--/（自算目录，pi-agent-history 单源）。
+  await deletePiHistoryProject(projectPath);
   const dirs = [claudeHistoryDir(projectPath)];
   const ompDir = ompHistoryDir(projectPath);
   if (ompDir) dirs.push(ompDir);
@@ -768,7 +771,10 @@ export async function migrateAgentHistoryProject(
   const oldOmp = ompHistoryDir(oldProjectPath);
   const newOmp = ompHistoryDir(newProjectPath);
   if (oldOmp && newOmp && oldOmp !== newOmp) moves.push([oldOmp, newOmp]);
-  await Promise.all(moves.map(([from, to]) => migrateHistoryDir(from, to)));
+  await Promise.all([
+    ...moves.map(([from, to]) => migrateHistoryDir(from, to)),
+    migratePiHistoryProject(oldProjectPath, newProjectPath),
+  ]);
   // 旧 slug 缓存失效（entryCache 以 claude slug 为 key；omp 侧无缓存）。
   entryCache.delete(projectToSlug(oldProjectPath));
 }

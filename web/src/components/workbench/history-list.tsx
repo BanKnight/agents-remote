@@ -5,6 +5,7 @@ import type {
   AgentHistoryEntry,
   AgentHistoryFilter,
   AgentHistoryGroup,
+  AgentProvider,
   OverviewCandidate,
   OverviewResponse,
 } from "@agents-remote/shared";
@@ -51,14 +52,17 @@ function HistoryListSkeleton() {
  * 历史条目的 provider 归一（缺省 claude，兼容存量响应）。条目归属由 provider 决定：
  * 同一类型（历史 session）的渲染/恢复只有这一条管道，provider 只作为条目自身属性参与分流。
  */
-export function entryProvider(entry: AgentHistoryEntry): "claude" | "omp" | "codex" {
+export function entryProvider(entry: AgentHistoryEntry): AgentProvider {
   return entry.provider ?? "claude";
 }
 
 /** 条目在其 provider 下的原生 session id（React key / 无标题时的兜底显示名）。 */
 function entryNativeId(entry: AgentHistoryEntry): string {
-  if (entryProvider(entry) === "codex") return entry.codexThreadId ?? "";
-  return (entryProvider(entry) === "omp" ? entry.acpSessionId : entry.claudeSessionId) ?? "";
+  const provider = entryProvider(entry);
+  if (provider === "codex") return entry.codexThreadId ?? "";
+  if (provider === "omp") return entry.acpSessionId ?? "";
+  if (provider === "pi") return entry.piSessionId ?? "";
+  return entry.claudeSessionId ?? "";
 }
 
 /** 行主标题（title → firstMessage → 原生 id 前 8 位兜底，防全空；单源 export，移动 mobile-sheets 同构消费）。 */
@@ -73,10 +77,11 @@ export function rowKey(entry: AgentHistoryEntry): string {
 
 /** resume「这条会话」的语义单元（provider + 原生 session id + 可选显示名 + 归属项目）。 */
 export type ResumeAgentSessionInput = {
-  provider?: "claude" | "omp" | "codex";
+  provider?: AgentProvider;
   claudeSessionId?: string;
   acpSessionId?: string;
   codexThreadId?: string;
+  piSessionId?: string;
   displayName?: string;
   /** 全局作用域行自带归属项目（04g「全部」段服务端恒填）；缺省回退 hook 级 projectName。 */
   projectName?: string;
@@ -95,6 +100,7 @@ export function buildResumeInput(
     acpSessionId: entry.acpSessionId,
     claudeSessionId: entry.claudeSessionId,
     codexThreadId: entry.codexThreadId,
+    piSessionId: entry.piSessionId,
     projectName: entry.projectName ?? projectName ?? undefined,
     provider: entry.provider ?? "claude",
   };
@@ -116,6 +122,7 @@ export function useResumeAgentSession(projectName: string | null) {
         claudeSessionId: input.claudeSessionId,
         acpSessionId: input.acpSessionId,
         codexThreadId: input.codexThreadId,
+        piSessionId: input.piSessionId,
         displayName: input.displayName,
       }),
     onSuccess: async (data, input) => {

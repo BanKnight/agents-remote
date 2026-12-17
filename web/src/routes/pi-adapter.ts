@@ -199,6 +199,19 @@ export function applyPiFrame(raw: PiRawItem[], msg: PiStreamServerMessage): PiRa
             tail?.kind === "echo" || (tail?.kind === "message" && tail.message.role === "user");
           if (tailIsUser) return raw;
         }
+        // toolResult：start/end 两帧携带**同一条**消息（同 toolCallId）——end 时替换尾部
+        // 同 id 条目（否则一条工具结果在 raw 日志里占两份，回放/内存双倍，code review P2）。
+        // 按 toolCallId 而非「是否 toolResult」判定：连续多条不同工具的结果互不覆盖。
+        if (message.role === "toolResult" && raw.length > 0) {
+          const tail = raw[raw.length - 1];
+          if (
+            tail.kind === "message" &&
+            tail.message.role === "toolResult" &&
+            tail.message.toolCallId === message.toolCallId
+          ) {
+            return [...raw.slice(0, -1), { kind: "message", message, final: true }];
+          }
+        }
         // 替换尾部同名消息（streaming 累积 → 终态）。仅 assistant 走累积更新——
         // user/toolResult 不流式（start 即终态），连续多条 toolResult 不能互相覆盖。
         if (message.role === "assistant" && raw.length > 0) {

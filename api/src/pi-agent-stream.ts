@@ -1,0 +1,406 @@
+import type { PiAgentStreamClientMessage, PiAgentStreamServerMessage } from "@agents-remote/shared";
+import type { SessionMetadata, SessionRegistry } from "./session-registry";
+import { createBatchEmitter, type BatchEmit } from "./claude-stream";
+
+import { jsonError } from "./http-auth";
+import { ProjectPathError, resolveProjectPath } from "./project-paths";
+import { getAgentProviderProfile } from "./agent-provider-profiles";
+import { PiAgentRuntime, type PiUiResponse } from "./pi-agent-runtime";
+
+type UpgradeServer = {
+  upgrade(request: Request, options?: { data?: Record<string, unknown> }): boolean;
+};
+
+const projectPathErrorResponse = (error: ProjectPathError) => {
+  if (error.code === "PROJECT_NOT_FOUND") {
+    return jsonError(error.code, error.message, 404);
+  }
+  if (error.code === "PROJECT_FS_ERROR") {
+    return jsonError(error.code, error.message, 500);
+  }
+  return jsonError(error.code, error.message, 400);
+};
+
+// ── pi-agent-stream WS 控制器 ──────────────────────────────────────────────────
+// 镜像 codex-stream：createBatchEmitter 压缩分块 + history/live markers 状态机，路由
+// /api/projects/:p/agent-sessions/:id/pi-agent-stream，upgrade 校验 transport==="pi"。
+// 与全局 chat 页的 /api/chat-sessions/:chatId/stream（kind "pi-stream"）是两套：那条
+// 面向进程内 SDK 的全局聊天，这条面向项目级 RPC 子进程会话。
+
+export type PiAgentWebSocketData = {
+  kind: "pi-agent-stream";
+  sessionId: string;
+  projectName: string;
+  runtimeKey: string;
+  projectPath: string;
+  piSessionId?: string;
+  piSessionFile?: string;
+  model?: string;
+  thinkingLevel?: string;
+  /** 增量回放锚（URL ?since=<seq>）：客户端最后持有行的顶层 seq。 */
+  sinceId?: string;
+};
+
+type StreamSocket = {
+  data?: unknown;
+  send(message: string | Uint8Array | ArrayBuffer): void;
+  close(code?: number, reason?: string): void;
+};
+
+export class PiAgentStreamController {
+  private readonly streams = new WeakMap<StreamSocket, { close(): Promise<void> | void }>();
+  /** 多端跟随索引（runtimeKey → sockets）：模式切换后统一关闭。 */
+  private readonly socketsByRuntimeKey = new Map<string, Set<StreamSocket>>();
+
+  constructor(
+    private readonly piRuntime: PiAgentRuntime,
+    /** registry：open 守卫读 metadata.mode（terminal 形态拒绝）。 */
+    private readonly registry: SessionRegistry,
+  ) {}
+
+  async open(socket: StreamSocket): Promise<void> {
+    const data = sessionData(socket);
+    if (!data) {
+      console.log("[pi-agent-stream] open: no session data");
+      return;
+    }
+    console.log(`[pi-agent-stream] open: sessionId=${data.sessionId}`);
+
+    // 双模式守卫：terminal 形态没有 headless 进程（tmux 里跑 pi TUI），拉起会与 pane
+    // 同 session 双写。前端 terminal 形态应渲染 AgentTerminalPanel（M4）。
+    const metadata = await this.registry
+      .getAgentMetadata(data.projectName, data.sessionId)
+      .catch(() => undefined);
+    if (metadata?.mode === "terminal") {
+      send(socket, {
+        type: "error",
+        code: "SESSION_STATE_CONFLICT",
+        message: "Session is in terminal mode",
+      });
+      return;
+    }
+
+    try {
+      await this.piRuntime.ensureRunning({
+        sessionId: data.sessionId,
+        projectName: data.projectName,
+        runtimeKey: data.runtimeKey,
+        projectPath: data.projectPath,
+        piSessionId: data.piSessionId,
+        piSessionFile: data.piSessionFile,
+        model: data.model,
+        thinkingLevel: data.thinkingLevel,
+      });
+    } catch (error) {
+      console.error(`[pi-agent-stream] ensureRunning error ${data.sessionId}`, error);
+      const code =
+        (error as { code?: string })?.code === "ENOENT"
+          ? "SESSION_PROVIDER_UNAVAILABLE"
+          : "SESSION_RUNTIME_ERROR";
+      send(socket, {
+        type: "error",
+        code,
+        message:
+          code === "SESSION_PROVIDER_UNAVAILABLE"
+            ? "pi CLI not found (install @earendil-works/pi-coding-agent)"
+            : "Failed to start pi stream",
+      });
+      return;
+    }
+
+    try {
+      this.startStream(socket, data);
+    } catch (error) {
+      console.error(`[pi-agent-stream] startStream error ${data.sessionId}`, error);
+      send(socket, {
+        type: "error",
+        code: "SESSION_RUNTIME_ERROR",
+        message: "Failed to start pi stream",
+      });
+    }
+  }
+
+  async message(socket: StreamSocket, raw: string | Buffer): Promise<void> {
+    const data = sessionData(socket);
+    if (!data) return;
+
+    let parsed: PiAgentStreamClientMessage;
+    try {
+      parsed = JSON.parse(raw.toString()) as PiAgentStreamClientMessage;
+    } catch {
+      send(socket, {
+        type: "error",
+        code: "SESSION_RUNTIME_ERROR",
+        message: "Invalid stream message",
+      });
+      return;
+    }
+
+    try {
+      if (parsed.type === "ping") {
+        send(socket, { type: "pong" });
+        return;
+      }
+      if (parsed.type === "user") {
+        // 外部输入形状守卫：text 必须是字符串（非字符串会被 JSON 化进 prompt 帧）。
+        if (typeof parsed.text !== "string") {
+          send(socket, {
+            type: "error",
+            code: "SESSION_RUNTIME_ERROR",
+            message: "Invalid user message",
+          });
+          return;
+        }
+        this.piRuntime.write(
+          data.runtimeKey,
+          parsed.text,
+          parsed.uuid,
+          sanitizePiImages(parsed.images),
+        );
+        return;
+      }
+      if (parsed.type === "interrupt") {
+        await this.piRuntime.interrupt(data.runtimeKey);
+        return;
+      }
+      if (parsed.type === "compact") {
+        const ok = await this.piRuntime.compact(data.runtimeKey);
+        if (!ok) {
+          send(socket, {
+            type: "error",
+            code: "SESSION_RUNTIME_ERROR",
+            message: "Compact rejected: pi session is not running or compaction failed",
+          });
+        }
+        return;
+      }
+      if (parsed.type === "set_model") {
+        if (typeof parsed.provider !== "string" || typeof parsed.modelId !== "string") return;
+        await this.piRuntime.setModel(data.runtimeKey, parsed.provider, parsed.modelId);
+        return;
+      }
+      if (parsed.type === "cycle_model") {
+        await this.piRuntime.cycleModel(data.runtimeKey);
+        return;
+      }
+      if (parsed.type === "set_thinking") {
+        if (typeof parsed.level !== "string") return;
+        await this.piRuntime.setThinking(data.runtimeKey, parsed.level);
+        return;
+      }
+      if (parsed.type === "cycle_thinking") {
+        await this.piRuntime.cycleThinking(data.runtimeKey);
+        return;
+      }
+      if (parsed.type === "set_session_name") {
+        if (typeof parsed.name !== "string" || parsed.name.length === 0) return;
+        await this.piRuntime.setSessionName(data.runtimeKey, parsed.name);
+        return;
+      }
+      if (parsed.type === "respond_ui") {
+        if (typeof parsed.id !== "string" || parsed.id.length === 0) return;
+        const response: PiUiResponse = parsed.cancelled
+          ? { cancelled: true }
+          : parsed.confirmed !== undefined
+            ? { confirmed: parsed.confirmed }
+            : { value: typeof parsed.value === "string" ? parsed.value : "" };
+        this.piRuntime.respondUi(data.runtimeKey, parsed.id, response);
+        return;
+      }
+    } catch (error) {
+      console.error(`[pi-agent-stream] message error ${data.sessionId}`, error);
+      send(socket, {
+        type: "error",
+        code: "SESSION_RUNTIME_ERROR",
+        message: "Failed to handle pi stream message",
+      });
+    }
+  }
+
+  close(socket: StreamSocket): void {
+    // 只断流订阅，不杀 RPC 进程（活会话保留供 reconnect；关闭走 RuntimeResources.close）。
+    const stream = this.streams.get(socket);
+    if (stream) {
+      this.streams.delete(socket);
+      void stream.close();
+    }
+    const data = sessionData(socket);
+    if (data) {
+      const set = this.socketsByRuntimeKey.get(data.runtimeKey);
+      if (set) {
+        set.delete(socket);
+        if (set.size === 0) this.socketsByRuntimeKey.delete(data.runtimeKey);
+      }
+    }
+  }
+
+  private startStream(socket: StreamSocket, data: PiAgentWebSocketData): void {
+    const emit: BatchEmit = (frame) => {
+      socket.send(frame);
+    };
+    const onData = createBatchEmitter({
+      emit,
+      onRealtimeRow: (line) => {
+        emit(line);
+      },
+    });
+    const stream = this.piRuntime.stream(
+      data.runtimeKey,
+      onData,
+      (error: Error) => {
+        emit(
+          JSON.stringify({
+            type: "error",
+            code: "SESSION_RUNTIME_ERROR",
+            message: error.message,
+          }),
+        );
+      },
+      data.sinceId,
+    );
+    this.streams.set(socket, stream);
+    let set = this.socketsByRuntimeKey.get(data.runtimeKey);
+    if (!set) {
+      set = new Set();
+      this.socketsByRuntimeKey.set(data.runtimeKey, set);
+    }
+    set.add(socket);
+  }
+
+  /** agent-tui onModeSwitched：关该会话全部 pi-agent-stream WS（未切换端重连被守卫拒）。 */
+  closeSessionSockets(runtimeKey: string): void {
+    const sockets = [...(this.socketsByRuntimeKey.get(runtimeKey) ?? [])];
+    for (const socket of sockets) socket.close();
+  }
+}
+
+/** 客户端 images 附件的最小形状守卫（与 codex sanitizeCodexImages 同口径）。 */
+const PI_IMAGE_MAX_BASE64_LENGTH = 10 * 1024 * 1024;
+/** 单条消息图片张数上限（防单帧海量附件撑爆子进程 stdin / 内存）。 */
+const PI_IMAGE_MAX_COUNT = 8;
+
+export function sanitizePiImages(
+  images: { data: string; mimeType: string }[] | undefined,
+): { data: string; mimeType: string }[] | undefined {
+  if (!Array.isArray(images)) return undefined;
+  const clean = images.filter(
+    (img): img is { data: string; mimeType: string } =>
+      typeof img?.data === "string" &&
+      img.data.length > 0 &&
+      img.data.length <= PI_IMAGE_MAX_BASE64_LENGTH &&
+      typeof img?.mimeType === "string" &&
+      img.mimeType.length > 0,
+  );
+  const capped = clean.slice(0, PI_IMAGE_MAX_COUNT);
+  return capped.length > 0 ? capped : undefined;
+}
+
+/** `/api/projects/:name/agent-sessions/:id/pi-agent-stream` → {projectName, sessionId}。 */
+export const matchPiAgentStreamRoute = (
+  pathname: string,
+): { projectName: string; sessionId: string } | undefined => {
+  const segments = pathname.split("/").filter(Boolean);
+  if (
+    segments.length !== 6 ||
+    segments[0] !== "api" ||
+    segments[1] !== "projects" ||
+    segments[3] !== "agent-sessions" ||
+    segments[5] !== "pi-agent-stream"
+  ) {
+    return undefined;
+  }
+  const projectName = decodePathSegment(segments[2]);
+  const sessionId = decodePathSegment(segments[4]);
+  if (!projectName || !sessionId) return undefined;
+  return { projectName, sessionId };
+};
+
+export const handlePiAgentStreamUpgrade = async (
+  request: Request,
+  url: URL,
+  projectsRoot: string,
+  registry: SessionRegistry,
+  server: UpgradeServer,
+): Promise<{ matched: boolean; response?: Response }> => {
+  const match = matchPiAgentStreamRoute(url.pathname);
+  if (!match) {
+    return { matched: false };
+  }
+
+  try {
+    const project = await resolveProjectPath(projectsRoot, match.projectName);
+    const metadata: SessionMetadata | undefined = await registry.getAgentMetadata(
+      project.name,
+      match.sessionId,
+    );
+
+    if (
+      !metadata ||
+      !metadata.provider ||
+      getAgentProviderProfile(metadata.provider)?.transport !== "pi"
+    ) {
+      return {
+        matched: true,
+        response: jsonError("SESSION_STREAM_MISMATCH", "Session is not a pi session", 400),
+      };
+    }
+
+    const since = url.searchParams.get("since");
+    const sinceId = since && since.length <= 128 ? since : undefined;
+
+    if (
+      server.upgrade(request, {
+        data: {
+          kind: "pi-agent-stream",
+          sessionId: metadata.id,
+          projectName: metadata.projectName,
+          runtimeKey: metadata.runtimeKey,
+          projectPath: metadata.projectPath,
+          piSessionId: metadata.piSessionId,
+          piSessionFile: metadata.piSessionFile,
+          model: metadata.model,
+          // 不传 thinkingLevel：metadata.effort 是 claude 的 effort 词表，与 pi 的
+          // thinking level 不同域（M2 引入独立字段再接线，code review P2）。
+          ...(sinceId ? { sinceId } : {}),
+        } satisfies PiAgentWebSocketData,
+      })
+    ) {
+      return { matched: true };
+    }
+
+    return { matched: true, response: new Response("WebSocket upgrade required", { status: 426 }) };
+  } catch (error) {
+    if (error instanceof ProjectPathError) {
+      return { matched: true, response: projectPathErrorResponse(error) };
+    }
+
+    throw error;
+  }
+};
+
+const send = (socket: StreamSocket, message: PiAgentStreamServerMessage): void => {
+  socket.send(JSON.stringify(message));
+};
+
+const sessionData = (socket: StreamSocket): PiAgentWebSocketData | undefined => {
+  const data = socket.data;
+  if (
+    typeof data === "object" &&
+    data !== null &&
+    "kind" in data &&
+    data.kind === "pi-agent-stream" &&
+    "sessionId" in data
+  ) {
+    return data as PiAgentWebSocketData;
+  }
+  return undefined;
+};
+
+const decodePathSegment = (value: string | undefined): string | undefined => {
+  if (!value) return undefined;
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return undefined;
+  }
+};

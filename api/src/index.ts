@@ -29,6 +29,12 @@ import {
   handleCodexStreamUpgrade,
   parseControlRequestId,
 } from "./codex-stream";
+import { PiAgentRuntime } from "./pi-agent-runtime";
+import {
+  PiAgentStreamController,
+  handlePiAgentStreamUpgrade,
+  type PiAgentWebSocketData,
+} from "./pi-agent-stream";
 import { AuthService } from "./auth";
 import { ApprovalCenter } from "./approval-center";
 import { ClaudeRuntime } from "./claude-runtime";
@@ -145,6 +151,8 @@ type FetchHandlerOptions = {
   acpStreamController?: AcpStreamController;
   codexStreamController?: CodexStreamController;
   piStreamController?: PiStreamController;
+  /** 项目级 pi provider 的 agent 流控制器（RPC 子进程，与全局 chat 的 piStreamController 并行）。 */
+  piAgentStreamController?: PiAgentStreamController;
   projectFilesService?: ProjectFilesService;
   projectPagesService?: ProjectPagesService;
   projectGenUiService?: ProjectGenUiService;
@@ -215,7 +223,8 @@ type WebSocketData =
       permissionMode?: string;
       model?: string;
       effort?: string;
-    };
+    }
+  | PiAgentWebSocketData;
 
 const echoWebSocketData: WebSocketData = { kind: "echo" };
 
@@ -616,6 +625,20 @@ export const createFetchHandler =
 
         if (codexUpgrade.matched) {
           return withRefresh(codexUpgrade.response);
+        }
+      }
+
+      if (options.piAgentStreamController) {
+        const piUpgrade = await handlePiAgentStreamUpgrade(
+          request,
+          url,
+          options.projectsRoot,
+          options.sessionRegistry,
+          server,
+        );
+
+        if (piUpgrade.matched) {
+          return withRefresh(piUpgrade.response);
         }
       }
 
@@ -2498,6 +2521,10 @@ const isAcpSessionName = (sessionName: string) =>
 // app-server 直连与存量 tmux 透传共用同段；分流按 codexThreadId 有无（见 runtime.exists）。
 const isCodexSessionName = (sessionName: string) =>
   sessionName.startsWith(`${sessionNamePrefix}-agent-codex-`);
+// pi 会话 runtimeKey 段（provider 段 = transport = "pi"，`ar-agent-pi-…`）。进程内 RPC
+// 子进程存活面；无存量 tmux 透传（双模式 terminal 走 agent-tui 的 pi 分支，M4）。
+const isPiSessionName = (sessionName: string) =>
+  sessionName.startsWith(`${sessionNamePrefix}-agent-pi-`);
 
 export const startApi = async () => {
   const config = await loadConfig();
@@ -2550,6 +2577,10 @@ export const startApi = async () => {
     config.mcpPort,
     runtimePaths.runtimeDir,
   );
+  // pi provider 运行时（RPC 子进程）：每会话一个 `node <pi-cli> --mode rpc`，JSONL over
+  // stdio（协议见 pi-agent-runtime.ts 头注释）。扩展目录共享用户 `~/.pi/agent`——登录/
+  // 扩展/skills/历史与终端 pi 一致；测试用 AGENTS_REMOTE_PI_AGENT_DIR 隔离。
+  const piAgentRuntime = new PiAgentRuntime();
   const projectWikiService = new ProjectWikiService(config.projectsRoot);
   // 能力域开关的 ar-hub 内部状态（渐进式披露批）：hub 注册面、ui:// 与 app-tools HTTP
   // 门控、gen-ui 服务、项目删除级联共用同一实例。
@@ -2583,6 +2614,7 @@ export const startApi = async () => {
         }
         return tmuxRuntime.exists(sessionName);
       }
+      if (isPiSessionName(sessionName)) return piAgentRuntime.exists(sessionName);
       return tmuxRuntime.exists(sessionName);
     },
     close: async (sessionName) => {
@@ -2613,6 +2645,9 @@ export const startApi = async () => {
         }
         return tmuxRuntime.close(sessionName);
       }
+      if (isPiSessionName(sessionName)) {
+        return piAgentRuntime.close(sessionName);
+      }
       return tmuxRuntime.close(sessionName);
     },
     startAgent: (metadata) => {
@@ -2624,6 +2659,11 @@ export const startApi = async () => {
       // 分支的 thread/start 仅新建路径可达。
       if (metadata.provider === "codex") {
         return codexRuntime.startAgent(metadata);
+      }
+      if (metadata.provider === "pi") {
+        // RPC 子进程直拉（`--session-id` 精确恢复 / 首次创建）；扩展目录共享用户
+        // `~/.pi/agent`（测试可 AGENTS_REMOTE_PI_AGENT_DIR 隔离）。
+        return piAgentRuntime.startAgent(metadata);
       }
       // 按 transport 家族分流（provider 是 CLI 名，omp/claude/codex；ACP 类 CLI 共享此分支）。
       if (metadata.provider && getAgentProviderProfile(metadata.provider)?.transport === "acp") {
@@ -2650,7 +2690,13 @@ export const startApi = async () => {
         acpRuntime.listAliveRuntimeKeys(),
         codexRuntime.listAliveRuntimeKeys(),
       ]);
-      return new Set([...tmuxKeys, ...claudeKeys, ...acpKeys, ...codexKeys]);
+      return new Set([
+        ...tmuxKeys,
+        ...claudeKeys,
+        ...acpKeys,
+        ...codexKeys,
+        ...piAgentRuntime.listAliveRuntimeKeys(),
+      ]);
     },
   };
   const sessionRegistry = new SessionRegistry({ stateDir: runtimePaths.stateDir, runtime });
@@ -2825,6 +2871,7 @@ export const startApi = async () => {
       // terminal 守卫拒(SESSION_STATE_CONFLICT),客户端失效 detail 自动换渲染形态。
       claudeStreamController.closeSessionSockets(runtimeKey);
       codexStreamController.closeSessionSockets(runtimeKey);
+      piAgentStreamController.closeSessionSockets(runtimeKey);
     },
     // terminal 形态状态迁移（hooks 状态文件 watcher）→ push 通知（与 GUI 同出口）。
     onStatusChanged: (sessionId, status, context) => notifyPushStatus(sessionId, status, context),
@@ -2925,6 +2972,34 @@ export const startApi = async () => {
     },
   });
   const codexStreamController = new CodexStreamController(codexRuntime, sessionRegistry);
+  // pi 装配（项目级一等 provider）：piSessionId/sessionFile backfill（get_state 回读后
+  // 幂等落盘，恢复走 `--session`/`--session-id`）+ 活动 bump + 状态机落盘（closed 不
+  // 落盘，理由同 claude/codex：close 紧随 removeMetadata，异步写会复活 metadata）+
+  // 扩展 setTitle → displayName 落盘（默认名守卫同 codex/claude 的 LLM 标题路径）。
+  piAgentRuntime.setOnPiSessionId((sessionId, piSessionId, piSessionFile) => {
+    void sessionRegistry.setPiSessionId(sessionId, piSessionId, piSessionFile);
+  });
+  piAgentRuntime.setOnActivity((sessionId) => {
+    void sessionRegistry.recordActivity(sessionId);
+  });
+  piAgentRuntime.setOnStatusChange((sessionId, status) => {
+    if (status === "closed") return;
+    void sessionRegistry.setAgentSessionStatus(sessionId, status);
+    if (status === "done" || status === "error") notifyPushStatus(sessionId, status);
+  });
+  piAgentRuntime.setOnTitle((sessionId, title) => {
+    void (async () => {
+      const described = await sessionRegistry.describeSessionById(sessionId);
+      if (!described) return;
+      await sessionRegistry.renameAgentSession(described.projectName, sessionId, title);
+    })();
+  });
+  const piAgentStreamController = new PiAgentStreamController(piAgentRuntime, sessionRegistry);
+  // 子进程意外退出 → 关该会话全部 pi-agent-stream socket（客户端 500ms 退避重连，
+  // ensureRunning 用 `--session`/`--session-id` 重新拉起恢复会话；code review P1）。
+  piAgentRuntime.setOnExit((runtimeKey) => {
+    piAgentStreamController.closeSessionSockets(runtimeKey);
+  });
   // 自动重试注入配置源：调度时刻从 metadata fresh 读 config（缺省/enabled:false=不调度）。
   // 两 provider 共用同一份 metadata 配置（provider 无关），信号源各自不同（claude =
   // result is_error / codex = turn/completed failed）。
@@ -3144,6 +3219,7 @@ export const startApi = async () => {
     acpStreamController,
     codexStreamController,
     piStreamController,
+    piAgentStreamController,
     projectFilesService,
     projectPagesService,
     projectGenUiService,
@@ -3206,6 +3282,11 @@ export const startApi = async () => {
             console.error("[pi-stream] open handler error", err);
           });
         }
+        if (ws.data?.kind === "pi-agent-stream") {
+          piAgentStreamController.open(ws).catch((err) => {
+            console.error("[pi-agent-stream] open handler error", err);
+          });
+        }
       },
       message(ws, message) {
         // sessions-stream 上行帧（visibility 上报）在 [ws] 调试日志之前分流：25s 保活
@@ -3237,6 +3318,10 @@ export const startApi = async () => {
           void piStreamController.message(ws, message);
           return;
         }
+        if (ws.data?.kind === "pi-agent-stream") {
+          void piAgentStreamController.message(ws, message);
+          return;
+        }
 
         ws.send(message);
       },
@@ -3261,6 +3346,9 @@ export const startApi = async () => {
         }
         if (ws.data?.kind === "pi-stream") {
           piStreamController.close(ws);
+        }
+        if (ws.data?.kind === "pi-agent-stream") {
+          piAgentStreamController.close(ws);
         }
       },
     },

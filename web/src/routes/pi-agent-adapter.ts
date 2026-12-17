@@ -1,0 +1,686 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useExternalStoreRuntime } from "@assistant-ui/react";
+import type { AppendMessage, ExternalStoreAdapter, ThreadMessageLike } from "@assistant-ui/react";
+import type {
+  AgentSessionStatus,
+  PiAgentStreamServerMessage,
+  PiAgentUiRequest,
+  PiRpcModelInfo,
+  PiRpcSlashCommand,
+  PiStreamServerMessage,
+} from "@agents-remote/shared";
+import type { PendingAttachments } from "../components/ui/composer-attach";
+import { piAgentStreamUrl } from "../api/client";
+import { isConnectionFresh } from "./console-model";
+import { HEARTBEAT_INTERVAL_MS, PONG_TIMEOUT_MS } from "../lib/ws-heartbeat";
+import { applyPiFrame, piFramesToThreadMessages } from "./pi-adapter";
+import type { PiRawItem } from "./pi-adapter";
+import {
+  loadPiAgentReplayCache,
+  piAgentReplayCacheKey,
+  savePiAgentReplayCache,
+} from "../lib/pi-agent-replay-cache";
+
+// ── Pi agent（项目级 provider）会话流 ──────────────────────────────────────────
+//
+// 服务端 spawn `pi --mode rpc`，把 RPC 事件归一成与全局聊天页 pi 同形的 pi_event 帧
+// （message_update 已由服务端按 delta 累积重建完整 message 快照）。因此消息层直接复用
+// pi-adapter 的 applyPiFrame / piFramesToThreadMessages——同一管道消费实时与回放
+// （data-flow：UI = f(state)，实时/历史不分叉）。本文件只负责：
+//   1) WS 生命周期（心跳 / 重连 / 批处理解压 / 双模式守卫）——镜像 codex-adapter；
+//   2) 帧族分流：消息帧进 raw 日志，标量帧（state/models/thinking/commands/ui/...）进
+//      独立 latest-wins state（不进 raw——同 codex config/skills 惯例）；
+//   3) 增量回放：pi 帧带顶层单调 seq，锚 = 最后收到的 seq（持久化进 replay cache，
+//      remount 恢复窗口 + URL ?since=<seq>，服务端 delta 只补锚后行）。
+
+const REPLAY_FLUSH_DEBOUNCE_MS = 2_000;
+const REPLAY_FLUSH_MAX_WAIT_MS = 10_000;
+// 跨 remount 恢复的 IDB 读超时竞速（与 claude/codex 同值）。
+const PI_AGENT_RESTORE_TIMEOUT_MS = 3_000;
+
+/** 扩展 UI 的 fire-and-forget 通知（pi_notify 帧，toast 语义）。 */
+export type PiAgentNotice = { message: string; notifyType?: string };
+
+/**
+ * pi 事件 → running 判定（agent 层权威信号）。较全局聊天页 pi-adapter 的判定更宽：
+ * 增量回放后可能只补到 message_update（agent_start 在锚前），不能只认 start 事件。
+ * agent_settled 是 pi 的「本轮/队列全部结束」权威终态。
+ */
+function eventAffectsRunning(event: Record<string, unknown>): boolean | null {
+  const type = event.type;
+  if (type === "agent_settled") return false;
+  if (
+    type === "agent_start" ||
+    type === "turn_start" ||
+    type === "tool_execution_start" ||
+    type === "message_start" ||
+    type === "message_update"
+  ) {
+    return true;
+  }
+  return null;
+}
+
+/** 消息帧才进 raw 日志（其余帧族都是标量/瞬态）。 */
+function isMessageFrame(msg: PiAgentStreamServerMessage): boolean {
+  if (msg.type === "pi_user_echo") return true;
+  if (msg.type !== "pi_event") return false;
+  const type = msg.event.type;
+  if (type !== "message_start" && type !== "message_update" && type !== "message_end") {
+    return false;
+  }
+  // 服务端累积器在极端情况下无快照（message_update 缺 message）——不进 raw，
+  // 否则 applyPiFrame 读 message.role 会炸；快照恢复后由后续帧补齐。
+  return typeof msg.event.message === "object" && msg.event.message !== null;
+}
+
+export function usePiAgentSession(
+  projectName: string,
+  sessionId: string,
+  options?: {
+    takePendingAttachments?: () => PendingAttachments | null;
+    clearPendingAttachments?: () => void;
+    /** 另一端把会话切成 terminal 形态（open 守卫 SESSION_STATE_CONFLICT）→ 停止重连。 */
+    onModeConflict?: () => void;
+  },
+) {
+  const pendingAttachmentsRef = useRef(options);
+  pendingAttachmentsRef.current = options;
+  const onModeConflictRef = useRef(options?.onModeConflict);
+  onModeConflictRef.current = options?.onModeConflict;
+  const modeConflictRef = useRef(false);
+
+  const [rawMessages, setRawMessages] = useState<PiRawItem[]>([]);
+  // ── 标量帧（latest-wins，不进 raw 日志）──
+  const [state, setState] = useState<Record<string, unknown> | null>(null);
+  const [status, setStatus] = useState<AgentSessionStatus | undefined>();
+  const [models, setModels] = useState<PiRpcModelInfo[]>([]);
+  const [thinkingLevels, setThinkingLevels] = useState<string[]>([]);
+  const [thinkingCurrent, setThinkingCurrent] = useState<string | null>(null);
+  const [commands, setCommands] = useState<PiRpcSlashCommand[]>([]);
+  const [title, setTitle] = useState<string | null>(null);
+  const [notice, setNotice] = useState<PiAgentNotice | null>(null);
+  const [statusLine, setStatusLine] = useState<{ key: string; text?: string } | null>(null);
+  // 阻塞型扩展 UI 请求（select/confirm/input/editor）：应答走 respondUi；多端跟随由
+  // 服务端在 open 时补发 pending 请求。
+  const [pendingUi, setPendingUi] = useState<PiAgentUiRequest | null>(null);
+
+  const [isRunning, setIsRunning] = useState(false);
+  const [connected, setConnected] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [streamError, setStreamError] = useState<string | null>(null);
+  const socketRef = useRef<WebSocket | null>(null);
+  const lastPongRef = useRef(0);
+  const [connectionVersion, setConnectionVersion] = useState(0);
+  const connectionVersionRef = useRef(0);
+
+  // ── 增量回放 ──
+  const anchorRef = useRef<string | null>(null);
+  /** 与**已提交 raw 日志**同步推进的锚（落盘用）。anchorRef 是「最后收到的 seq」——
+   *  flush 有 2s 防抖，期间新帧已推进 anchorRef 但未进 raw；落盘时若用 anchorRef，
+   *  恢复后 server 只补「anchor 之后」而 raw 缺 anchor 之前那段 → 内容空洞（P2）。
+   *  所以落盘锚单独在 raw 变更点推进（含 applyPiFrame 去重帧——其内容已由等价条目
+   *  表达，跳过不算空洞）。 */
+  const rawAnchorRef = useRef<string | null>(null);
+  const sessionKeyRef = useRef<string | null>(null);
+  const replayRawRef = useRef<PiRawItem[]>([]);
+  const replayKeyRef = useRef<string | null>(null);
+  const replayGenRef = useRef(0);
+  const replayCleanRef = useRef(true);
+  const replayDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const replayMaxWaitRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const replayFlush = useCallback(() => {
+    if (replayDebounceRef.current) {
+      clearTimeout(replayDebounceRef.current);
+      replayDebounceRef.current = null;
+    }
+    if (replayMaxWaitRef.current) {
+      clearTimeout(replayMaxWaitRef.current);
+      replayMaxWaitRef.current = null;
+    }
+    if (replayCleanRef.current || !replayKeyRef.current) return;
+    const lines = replayRawRef.current.map((item) => JSON.stringify(item));
+    void savePiAgentReplayCache(replayKeyRef.current, lines, rawAnchorRef.current);
+    replayCleanRef.current = true;
+  }, []);
+  const scheduleReplayFlush = useCallback(() => {
+    replayCleanRef.current = false;
+    const gen = replayGenRef.current;
+    if (replayDebounceRef.current) clearTimeout(replayDebounceRef.current);
+    replayDebounceRef.current = setTimeout(() => {
+      replayDebounceRef.current = null;
+      if (gen === replayGenRef.current) replayFlush();
+    }, REPLAY_FLUSH_DEBOUNCE_MS);
+    if (!replayMaxWaitRef.current) {
+      replayMaxWaitRef.current = setTimeout(() => {
+        replayMaxWaitRef.current = null;
+        if (gen === replayGenRef.current) replayFlush();
+      }, REPLAY_FLUSH_MAX_WAIT_MS);
+    }
+  }, [replayFlush]);
+
+  const scheduleReconnect = useCallback(() => {
+    setConnectionVersion((v) => v + 1);
+  }, []);
+
+  // 前台恢复：lastPong 过期即 half-open，直接 bump 重连（镜像 pi/codex-adapter）。
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== "visible") return;
+      const socket = socketRef.current;
+      if (
+        socket &&
+        socket.readyState === WebSocket.OPEN &&
+        !isConnectionFresh(lastPongRef.current)
+      ) {
+        socket.close();
+      } else if (!socket) {
+        scheduleReconnect();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, [scheduleReconnect]);
+
+  const sendToSocket = useCallback(
+    (data: unknown) => {
+      const socket = socketRef.current;
+      if (!socket) {
+        scheduleReconnect();
+        return;
+      }
+      if (socket.readyState === WebSocket.OPEN) {
+        if (!isConnectionFresh(lastPongRef.current)) {
+          socket.close();
+          return;
+        }
+        try {
+          socket.send(JSON.stringify(data));
+        } catch (err) {
+          console.error("[pi-agent-adapter] ws send error", err);
+        }
+      } else if (socket.readyState === WebSocket.CONNECTING) {
+        socket.addEventListener(
+          "open",
+          () => {
+            try {
+              socket.send(JSON.stringify(data));
+            } catch (err) {
+              console.error("[pi-agent-adapter] ws deferred send error", err);
+            }
+          },
+          { once: true },
+        );
+      } else {
+        scheduleReconnect();
+      }
+    },
+    [scheduleReconnect],
+  );
+
+  const resetScalars = useCallback(() => {
+    setState(null);
+    setStatus(undefined);
+    setModels([]);
+    setThinkingLevels([]);
+    setThinkingCurrent(null);
+    setCommands([]);
+    setTitle(null);
+    setNotice(null);
+    setStatusLine(null);
+    setPendingUi(null);
+    setIsRunning(false);
+  }, []);
+
+  // Pass 1 标量 dispatch：连接态 / 会话配置 / 扩展 UI 就地 set。消息帧也在这里推进
+  // 回放锚与 running 判定，但不碰 raw 日志（单帧路径见 handleFrame，批路径见 processBatch）。
+  const handleScalars = useCallback(
+    (msg: PiAgentStreamServerMessage) => {
+      if (msg.type === "session_init") {
+        // delta = 服务端命中 since 锚，只补锚后行——保留全部 state（断线前内容继续在屏）。
+        // full/缺省 = 全量回放，重置重建。
+        if (!(msg.replay === "delta" && anchorRef.current != null)) {
+          setRawMessages([]);
+          anchorRef.current = null;
+          rawAnchorRef.current = null;
+          resetScalars();
+          setLoading(true);
+        }
+        setStreamError(null);
+        return;
+      }
+      if (msg.type === "history_start" || msg.type === "history_end") return;
+      if (msg.type === "live_start") return;
+      if (msg.type === "live_end") {
+        setLoading(false);
+        return;
+      }
+      if (msg.type === "pong") {
+        lastPongRef.current = Date.now();
+        return;
+      }
+      if (msg.type === "ended") {
+        setIsRunning(false);
+        return;
+      }
+      if (msg.type === "error") {
+        if ((msg as { code?: string }).code === "SESSION_STATE_CONFLICT") {
+          modeConflictRef.current = true;
+          onModeConflictRef.current?.();
+          socketRef.current?.close();
+          return;
+        }
+        setStreamError(msg.message);
+        setIsRunning(false);
+        return;
+      }
+      if (msg.type === "pi_state") {
+        setState(msg.state);
+        if (msg.status) {
+          setStatus(msg.status);
+          setIsRunning(msg.status === "working");
+        }
+        return;
+      }
+      if (msg.type === "pi_models") {
+        setModels(Array.isArray(msg.models) ? msg.models : []);
+        return;
+      }
+      if (msg.type === "pi_thinking_levels") {
+        setThinkingLevels(Array.isArray(msg.levels) ? msg.levels : []);
+        setThinkingCurrent(typeof msg.current === "string" ? msg.current : null);
+        return;
+      }
+      if (msg.type === "pi_commands") {
+        setCommands(Array.isArray(msg.commands) ? msg.commands : []);
+        return;
+      }
+      if (msg.type === "pi_ui_request") {
+        setPendingUi(msg);
+        setIsRunning(false);
+        return;
+      }
+      if (msg.type === "pi_ui_resolved") {
+        setPendingUi((prev) => (prev?.id === msg.id ? null : prev));
+        return;
+      }
+      if (msg.type === "pi_notify") {
+        setNotice({
+          message: msg.message,
+          ...(msg.notifyType ? { notifyType: msg.notifyType } : {}),
+        });
+        return;
+      }
+      if (msg.type === "pi_status") {
+        setStatusLine(
+          msg.statusText !== undefined ? { key: msg.statusKey, text: msg.statusText } : null,
+        );
+        return;
+      }
+      if (msg.type === "pi_title") {
+        setTitle(msg.title);
+        return;
+      }
+      if (msg.type === "pi_editor_text") {
+        // M3 消费（composer 写入）；M1 仅保留帧（无 editor 注入面）。
+        return;
+      }
+      if (msg.type === "pi_error") {
+        setStreamError(msg.message);
+        return;
+      }
+      if (msg.type === "pi_event" || msg.type === "pi_user_echo") {
+        if (typeof msg.seq === "number") anchorRef.current = String(msg.seq);
+        if (msg.type === "pi_event") {
+          const running = eventAffectsRunning(msg.event);
+          if (running !== null) setIsRunning(running);
+        }
+      }
+    },
+    [resetScalars],
+  );
+
+  // Pass 1 dispatch：标量（见 handleScalars）+ 消息帧折进 raw 日志。
+  const handleFrame = useCallback(
+    (msg: PiAgentStreamServerMessage) => {
+      handleScalars(msg);
+      if (isMessageFrame(msg)) {
+        const seq = (msg as { seq?: unknown }).seq;
+        if (typeof seq === "number") rawAnchorRef.current = String(seq);
+        setRawMessages((prev) => applyPiFrame(prev, msg as unknown as PiStreamServerMessage));
+        scheduleReplayFlush();
+      }
+    },
+    [handleScalars, scheduleReplayFlush],
+  );
+
+  // 锚/flush 镜像（raw 提交态 → replayRawRef）。
+  useEffect(() => {
+    replayRawRef.current = rawMessages;
+  }, [rawMessages]);
+
+  // 回放缓存落盘三点（claude/codex 同款）：hidden / pagehide / 卸载。
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") replayFlush();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", replayFlush);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", replayFlush);
+      replayFlush();
+    };
+  }, [replayFlush]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+    modeConflictRef.current = false;
+
+    const sessionKey = `${projectName}\u0000${sessionId}`;
+    let connect: () => void;
+    if (sessionKeyRef.current !== sessionKey || connectionVersion === 0) {
+      sessionKeyRef.current = sessionKey;
+      replayFlush();
+      replayGenRef.current += 1;
+      replayCleanRef.current = true;
+      replayKeyRef.current = piAgentReplayCacheKey(projectName, sessionId);
+      const replayKey = replayKeyRef.current;
+      setRawMessages([]);
+      replayRawRef.current = [];
+      anchorRef.current = null;
+      rawAnchorRef.current = null;
+      resetScalars();
+      setConnected(false);
+      setLoading(true);
+
+      const gen = replayGenRef.current;
+      connect = () => {
+        void (async () => {
+          const cached = await Promise.race([
+            loadPiAgentReplayCache(replayKey),
+            new Promise<null>((r) => setTimeout(() => r(null), PI_AGENT_RESTORE_TIMEOUT_MS)),
+          ]);
+          if (cancelled || gen !== replayGenRef.current) return;
+          if (cached) {
+            const parsed: PiRawItem[] = [];
+            for (const line of cached.raw) {
+              try {
+                const item = JSON.parse(line) as PiRawItem;
+                if (!item || typeof item.kind !== "string") continue;
+                parsed.push(item);
+              } catch {
+                // skip malformed cached line
+              }
+            }
+            if (parsed.length > 0) {
+              replayRawRef.current = parsed;
+              anchorRef.current = cached.anchorId;
+              rawAnchorRef.current = cached.anchorId;
+              setRawMessages(parsed);
+              setLoading(false);
+            }
+          }
+          openConnection();
+        })();
+      };
+    } else {
+      setConnected(false);
+      connect = () => openConnection();
+    }
+
+    function openConnection() {
+      const socket = new WebSocket(
+        piAgentStreamUrl(projectName, sessionId, anchorRef.current ?? undefined),
+      );
+      socket.binaryType = "arraybuffer";
+      socketRef.current = socket;
+
+      socket.onopen = () => {
+        lastPongRef.current = Date.now();
+        setConnected(true);
+        heartbeatTimer = setInterval(() => {
+          if (socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({ type: "ping" }));
+            if (Date.now() - lastPongRef.current > PONG_TIMEOUT_MS) {
+              socket.close();
+            }
+          }
+        }, HEARTBEAT_INTERVAL_MS);
+      };
+
+      const decompressGzip = async (buf: ArrayBuffer): Promise<string> => {
+        const stream = new Response(buf).body!.pipeThrough(new DecompressionStream("gzip"));
+        return await new Response(stream).text();
+      };
+
+      let historyBatch: PiAgentStreamServerMessage[] | null = null;
+      let liveBatch: PiAgentStreamServerMessage[] | null = null;
+
+      // 批量提交：标量逐帧（React 批处理合并 render），raw 日志整批一次折加——
+      // 逐帧 functional setState 在长回放是 O(N²)（codex 同款 perf 收口）。
+      const processBatch = (batch: PiAgentStreamServerMessage[]) => {
+        if (batch.length === 0) return;
+        for (const msg of batch) handleScalars(msg);
+        const messageFrames = batch.filter(isMessageFrame);
+        if (messageFrames.length === 0) return;
+        setRawMessages((prev) => {
+          let next = prev;
+          for (const msg of messageFrames) {
+            next = applyPiFrame(next, msg as unknown as PiStreamServerMessage);
+          }
+          return next;
+        });
+        scheduleReplayFlush();
+      };
+      const processOne = (msg: PiAgentStreamServerMessage) => handleFrame(msg);
+
+      const handleBinaryBatch = async (buf: ArrayBuffer) => {
+        const text = await decompressGzip(buf);
+        const target = historyBatch ?? liveBatch;
+        if (!target) return;
+        if (text.length > 0) {
+          for (const line of text.split("\n")) {
+            try {
+              target.push(JSON.parse(line) as PiAgentStreamServerMessage);
+            } catch {
+              // skip malformed line
+            }
+          }
+        }
+      };
+
+      const handleTextFrame = (event: MessageEvent) => {
+        if (cancelled) return;
+        try {
+          const msg = JSON.parse(event.data as string) as PiAgentStreamServerMessage;
+          if (msg.type === "history_start") {
+            historyBatch = [];
+            return;
+          }
+          if (msg.type === "history_end") {
+            const batch = historyBatch ?? [];
+            historyBatch = null;
+            processBatch(batch);
+            processOne({ type: "history_end" });
+            return;
+          }
+          if (msg.type === "live_start") {
+            liveBatch = [];
+            return;
+          }
+          if (msg.type === "live_end") {
+            const batch = liveBatch ?? [];
+            liveBatch = null;
+            processBatch(batch);
+            processOne({ type: "live_end" });
+            return;
+          }
+          if (historyBatch) {
+            historyBatch.push(msg);
+            return;
+          }
+          if (liveBatch) {
+            liveBatch.push(msg);
+            return;
+          }
+          handleFrame(msg);
+        } catch {
+          // skip
+        }
+      };
+
+      let blobInFlight = false;
+      let chain: Promise<void> = Promise.resolve();
+      socket.onmessage = (event) => {
+        if (cancelled) return;
+        if (event.data instanceof ArrayBuffer) {
+          blobInFlight = true;
+          chain = chain
+            .then(() => handleBinaryBatch(event.data))
+            .catch((e) => console.error("[pi-agent-adapter] binary batch error", e))
+            .finally(() => {
+              blobInFlight = false;
+            });
+          return;
+        }
+        if (blobInFlight) {
+          chain = chain
+            .then(() => handleTextFrame(event))
+            .catch((e) => console.error("[pi-agent-adapter] handleFrame error", e));
+          return;
+        }
+        handleTextFrame(event);
+      };
+
+      socket.onclose = () => {
+        if (modeConflictRef.current) {
+          if (socketRef.current === socket) socketRef.current = null;
+          setConnected(false);
+          setLoading(false);
+          return;
+        }
+        if (!cancelled) {
+          socketRef.current = null;
+          setConnected(false);
+          // loading 不动：下一连接 session_init 分支裁决（delta 保留 / full 骨架）。
+          setTimeout(() => {
+            if (!cancelled) {
+              connectionVersionRef.current += 1;
+              setConnectionVersion(connectionVersionRef.current);
+            }
+          }, 500);
+        }
+      };
+
+      socket.onerror = (e) => {
+        console.log("[pi-agent-adapter] ws error", e);
+      };
+    }
+
+    connect();
+    return () => {
+      cancelled = true;
+      if (heartbeatTimer) {
+        clearInterval(heartbeatTimer);
+        heartbeatTimer = null;
+      }
+      const s = socketRef.current;
+      if (s) {
+        socketRef.current = null;
+        s.close();
+      }
+      replayFlush();
+    };
+  }, [
+    projectName,
+    sessionId,
+    connectionVersion,
+    handleFrame,
+    resetScalars,
+    scheduleReplayFlush,
+    replayFlush,
+  ]);
+
+  // Pass 2：渲染列表派生（与全局聊天页 pi 同一条管道）。
+  const renderedMessages = useMemo(() => piFramesToThreadMessages(rawMessages), [rawMessages]);
+
+  const onNew = useCallback(
+    async (message: AppendMessage) => {
+      const textContent = (Array.isArray(message.content) ? message.content : [])
+        .filter((p) => p.type === "text")
+        .map((p) => (p as { text: string }).text)
+        .join("\n");
+      const pending = pendingAttachmentsRef.current?.takePendingAttachments?.() ?? null;
+      const images = (pending?.images ?? []).map(({ mediaType, data }) => ({
+        mimeType: mediaType,
+        data,
+      }));
+      // uploads 文件提及行 / 内联文本块并入文本（claude/codex 同款组装语义）。
+      const text = [
+        textContent.trim(),
+        ...(pending?.mentionLines ?? []),
+        ...(pending?.inlineTexts ?? []),
+      ]
+        .filter(Boolean)
+        .join("\n");
+      if (!text && images.length === 0) return;
+      setIsRunning(true);
+      sendToSocket({
+        type: "user",
+        text,
+        uuid: crypto.randomUUID(),
+        ...(images.length > 0 ? { images } : {}),
+      });
+      pendingAttachmentsRef.current?.clearPendingAttachments?.();
+    },
+    [sendToSocket],
+  );
+
+  const onCancel = useCallback(async () => {
+    sendToSocket({ type: "interrupt" });
+  }, [sendToSocket]);
+
+  const respondUi = useCallback(
+    (response: { id: string; value?: string; confirmed?: boolean; cancelled?: boolean }) => {
+      sendToSocket({ type: "respond_ui", ...response });
+      setPendingUi((prev) => (prev?.id === response.id ? null : prev));
+    },
+    [sendToSocket],
+  );
+
+  const storeAdapter = useMemo<ExternalStoreAdapter<ThreadMessageLike>>(
+    () => ({
+      messages: renderedMessages,
+      isRunning,
+      convertMessage: (m: ThreadMessageLike) => m,
+      onNew,
+      onCancel,
+    }),
+    [renderedMessages, isRunning, onNew, onCancel],
+  );
+
+  const runtime = useExternalStoreRuntime(storeAdapter);
+
+  return {
+    runtime,
+    storeAdapter,
+    isRunning,
+    connected,
+    loading,
+    streamError,
+    state,
+    status,
+    models,
+    thinkingLevels,
+    thinkingCurrent,
+    commands,
+    title,
+    notice,
+    statusLine,
+    pendingUi,
+    respondUi,
+    onCancel,
+  };
+}

@@ -92,6 +92,7 @@ import {
   stepRetryCount,
 } from "../../lib/retry-config";
 import { clearCodexReplayCache, codexReplayCacheKey } from "../../lib/codex-replay-cache";
+import { clearPiAgentReplayCache, piAgentReplayCacheKey } from "../../lib/pi-agent-replay-cache";
 import { clearReplayCache, replayCacheKey } from "../../lib/claude-replay-cache";
 import {
   readCachedAgentDetail,
@@ -125,6 +126,7 @@ import {
   AcpPanel,
   ChatPanel,
   CodexPanel,
+  PiPanel,
   TerminalPanel,
 } from "./instance-panel";
 import { ChatSessionDetailBody } from "../../routes/ChatSessionDetailRoute";
@@ -1116,6 +1118,12 @@ function AgentPanelRouterInner({ panelRef }: { panelRef: SessionPanelRef }) {
     detail.data.session.codexThreadId
   ) {
     return <CodexPanel projectName={panelRef.projectName} sessionId={panelRef.sessionId} />;
+  }
+  // pi 一等 provider（RPC 直连）：chat 形态恒走 PiPanel——piSessionId 在 spawn 后由
+  // get_state 回填，不能拿它当渲染门（首帧窗口会误落到 terminal 面板）。terminal 形态
+  // （M4 双模式）走后一行 TerminalPanel。
+  if (detail.data?.session.provider === "pi" && detail.data.session.mode !== "terminal") {
+    return <PiPanel projectName={panelRef.projectName} sessionId={panelRef.sessionId} />;
   }
   if (detail.data?.session) {
     return <AgentTerminalPanel projectName={panelRef.projectName} sessionId={panelRef.sessionId} />;
@@ -2208,12 +2216,13 @@ export function useCloseSession() {
     } catch {
       // 会话已结束 / 不存在（404）—— close 幂等，仍失效缓存让卡片/面板消失。
     }
-    // 会话没了，跨 remount 回放缓存（claude/codex replay-cache）也不再有意义——本地即时
+    // 会话没了，跨 remount 回放缓存（claude/codex/pi replay-cache）也不再有意义——本地即时
     // 清扫，不等 LRU。terminal 会话没有回放缓存，不扫。跨设备残留由全局 cap + LRU 兜底
-    // （双清安全：claude/codex key 前缀不同，各自 provider 会话只写自己的 key 空间）。
+    // （多清安全：各 provider key 前缀不同，只写自己的 key 空间）。
     if (type === "agent") {
       void clearReplayCache(replayCacheKey(ref.projectName, ref.sessionId));
       void clearCodexReplayCache(codexReplayCacheKey(ref.projectName, ref.sessionId));
+      void clearPiAgentReplayCache(piAgentReplayCacheKey(ref.projectName, ref.sessionId));
       removeCachedAgentDetail(ref.projectName, ref.sessionId);
     }
 
@@ -2349,6 +2358,7 @@ const CREATE_PROVIDER_COPY: Partial<
   claude: { label: "workbench.createClaude", desc: "workbench.createClaudeDesc" },
   omp: { label: "workbench.createOmp", desc: "workbench.createOmpDesc" },
   codex: { label: "workbench.createCodex", desc: "workbench.createCodexDesc" },
+  pi: { label: "workbench.createPi", desc: "workbench.createPiDesc" },
 };
 
 type CreateProviderEntry = {

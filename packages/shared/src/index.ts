@@ -630,7 +630,7 @@ export type SaveFileResponse = {
 // 家族（`omp` 走 ACP；未来其它 ACP CLI 各自加 id），协议层实现由 profile.transport
 // 决定，不体现在 provider 值上。存量会话 metadata 里的旧值 "acp" 在 parseMetadata
 // 归一化为 "omp"（见 api/src/session-registry.ts）。
-export type AgentProvider = "claude" | "codex" | "omp";
+export type AgentProvider = "claude" | "codex" | "omp" | "pi";
 
 // admin 工具面的审批来源（ar-hub MCP 管理工具的审批卡）：不是 CLI provider，是 hub
 // 工具面身份——复用审批中心的卡片/快照/应答管道，provider 字段只作 transport 派发 key
@@ -656,7 +656,7 @@ export const MCP_ADMIN_MANAGE_TOOLS = [
 
 // provider 的协议/传输家族——provider 粒度 = CLI，transport 才是「用什么协议对接」。
 // 原定义在 api/src/agent-provider-profiles.ts，因 web 消费 agent-providers 枚举投影下沉 shared。
-export type AgentProviderTransport = "claude" | "codex" | "acp";
+export type AgentProviderTransport = "claude" | "codex" | "acp" | "pi";
 
 // codex 权限模式（API/前端单值，服务端映射 approvalPolicy+sandbox 组合，见
 // api/src/codex-runtime.ts 的 CODEX_PERMISSION_PRESETS）：
@@ -814,8 +814,8 @@ export type CodexCredentialsMasked = {
 // ── Skills marketplace ──────────────────────────────────────
 // Skill 包管理：wrap `npx skills` CLI（vercel-labs/skills）做执行，skills.sh /api/search 做发现。
 // 先 Claude，架构支持多 runtime（Codex 后续）——所有 wrap 命令透传 --agent，目录映射交给 CLI。
-export type SkillAgent = "claude-code" | "codex";
-export const SKILL_AGENTS: readonly SkillAgent[] = ["claude-code", "codex"];
+export type SkillAgent = "claude-code" | "codex" | "pi";
+export const SKILL_AGENTS: readonly SkillAgent[] = ["claude-code", "codex", "pi"];
 
 // 用户自定义 skill 源。type 判别来源形态：github=owner/name、git=仓库 URL、local=本地目录。
 // 对应 skills CLI 的 source 语法（owner/repo[@skill] | git URL | 本地路径）。旧数据无 type →
@@ -1429,7 +1429,11 @@ export type UpdateCodexRuntimeResponse = {
 // 收字段纪律：每字段至少两个 provider 取值不同才值得进表。
 
 /** 会话的原生 resume id 字段名（能力前置条件引用）。 */
-export type AgentProviderResumeId = "claudeSessionId" | "codexThreadId" | "acpSessionId";
+export type AgentProviderResumeId =
+  | "claudeSessionId"
+  | "codexThreadId"
+  | "acpSessionId"
+  | "piSessionId";
 
 export type AgentProviderCapabilities = {
   // ── 既有（名/位保持不变，2026-11-13 前已在表内）──
@@ -1490,6 +1494,7 @@ export type CapabilitySessionView = {
   claudeSessionId?: string;
   codexThreadId?: string;
   acpSessionId?: string;
+  piSessionId?: string;
 };
 
 /** 双模式切换判定：unsupported = provider 无此能力（UI 不渲染菜单项 / 路由 404）；
@@ -1647,9 +1652,13 @@ export type AgentSession = {
   acpSessionId?: string;
   /** codex thread id（codex provider）：app-server thread UUID，spawn+thread/resume 恢复用。 */
   codexThreadId?: string;
+  /** pi session id（pi provider）：`--session-id` 精确恢复（creating it if missing）。 */
+  piSessionId?: string;
+  /** pi session 文件路径（`--session <path>` 恢复；列表/终端接力用）。 */
+  piSessionFile?: string;
   /** 自动重试注入配置（claude）；缺省 = 默认关。 */
   autoRetry?: ClaudeAutoRetryConfig;
-  /** 运行形态（双模式）；缺省 chat。仅 claude provider 支持 terminal。 */
+  /** 运行形态（双模式）；缺省 chat。claude/codex/pi 支持 terminal。 */
   mode?: AgentSessionMode;
   lastAssistantMessage?: string;
   updatedAt?: string;
@@ -1686,6 +1695,9 @@ export type CreateAgentSessionRequest = {
   acpSessionId?: string;
   /** Resume an existing codex thread — 经 thread/resume + thread/read 回放历史。 */
   codexThreadId?: string;
+  /** Resume an existing pi session — `--session-id`（缺文件新建）。文件路径仅供服务端
+   * get_state 回填，不开放客户端指定（security review：防止任意 `--session` 路径）。 */
+  piSessionId?: string;
 };
 
 export type CreateAgentSessionResponse = {
@@ -1718,13 +1730,17 @@ export type AgentHistoryRange = "week" | "biweekly" | "all";
 export type AgentHistoryEntry = {
   /** 该历史条目归属的 provider（决定 resume 时新建哪种实例、列表 marker 图标）。
    *  缺省视为 "claude"（存量响应兼容）。 */
-  provider?: "claude" | "omp" | "codex";
+  provider?: "claude" | "omp" | "codex" | "pi";
   /** Claude CLI session UUID (JSONL filename without extension)；claude 条目专用。 */
   claudeSessionId?: string;
   /** omp session id（= omp JSONL 文件名 uuid 段，loadSession 恢复用）；omp 条目专用。 */
   acpSessionId?: string;
   /** codex thread id（rollout session_meta payload.id，thread/resume 恢复用）；codex 条目专用。 */
   codexThreadId?: string;
+  /** pi session id（session JSONL header id，`--session-id` 恢复用）；pi 条目专用。
+   *  文件路径不开放给客户端（服务端 get_state 回填 metadata.piSessionFile）——历史行
+   *  只需 id，`--session-id` 在 sessions 目录内按 id 解析（code review：不留悬空字段）。 */
+  piSessionId?: string;
   /** AI-generated title (last ai-title entry), or null */
   title: string | null;
   /** First user message text, truncated */
@@ -2114,6 +2130,99 @@ export type PiStreamClientMessage =
   | {
       type: "ping";
     };
+
+// -- Pi Agent Stream Messages（/api/projects/:p/agent-sessions/:id/pi-stream）--
+// 项目级 pi provider：服务端 spawn `pi --mode rpc` 子进程，把 RPC 事件归一成与全局 chat
+// pi 同形的 `pi_event` 帧（message_update 已由服务端按 delta 累积重建完整 message 快照——
+// RPC 的 toJsonEvent 会剥掉 partial 与 message），web 侧直接复用 pi-adapter 的
+// applyPiFrame。信封（session_init/history_*/live_*/ended/pong）与其它 agent 流一致。
+
+export type PiRpcModelInfo = {
+  id: string;
+  name: string;
+  provider: string;
+  reasoning?: boolean;
+  contextWindow?: number;
+  maxTokens?: number;
+};
+
+export type PiRpcSlashCommand = {
+  name: string;
+  description?: string;
+  source: "extension" | "prompt" | "skill";
+};
+
+/** 扩展 UI 请求（RPC extension_ui_request 的白名单投影；select/confirm/input/editor 阻塞
+ *  需应答，其余 fire-and-forget 由运行时映射到独立帧）。 */
+export type PiAgentUiRequest =
+  | { type: "pi_ui_request"; id: string; method: "select"; title: string; options: string[] }
+  | { type: "pi_ui_request"; id: string; method: "confirm"; title: string; message?: string }
+  | {
+      type: "pi_ui_request";
+      id: string;
+      method: "input";
+      title: string;
+      placeholder?: string;
+    }
+  | { type: "pi_ui_request"; id: string; method: "editor"; title: string; prefill?: string };
+
+export type PiAgentStreamServerMessage =
+  | {
+      type: "pi_event";
+      /** 增量回放锚：relay 写入时自增（history/live 两缓冲共享同一序列）。 */
+      seq: number;
+      event: Record<string, unknown>;
+    }
+  | { type: "pi_user_echo"; seq: number; text: string; uuid: string }
+  | {
+      type: "pi_state";
+      state: Record<string, unknown>;
+      status?: AgentSessionStatus;
+    }
+  | { type: "pi_models"; models: PiRpcModelInfo[] }
+  | { type: "pi_thinking_levels"; levels: string[]; current?: string }
+  | { type: "pi_commands"; commands: PiRpcSlashCommand[] }
+  | PiAgentUiRequest
+  | { type: "pi_ui_resolved"; id: string }
+  | { type: "pi_notify"; message: string; notifyType?: string }
+  | { type: "pi_status"; statusKey: string; statusText?: string }
+  | { type: "pi_title"; title: string }
+  | { type: "pi_editor_text"; text: string }
+  | { type: "pi_error"; message: string }
+  | {
+      type: "error";
+      code: ApiErrorCode;
+      message: string;
+    }
+  | {
+      type: "session_init";
+      resume: boolean;
+      /** 增量回放：客户端持 since 锚且命中 → delta（保留既有 raw state）。 */
+      replay?: "delta";
+    }
+  | { type: "history_start"; count: number }
+  | { type: "history_end" }
+  | { type: "live_start"; count: number }
+  | { type: "live_end" }
+  | { type: "ended" }
+  | { type: "pong" };
+
+export type PiAgentStreamClientMessage =
+  | {
+      type: "user";
+      text: string;
+      uuid?: string;
+      images?: { data: string; mimeType: string }[];
+    }
+  | { type: "interrupt" }
+  | { type: "set_model"; provider: string; modelId: string }
+  | { type: "cycle_model" }
+  | { type: "set_thinking"; level: string }
+  | { type: "cycle_thinking" }
+  | { type: "compact" }
+  | { type: "set_session_name"; name: string }
+  | { type: "respond_ui"; id: string; value?: string; confirmed?: boolean; cancelled?: boolean }
+  | { type: "ping" };
 
 // -- ACP Stream Messages（/api/projects/:p/agent-sessions/:id/acp-stream，通用 ACP provider）--
 // 传输层与 pi/claude 字节级一致（复用 session_init/history_*/live_*/ended 批处理 markers）；

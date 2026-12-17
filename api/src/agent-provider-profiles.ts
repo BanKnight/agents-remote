@@ -158,6 +158,29 @@ const profiles: Record<AgentProvider, AgentProviderProfile> = {
       configSwitch: "nextTurn",
     },
   },
+  // pi（@earendil-works/pi-coding-agent）：`--mode rpc` 子进程 JSONL 协议。扩展生态
+  // （pi-kit permissions/rewind 等）经 extension_ui_request 到 Web 审批/菜单面。
+  // 缺省共享用户 `~/.pi/agent`（登录/扩展/skills/历史与终端 pi 一致）。
+  pi: {
+    provider: "pi",
+    transport: "pi",
+    label: "Pi",
+    command: "pi",
+    displayNamePrefix: "Pi Agent",
+    capabilities: {
+      // 历史 = `~/.pi/agent/sessions/--<cwd>--/` 扫描 + `--session-id`/`--session` 恢复。
+      history: "native",
+      mcpInject: "unsupported", // RPC CLI 无 MCP 注入通道（pi 有自己的扩展体系）。
+      // 双模式留待 M4（agent-tui 尚无 pi 分支；此刻声明 native 会让「在终端打开」
+      // 菜单点亮后点击 500——code review P0）。
+      modes: { dualMode: "unsupported" },
+      // 审批走扩展 UI 对话框（select 多值不适合 allow/deny 二值中心）。
+      approvals: { center: "unsupported", oneClick: "partial" },
+      autoRetry: "unsupported", // 无 headless stdin 注入桥（RPC 命令面不同）。
+      // set_model / set_thinking_level 走 RPC 即时生效。
+      configSwitch: "immediate",
+    },
+  },
 };
 
 export const getAgentProviderProfile = (provider: AgentProvider | undefined) => {
@@ -194,6 +217,11 @@ export function setClaudePermissionModes(modes: ClaudePermissionMode[]): void {
 export function isSupportedPermissionMode(provider: AgentProvider, mode: string): boolean {
   if (provider === "codex") {
     return (CODEX_PERMISSION_MODES as readonly string[]).includes(mode);
+  }
+  if (provider === "pi") {
+    // pi 无 permission-mode 概念（审批由扩展 UI 承接）——显式拒绝任何值，防止把
+    // claude/codex 的 mode 误写进 pi 会话。
+    return false;
   }
   if (provider === "claude") {
     const modes =

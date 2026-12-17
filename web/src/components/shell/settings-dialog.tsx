@@ -7,6 +7,7 @@ import {
   type AcpCredentialsMasked,
   type AcpRuntimeConfigMasked,
   type CodexCredentialsMasked,
+  type AgentProvider,
   type AgentProviderInfo,
   type ClaudeModelMapping,
   type ClaudeModelTier,
@@ -269,7 +270,7 @@ function SettingsRootView({
     <IconTile color={color} icon={name} />
   );
   /** provider 预设行放品牌件（Apple 对第三方 app 同样放其 app 图标）：白底方块 + 品牌原色。 */
-  const providerTile = (provider: "claude" | "codex" | "omp") => <IconTile provider={provider} />;
+  const providerTile = (provider: AgentProvider) => <IconTile provider={provider} />;
 
   /** 值行：整行点击进 detail（无 detail 的行不传 onClick，渲染为静态行）。
    *  可点行的值内缀 `.ar` ›（07 原型：通用/RUNTIME 行有 chevron、自动重试/PWA 静态行无）。 */

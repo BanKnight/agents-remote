@@ -34,6 +34,21 @@ function codexLineAnchorId(line: string): string | null {
   }
 }
 
+// pi 项目级 agent 会话的回放锚：pi 消息没有稳定 id，runtime 给每条 relay 行加了顶层
+// 单调 `seq`（history 与 live 共用同一计数）→ 锚 id = String(seq)。其余行（session_init/
+// 控制帧）不可锚。解析失败 → null。
+function piLineAnchorId(line: string): string | null {
+  try {
+    const msg = JSON.parse(line) as { type?: unknown; seq?: unknown };
+    if ((msg.type === "pi_event" || msg.type === "pi_user_echo") && typeof msg.seq === "number") {
+      return String(msg.seq);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * PiSessionRelay —— pi 会话的 relay（设计 docs/design-v1/workbench-views.md §3.1）。
  *
@@ -147,17 +162,21 @@ export class PiSessionRelay {
     if (sinceId.length === 0 || sinceId.length > 128 || !/^[A-Za-z0-9_-]+$/.test(sinceId)) {
       return null;
     }
-    // 两类锚行各一 needle：codex_user_echo 顶层 uuid / item params.item.id。
+    // 三类锚行各一 needle：codex_user_echo 顶层 uuid / item params.item.id / pi 顶层 seq。
     const needleUuid = `"uuid":"${sinceId}"`;
     const needleId = `"id":"${sinceId}"`;
-    const prescreen = (line: string) => line.includes(needleUuid) || line.includes(needleId);
+    const needleSeq = `"seq":${sinceId}`;
+    const prescreen = (line: string) =>
+      line.includes(needleUuid) || line.includes(needleId) || line.includes(needleSeq);
+    const anchorMatches = (line: string) =>
+      codexLineAnchorId(line) === sinceId || piLineAnchorId(line) === sinceId;
     for (let i = this.liveLines.length - 1; i >= 0; i--) {
-      if (prescreen(this.liveLines[i]) && codexLineAnchorId(this.liveLines[i]) === sinceId) {
+      if (prescreen(this.liveLines[i]) && anchorMatches(this.liveLines[i])) {
         return { buffer: "live", index: i };
       }
     }
     for (let i = this.historyLines.length - 1; i >= 0; i--) {
-      if (prescreen(this.historyLines[i]) && codexLineAnchorId(this.historyLines[i]) === sinceId) {
+      if (prescreen(this.historyLines[i]) && anchorMatches(this.historyLines[i])) {
         return { buffer: "history", index: i };
       }
     }

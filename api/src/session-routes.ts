@@ -42,6 +42,7 @@ import {
 } from "./agent-history";
 import { deleteCodexHistoryEntry, listCodexHistory } from "./codex-history";
 import { listOmpHistory } from "./omp-history";
+import { deletePiHistoryEntry, listPiHistory } from "./pi-agent-history";
 import { ProjectPathError, resolveProjectPath } from "./project-paths";
 import { jsonError } from "./http-auth";
 import { SessionRegistry, SessionRegistryError } from "./session-registry";
@@ -93,19 +94,22 @@ export const handleSessionRoutes = async (
     try {
       const filter = parseHistoryFilter(url.searchParams.get("filter"));
       const project = await resolveProjectPath(projectsRoot, historyMatch.projectName);
-      // 三路历史（claude JSONL + omp JSONL + codex rollout）合流，按 lastActivityAt 统一降序
-      // ——前端历史 tab 是单一列表，provider 只影响 resume 分流（不分组、不分区）。
-      const [claudeActiveMap, acpActiveMap, codexActiveMap] = await Promise.all([
+      // 四路历史（claude JSONL + omp JSONL + codex rollout + pi session）合流，按
+      // lastActivityAt 统一降序——前端历史 tab 是单一列表，provider 只影响 resume 分流
+      //（不分组、不分区）。
+      const [claudeActiveMap, acpActiveMap, codexActiveMap, piActiveMap] = await Promise.all([
         registry.getActiveClaudeSessionMap(project.name),
         registry.getActiveAcpSessionMap(project.name),
         registry.getActiveCodexThreadMap(project.name),
+        registry.getActivePiSessionMap(project.name),
       ]);
-      const [claudeEntries, ompEntries, codexEntries] = await Promise.all([
+      const [claudeEntries, ompEntries, codexEntries, piEntries] = await Promise.all([
         listAgentHistory(project.path, claudeActiveMap, "all"),
         listOmpHistory(project.path, acpActiveMap, "all"),
         listCodexHistory(project.path, codexActiveMap),
+        listPiHistory(project.path, piActiveMap),
       ]);
-      const entries = [...claudeEntries, ...ompEntries, ...codexEntries];
+      const entries = [...claudeEntries, ...ompEntries, ...codexEntries, ...piEntries];
       const response = paginateAgentHistory(entries, {
         filter,
         search: url.searchParams.get("search") ?? "",
@@ -219,6 +223,28 @@ const handleAgentSessionRoute = async (
       return jsonError("SESSION_PROVIDER_UNAVAILABLE", "Invalid claudeSessionId", 400);
     }
 
+    // piSessionId 形状校验（与 codexThreadId/claudeSessionId 同款）：pi session id 是
+    // randomUUID 全量 UUID，外部输入直通 `--session-id` / metadata，非 UUID 一律拒绝。
+    if (
+      body.piSessionId !== undefined &&
+      !/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(
+        body.piSessionId,
+      )
+    ) {
+      return jsonError("SESSION_PROVIDER_UNAVAILABLE", "Invalid piSessionId", 400);
+    }
+
+    // pi model 形状校验（security review P2-3）：pi profile 无静态 availableModels
+    // （模型来自运行时 get_available_models），该值直通 `--model` argv——收敛字符集并
+    // 拒绝以 `-` 开头（防被解析成选项）。
+    if (
+      body.provider === "pi" &&
+      body.model !== undefined &&
+      !/^[A-Za-z0-9][A-Za-z0-9._:@/+_-]{0,159}$/.test(body.model)
+    ) {
+      return jsonError("SESSION_PROVIDER_UNAVAILABLE", `Unsupported model: ${body.model}`, 400);
+    }
+
     const profile = getAgentProviderProfile(body.provider);
 
     // claude: settings 是 model/effort 权威来源。model 默认 tier alias "sonnet"（不读
@@ -238,11 +264,12 @@ const handleAgentSessionRoute = async (
       }
     }
 
-    let permissionMode = body.permissionMode ?? "auto";
+    // pi 无 permission-mode 概念（审批走扩展 UI）：不落 mode 字段，也跳过白名单校验。
+    let permissionMode = body.provider === "pi" ? undefined : (body.permissionMode ?? "auto");
     // 白名单 provider 无关统一走单源函数（isSupportedPermissionMode 内部按 provider
     // 分流：codex=CODEX_PERMISSION_MODES、claude=profile 词表、acp 放行）——security
     // review 相邻观察：原仅 claude 分支校验，codex 传任意串直落 metadata 无闸。
-    if (!isSupportedPermissionMode(body.provider, permissionMode)) {
+    if (permissionMode !== undefined && !isSupportedPermissionMode(body.provider, permissionMode)) {
       return jsonError(
         "SESSION_PROVIDER_UNAVAILABLE",
         `Unsupported permission mode: ${permissionMode}`,
@@ -259,6 +286,7 @@ const handleAgentSessionRoute = async (
           claudeSessionId: body.claudeSessionId,
           acpSessionId: body.acpSessionId,
           codexThreadId: body.codexThreadId,
+          piSessionId: body.piSessionId,
           model,
           permissionMode,
           effort,
@@ -420,7 +448,9 @@ const handleAgentSessionRoute = async (
           ? "pinned claude session id"
           : verdict.resumeId === "codexThreadId"
             ? "codex thread id"
-            : "ACP session id";
+            : verdict.resumeId === "piSessionId"
+              ? "pinned pi session id"
+              : "ACP session id";
       return jsonError("SESSION_NOT_CONFIGURED", `Session has no ${humanId}`, 400);
     }
     if (verdict.blockedReason === "busy") {
@@ -781,14 +811,28 @@ const handleDeleteAgentHistory = async (
   sessionId: string,
   providerParam: string | null,
 ) => {
-  const provider = providerParam === "omp" ? "omp" : providerParam === "codex" ? "codex" : "claude";
-  const [claudeActive, ompActive, codexActive] = await Promise.all([
+  const provider =
+    providerParam === "omp"
+      ? "omp"
+      : providerParam === "codex"
+        ? "codex"
+        : providerParam === "pi"
+          ? "pi"
+          : "claude";
+  const [claudeActive, ompActive, codexActive, piActive] = await Promise.all([
     registry.getActiveClaudeSessionMap(project.name),
     registry.getActiveAcpSessionMap(project.name),
     registry.getActiveCodexThreadMap(project.name),
+    registry.getActivePiSessionMap(project.name),
   ]);
   const activeMap =
-    provider === "claude" ? claudeActive : provider === "omp" ? ompActive : codexActive;
+    provider === "claude"
+      ? claudeActive
+      : provider === "omp"
+        ? ompActive
+        : provider === "codex"
+          ? codexActive
+          : piActive;
   if (activeMap.has(sessionId)) {
     return jsonError("SESSION_HISTORY_ACTIVE", "Active session history cannot be deleted", 409);
   }
@@ -797,6 +841,10 @@ const handleDeleteAgentHistory = async (
       // codex rollout 是全局日期桶（无 per-project 目录），删除按 threadId 全局匹配，
       // 文件内 cwd 归属本项目才真删（跨项目 threadId 保守不删，对齐列表侧 cwd 过滤）。
       await deleteCodexHistoryEntry(sessionId, project.path);
+    } else if (provider === "pi") {
+      // pi session 目录 = `<agentDir>/sessions/--<cwd 编码>--/`（项目专属），删除按
+      // 文件名尾段匹配 + header id/cwd 复核。
+      await deletePiHistoryEntry(sessionId, project.path);
     } else {
       await deleteAgentHistoryEntry(project.path, sessionId, provider);
     }

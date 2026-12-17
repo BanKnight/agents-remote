@@ -11,6 +11,7 @@ import { ProjectPathError } from "./project-paths";
 import { sanitizeSkillName } from "./skill-process";
 import {
   AGENT_SKILLS_HOME_DIR,
+  agentGlobalSkillsDir,
   disabledSkillsDir,
   matchProjectSkillPath,
   type ProjectSkillCtx,
@@ -51,7 +52,7 @@ async function resolveSkillDirs(
   const home = resolveSkillsHome(deps);
   const activeDir = cwd
     ? join(cwd, AGENT_SKILLS_HOME_DIR[agent], "skills", name)
-    : join(home, AGENT_SKILLS_HOME_DIR[agent], "skills", name);
+    : join(agentGlobalSkillsDir(agent, home), name);
   const disabledDir = join(disabledSkillsDir(agent, home, cwd), name);
   return { name, activeDir, disabledDir };
 }

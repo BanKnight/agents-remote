@@ -68,10 +68,10 @@ test("getAgentProviderProfile treats missing provider as unavailable", () => {
   expect(getAgentProviderProfile(undefined)).toBeUndefined();
 });
 
-test("listAgentProviderInfo 投影序 = claude → omp → codex（注册表字面量序即创建菜单行序，防重排回归）", () => {
+test("listAgentProviderInfo 投影序 = claude → omp → codex → pi（注册表字面量序即创建菜单行序，防重排回归）", () => {
   // 行序契约（review design P3-1）：web 创建菜单直接透传投影序，对齐新建实例原型
   // （workspace-new-instance.html）。谁重排 profiles 字面量，这里先红。
-  expect(listAgentProviderInfo().map((p) => p.provider)).toEqual(["claude", "omp", "codex"]);
+  expect(listAgentProviderInfo().map((p) => p.provider)).toEqual(["claude", "omp", "codex", "pi"]);
 });
 
 test("parsePermissionModeChoices parses multi-line choices from claude --help", () => {

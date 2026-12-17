@@ -1017,7 +1017,7 @@ export async function listGlobalAgentHistory(
 export async function deleteAgentHistory(
   projectName: string,
   sessionId: string,
-  provider: "claude" | "omp" | "codex",
+  provider: AgentProvider,
 ): Promise<DeleteAgentHistoryResponse> {
   return fetchJson(
     `/api/projects/${encodeURIComponent(projectName)}/agent-history/${encodeURIComponent(sessionId)}?provider=${provider}`,
@@ -1035,6 +1035,8 @@ export async function createAgentSession(
     acpSessionId?: string;
     /** codex thread id——resume 经 thread/resume + thread/read 回放历史。 */
     codexThreadId?: string;
+    /** pi session id——resume 经 `--session-id` 打开同一项目 session。 */
+    piSessionId?: string;
     displayName?: string;
     model?: string;
     permissionMode?: string;
@@ -1048,6 +1050,7 @@ export async function createAgentSession(
       claudeSessionId: opts?.claudeSessionId,
       acpSessionId: opts?.acpSessionId,
       codexThreadId: opts?.codexThreadId,
+      piSessionId: opts?.piSessionId,
       displayName: opts?.displayName,
       model: opts?.model,
       permissionMode: opts?.permissionMode,
@@ -1411,6 +1414,13 @@ export function codexStreamUrl(projectName: string, sessionId: string, since?: s
   const protocol = globalThis.location.protocol === "https:" ? "wss:" : "ws:";
   const base = `${protocol}//${globalThis.location.host}/api/projects/${encodeURIComponent(projectName)}/agent-sessions/${encodeURIComponent(sessionId)}/codex-stream`;
   // 增量回放锚（镜像 claudeStreamUrl）：最后可锚条目 id，服务端命中只下发锚后行。
+  return since ? `${base}?since=${encodeURIComponent(since)}` : base;
+}
+
+export function piAgentStreamUrl(projectName: string, sessionId: string, since?: string) {
+  const protocol = globalThis.location.protocol === "https:" ? "wss:" : "ws:";
+  const base = `${protocol}//${globalThis.location.host}/api/projects/${encodeURIComponent(projectName)}/agent-sessions/${encodeURIComponent(sessionId)}/pi-agent-stream`;
+  // 增量回放锚（镜像 codexStreamUrl）：最后一条可锚帧的顶层 seq（pi 消息无 id）。
   return since ? `${base}?since=${encodeURIComponent(since)}` : base;
 }
 

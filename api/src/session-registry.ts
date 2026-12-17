@@ -42,6 +42,11 @@ export type SessionMetadata = {
   /** codex thread id（codex provider）：app-server thread UUID，spawn+thread/resume 恢复用。
    *  也是「app-server 直连会话 vs 存量 tmux codex 会话」的判据（有 id = 直连）。 */
   codexThreadId?: string;
+  /** pi session id（pi provider）：`--session-id` 精确恢复（不存在则新建）。创建即钉
+   *  randomUUID（与 claude 同款），此后 chat/terminal 形态接力共用。 */
+  piSessionId?: string;
+  /** pi session 文件路径（RPC get_state 回填；`--session <path>` 精确恢复）。 */
+  piSessionFile?: string;
   model?: string;
   modelAlias?: string;
   permissionMode?: string;
@@ -124,6 +129,9 @@ type CreateAgentSessionInput = {
   acpSessionId?: string;
   /** codex 历史恢复：thread id，spawn 时 thread/resume 回放（shared CreateAgentSessionRequest 同款）。 */
   codexThreadId?: string;
+  /** pi 历史恢复：`--session-id`（缺文件新建）/ `--session <path>`（shared 同款）。 */
+  piSessionId?: string;
+  piSessionFile?: string;
   model?: string;
   permissionMode?: string;
   effort?: EffortLevel;
@@ -324,6 +332,30 @@ export class SessionRegistry {
     }));
   }
 
+  // pi session id / file backfill：ensureRunning 的 RPC get_state 回填（创建即钉的 id 与
+  // CLI 实际落盘文件对齐；`--session <path>` 精确恢复靠 file）。
+  async setPiSessionId(
+    sessionId: string,
+    piSessionId: string,
+    piSessionFile?: string,
+  ): Promise<void> {
+    await this.ensureLoaded();
+    await this.patchMetadata(sessionId, (metadata) => {
+      // get_state 每轮 refresh / 每次配置切换都回写——值未变就短路（返回 undefined 即
+      // 不落盘、不刷 updatedAt；否则活动时间被状态回读污染，code review P2）。
+      const unchanged =
+        metadata.piSessionId === piSessionId &&
+        (piSessionFile === undefined || metadata.piSessionFile === piSessionFile);
+      if (unchanged) return undefined;
+      return {
+        ...metadata,
+        piSessionId,
+        ...(piSessionFile ? { piSessionFile } : {}),
+        updatedAt: this.now().toISOString(),
+      };
+    });
+  }
+
   /** codex 会话分流判据（index.ts exists/close）：按 runtimeKey 反查 codexThreadId——
    *  有 id = app-server 直连（codexRuntime），无 = 存量 tmux 透传（tmuxRuntime）。 */
   async getCodexThreadIdByRuntimeKey(runtimeKey: string): Promise<string | undefined> {
@@ -491,6 +523,18 @@ export class SessionRegistry {
     for (const m of metadata) {
       if (m.provider === "codex" && m.codexThreadId) {
         map.set(m.codexThreadId, { sessionId: m.id, updatedAt: m.updatedAt });
+      }
+    }
+    return map;
+  }
+
+  /** pi 历史判活：piSessionId → 活跃 agent session ref（与 getActiveCodexThreadMap 同型）。 */
+  async getActivePiSessionMap(projectName: string): Promise<ActiveAgentSessionRefMap> {
+    const metadata = await this.listMetadata("agent", projectName);
+    const map: ActiveAgentSessionRefMap = new Map();
+    for (const m of metadata) {
+      if (m.provider === "pi" && m.piSessionId) {
+        map.set(m.piSessionId, { sessionId: m.id, updatedAt: m.updatedAt });
       }
     }
     return map;
@@ -711,10 +755,15 @@ export class SessionRegistry {
     // --resume。恢复历史（input.claudeSessionId）沿用传入值。
     const claudeSessionId =
       input.claudeSessionId ?? (input.provider === "claude" ? randomUUID() : undefined);
+    // pi 新会话同样创建即钉 session id（`--session-id` 对全新 id 即新建；此后
+    // chat/terminal 接力与 API 重启 `--session-id` 恢复都用它）。恢复历史沿用传入值。
+    const piSessionId = input.piSessionId ?? (input.provider === "pi" ? randomUUID() : undefined);
     // 恢复历史（传入了已有 session id）：该会话至少完整跑过一轮（历史条目来自已落盘
     // JSONL），初始态展示「最近一轮完成」而非 idle——idle 会让「切形态/重开会话」看起来
     // 像一轮都没跑过（2026-10-19 用户真机反馈）。真实结果由下一次 turn 覆盖。
-    const resumed = Boolean(input.claudeSessionId || input.acpSessionId || input.codexThreadId);
+    const resumed = Boolean(
+      input.claudeSessionId || input.acpSessionId || input.codexThreadId || input.piSessionId,
+    );
     const metadata = await this.createMetadata({
       project: input.project,
       type: "agent",
@@ -723,6 +772,8 @@ export class SessionRegistry {
       claudeSessionId,
       acpSessionId: input.acpSessionId,
       codexThreadId: input.codexThreadId,
+      piSessionId,
+      piSessionFile: input.piSessionFile,
       model: input.model,
       permissionMode: input.permissionMode,
       effort: input.effort,
@@ -965,6 +1016,8 @@ export class SessionRegistry {
     claudeSessionId?: string;
     acpSessionId?: string;
     codexThreadId?: string;
+    piSessionId?: string;
+    piSessionFile?: string;
     model?: string;
     permissionMode?: string;
     effort?: EffortLevel;
@@ -993,6 +1046,8 @@ export class SessionRegistry {
       claudeSessionId: input.claudeSessionId,
       acpSessionId: input.acpSessionId,
       codexThreadId: input.codexThreadId,
+      piSessionId: input.piSessionId,
+      piSessionFile: input.piSessionFile,
       // model 与 modelAlias 同源同归一（model 供 --resume 传给 CLI、modelAlias 供前端显示）。
       model: sanitizePersistedModel(input.model),
       modelAlias: sanitizePersistedModel(input.model),
@@ -1026,12 +1081,14 @@ export class SessionRegistry {
    *   parseMetadata 归一化为 "omp"，同一分支接住）。缺 id（spawn 未完成）无恢复抓手 → 不保留。
    * - codex（app-server 直连）：进程内对象，codexThreadId 可 thread/resume。无 threadId 的
    *   存量 tmux codex 会话不走此分支（继续按 tmux 存活语义判）。
+   * - pi（RPC 子进程）：piSessionId 可 `--session-id` / `--session <file>` 重新拉起。
    */
   private static hasRecoveryHandle(metadata: SessionMetadata): boolean {
     if (metadata.type !== "agent") return false;
     if (metadata.provider === "claude") return Boolean(metadata.claudeSessionId);
     if (metadata.provider === "omp") return Boolean(metadata.acpSessionId);
     if (metadata.provider === "codex") return Boolean(metadata.codexThreadId);
+    if (metadata.provider === "pi") return Boolean(metadata.piSessionId);
     return false;
   }
 
@@ -1376,6 +1433,8 @@ const agentSessionFromMetadata = (metadata: SessionMetadata): AgentSession => ({
   claudeSessionId: metadata.claudeSessionId,
   acpSessionId: metadata.acpSessionId,
   codexThreadId: metadata.codexThreadId,
+  piSessionId: metadata.piSessionId,
+  piSessionFile: metadata.piSessionFile,
   autoRetry: metadata.autoRetry,
   mode: metadata.mode,
   updatedAt: metadata.updatedAt,

@@ -157,19 +157,30 @@ export async function searchSkillMarket(query: string): Promise<SkillMarketSearc
 export const AGENT_SKILLS_HOME_DIR: Record<SkillAgent, string> = {
   "claude-code": ".claude",
   codex: ".codex",
+  pi: ".pi",
+};
+// 全局 skills 目录相对 home 的路径。claude/codex 与项目目录同名（`~/.claude/skills`、
+// `~/.codex/skills`）；pi 的全局 skills 在 `~/.pi/agent/skills`（多一层 `agent` 段，
+// 与终端 pi 共享配置目录），项目级仍是 `<root>/.pi/skills`。
+const AGENT_GLOBAL_SKILLS_HOME_DIR: Record<SkillAgent, string> = {
+  "claude-code": ".claude",
+  codex: ".codex",
+  pi: ".pi/agent",
 };
 // InstalledSkill.agents 用 display name（与 skills CLI list 输出一致）。
 const AGENT_DISPLAY_NAME: Record<SkillAgent, string> = {
   "claude-code": "Claude Code",
   codex: "Codex",
+  pi: "Pi",
 };
 
 export function resolveSkillsHome(deps?: SkillMarketDeps): string {
   return deps?.skillsHome ?? homedir();
 }
 
-function agentGlobalSkillsDir(agent: SkillAgent, home: string): string {
-  return join(home, AGENT_SKILLS_HOME_DIR[agent], "skills");
+/** 全局 skills 目录（home 相对路径见 AGENT_GLOBAL_SKILLS_HOME_DIR，skill-disable 复用）。 */
+export function agentGlobalSkillsDir(agent: SkillAgent, home: string): string {
+  return join(home, AGENT_GLOBAL_SKILLS_HOME_DIR[agent], "skills");
 }
 
 /**

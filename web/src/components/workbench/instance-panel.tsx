@@ -1,6 +1,7 @@
 import { ClaudeChat } from "../../routes/ClaudeSessionDetailRoute";
 import { AcpChatPanel } from "../../routes/AcpSessionDetailRoute";
 import { CodexChatPanel } from "../../routes/CodexSessionDetailRoute";
+import { PiChatPanel } from "../../routes/PiSessionDetailRoute";
 import { SessionDetail } from "../../routes/SessionDetailRoute";
 
 type PanelProps = {
@@ -51,6 +52,14 @@ export function AcpPanel({ projectName, sessionId }: PanelProps) {
  */
 export function CodexPanel({ projectName, sessionId }: PanelProps) {
   return <CodexChatPanel projectName={projectName} sessionId={sessionId} />;
+}
+
+/**
+ * pi 实例面板（RPC 直连一等 provider）：embedded 聊天形态（与 AcpPanel/CodexPanel 同构）。
+ * M1 无配置选择器；terminal 形态走 TerminalPanel（M4 双模式接线前，切换入口未开放）。
+ */
+export function PiPanel({ projectName, sessionId }: PanelProps) {
+  return <PiChatPanel projectName={projectName} sessionId={sessionId} />;
 }
 
 /**
