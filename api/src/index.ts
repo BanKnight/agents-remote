@@ -99,6 +99,7 @@ import { migrateLegacyUserFiles } from "./migrate-legacy-config";
 import { SettingsStore } from "./settings-store";
 import { StateStore } from "./state-store";
 import { handleStateRoutes } from "./state-routes";
+import { handlePiPackageRoutes } from "./pi-packages";
 import { handleSettingsRoutes } from "./settings-routes";
 import { PushKeyManager } from "./push-keys";
 import { PushSubscriptionStore } from "./push-subscription-store";
@@ -395,6 +396,13 @@ export const createFetchHandler =
           return withRefresh(pushResponse);
         }
       }
+    }
+
+    // pi 扩展包管理（M5）：用户级 `npm:` 包列表/安装/卸载（不依赖 settingsStore——
+    // 读写的是 pi 自己的 ~/.pi/agent settings.json，见 pi-packages.ts）。
+    const piPackagesResponse = await handlePiPackageRoutes(request, url);
+    if (piPackagesResponse) {
+      return withRefresh(piPackagesResponse);
     }
 
     // skill install/update 异步任务的 SSE 进度流（不依赖 settingsStore，只需 registry + server）。

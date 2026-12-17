@@ -92,6 +92,10 @@ import type {
   ListProviderModelsResponse,
   PiPresetResponse,
   TestClaudePresetRequest,
+  InstallPiPackageRequest,
+  InstallPiPackageResponse,
+  ListPiPackagesResponse,
+  RemovePiPackageResponse,
   UpdateAcpRuntimeRequest,
   UpdateAcpRuntimeResponse,
   UpdateCodexRuntimeRequest,
@@ -1566,6 +1570,38 @@ export async function deletePiPreset(id: string): Promise<DeletePiPresetResponse
     `/api/settings/runtimes/pi/presets/${encodeURIComponent(id)}`,
     "api.piPresetDeleteFailed",
     { method: "DELETE" },
+  );
+}
+
+// ── pi 扩展包（项目级 pi provider 的插件机制；用户级 ~/.pi/agent/settings.json 单源）──
+// 安装/卸载对**新会话**生效（pi 在会话启动时加载扩展）；响应一律返回安装后的全量列表，
+// 调用方直接 setQueryData，不额外重查。安装走 npm，可能超过默认 8s——给 120s 并透传服务端
+// 错误文案（npm 的失败原因对用户可读）。
+export async function listPiPackages(): Promise<ListPiPackagesResponse> {
+  return fetchJson("/api/pi/packages", "api.piPackagesFetchFailed");
+}
+
+export async function installPiPackage(source: string): Promise<InstallPiPackageResponse> {
+  return fetchJson(
+    "/api/pi/packages",
+    "api.piPackageInstallFailed",
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ source } satisfies InstallPiPackageRequest),
+    },
+    120_000,
+    true,
+  );
+}
+
+export async function removePiPackage(source: string): Promise<RemovePiPackageResponse> {
+  return fetchJson(
+    `/api/pi/packages?source=${encodeURIComponent(source)}`,
+    "api.piPackageRemoveFailed",
+    { method: "DELETE" },
+    120_000,
+    true,
   );
 }
 

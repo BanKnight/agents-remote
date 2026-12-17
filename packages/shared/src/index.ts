@@ -2152,6 +2152,29 @@ export type PiRpcSlashCommand = {
   source: "extension" | "prompt" | "skill";
 };
 
+// ── Pi 扩展包管理（M5）：用户级 scope 的 `npm:` 扩展包（pi SettingsManager packages[]）──
+// 首期只暴露 user scope（project-local 安装拒绝，见 api/src/pi-packages.ts）。安装后由 pi
+// 在**新会话**启动时加载扩展（运行中的 RPC 会话不热加载）。
+export type PiPackageInfo = {
+  /** pi 配置里的 source 原值（如 `npm:pi-kit`）。 */
+  source: string;
+  scope: "user";
+  /** true = 该包在配置中被资源过滤器收窄（autoload=false 或显式 extensions/skills 列表）。 */
+  filtered: boolean;
+  installedPath?: string;
+};
+
+export type ListPiPackagesResponse = { packages: PiPackageInfo[] };
+
+export type InstallPiPackageRequest = {
+  /** 首期白名单只接受 `npm:<package>[@version]`（git/本地路径/hosted 一律 400）。 */
+  source?: string;
+};
+
+export type InstallPiPackageResponse = { packages: PiPackageInfo[] };
+
+export type RemovePiPackageResponse = { packages: PiPackageInfo[] };
+
 /** 扩展 UI 请求（RPC extension_ui_request 的白名单投影；select/confirm/input/editor 阻塞
  *  需应答，其余 fire-and-forget 由运行时映射到独立帧）。 */
 export type PiAgentUiRequest =
@@ -3918,6 +3941,10 @@ export type ApiErrorCode =
   | "SKILL_UPDATE_CHECK_FAILED"
   | "SKILL_UPDATE_FAILED"
   | "SKILL_DISABLE_FAILED"
+  | "PI_PACKAGE_SOURCE_INVALID"
+  | "PI_PACKAGE_LIST_FAILED"
+  | "PI_PACKAGE_INSTALL_FAILED"
+  | "PI_PACKAGE_REMOVE_FAILED"
   | "MCP_HUB_START_FAILED"
   | "MCP_INJECT_UNSUPPORTED"
   | "MCP_CONFIG_INVALID"

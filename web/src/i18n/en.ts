@@ -502,6 +502,9 @@ export const en = {
   "api.piPresetCreateFailed": "Failed to add Pi preset",
   "api.piPresetUpdateFailed": "Failed to update Pi preset",
   "api.piPresetDeleteFailed": "Failed to delete Pi preset",
+  "api.piPackagesFetchFailed": "Failed to load Pi extensions",
+  "api.piPackageInstallFailed": "Failed to install Pi extension",
+  "api.piPackageRemoveFailed": "Failed to remove Pi extension",
   "api.piProvidersFailed": "Failed to fetch pi providers",
   "api.presetCreateFailed": "Failed to add preset",
   "api.presetUpdateFailed": "Failed to update preset",
@@ -1026,6 +1029,19 @@ export const en = {
   "settings.piApiKeyOptionalHint":
     "Optional. Leave empty to use stored OAuth/environment credentials for this provider.",
   "settings.piApiKeyLocalHint": "Optional. Leave empty for keyless local endpoints (e.g. Ollama).",
+  "settings.piPackages": "Extensions",
+  "settings.piPackagesHint":
+    "User-level pi extensions (npm packages), shared with terminal pi via ~/.pi/agent. Installing or removing applies to new sessions; running sessions are unaffected.",
+  "settings.piPackagesEmpty": "No extensions installed yet.",
+  "settings.piPackagesLoadFailed": "Failed to load extensions.",
+  "settings.piPackageSource": "Install extension",
+  "settings.piPackageSourceHint": "npm package, e.g. npm:pi-kit (npm: sources only).",
+  "settings.piPackageInstall": "Install",
+  "settings.piPackageInstallRunning": "Installing…",
+  "settings.piPackageRemove": "Remove",
+  "settings.piPackageRemoveConfirm":
+    'Remove extension "{{source}}"? It will no longer load for new sessions; running sessions are unaffected.',
+  "settings.piPackageFiltered": "Not auto-loaded",
   "settings.firecrawlKey": "Firecrawl API key",
   "settings.firecrawlKeyHint":
     "Optional. Web search/scrape tools always available; a key raises limits, empty uses anonymous quota. Leave blank to keep the existing key unchanged; clear and save to remove it.",
