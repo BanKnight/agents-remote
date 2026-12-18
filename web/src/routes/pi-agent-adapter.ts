@@ -44,6 +44,21 @@ const PI_AGENT_RESTORE_TIMEOUT_MS = 3_000;
  *  通知」混为一谈，design review P2）。 */
 export type PiAgentNotice = { message: string; notifyType?: string; seq: number };
 
+export type PiAgentStatusLine = { key: string; text?: string } | null;
+
+/** `pi_status` 帧 → 状态行（Pi `setStatus(key, undefined)` = 删除该 key，JSON 里
+ *  statusText 缺席；有文本 = 设置/覆盖）。空 key = 清除当前状态行。清空只清同 key
+ *  的状态行，不误伤其它 key。 */
+export function applyPiStatus(
+  current: PiAgentStatusLine,
+  statusKey: string,
+  statusText?: string,
+): PiAgentStatusLine {
+  if (statusKey === "") return null;
+  if (statusText === undefined) return current && current.key === statusKey ? null : current;
+  return { key: statusKey, text: statusText };
+}
+
 /**
  * pi 事件 → running 判定（agent 层权威信号）。较全局聊天页 pi-adapter 的判定更宽：
  * 增量回放后可能只补到 message_update（agent_start 在锚前），不能只认 start 事件。
@@ -107,7 +122,7 @@ export function usePiAgentSession(
   const [title, setTitle] = useState<string | null>(null);
   const [notice, setNotice] = useState<PiAgentNotice | null>(null);
   const noticeSeqRef = useRef(0);
-  const [statusLine, setStatusLine] = useState<{ key: string; text?: string } | null>(null);
+  const [statusLine, setStatusLine] = useState<PiAgentStatusLine>(null);
   // 阻塞型扩展 UI 请求（select/confirm/input/editor）：队列而非单槽——pi 的 select 可能
   // 在扩展内部继续发 input（后一条在前一条 resolved 后到达），多端重连时服务端也会一次
   // 补发全部 pending（pi-agent-runtime 的 replayPendingState 遍历 Map）。UI 一次只呈现
@@ -340,12 +355,7 @@ export function usePiAgentSession(
         return;
       }
       if (msg.type === "pi_status") {
-        // setStatus 是持续状态：空 statusKey（且无文本）视为清除；只给 key 时以 key 作文本。
-        setStatusLine(
-          msg.statusKey === "" && !msg.statusText
-            ? null
-            : { key: msg.statusKey, text: msg.statusText },
-        );
+        setStatusLine((prev) => applyPiStatus(prev, msg.statusKey, msg.statusText));
         return;
       }
       if (msg.type === "pi_title") {

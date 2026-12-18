@@ -1,5 +1,13 @@
 import { afterEach, expect, test } from "bun:test";
-import { buildUiResponsePayload, piSpawnEnv, routeExtensionUiFrame } from "./pi-agent-runtime";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  PiAgentRuntime,
+  buildUiResponsePayload,
+  piSpawnEnv,
+  routeExtensionUiFrame,
+} from "./pi-agent-runtime";
 
 // pi 子进程 env 白名单（security review P0）：API 进程的密钥/内部配置不得经环境
 // 泄漏给 agent 执行面（其 shell 工具继承 env，transcript 会回传浏览器）。
@@ -164,4 +172,114 @@ test("buildUiResponsePayload: value 缺省为空串", () => {
     id: "u4",
     value: "",
   });
+});
+
+// ── 扩展命令无 agent_settled（settleIdlePrompt）：队列不卡死、真 run 不误判 ──
+
+// fake pi RPC 子进程：按 prompt 文本模拟三类命令——
+// `/idle-cmd`：扩展命令（无 run，isStreaming 保持 false）；
+// `/slow-run`：真实 run（isStreaming=true，300ms 后 agent_settled）；
+// 其它：立即完成一轮（20ms 后 agent_settled）。
+const FAKE_PI_RPC_SCRIPT = `
+import { createInterface } from "node:readline";
+let streaming = false;
+const send = (o) => console.log(JSON.stringify(o));
+const respond = (msg, data) =>
+  send({ type: "response", id: msg.id, command: msg.type, success: true, data });
+const finishAfter = (ms) => {
+  streaming = true;
+  send({ type: "agent_start" });
+  setTimeout(() => {
+    streaming = false;
+    send({ type: "agent_settled" });
+  }, ms);
+};
+createInterface({ input: process.stdin }).on("line", (line) => {
+  if (!line.trim()) return;
+  let msg;
+  try {
+    msg = JSON.parse(line);
+  } catch {
+    return;
+  }
+  if (!msg || typeof msg !== "object") return;
+  if (msg.type === "get_messages") return respond(msg, { messages: [] });
+  if (msg.type === "get_state") {
+    return respond(msg, { sessionId: "fake-pi-session", isStreaming: streaming });
+  }
+  if (msg.type === "get_available_models") return respond(msg, { models: [] });
+  if (msg.type === "get_commands") return respond(msg, { commands: [] });
+  if (msg.type === "get_available_thinking_levels") return respond(msg, { levels: [] });
+  if (msg.type === "prompt") {
+    respond(msg, {});
+    if (msg.message === "/idle-cmd") {
+      streaming = false;
+    } else if (msg.message === "/slow-run") {
+      finishAfter(300);
+    } else {
+      finishAfter(20);
+    }
+    return;
+  }
+  if (msg.id !== undefined) respond(msg, {});
+});
+`;
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const waitFor = async (predicate: () => boolean, timeoutMs = 1_500) => {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    if (predicate()) return true;
+    await sleep(10);
+  }
+  return false;
+};
+
+const startFakePiRuntime = async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pi-agent-runtime-"));
+  const scriptPath = join(dir, "fake-pi.mjs");
+  await writeFile(scriptPath, FAKE_PI_RPC_SCRIPT);
+  const statuses: string[] = [];
+  const runtime = new PiAgentRuntime([process.execPath, scriptPath]);
+  runtime.setOnStatusChange((_sessionId, status) => statuses.push(status));
+  await runtime.startAgent({
+    id: "sess-1",
+    projectName: "proj",
+    runtimeKey: "rk-1",
+    projectPath: dir,
+  });
+  return { runtime, dir, statuses };
+};
+
+test("扩展命令无 agent_settled：isStreaming 复核后落回 done 并 flush 排队消息", async () => {
+  const { runtime, dir, statuses } = await startFakePiRuntime();
+  try {
+    // 第一条是扩展命令（不产生 run），第二条在 working 期间入队
+    runtime.write("rk-1", "/idle-cmd");
+    runtime.write("rk-1", "queued-msg");
+    const settled = await waitFor(
+      () => statuses.length >= 4 && statuses[statuses.length - 1] === "done",
+    );
+    expect(settled).toBe(true);
+    expect(statuses).toEqual(["working", "done", "working", "done"]);
+  } finally {
+    await runtime.close("rk-1");
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("真实 run（isStreaming=true）：复核不提前落回 done，agent_settled 后才 done", async () => {
+  const { runtime, dir, statuses } = await startFakePiRuntime();
+  try {
+    runtime.write("rk-1", "/slow-run");
+    await sleep(250); // 越过 120ms 复核窗口
+    expect(statuses).toEqual(["working"]);
+    const settled = await waitFor(() => statuses.includes("done"));
+    expect(settled).toBe(true);
+    expect(statuses).toEqual(["working", "done"]);
+  } finally {
+    await runtime.close("rk-1");
+    await rm(dir, { recursive: true, force: true });
+  }
 });

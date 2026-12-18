@@ -129,6 +129,12 @@ const PI_PENDING_QUEUE_CAP = 32;
  *  取消更糟）。超时按「用户取消」应答扩展，并如实发一条 pi_error。 */
 const PI_UI_RESPONSE_TIMEOUT_MS = 5 * 60_000;
 
+/** 扩展命令（如 `/plan`）不产生 agent run，也没有 `agent_settled`——prompt 预检成功后
+ *  用 `get_state.isStreaming` 复核「确实没有 run 在飞」才把 working 落回 done。扩展命令
+ *  里 fire-and-forget 的 `sendUserMessage` 会经几个微任务/异步检查才把 isStreaming 置真，
+ *  所以 idle 时再等一个复核窗口复确认，避免把真跑的 run 误判成无 run。 */
+const PI_PROMPT_SETTLE_RECHECK_MS = 120;
+
 /** 合成历史时只放行 web 渲染层认识的三种 role（自定义 message 形态跳过，防前端按
  *  toolResult 形状解码时崩）。 */
 const PI_RENDERABLE_ROLES = new Set(["user", "assistant", "toolResult"]);
@@ -826,7 +832,32 @@ export class PiAgentRuntime {
       // 阻塞期间入队的消息在状态回落后才有跑的机会（blocked 前的状态可能已是 done，
       // 没有后续 agent_settled 来触发 flush——code review P1）。
       this.flushQueue(entry);
+      // 扩展命令（如 `/plan`）的 UI 应答后没有 agent_settled：确认没有 run 在飞则落回 done。
+      void this.settleIdlePrompt(entry);
     }
+  }
+
+  /** 扩展命令没有 agent run / agent_settled：复核 isStreaming 仍为假才把 working 落回
+   *  done 并 flush 队列（否则第二条消息永远排不上）。真 run 的用例在复核期 isStreaming
+   *  已为真，直接退出不碰状态。 */
+  private async settleIdlePrompt(entry: PiSessionEntry): Promise<void> {
+    if (entry.status !== "working" || entry.pendingUi.size > 0) return;
+    const isStreaming = async (): Promise<boolean | undefined> => {
+      const state = (await entry.conn.request("get_state").catch(() => undefined)) as
+        | Record<string, unknown>
+        | undefined;
+      if (!state) return undefined;
+      return state.isStreaming === true;
+    };
+    const first = await isStreaming();
+    if (first !== false) return;
+    await new Promise((resolve) => setTimeout(resolve, PI_PROMPT_SETTLE_RECHECK_MS));
+    if (this.sessions.get(entry.runtimeKey) !== entry) return;
+    if (entry.status !== "working" || entry.pendingUi.size > 0) return;
+    if ((await isStreaming()) !== false) return;
+    if (entry.status !== "working" || entry.pendingUi.size > 0) return;
+    this.setStatus(entry, "done");
+    this.flushQueue(entry);
   }
 
   /** 用户消息：合成 echo（pi 事件流不回显用户输入）+ 入队/立即 prompt。 */
@@ -874,6 +905,8 @@ export class PiAgentRuntime {
       .then(() => {
         // prompt 预检成功即回；会话 id/文件在首条消息后才落盘，回读一次。
         void this.refreshState(entry);
+        // 扩展命令不经 agent run（无 agent_settled）：复核后落回 done 并接续队列。
+        void this.settleIdlePrompt(entry);
       })
       .catch((err: unknown) => {
         this.setStatus(entry, "error");
