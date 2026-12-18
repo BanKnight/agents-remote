@@ -510,31 +510,6 @@ export const WebFetchToolUI = makeToolRenderer({
   },
 });
 
-// ── Firecrawl tools (pi customTools) ───────────────────────────────────
-
-export const FirecrawlSearchToolUI = makeToolRenderer({
-  icon: "firecrawlSearch",
-  typeLabel: "pi.tool.firecrawlSearch",
-  detail: (args) => {
-    const query = typeof args.query === "string" ? args.query : "";
-    return query ? query.slice(0, 60) : null;
-  },
-});
-
-export const FirecrawlScrapeToolUI = makeToolRenderer({
-  icon: "firecrawlScrape",
-  typeLabel: "pi.tool.firecrawlScrape",
-  detail: (args) => {
-    const url = typeof args.url === "string" ? args.url : "";
-    try {
-      const host = url ? new URL(url).hostname : "";
-      return host || (url ? url.slice(0, 60) : null);
-    } catch {
-      return url ? url.slice(0, 60) : null;
-    }
-  },
-});
-
 // ── pi 内置工具（小写名；read/ls 参数名 path，与 claude Read 的 file_path 不同）──
 
 const PiReadToolUI = makeToolRenderer({
@@ -657,9 +632,6 @@ toolRegistry.set("read", PiReadToolUI);
 toolRegistry.set("ls", PiLsToolUI);
 toolRegistry.set("grep", PiGrepToolUI);
 toolRegistry.set("find", PiFindToolUI);
-// pi firecrawl customTools
-toolRegistry.set("firecrawl_search", FirecrawlSearchToolUI);
-toolRegistry.set("firecrawl_scrape", FirecrawlScrapeToolUI);
 
 // ── MCP Apps display tool（SEP-1865）宿主卡片 ────────────────────────────────
 // structuredContent 合法 → McpAppCard 沙箱 iframe（模板经 mcp-ui-resource 回源,

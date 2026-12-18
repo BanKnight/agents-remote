@@ -28,7 +28,6 @@ describe("pageDepth", () => {
     for (const p of [
       "/projects/alpha",
       "/settings",
-      "/chat/s1",
       "/projects/session/s1",
       "/files/file/a.ts",
       "/plugins/market",

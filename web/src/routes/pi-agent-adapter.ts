@@ -13,8 +13,8 @@ import type { PendingAttachments } from "../components/ui/composer-attach";
 import { piAgentStreamUrl } from "../api/client";
 import { isConnectionFresh } from "./console-model";
 import { HEARTBEAT_INTERVAL_MS, PONG_TIMEOUT_MS } from "../lib/ws-heartbeat";
-import { applyPiFrame, piFramesToThreadMessages } from "./pi-adapter";
-import type { PiRawItem } from "./pi-adapter";
+import { applyPiFrame, piFramesToThreadMessages } from "./pi-frames";
+import type { PiRawItem } from "./pi-frames";
 import {
   PI_AGENT_REPLAY_CACHE_MAX_LINES,
   loadPiAgentReplayCache,
@@ -26,7 +26,7 @@ import {
 //
 // 服务端 spawn `pi --mode rpc`，把 RPC 事件归一成与全局聊天页 pi 同形的 pi_event 帧
 // （message_update 为 delta 透传，累积在 applyPiFrame 内做；message_start/end 带完整
-// message）。消息层直接复用 pi-adapter 的 applyPiFrame / piFramesToThreadMessages——同一管道消费实时与回放
+// message）。消息层直接复用 pi-frames 的 applyPiFrame / piFramesToThreadMessages——同一管道消费实时与回放
 // （data-flow：UI = f(state)，实时/历史不分叉）。本文件只负责：
 //   1) WS 生命周期（心跳 / 重连 / 批处理解压 / 双模式守卫）——镜像 codex-adapter；
 //   2) 帧族分流：消息帧进 raw 日志，标量帧（state/models/thinking/commands/ui/...）进

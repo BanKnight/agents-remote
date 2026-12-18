@@ -72,7 +72,6 @@ import {
   fetchOverview,
   fetchOverviewSubtitles,
   getAgentSession,
-  getChatSession,
   getProject,
   getTerminalSession,
   listAgentSessions,
@@ -129,7 +128,6 @@ import {
   PiPanel,
   TerminalPanel,
 } from "./instance-panel";
-import { ChatSessionDetailBody } from "../../routes/ChatSessionDetailRoute";
 import { TerminalStatusOverlay } from "../../routes/SessionDetailRoute";
 import { FileTabPreview, FileTabStripActions } from "../files/file-preview-panel";
 import { ResourceStatePanel, resolveRootBrowseTarget } from "../files/file-browser";
@@ -642,7 +640,7 @@ export function AllSessionsGroupedList({
   projectNames: string[];
 }) {
   const { t } = useT();
-  const { focusId, leftMode, rightTab, tab, mode } = useWorkbenchRouteContext();
+  const { focusId, leftMode, rightTab, tab } = useWorkbenchRouteContext();
   const navigate = useWorkbenchNavigate();
   // pin⑤ 点行激活：导航用行自身 ref（session 自身 projectName 构造 URL——WorkbenchRoute
   // focusPanel 注释 :366 铁律）；sticky search 维透传对齐 navigateSession（漏带即从 URL 丢状态）。
@@ -651,7 +649,6 @@ export function AllSessionsGroupedList({
       leftMode,
       rightTab,
       tab,
-      mode,
     });
   };
   // 右键/长按菜单（§4.8 桌面会话行交互，同 SideInstanceRow）：键域 = sessionId；菜单
@@ -919,11 +916,6 @@ function PanelRouterBase({ panelRef, onOpenFile }: PanelRouterProps) {
         scope={panelRef.scope}
       />
     );
-  }
-  // chat tab 渲染 ChatSessionDetailBody（embedded：无独立全屏/返回 header，thread 直接嵌
-  // 中栏 flex-col；tab 名由 usePanelMeta chat 分支提供）。
-  if (panelRef.kind === "chat") {
-    return <ChatSessionDetailBody id={panelRef.sessionId} embedded />;
   }
   // render tab 渲染 HtmlRenderPanel（聊天流 ```html 代码块「渲染」落点，sandbox iframe
   // srcDoc；内容在 workbenchRenderContentAtom，刷新即失——normalizeRef 已在恢复时剔除）。
@@ -1238,13 +1230,11 @@ function panelTabLabel(
       ? panelRef.sessionId.slice(0, 12)
       : panelRef.kind === "skill"
         ? panelRef.name
-        : panelRef.kind === "chat"
-          ? panelRef.sessionId.slice(0, 12)
-          : panelRef.kind === "render"
-            ? t("workbench.renderTab")
-            : panelRef.kind === "wikiread"
-              ? panelRef.slug
-              : panelRef.path)
+        : panelRef.kind === "render"
+          ? t("workbench.renderTab")
+          : panelRef.kind === "wikiread"
+            ? panelRef.slug
+            : panelRef.path)
   );
 }
 
@@ -1280,14 +1270,6 @@ export function usePanelMeta(panelRef: WorkbenchPanelRef): PanelMeta | undefined
     enabled: false,
     queryFn: fetchOverview,
     queryKey: ["overview"],
-  });
-  // chat tab 的 displayName（LLM 标题已写回 registry 元数据）；chat 是 global 会话，无
-  // projectName session detail 可查（agent/terminal 的 useAgentDetail/useTerminalDetail 会 404），
-  // 单独按 /api/chat-sessions/:id 取。enabled 按 kind==="chat"，非 chat 时 key 固定空 id 零网络。
-  const chat = useQuery({
-    enabled: panelRef.kind === "chat",
-    queryKey: ["chat-sessions", panelRef.kind === "chat" ? panelRef.sessionId : ""],
-    queryFn: () => getChatSession(panelRef.kind === "chat" ? panelRef.sessionId : ""),
   });
   // sidecar 实例名记忆（第三层兜底 + 权威写回）：detail/列表缓存全 miss（刷新后 layout 恢复
   // tab、缓存未热）时读 localStorage 记忆显名字（免闪 id）；拿到权威 session 时写回记忆。
@@ -1345,21 +1327,6 @@ export function usePanelMeta(panelRef: WorkbenchPanelRef): PanelMeta | undefined
           className="inline-flex shrink-0 items-center text-on-surface-muted"
         >
           <ShellIcon className="h-4 w-4" name="book" />
-        </span>
-      ),
-    };
-  }
-  if (panelRef.kind === "chat") {
-    // chat 会话 meta：displayName（LLM 标题已写回元数据）+ 聊天气泡 marker；pi chat 无
-    // agent/terminal 生命周期，无 statusDot。
-    return {
-      label: chat.data?.session.displayName || panelRef.sessionId,
-      marker: (
-        <span
-          aria-hidden="true"
-          className="inline-flex shrink-0 items-center text-on-surface-muted"
-        >
-          <ShellIcon className="h-4 w-4" name="chat" />
         </span>
       ),
     };

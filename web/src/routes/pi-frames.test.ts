@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { PiStreamServerMessage } from "@agents-remote/shared";
-import { applyPiFrame, piFramesToThreadMessages, type PiRawItem } from "./pi-adapter";
+import { applyPiFrame, piFramesToThreadMessages, type PiRawItem } from "./pi-frames";
 
 // 帧构造 helper（与 shared PiStreamServerMessage 形状对齐）。
 const piEvent = (event: Record<string, unknown>): PiStreamServerMessage =>

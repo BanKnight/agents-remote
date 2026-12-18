@@ -46,7 +46,6 @@ import {
   type WorkbenchMiddleTab,
   type WorkbenchPanelRef,
   type WorkbenchInspectionTab,
-  type WorkbenchMode,
   type WorkbenchScope,
   type PanelTab,
   type FilePanelRef,
@@ -108,7 +107,6 @@ export function WorkbenchLayoutShell() {
     <WorkbenchContent
       focusId={ctx.focusId}
       leftMode={ctx.leftMode}
-      mode={ctx.mode}
       marketRegistryName={ctx.marketRegistryName}
       marketSkillId={ctx.marketSkillId}
       marketSource={ctx.marketSource}
@@ -135,7 +133,6 @@ function WorkbenchContent({
   pluginName,
   pluginProject,
   pluginView,
-  mode = "agent",
   view,
 }: {
   focusId?: string;
@@ -163,10 +160,6 @@ function WorkbenchContent({
   marketSkillId?: string;
   // 市场未装 MCP 详情维度（?marketRegistryName=<reverse-domain 全名>）：省略 = 已装 MCP 详情。
   marketRegistryName?: string;
-  // 一级会话页模式（设计 workbench-views.md §3.1）：agent = 现有三栏会话网格；chat = 全局
-  // 会话列表（不绑项目，pi SDK 嵌入，Phase 1 列表 CRUD + 占位 detail）。URL `?mode=` 维度，
-  // 默认 agent。仅 global scope 一级会话页有意义。
-  mode?: WorkbenchMode;
 }) {
   const { t } = useT();
   const isDesktop = useIsDesktopViewport();
@@ -192,7 +185,7 @@ function WorkbenchContent({
     if (scope.kind === "project") setLastProjectKey(scope.key);
   }, [scope, setLastProjectKey]);
   // v1.5 批 2 恢复现场（spec §3.3）：project scope 聚焦 session 即记忆（项目+实例），`/`
-  // 跳板直达上次会话。非 session focus（file_/git_/skill_/chat_/L3 字面量）不写——
+  // 跳板直达上次会话。非 session focus（file_/git_/skill_/L3 字面量）不写——
   // isSessionFocusId 与 focus effect 分流判定同源。
   const [, setLastSession] = useAtom(workbenchLastSessionAtom);
   useEffect(() => {
@@ -379,11 +372,6 @@ function WorkbenchContent({
           scope: gitParsed.scope,
         });
       }
-      // chat 会话是 global（无 projectName），focusId=`chat_${uuid}` 前缀互斥。必须在
-      // projectName 解析前判定——session focus 的 `!projectName → return prev` 会拦掉 chat。
-      if (focusId.startsWith("chat_")) {
-        return ensureTabOpenLeaf(prev, { kind: "chat", sessionId: focusId });
-      }
       const projectName =
         scope.kind === "project"
           ? scope.key
@@ -407,15 +395,12 @@ function WorkbenchContent({
     for (const leaf of collectLeaves(layout.root)) {
       for (const t of leaf.tabs) {
         // file/git tab 不参与 stale prune（无生命周期，刷新保留，设计 §6 决策 19 / 阶段 3）；
-        // session tab 用 sessionId 判定。chat 会话列表独立管理，无 globalRefs 对应，同样跳过
-        // ——否则刷新后 chat tab 被误判 stale 清光（关会话后的残留 tab 由用户关 tab 处理，与
-        // agent/terminal 同语义）。render tab 瞬态（normalizeRef 恢复时已剔除，运行期不可能
+        // session tab 用 sessionId 判定。render tab 瞬态（normalizeRef 恢复时已剔除，运行期不可能
         // 出现在 layout 之外的位置），同跳过防御。
         if (
           t.kind === "file" ||
           t.kind === "git" ||
           t.kind === "skill" ||
-          t.kind === "chat" ||
           t.kind === "wikiread" ||
           t.kind === "render"
         )
@@ -465,16 +450,16 @@ function WorkbenchContent({
       if (ref.kind !== "session") return;
       const navScope: WorkbenchScope =
         scope.kind === "project" ? { kind: "project", key: ref.projectName } : scope;
-      // 粘性透传全部正交 search 维（rightTab/tab/leftMode/mode，stickyWorkbenchSearch 统一
-      // 合并）——navigateWorkbench 整体替换 search 对象，漏带任一维即从 URL 丢状态（mode 曾
+      // 粘性透传全部正交 search 维（rightTab/tab/leftMode，stickyWorkbenchSearch 统一
+      // 合并）——navigateWorkbench 整体替换 search 对象，漏带任一维即从 URL 丢状态（曾
       // 因手抄合并漏掉，点中栏 tab 后 chat 模式丢失、左栏语境被打掉）。
       void navigateWorkbench(
         navScope,
         ref.sessionId,
-        stickyWorkbenchSearch({ rightTab, tab: tabFromUrl, leftMode, mode }),
+        stickyWorkbenchSearch({ rightTab, tab: tabFromUrl, leftMode }),
       );
     },
-    [navigateWorkbench, scope, rightTab, tabFromUrl, leftMode, mode],
+    [navigateWorkbench, scope, rightTab, tabFromUrl, leftMode],
   );
   const onResizeSplit = useCallback(
     (splitId: string, leftChildId: string, rightChildId: string, deltaFlex: number) => {
@@ -523,7 +508,7 @@ function WorkbenchContent({
           // focus 与工具互斥（H1）：focus 导航剔除 tab 维度——否则 URL 残留 ?tab 由 H1
           // effect 兜底二次导航，一次点击历史栈 +2（第十一轮复验）。桌面 URL 无 ?tab 键，
           // 本改动对桌面 no-op。
-          search: stickyWorkbenchSearch({ rightTab, leftMode, mode }),
+          search: stickyWorkbenchSearch({ rightTab, leftMode }),
         });
         return;
       }
@@ -533,10 +518,10 @@ function WorkbenchContent({
         // leftMode 原值透传（sticky）：消费方 = 工作台内开 tab（leftMode=auto）/ 推入态
         //「在工作台打开」走 openPushInWorkbench（显式无 leftMode = 退出 mainPage）。10m2 起
         // mainPage 列表点文件走 pushToFilePreview（保留 files = 推入），不再经本函数。
-        search: stickyWorkbenchSearch({ leftMode, rightTab, mode }),
+        search: stickyWorkbenchSearch({ leftMode, rightTab }),
       });
     },
-    [navigate, scope, rightTab, leftMode, mode],
+    [navigate, scope, rightTab, leftMode],
   );
   // 左栏文件树点文件 → 中栏开/激活 file tab + focus 到该文件（设计 §6 决策 16）。file ref 用全路径
   //（kind:"file", path=全路径，无 projectName 字段），全局/项目点同一文件复用同一 tab。复用已测纯函数
@@ -560,13 +545,13 @@ function WorkbenchContent({
       void navigate({
         to: "/files/file/$",
         params: { _splat: `${projectName}/${path}` },
-        search: stickyWorkbenchSearch({ leftMode: "files", rightTab, mode, view: "preview" }),
+        search: stickyWorkbenchSearch({ leftMode: "files", rightTab, view: "preview" }),
         // rename 跟随（code review P2-4 / design review P1）：同一视图换身份，不入栈——
         // 旧路径条目返回即 404（与 MobileFileFocus 的 replace 语义一致）。
         replace: opts?.replace,
       });
     },
-    [navigate, rightTab, mode],
+    [navigate, rightTab],
   );
   // 推入态 ⋯「在工作台打开」（原型②）：开中栏 file tab + 退 mainPage（无 leftMode = auto），
   // 大面积切换唯一入口。focusId 不变（file_ 前缀已一致），focus effect 不重复开。
@@ -574,9 +559,9 @@ function WorkbenchContent({
     (projectName: string, path: string) => {
       const fullPath = `${projectName}/${path}`;
       update((prev) => ensureTabOpenLeaf(prev, { kind: "file", path: fullPath }));
-      void navigateWorkbench(scope, focusId, { rightTab, tab: tabFromUrl, mode });
+      void navigateWorkbench(scope, focusId, { rightTab, tab: tabFromUrl });
     },
-    [update, navigateWorkbench, scope, focusId, rightTab, tabFromUrl, mode],
+    [update, navigateWorkbench, scope, focusId, rightTab, tabFromUrl],
   );
   // git diff tab focus URL = /projects/$key/git/$ splat + ?gitScope search（设计 workbench-layout-fix
   // 阶段 3）。scope 走 search param（splat 不便编码 staged/worktree），与 tabIdOf 的 `git_${scope}/${path}` 一致。
@@ -588,12 +573,12 @@ function WorkbenchContent({
         // gitScope 是路由特定维度，在 sticky 基础上追加。focus 导航剔除 tab 维度（focus 与
         // 工具互斥，否则 URL 残留 ?tab 由 H1 effect 兜底二次导航——一次点击历史栈 +2）。
         search: {
-          ...stickyWorkbenchSearch({ rightTab, leftMode, mode }),
+          ...stickyWorkbenchSearch({ rightTab, leftMode }),
           gitScope: scope,
         },
       });
     },
-    [navigate, rightTab, leftMode, mode],
+    [navigate, rightTab, leftMode],
   );
   // compare 模式 git tab focus URL：与 navigateToGitFile 同路由（/projects/$key/git/$），
   // search 用 gitCompare（编码 `${base}~${compare}`）替代 gitScope，两者互斥。
@@ -604,12 +589,12 @@ function WorkbenchContent({
         to: "/projects/$key/git/$",
         params: { key: projectName, _splat: path },
         search: {
-          ...stickyWorkbenchSearch({ rightTab, leftMode, mode }),
+          ...stickyWorkbenchSearch({ rightTab, leftMode }),
           gitCompare: `${base}~${compare}`,
         },
       });
     },
-    [navigate, rightTab, leftMode, mode],
+    [navigate, rightTab, leftMode],
   );
   // 左栏 git 变更列表点文件 → 中栏开/激活 git diff tab + focus（设计 workbench-layout-fix 阶段 3）。
   // 消费方仅剩移动工作台（mobile-workbench 工具态）；git 检视归右栏 Inspector，左栏 git
@@ -631,10 +616,10 @@ function WorkbenchContent({
       void navigate({
         to: "/projects/$key/wiki/$",
         params: { key: projectName, _splat: slug },
-        search: stickyWorkbenchSearch({ rightTab, leftMode, mode }),
+        search: stickyWorkbenchSearch({ rightTab, leftMode }),
       });
     },
-    [navigate, rightTab, leftMode, mode],
+    [navigate, rightTab, leftMode],
   );
   // skill tab focus URL：恒 /projects/$key/skill/$（项目段技能；2026-10-24 起 skill tab 自带
   // projectName，项目取 ref 而非当前 scope——桌面单一跨 scope layout 下 tab 可来自别的项目）。
@@ -645,10 +630,10 @@ function WorkbenchContent({
         to: "/projects/$key/skill/$",
         params: { key: projectName, _splat: name },
         // focus 导航剔除 tab 维度（focus 与工具互斥，同 navigateToFile 注释）。
-        search: stickyWorkbenchSearch({ rightTab, leftMode, mode }),
+        search: stickyWorkbenchSearch({ rightTab, leftMode }),
       });
     },
-    [navigate, rightTab, leftMode, mode],
+    [navigate, rightTab, leftMode],
   );
   // tab ✕ = 最小化（设计 §7.2）：removeTabFromLeaf 从 leaf 移除 tab，session 存活；file tab
   // 移除（file 无生命周期，✕ 即从布局消失）。focusId 被关后回退到新 active tab 的 focus URL。
@@ -664,19 +649,13 @@ function WorkbenchContent({
       update(() => next);
       if (focusId !== tabId) return;
       const active = activeTabRefLeaf(next);
-      const search = stickyWorkbenchSearch({ rightTab, tab: tabFromUrl, leftMode, mode });
+      const search = stickyWorkbenchSearch({ rightTab, tab: tabFromUrl, leftMode });
       if (!active) {
         // 无剩余 tab：清 focus，保 scope（避免 focus effect 把刚关的 tab 再 ensure 回来）。
         void navigateWorkbench(scope, undefined, search);
         return;
       }
       if (active.kind === "session") {
-        void navigateWorkbench(scope, active.sessionId, search);
-        return;
-      }
-      if (active.kind === "chat") {
-        // chat 是 global 会话（无 projectName），focus URL 用 sessionId 即可——focus effect
-        // 据此重开 chat tab；保当前 scope（chat 无处改写左栏，与 skill 分支同模式）。
         void navigateWorkbench(scope, active.sessionId, search);
         return;
       }
@@ -795,21 +774,12 @@ function WorkbenchContent({
         void navigateToWiki(ref.projectName, ref.slug);
         return;
       }
-      if (ref?.kind === "chat") {
-        // chat 是 global 会话（无 projectName）：保 scope，focus URL=sessionId（focus effect 据此重开）。
-        navigateWorkbench(
-          scope,
-          ref.sessionId,
-          stickyWorkbenchSearch({ rightTab, tab: tabFromUrl, leftMode, mode }),
-        );
-        return;
-      }
       if (ref?.kind === "render") {
         // render tab 无 URL 语义：清 focus 保 scope（与 onCloseTab render 分支同模式）。
         void navigateWorkbench(
           scope,
           undefined,
-          stickyWorkbenchSearch({ rightTab, tab: tabFromUrl, leftMode, mode }),
+          stickyWorkbenchSearch({ rightTab, tab: tabFromUrl, leftMode }),
         );
         return;
       }
@@ -824,7 +794,6 @@ function WorkbenchContent({
       rightTab,
       tabFromUrl,
       leftMode,
-      mode,
       navigateToFile,
       navigateToGitFile,
       navigateToGitCompareFile,
@@ -887,19 +856,12 @@ function WorkbenchContent({
         void navigateToGitCompareFile(ref.projectName, ref.base, ref.compare, ref.path);
       else void navigateToGitFile(ref.projectName, ref.scope, ref.path);
     } else if (ref.kind === "skill") void navigateToSkill(ref.projectName, ref.name);
-    else if (ref.kind === "chat")
-      // chat 无 projectName：保 scope，focus URL=sessionId（与 onSelectTab chat 分支同模式）。
-      navigateWorkbench(
-        scope,
-        ref.sessionId,
-        stickyWorkbenchSearch({ rightTab, tab: tabFromUrl, leftMode, mode }),
-      );
     else if (ref.kind === "render")
       // render tab 无 URL 语义：清 focus 保 scope（与 onSelectTab render 分支同模式）。
       void navigateWorkbench(
         scope,
         undefined,
-        stickyWorkbenchSearch({ rightTab, tab: tabFromUrl, leftMode, mode }),
+        stickyWorkbenchSearch({ rightTab, tab: tabFromUrl, leftMode }),
       );
   }, [
     dragState,
@@ -916,7 +878,6 @@ function WorkbenchContent({
     rightTab,
     tabFromUrl,
     leftMode,
-    mode,
   ]);
   const cancelDrag = useCallback(() => {
     setDragState(null);
@@ -953,7 +914,6 @@ function WorkbenchContent({
         pluginName={pluginName}
         pluginProject={pluginProject}
         pluginView={pluginView}
-        mode={mode}
         onOpenGitFile={onOpenGitFile}
         scope={scope}
         tool={tab}
@@ -1006,7 +966,7 @@ function WorkbenchContent({
       onBack={() => {
         void navigate({
           to: "/files",
-          search: stickyWorkbenchSearch({ leftMode: "files", rightTab, mode }),
+          search: stickyWorkbenchSearch({ leftMode: "files", rightTab }),
         });
       }}
       onOpenFile={pushToFilePreview}

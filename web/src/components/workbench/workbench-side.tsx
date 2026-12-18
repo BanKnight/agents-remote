@@ -23,7 +23,6 @@ import {
 } from "../shell/project-row-actions";
 import { useCreateProjectDialog } from "../shell/project-setup";
 import { useLongPressActions, useRowContextMenu } from "../ui/action-menu";
-import { ChatOverview } from "./chat-overview";
 import type { CardDragStartHandler } from "./drag-source";
 import {
   AllSessionsGroupedList,
@@ -36,7 +35,6 @@ import {
   ListRowSkeleton,
 } from "../shell/shell-primitives";
 import { HistoryList } from "./history-list";
-import { SessionModeTabs } from "./mobile-workbench";
 
 /**
  * 桌面合并 Sidebar（§6.12k，第十一轮问题 2：4 列 → 3 列，对齐 05/04/05g/05c/07m/09m/10m
@@ -54,10 +52,9 @@ import { SessionModeTabs } from "./mobile-workbench";
  *    （2026-12-16 恢复；onCardDragStart 由 WorkbenchContent 单一实例透传）。
  * 3. **历史视图**（组头「历史」进入）：ghead「会话历史 · <项目名>」+ 20×20 返回箭头，
  *    主体 = HistoryList（该项目）。与分组列表互斥；进入项目 = 退出历史视图。
- * 4. global scope 一级会话页：SessionModeTabs（Agent/Chat）+（chat 模式 → ChatOverview）。
- * 5. 审批入口 = 状态栏审批段（StatusBar `.sbar` 内 ApprovalPopover，Mac/iPad 同构；
+ * 4. 审批入口 = 状态栏审批段（StatusBar `.sbar` 内 ApprovalPopover，Mac/iPad 同构；
  *    v1.5 批 7 spec §9:328 Sidebar 审批橙行退役，本组件不再承载审批订阅/渲染）。
- * 6. **footnav 三项**（全局文件/插件/设置，active .on）：4 目的地导航退役后的唯一一级导航
+ * 5. **footnav 三项**（全局文件/插件/设置，active .on）：4 目的地导航退役后的唯一一级导航
  *    （07m/09m/10m 原型 footnav 三项）。
  *
  * 挂点：WorkbenchShell `sidebar` prop（grid 第 0 列 aside，仅 ≥lg 渲染）。移动端不消费本组件。
@@ -76,7 +73,7 @@ export function WorkbenchSide({
   const { t } = useT();
   // leftMode 默认 "auto"（URL 省略 = auto 语义；WorkbenchRoute 解构默认同口径——focus 路由
   // derive 继承透传不写键，side 直读 context 需自带默认）。
-  const { scope, focusId, leftMode = "auto", rightTab, tab, mode } = useWorkbenchRouteContext();
+  const { scope, focusId, leftMode = "auto", rightTab, tab } = useWorkbenchRouteContext();
   const navigate = useWorkbenchNavigate();
   const navigateRoute = useNavigate();
   const { openCreate, dialog } = useCreateProjectDialog();
@@ -93,24 +90,19 @@ export function WorkbenchSide({
   // 项目段折叠（组头可折叠）：默认展开、不持久化。
   const [projectsExpanded, setProjectsExpanded] = useState(true);
 
-  const sessionPage = scope.kind === "global" && leftMode === "auto";
-  const chatMode = sessionPage && mode === "chat";
-
-  // 历史是「某项目」的临时视图：切 scope / 会话模式 / 左栏模式必须退出——否则侧栏一直
+  // 历史是「某项目」的临时视图：切 scope / 左栏模式必须退出——否则侧栏一直
   // 挂着旧项目的历史（重命名 / 删除后甚至指向已不存在的项目，HistoryList 落入加载失败态）。
   const scopeKey = isProject ? scope.key : null;
   useEffect(() => {
     setHistoryProject(null);
-  }, [scope.kind, scopeKey, leftMode, mode]);
+  }, [scope.kind, scopeKey, leftMode]);
   // 项目从列表消失（删除 / 重命名 / 外部移除）时一并退出历史态。
   useEffect(() => {
     setHistoryProject((current) =>
       current !== null && isLoaded && !projectNames.includes(current) ? null : current,
     );
   }, [isLoaded, projectNames]);
-  // chat 模式优先于历史：历史分支不能吞掉 global 的 Chat 视图（复位 effect 兜底清 state，
-  // 这里避免切换那一帧仍渲染历史）。
-  const activeHistoryProject = chatMode ? null : historyProject;
+  const activeHistoryProject = historyProject;
   // 进入历史时清 ⌘N 脉冲：历史视图没有组头认领 atom，残留会在返回分组列表时自弹创建菜单。
   const setCreateMenuOpen = useSetAtom(workbenchCreateMenuOpenAtom);
   const openHistory = (name: string) => {
@@ -134,7 +126,7 @@ export function WorkbenchSide({
         void navigate(
           { kind: "global" },
           undefined,
-          stickyWorkbenchSearch({ rightTab, tab, leftMode, mode }),
+          stickyWorkbenchSearch({ rightTab, tab, leftMode }),
         );
       }
     },
@@ -143,7 +135,7 @@ export function WorkbenchSide({
         void navigate(
           { kind: "project", key: to },
           undefined,
-          stickyWorkbenchSearch({ rightTab, tab, leftMode, mode }),
+          stickyWorkbenchSearch({ rightTab, tab, leftMode }),
         );
       }
     },
@@ -163,7 +155,7 @@ export function WorkbenchSide({
     void navigate(
       { kind: "project", key: name },
       undefined,
-      stickyWorkbenchSearch({ rightTab, tab, leftMode, mode }),
+      stickyWorkbenchSearch({ rightTab, tab, leftMode }),
     );
   };
   const allSettled = isLoaded && pinnedLoaded;
@@ -199,9 +191,6 @@ export function WorkbenchSide({
         />
       </div>
     );
-  } else if (chatMode) {
-    // Chat 模式（global scope 深链语境）：全局会话列表（原左栏 body 迁入 side）。
-    body = <ChatOverview />;
   } else {
     // 其余一律 = 按项目分组的会话列表（2026-12-07 反馈⑤：去「项目/全部」切换，只保留
     // 全部；分组逻辑不变）+ settled gate 防置顶组后到跳变。
@@ -364,10 +353,10 @@ export function WorkbenchSide({
         </p>
       ) : null}
       <div className="dsep shrink-0" />
-      {/* ── 一级会话页 mode tab（global scope 深链语境；移动导航行中段同源） ── */}
-      {sessionPage ? (
-        <div className="shrink-0 px-2 pt-2">
-          <SessionModeTabs mode={mode ?? "agent"} />
+      {/* ── 一级会话页静态标题（global scope 深链语境；原 Agent/Chat mode tab 随全局聊天退役） ── */}
+      {scope.kind === "global" && leftMode === "auto" ? (
+        <div className="ghead shrink-0 px-2 pt-2">
+          <span className="tt min-w-0 flex-1 truncate">{t("workbench.modeAgent")}</span>
         </div>
       ) : null}
       {/* ── 实例区（flex-col：HistoryList 分支列表自身滚，行列表分支容器 overflow 兜底滚——

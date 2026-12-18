@@ -32,7 +32,6 @@ import {
   LoadingBlock,
   MOBILE_NAV_OVERLAY_GAP,
   MOBILE_NAV_OVERLAY_PAD,
-  ModeTabGroup,
   shellSurfaceClasses,
 } from "../shell/shell-primitives";
 import {
@@ -47,7 +46,6 @@ import { ShellIcon } from "../shell/icons";
 import { ActionMenu } from "../ui/action-menu";
 import { GlobalFilesOverview } from "../files/global-files-overview";
 import { MobileProjectsHome } from "./mobile-projects-home";
-import { ChatOverview } from "./chat-overview";
 import { MobileMcpDetail, MobileSkillDetail } from "./mobile-plugins-detail";
 import { SkillUpdatesView } from "./mobile-plugins-updates";
 import { MobilePluginsOverview } from "./mobile-plugins-home";
@@ -57,7 +55,6 @@ import {
   findTabRefLeaf,
   type WorkbenchMobileFocusTab,
   type WorkbenchScope,
-  type WorkbenchMode,
   type WorkbenchMiddleTab,
   type PluginView,
   inferSessionTypeFromId,
@@ -155,11 +152,6 @@ type MobileWorkbenchProps = {
   /** 项目工具原位（v2 M3-b：?tab=files/git/wiki，与桌面 middle tab 同构；WorkbenchRoute 注入 ctx.tab）。
    * v1.4 批2 起仅作 URL 兼容入口（渲染期映射为检视面板 open+激活标签），不再驱动主体切换。 */
   tool?: WorkbenchMiddleTab;
-  /**
-   * 一级会话页模式（设计 workbench-views §3.1）：mode=chat 时 global 列表态（leftMode=auto
-   * 无 focus）渲染 MobileChatOverview（mode tab + 搜索/新建/列表）。仅 global scope 有意义。
-   */
-  mode?: WorkbenchMode;
   /** git 变更点文件 → 开 git diff tab + focus（WorkbenchContent 注入）。 */
   onOpenGitFile: (projectName: string, scope: "worktree" | "staged", path: string) => void;
   /** 关闭实例（confirm → close API → 删 tab，WorkbenchContent 注入）。 */
@@ -191,7 +183,6 @@ export function MobileWorkbench({
   pluginName,
   pluginProject,
   pluginView,
-  mode,
   onOpenGitFile,
   scope,
   tool,
@@ -295,8 +286,6 @@ export function MobileWorkbench({
           )
         ) : leftMode === "files" ? (
           <MobileFilesOverview />
-        ) : mode === "chat" ? (
-          <MobileChatOverview />
         ) : (
           <MobileProjectsHome />
         )}
@@ -1993,61 +1982,6 @@ function EmptyProjectState({
         {t("workbench.emptyBrowse")} ›
       </button>
     </div>
-  );
-}
-
-/**
- * 移动端 chat 模式主体（§3.1）：header 内 mode tab（SessionModeTabs）+ ChatOverview
- *（搜索/新建/列表，桌面/移动同一实现）。点列表行 → /chat/$id 全屏聚焦态（独立路由）。
- */
-function MobileChatOverview() {
-  // 与项目工作台同口径穿透（2026-12-10）：导航行浮层 + 内容层让到行下；ChatOverview
-  // 内部自带非滚动工具行，故只让位不穿透（滚动器仍在工具行之下）。
-  const contentRootRef = useRef<HTMLDivElement>(null);
-  const { material: navMaterialVisible } = useHeaderCollapseIn(contentRootRef);
-  return (
-    <div
-      className="relative flex h-full min-h-0 flex-col"
-      style={{ "--shell-nav-overlay-inset": "var(--shell-nav-bar-height)" } as React.CSSProperties}
-    >
-      <MobileNavBar overlay materialVisible={navMaterialVisible}>
-        <SessionModeTabs mode="chat" />
-      </MobileNavBar>
-      <div
-        className={`flex min-h-0 flex-1 flex-col ${MOBILE_NAV_OVERLAY_PAD}`}
-        ref={contentRootRef}
-      >
-        <ChatOverview />
-      </div>
-    </div>
-  );
-}
-
-/**
- * 一级会话页 mode tab（§3.1，桌面左栏 PanelHeader title / 移动 header title 同一原语
- * ModeTabGroup）。切换 navigate 到 global 列表态 URL + `?mode=`（agent 省略 key = 默认）。
- *
- * 桌面/移动共用——provider-agnostic（只调 useWorkbenchNavigate + ModeTabGroup），桌面
- * WorkbenchRoute 左栏标题区与移动导航行中段同引本组件，避免双写漂移。
- */
-export function SessionModeTabs({ mode }: { mode: WorkbenchMode }) {
-  const { t } = useT();
-  const navigateWorkbench = useWorkbenchNavigate();
-  const onModeChange = (next: WorkbenchMode) => {
-    void navigateWorkbench({ kind: "global" }, undefined, {
-      ...(next !== "agent" && { mode: next }),
-    });
-  };
-  return (
-    <ModeTabGroup
-      ariaLabel={t("workbench.modeAria")}
-      onChange={onModeChange}
-      options={[
-        { value: "agent", label: t("workbench.modeAgent") },
-        { value: "chat", label: t("workbench.modeChat") },
-      ]}
-      value={mode}
-    />
   );
 }
 

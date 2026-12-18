@@ -56,13 +56,6 @@ export type WorkbenchMiddleTab =
   | "plugins";
 
 /**
- * 一级会话页的模式（设计 workbench-views.md §3.1，2026-08-18）。`agent` = 现有按项目分段的
- * 会话网格（不变）；`chat` = 全局会话列表（不绑项目，pi SDK 嵌入运行时，Phase 3 后接入）。
- * 两种模式互斥，URL `?mode=agent|chat` 是一级 tab，默认 `agent`（省略 = agent）。
- */
-export type WorkbenchMode = "agent" | "chat";
-
-/**
  * 右栏宽度基线（rem）。M9 批次 a 起（§6.10-2）右栏列 = minmax(atom,1fr)，atom 语义 =
  * inspector 最小宽（gutter 拖拽调下限、实际宽吃视口剩余）。side 固定 250/260px
  *（§6.12k 三列化后无左栏宽度体系），中栏 minmax(0,600px) 不再可调。
@@ -456,7 +449,6 @@ export function useWorkbenchNavigate() {
       rightTab?: WorkbenchInspectionTab;
       tab?: WorkbenchMiddleTab;
       leftMode?: "auto" | "files" | "plugins" | "settings";
-      mode?: WorkbenchMode;
     },
   ) => {
     const replace = onSessionRoute;
@@ -517,7 +509,6 @@ export function validateWorkbenchSearch(search: Record<string, unknown>): {
   gitCompare?: string;
   branch?: string;
   leftMode?: "auto" | "files" | "plugins" | "settings";
-  mode?: WorkbenchMode;
   /** M5-b 审批中心：/projects?approvals=1 → 项目 Tab 挂载即开审批 sheet（tray 标题入口②）。 */
   approvals?: boolean;
   /** M6-c 市场页双段（17/18 同页 tabseg）：/plugins/market?marketTab=mcp|skill；缺省 skill。 */
@@ -549,7 +540,6 @@ export function validateWorkbenchSearch(search: Record<string, unknown>): {
     gitCompare?: string;
     branch?: string;
     leftMode?: "auto" | "files" | "plugins" | "settings";
-    mode?: WorkbenchMode;
     approvals?: boolean;
     marketTab?: "mcp" | "skill";
     pluginProject?: string;
@@ -619,9 +609,6 @@ export function validateWorkbenchSearch(search: Record<string, unknown>): {
   if (search.view === "preview") {
     result.view = "preview";
   }
-  if (search.mode === "agent" || search.mode === "chat") {
-    result.mode = search.mode;
-  }
   return result;
 }
 
@@ -630,13 +617,12 @@ export type WorkbenchSearch = ReturnType<typeof validateWorkbenchSearch>;
 
 /**
  * 粘性 search 合并（navigate 调用点统一入口）。TanStack navigate **整体替换** search 对象
- *（非 merge），workbench 各正交维度（rightTab/tab/leftMode/mode）必须每次显式带全，漏带即
+ *（非 merge），workbench 各正交维度（rightTab/tab/leftMode）必须每次显式带全，漏带即
  * 从 URL 丢状态。历史上各调用点手写 `{ rightTab, tab, ...(leftMode !== "auto" && { leftMode }) }`
- * 展开——新增 search 维度（如 mode）要改 N 个调用点，新 tab 类型的 focus 导航再手抄一遍，
- * 漏抄一处该维度就丢（mode 曾因此从中栏 tab 切换路径全部丢失）。收敛于此：新增维度或新增
- * tab 类型的 focus 导航只改/只调这一处。
+ * 展开——新增 search 维度要改 N 个调用点，新 tab 类型的 focus 导航再手抄一遍，
+ * 漏抄一处该维度就丢。收敛于此：新增维度或新增 tab 类型的 focus 导航只改/只调这一处。
  *
- * 默认值省略约定与 URL 即真相一致：leftMode=auto / mode=agent 不写键（URL 省略 = 默认）；
+ * 默认值省略约定与 URL 即真相一致：leftMode=auto 不写键（URL 省略 = 默认）；
  * rightTab/tab 值为 undefined 时不写键（回退各自记忆 atom）。路由特定维度（gitScope/gitCompare）
  * 不在此——由调用点在展开本函数结果后追加。
  */
@@ -644,7 +630,6 @@ export function stickyWorkbenchSearch(input: {
   rightTab?: WorkbenchInspectionTab;
   tab?: WorkbenchMiddleTab;
   leftMode?: "auto" | "files" | "plugins" | "settings";
-  mode?: WorkbenchMode;
   view?: "preview";
 }): WorkbenchSearch {
   return {
@@ -653,7 +638,6 @@ export function stickyWorkbenchSearch(input: {
     ...(input.leftMode !== undefined && input.leftMode !== "auto"
       ? { leftMode: input.leftMode }
       : {}),
-    ...(input.mode !== undefined && input.mode !== "agent" ? { mode: input.mode } : {}),
     ...(input.view !== undefined ? { view: input.view } : {}),
   };
 }
@@ -726,12 +710,6 @@ export type WorkbenchRouteContext = {
   gitScope?: GitDiffScope;
   gitCompare?: string;
   /**
-   * 一级会话页模式（设计 workbench-views.md §3.1）：`agent` = 按项目分段会话网格，`chat` =
-   * 全局会话列表（不绑项目）。URL `?mode=` 维度，默认 `agent`（省略 = agent）。仅 global scope
-   * 一级会话页有意义；project scope / 各 focus 路由透传保留，不影响渲染。
-   */
-  mode?: WorkbenchMode;
-  /**
    * 主区视图形态（10m2 推入态显式标记，见 isFilePushPreview）：`"preview"` = 全局文件推入预览
    * （主区整页接管 + mback 返回），省略 = 工作台（默认语义）。该维度存在的唯一理由 = **同形 URL
    * 消歧**：推入态与「中栏 file tab 激活」同为 `/files/file/$?leftMode=files`，URL 层无从区分，
@@ -766,7 +744,6 @@ export function deriveWorkbenchRouteContext(leaf: AnyRouteMatch): WorkbenchRoute
     marketSkillId?: string;
     marketRegistryName?: string;
     leftMode?: "auto" | "files" | "plugins" | "settings";
-    mode?: WorkbenchMode;
     view?: "preview";
   };
   switch (leaf.fullPath) {
@@ -855,19 +832,14 @@ export function deriveWorkbenchRouteContext(leaf: AnyRouteMatch): WorkbenchRoute
       };
     }
     case "/projects/session/$id": {
-      // mode 兜底：chat 会话聚焦（focusId=chat_*）⇒ mode=chat（chat 只在 chat 模式创建/打开，
-      // 数据不变式）。URL mode 键因故丢失（手工构造 URL / 旧入口漏透传）时左栏仍保持 chat
-      // 语境——派生层兜底而非渲染层 per-type 特判。
-      const chatFallback = p.id?.startsWith("chat_") ? ("chat" as const) : undefined;
       // leftMode 不在此兜底：undefined = auto 语义由消费方解构默认承担（WorkbenchRoute /
       // WorkbenchSide 均 leftMode = "auto"）——派生层显式化 "auto" 会被 raw search 直传方
       // （AllSessionsGroupedList.focusRow）写回 URL ?leftMode=auto，违背「URL 省略 = 默认」
-      //（§6.12k code review #4；chatFallback 兜的是 "chat" ≠ 渲染默认，语义不同保留）。
+      //（§6.12k code review #4）。
       return {
         scope: { kind: "global" },
         focusId: p.id,
         ...s,
-        mode: s.mode ?? chatFallback,
       };
     }
     case "/projects/$key":
@@ -969,8 +941,8 @@ export function parseWikiFocusId(focusId: string): string | undefined {
 }
 
 /**
- * URL focusId 是否为 session 聚焦（v1.5 批 2 恢复现场写入判定）：session/chat 之外的 tab 族
- * 均带前缀互斥（file_/git_/gitcmp_/skill_/chat_），M4 L3 为字面量或 gitcommit_/wiki_ 前缀；
+ * URL focusId 是否为 session 聚焦（v1.5 批 2 恢复现场写入判定）：session 之外的 tab 族
+ * 均带前缀互斥（file_/git_/gitcmp_/skill_），M4 L3 为字面量或 gitcommit_/wiki_ 前缀；
  * session tab 的 tabId === sessionId（无前缀，V3 多态基石）。与 WorkbenchRoute focus effect
  * 的分流判定同源——排除法集中一处，新增带前缀 tab 族时同步补这里。
  */
@@ -985,8 +957,7 @@ export function isSessionFocusId(focusId: string): boolean {
     !focusId.startsWith("wiki_") &&
     parseFileTabId(focusId) === null &&
     parseSkillTabId(focusId) === null &&
-    parseGitTabId(focusId) === null &&
-    !focusId.startsWith("chat_")
+    parseGitTabId(focusId) === null
   );
 }
 
@@ -1102,18 +1073,6 @@ export type SessionPanelRef = {
 };
 
 /**
- * chat 会话面板引用（pi chat 桌面中栏打开，2026-08-20）。chat 是 global 会话（无 projectName——
- * 从 service 侧 chat-session-registry 独立管理，非 agent/terminal runtime）；tab 可嵌任意 scope
- * 的 group（像 file tab 无 scope gate）。tabId = `chat_${uuid}` 前缀天然与 agent_/terminal_ 互斥，
- * 直接用 sessionId 当 tabId（与 session tab 同约定，去重安全）。不 gen 进 SessionType——
- * chat 不是 agent/terminal 之外的第三类 runtime，属另一种会话语义，故独立 kind。
- */
-export type ChatPanelRef = {
-  kind: "chat";
-  sessionId: string;
-};
-
-/**
  * 文件预览面板引用（设计 workbench-stable-refactor Phase 3）。path = **全路径**（含项目名前缀，
  * 如 `"demo/src/index.ts"`）——全局/项目点同一文件复用同一 tab（tabIdOf = `file_${path}` 去重）。
  * 不带 projectName 字段：FileTabPreview 内部用 `resolveRootBrowseTarget(path)` 解析项目名 +
@@ -1177,7 +1136,6 @@ export type RenderPanelRef = {
  */
 export type WorkbenchPanelRef =
   | SessionPanelRef
-  | ChatPanelRef
   | FilePanelRef
   | GitPanelRef
   | SkillPanelRef
@@ -1199,7 +1157,6 @@ export type LegacyPanelRef = {
  */
 export function tabIdOf(ref: WorkbenchPanelRef): string {
   if (ref.kind === "session") return ref.sessionId;
-  if (ref.kind === "chat") return ref.sessionId;
   if (ref.kind === "render") return ref.id;
   if (ref.kind === "file") return `file_${ref.path}`;
   if (ref.kind === "skill") return `skill_${ref.projectName}/${ref.name}`;
@@ -1309,7 +1266,6 @@ export function normalizeRef(ref: WorkbenchPanelRef): WorkbenchPanelRef | null {
   if (ref.kind === "wikiread") {
     return { kind: "wikiread", projectName: ref.projectName, slug: ref.slug };
   }
-  if (ref.kind === "chat") return { kind: "chat", sessionId: ref.sessionId };
   if (ref.kind === "render") return null;
   const legacy = ref as { projectName?: unknown; sessionId?: unknown };
   if (typeof legacy.projectName !== "string" || typeof legacy.sessionId !== "string") return null;

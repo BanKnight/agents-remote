@@ -43,7 +43,7 @@ export function isDesktopViewport(): boolean {
 /**
  * 导航栈深度档（页面层级，与路由表 routes/router.tsx 对齐）：
  * - 0 = 一级 tab（`/`、`/projects`、`/files`、`/plugins`）；
- * - 1 = 二级页面（`/projects/$key` 项目首页、`/settings`、`/chat/*`、`/files/file/*`、
+ * - 1 = 二级页面（`/projects/$key` 项目首页、`/settings`、`/files/file/*`、
  *   `/plugins/{market,sources,updates,skill/*,mcp/*}`、`/projects/session/*`）；
  * - 2 = 项目作用域 push 页（`/projects/$key/{session,file,skill,wiki,git}/…`）、
  *       插件详情（`/plugins/{skill,mcp}/…`，从 market/sources 进入）；
@@ -55,7 +55,6 @@ export function pageDepth(pathname: string): number {
   const p = pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
   if (p === "/" || p === "/projects" || p === "/files" || p === "/plugins") return 0;
   if (p === "/settings" || p.startsWith("/settings/")) return 1;
-  if (p.startsWith("/chat/")) return 1;
   if (p === "/plugins/market" || p === "/plugins/sources" || p === "/plugins/updates") return 1;
   // 插件详情（market/sources → 详情是 push，返回要播 back）。
   if (p.startsWith("/plugins/skill/") || p.startsWith("/plugins/mcp/")) return 2;

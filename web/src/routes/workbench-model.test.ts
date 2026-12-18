@@ -84,8 +84,6 @@ test("tabIdOf: session/file/git/skill 各 kind 编码（skill = skill_${projectN
   );
   // skill tab：tabId = skill_${projectName}/${name}（项目段进 id——项目/全局可能同名，须自包含 scope）
   expect(tabIdOf({ kind: "skill", projectName: "p1", name: "tdd" })).toBe("skill_p1/tdd");
-  // chat 会话：tabId = sessionId（无 projectName；chat_ 前缀与 agent_/terminal_ 互斥去重安全）
-  expect(tabIdOf({ kind: "chat", sessionId: "chat_abc" })).toBe("chat_abc");
 });
 
 test("parseSkillTabId: skill_${projectName}/${name} → { projectName, name }；非 skill/旧格式 → null", () => {
@@ -106,7 +104,7 @@ test("isSessionFocusId: session focus 正例 + 前缀/字面量排除族（与 f
   // 字面量排除：L3 字面量 focusId（git history/branches）。
   expect(isSessionFocusId("githistory")).toBe(false);
   expect(isSessionFocusId("gitbranches")).toBe(false);
-  // 前缀排除：L3 gitcommit_/wiki_ 与 file_/skill_/git_/chat_ 前缀族。
+  // 前缀排除：L3 gitcommit_/wiki_ 与 file_/skill_/git_ 前缀族。
   expect(isSessionFocusId("gitcommit_abc123")).toBe(false);
   expect(isSessionFocusId("wiki_home")).toBe(false);
   expect(isSessionFocusId("file_p1/src/index.ts")).toBe(false);
@@ -125,12 +123,12 @@ test("validateWorkbenchSearch whitelists rightTab, omits key otherwise", () => {
   expect(validateWorkbenchSearch({})).toEqual({});
 });
 
-test("validateWorkbenchSearch whitelists mode (agent|chat), omits key otherwise", () => {
-  expect(validateWorkbenchSearch({ mode: "agent" })).toEqual({ mode: "agent" });
-  expect(validateWorkbenchSearch({ mode: "chat" })).toEqual({ mode: "chat" });
+// mode 维已随全局聊天退役整维拆除：旧 ?mode=chat 深链须被白名单丢弃落默认 agent 态（反向锁）。
+test("validateWorkbenchSearch drops retired mode key (?mode=chat falls back to default)", () => {
+  expect(validateWorkbenchSearch({ mode: "agent" })).toEqual({});
+  expect(validateWorkbenchSearch({ mode: "chat" })).toEqual({});
   expect(validateWorkbenchSearch({ mode: "nope" })).toEqual({});
   expect(validateWorkbenchSearch({ mode: "chat", tab: "overview" })).toEqual({
-    mode: "chat",
     tab: "overview",
   });
 });
@@ -170,49 +168,37 @@ test("deriveWorkbenchRouteContext: global focus /projects/session/$id → focusI
   });
 });
 
-test("deriveWorkbenchRouteContext: chat focus 兜底 mode=chat（URL mode 键丢失时左栏保持 chat 语境）", () => {
-  // focusId=chat_* 且 URL 无 mode → 派生层补 mode=chat（chat 只在 chat 模式创建/打开的不变式）。
-  expect(
-    deriveWorkbenchRouteContext(routeLeaf("/projects/session/$id", { id: "chat_abc" })),
-  ).toEqual({ scope: { kind: "global" }, focusId: "chat_abc", mode: "chat" });
-  // URL 显式 mode 优先（不覆盖）。
-  expect(
-    deriveWorkbenchRouteContext(
-      routeLeaf("/projects/session/$id", { id: "chat_abc" }, { mode: "agent" }),
-    ),
-  ).toEqual({
-    scope: { kind: "global" },
-    focusId: "chat_abc",
-    mode: "agent",
-  });
-  // 非 chat focus 不补。
+// 全局聊天退役后：原 chat focus 不再有兜底派生——focusId 原样透传，无 mode 字段产出。
+// 注：derive 读的 search 是 validator 白名单产物（mode 维已不在白名单内，见
+// validateWorkbenchSearch 反向锁）——stub 直喂 raw search 时 ...s 原样透传是既有契约。
+// leftMode 保留不派生层兜底语义（§6.12k review #4）：
+// undefined = auto 语义由渲染层解构默认承担，显式化会被 raw search 直传写回 URL；显式透传原样保留。
+test("deriveWorkbenchRouteContext: session focus 透传（退役 mode 维，无 chat 兜底）", () => {
   expect(
     deriveWorkbenchRouteContext(routeLeaf("/projects/session/$id", { id: "agent_abc" })),
   ).toEqual({ scope: { kind: "global" }, focusId: "agent_abc" });
-  // leftMode 不派生层兜底（§6.12k review #4）：undefined = auto 语义由渲染层解构默认承担，
-  // 显式化会被 raw search 直传写回 URL（「URL 省略 = 默认」约定）；显式透传原样保留。
+  // leftMode 不派生层兜底；显式透传原样保留。
   expect(
     deriveWorkbenchRouteContext(
-      routeLeaf("/projects/session/$id", { id: "chat_abc" }, { leftMode: "files" }),
+      routeLeaf("/projects/session/$id", { id: "agent_abc" }, { leftMode: "files" }),
     ),
-  ).toEqual({ scope: { kind: "global" }, focusId: "chat_abc", mode: "chat", leftMode: "files" });
+  ).toEqual({ scope: { kind: "global" }, focusId: "agent_abc", leftMode: "files" });
 });
 
 test("stickyWorkbenchSearch: 全正交维合并 + 默认值省略（URL 即真相约定）", () => {
   // 全维度非默认 → 全写键。
-  expect(
-    stickyWorkbenchSearch({ rightTab: "git", tab: "files", leftMode: "files", mode: "chat" }),
-  ).toEqual({ rightTab: "git", tab: "files", leftMode: "files", mode: "chat" });
-  // 默认值（leftMode=auto / mode=agent）与 undefined 省略 → 键不写（URL 省略 = 默认/回退记忆）。
-  expect(
-    stickyWorkbenchSearch({ rightTab: undefined, tab: undefined, leftMode: "auto", mode: "agent" }),
-  ).toEqual({});
+  expect(stickyWorkbenchSearch({ rightTab: "git", tab: "files", leftMode: "files" })).toEqual({
+    rightTab: "git",
+    tab: "files",
+    leftMode: "files",
+  });
+  // 默认值（leftMode=auto）与 undefined 省略 → 键不写（URL 省略 = 默认/回退记忆）。
+  expect(stickyWorkbenchSearch({ rightTab: undefined, tab: undefined, leftMode: "auto" })).toEqual(
+    {},
+  );
   expect(stickyWorkbenchSearch({})).toEqual({});
   // 部分透传：只带非默认维。
-  expect(stickyWorkbenchSearch({ tab: "overview", mode: "chat" })).toEqual({
-    tab: "overview",
-    mode: "chat",
-  });
+  expect(stickyWorkbenchSearch({ tab: "overview" })).toEqual({ tab: "overview" });
 });
 
 test("deriveWorkbenchRouteContext: project scope /projects/$key → scope project", () => {

@@ -1,10 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  FirecrawlSearchToolUI,
-  FirecrawlScrapeToolUI,
-  getToolRenderer,
-  lineDiff,
-} from "./tool-ui-registry";
+import { getToolRenderer, lineDiff } from "./tool-ui-registry";
 
 describe("lineDiff", () => {
   test("identical strings produce only same lines", () => {
@@ -59,11 +54,6 @@ describe("lineDiff", () => {
 });
 
 describe("pi tool renderer registry", () => {
-  test("firecrawl tools resolve to dedicated renderers, not GenericToolUI", () => {
-    expect(getToolRenderer("firecrawl_search")).toBe(FirecrawlSearchToolUI);
-    expect(getToolRenderer("firecrawl_scrape")).toBe(FirecrawlScrapeToolUI);
-  });
-
   test("pi built-in lowercase tools resolve to non-generic renderers", () => {
     for (const name of ["read", "ls", "grep", "find"]) {
       expect(getToolRenderer(name)).not.toBe(getToolRenderer("unknown_tool"));

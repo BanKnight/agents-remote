@@ -83,14 +83,10 @@ import type {
   UploadFileResponse,
   ClaudePresetResponse,
   CreateClaudePresetRequest,
-  CreatePiPresetRequest,
   DeleteClaudePresetResponse,
-  DeletePiPresetResponse,
   GetSettingsResponse,
   ListAgentProvidersResponse,
-  ListPiProvidersResponse,
   ListProviderModelsResponse,
-  PiPresetResponse,
   TestClaudePresetRequest,
   InstallPiPackageRequest,
   InstallPiPackageResponse,
@@ -112,9 +108,6 @@ import type {
   UpdateClaudePresetRequest,
   UpdateClaudeRuntimeRequest,
   UpdateClaudeRuntimeResponse,
-  UpdatePiPresetRequest,
-  UpdatePiRuntimeRequest,
-  UpdatePiRuntimeResponse,
   AddMcpServerRequest,
   AddMcpServerResponse,
   AddSkillSourceRequest,
@@ -149,15 +142,6 @@ import type {
   WikiIndexResponse,
   WikiPage,
   WikiSearchResponse,
-  ChatSession,
-  ListChatSessionsResponse,
-  CreateChatSessionRequest,
-  CreateChatSessionResponse,
-  ChatSessionDetailResponse,
-  RenameChatSessionRequest,
-  RenameChatSessionResponse,
-  CloseChatSessionResponse,
-  UpdateChatSessionResponse,
   ApprovalRespondRequest,
   ApprovalRespondResponse,
   ApprovalsSnapshotResponse,
@@ -1255,72 +1239,6 @@ export async function fireAutoRetryNow(
   );
 }
 
-// ── Chat sessions（全局，不绑项目，设计 workbench-views.md §3.1）──
-
-const chatSessionsPath = () => "/api/chat-sessions";
-
-const chatSessionPath = (sessionId: string) =>
-  `${chatSessionsPath()}/${encodeURIComponent(sessionId)}`;
-
-export async function listChatSessions(): Promise<ListChatSessionsResponse> {
-  return fetchJson(chatSessionsPath(), "api.chatSessionListFailed");
-}
-
-export async function createChatSession(displayName?: string): Promise<CreateChatSessionResponse> {
-  return fetchJson(chatSessionsPath(), "api.chatSessionCreationFailed", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ displayName } satisfies CreateChatSessionRequest),
-  });
-}
-
-export async function getChatSession(sessionId: string): Promise<ChatSessionDetailResponse> {
-  return fetchJson(chatSessionPath(sessionId), "api.chatSessionDetailFailed");
-}
-
-export async function renameChatSession(
-  sessionId: string,
-  displayName: string,
-): Promise<RenameChatSessionResponse> {
-  return fetchJson(`${chatSessionPath(sessionId)}/rename`, "api.chatSessionRenameFailed", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ displayName } satisfies RenameChatSessionRequest),
-  });
-}
-
-export async function closeChatSession(sessionId: string): Promise<CloseChatSessionResponse> {
-  return fetchJson(`${chatSessionPath(sessionId)}/close`, "api.chatSessionCloseFailed", {
-    method: "POST",
-  });
-}
-
-export async function pinChatSession(sessionId: string): Promise<UpdateChatSessionResponse> {
-  return fetchJson(`${chatSessionPath(sessionId)}/pin`, "api.chatSessionPinFailed", {
-    method: "POST",
-  });
-}
-
-export async function unpinChatSession(sessionId: string): Promise<UpdateChatSessionResponse> {
-  return fetchJson(`${chatSessionPath(sessionId)}/unpin`, "api.chatSessionUnpinFailed", {
-    method: "POST",
-  });
-}
-
-export async function archiveChatSession(sessionId: string): Promise<UpdateChatSessionResponse> {
-  return fetchJson(`${chatSessionPath(sessionId)}/archive`, "api.chatSessionArchiveFailed", {
-    method: "POST",
-  });
-}
-
-export async function unarchiveChatSession(sessionId: string): Promise<UpdateChatSessionResponse> {
-  return fetchJson(`${chatSessionPath(sessionId)}/unarchive`, "api.chatSessionUnarchiveFailed", {
-    method: "POST",
-  });
-}
-
-export type { ChatSession };
-
 export async function listTerminalSessions(
   projectName: string,
 ): Promise<ListTerminalSessionsResponse> {
@@ -1445,11 +1363,6 @@ export function piAgentStreamUrl(
   return epoch ? `${base}?${query}&epoch=${encodeURIComponent(epoch)}` : `${base}?${query}`;
 }
 
-export function piChatStreamUrl(chatId: string) {
-  const protocol = globalThis.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${protocol}//${globalThis.location.host}/api/chat-sessions/${encodeURIComponent(chatId)}/stream`;
-}
-
 /** M5-b 全局审批流（§6.4）：变更推全量快照，sheet 打开期订阅。 */
 export function approvalsStreamUrl() {
   const protocol = globalThis.location.protocol === "https:" ? "wss:" : "ws:";
@@ -1550,46 +1463,6 @@ export async function updateClaudeRuntime(
   });
 }
 
-// pi runtime（chat 全局会话运行时，v5 presets 体系）：presets[] + activePresetId。
-// apiKey 永不出 api 进程——POST/PUT 返回 masked，GET（getSettings）同样只带 apiKeyMasked。
-
-// GET /api/settings/runtimes/pi/providers —— pi SDK 内置 provider 枚举（id + 显示名），
-// 供设置弹窗 provider 选择器。无凭证只读；失败走 fetchJson 统一错误映射。
-export async function listPiProviders(): Promise<ListPiProvidersResponse> {
-  return fetchJson("/api/settings/runtimes/pi/providers", "api.piProvidersFailed");
-}
-
-export async function createPiPreset(input: CreatePiPresetRequest): Promise<PiPresetResponse> {
-  return fetchJson("/api/settings/runtimes/pi/presets", "api.piPresetCreateFailed", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(input satisfies CreatePiPresetRequest),
-  });
-}
-
-export async function updatePiPreset(
-  id: string,
-  input: UpdatePiPresetRequest,
-): Promise<PiPresetResponse> {
-  return fetchJson(
-    `/api/settings/runtimes/pi/presets/${encodeURIComponent(id)}`,
-    "api.piPresetUpdateFailed",
-    {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(input satisfies UpdatePiPresetRequest),
-    },
-  );
-}
-
-export async function deletePiPreset(id: string): Promise<DeletePiPresetResponse> {
-  return fetchJson(
-    `/api/settings/runtimes/pi/presets/${encodeURIComponent(id)}`,
-    "api.piPresetDeleteFailed",
-    { method: "DELETE" },
-  );
-}
-
 // ── pi 扩展包（项目级 pi provider 的插件机制；用户级 ~/.pi/agent/settings.json 单源）──
 // 安装/卸载对**新会话**生效（pi 在会话启动时加载扩展）；响应一律返回安装后的全量列表，
 // 调用方直接 setQueryData，不额外重查。安装走 npm，可能超过默认 8s——给 120s 并透传服务端
@@ -1675,17 +1548,6 @@ export async function putPiAgentModelsJson(content: string): Promise<PutPiAgentM
     undefined,
     true,
   );
-}
-
-// PUT /api/settings/runtimes/pi 语义 = activate：只更新 activePresetId（空串 = 停用 pi）。
-export async function updatePiRuntime(
-  input: UpdatePiRuntimeRequest,
-): Promise<UpdatePiRuntimeResponse> {
-  return fetchJson("/api/settings/runtimes/pi", "api.piRuntimeUpdateFailed", {
-    method: "PUT",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(input satisfies UpdatePiRuntimeRequest),
-  });
 }
 
 // ACP runtime（per-provider 凭据切片）：PUT 更新指定 provider 的 apiKey/baseUrl。
