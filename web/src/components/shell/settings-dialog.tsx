@@ -1,9 +1,8 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AUTO_RETRY_DEFAULT,
   EFFORT_LEVELS,
-  PI_PROVIDER_APIS,
   type AcpCredentialsMasked,
   type AcpRuntimeConfigMasked,
   type CodexCredentialsMasked,
@@ -13,19 +12,14 @@ import {
   type ClaudeModelTier,
   type ClaudePresetMasked,
   type CreateClaudePresetRequest,
-  type CreatePiPresetRequest,
   type EffortLevel,
   type GetSettingsResponse,
   type ListProviderModelsResponse,
+  type PiAgentStatusResponse,
   type PiPackageInfo,
-  type PiPresetMasked,
-  type PiProviderApi,
-  type PiProviderAuthType,
   type UpdateAcpRuntimeRequest,
   type UpdateCodexRuntimeRequest,
   type UpdateClaudePresetRequest,
-  type UpdatePiPresetRequest,
-  type UpdatePiRuntimeRequest,
   type PushNotificationKind,
 } from "@agents-remote/shared";
 
@@ -70,16 +64,19 @@ import {
 } from "./settings-nav";
 import {
   createClaudePreset,
-  createPiPreset,
+  createPiAgentCredential,
   deleteClaudePreset,
-  deletePiPreset,
+  deletePiAgentCredential,
   fetchAgentProviders,
+  getPiAgentModelsJson,
+  getPiAgentStatus,
   getSettings,
   installPiPackage,
   listPiPackages,
-  listPiProviders,
   logout,
   listPresetModels,
+  putPiAgentDefaultModel,
+  putPiAgentModelsJson,
   removePiPackage,
   testPresetModels,
   updateAcpRuntime,
@@ -87,9 +84,15 @@ import {
   updateClaudePreset,
   updateClaudeRuntime,
   updateNotificationSettings,
-  updatePiPreset,
-  updatePiRuntime,
 } from "../../api/client";
+
+// CodeEditor 重依赖 CodeMirror（~75KB+）：models.json 编辑页才拉（设置 chunk 不静态携带）。
+const CodeEditor = lazy(() =>
+  import("../files/CodeEditor").then((m) => ({ default: m.CodeEditor })),
+);
+
+const PI_AGENT_CONFIG_QUERY_KEY = ["pi-agent-config"] as const;
+const PI_AGENT_MODELS_JSON_QUERY_KEY = ["pi-agent-models-json"] as const;
 
 const TIERS: readonly ClaudeModelTier[] = ["default", "opus", "sonnet", "haiku"];
 
@@ -182,16 +185,7 @@ export function SettingsContent({ nav }: { nav: SettingsNav }) {
       );
       break;
     case "pi":
-      body = (
-        <PiRuntimeContent
-          // key 只随 activePresetId 变（preset CRUD 不触发 remount）：用户在激活选择的未保存
-          // 编辑得以保留；激活预设被级联清空时才 remount 重置 state。
-          key={`${settings?.runtimes.pi?.activePresetId ?? ""}`}
-          pi={settings?.runtimes.pi}
-          loading={loading}
-          nav={nav}
-        />
-      );
+      body = <PiRuntimeContent nav={nav} />;
       break;
     case "acp":
       body = <AcpRuntimeSection acp={settings?.runtimes.acp} loading={loading} />;
@@ -310,7 +304,7 @@ function SettingsRootView({
     );
   };
 
-  // 伪值收敛（批 2）：loading 期 claude/pi 激活预设、firecrawl、ACP 配置数四行值位渲染
+  // 伪值收敛（批 2）：loading 期 claude 激活预设、Pi 凭证数、ACP 配置数三行值位渲染
   // shimmer 条，不渲染「无 / 未设置 / 未配置」伪值；数据到后同槽换真实值。
   const pendingValue = (
     <span aria-hidden="true" className="skeleton-shimmer inline-block h-3.5 w-12 rounded" />
@@ -320,11 +314,13 @@ function SettingsRootView({
         (p) => p.id === settings.runtimes.claude.activePresetId,
       )?.label ?? t("settings.activePresetNone"))
     : t("settings.activePresetNone");
-  const piActive = settings?.runtimes.pi.activePresetId
-    ? (settings.runtimes.pi.presets.find((p) => p.id === settings.runtimes.pi.activePresetId)
-        ?.label ?? t("settings.piActivePresetNone"))
-    : t("settings.piActivePresetNone");
-  const hasFirecrawl = Boolean(settings?.runtimes.pi.firecrawlApiKeyMasked);
+  // Pi 运行时值位：项目级配置的状态查询（与详情页同一 query key 共享缓存）；
+  // 值 = 凭证数（伪值门禁同 settings loading：pending 显 shimmer）。
+  const piAgentQuery = useQuery({
+    queryKey: PI_AGENT_CONFIG_QUERY_KEY,
+    queryFn: getPiAgentStatus,
+  });
+  const piCredentialCount = piAgentQuery.data?.credentials.length ?? 0;
   // ACP 已配置 provider 数（有据：acp 掩码配置里 hasApiKey 的项）。
   const acpConfiguredCount = Object.values(settings?.runtimes.acp ?? {}).filter(
     (c) => c?.hasApiKey,
@@ -392,18 +388,21 @@ function SettingsRootView({
           providerTile("claude"),
         )}
         {row(
-          t("settings.piProvider"),
-          loading ? pendingValue : <>{piActive}</>,
+          t("settings.section.pi"),
+          piAgentQuery.isPending ? (
+            pendingValue
+          ) : piAgentQuery.isError ? (
+            <>{t("settings.piAgent.loadFailed")}</>
+          ) : piCredentialCount > 0 ? (
+            <>{t("settings.piAgent.credentialCount", { n: piCredentialCount })}</>
+          ) : (
+            <>{t("settings.piAgent.notConfigured")}</>
+          ),
           () => onNavigate("pi"),
-          undefined,
+          piAgentQuery.isPending || piAgentQuery.isError || piCredentialCount === 0
+            ? undefined
+            : "ok",
           providerTile("omp"),
-        )}
-        {row(
-          t("settings.firecrawlKey"),
-          loading ? pendingValue : hasFirecrawl ? t("settings.keySet") : t("settings.keyUnset"),
-          () => onNavigate("pi"),
-          loading ? undefined : hasFirecrawl ? "ok" : undefined,
-          rowIcon("yellow", "key"),
         )}
         {/* ACP 段入口（07 原型只画 3 行，但 ACP 是真实 runtime——无入口则配置能力被割裂，
             且与 §6.8 自述「四行含 ACP」一致）。值 = 已配置 provider 数（有据：acp 掩码配置）。 */}
@@ -1320,163 +1319,192 @@ function CodexRuntimeSection({
   );
 }
 
-function PiRuntimeContent({
-  pi,
-  loading = false,
-  nav,
-}: {
-  pi:
-    | { presets: PiPresetMasked[]; activePresetId: string; firecrawlApiKeyMasked?: string }
-    | undefined;
-  loading?: boolean;
-  nav: SettingsNav;
-}) {
+/**
+ * 项目级 Pi 运行时段（~/.pi/agent）：配置目录只读展示 + 登录凭证（列举/登出/写入 API key）
+ * + 默认模型 + models.json 编辑；扩展包段复用 PiPackagesSection（段底）。
+ * 数据源自治查询 ["pi-agent-config"]（root 行同 key 共享缓存）；写操作响应回全量状态 →
+ * setQueryData 直接落缓存免重查。OAuth 无非交互登录 API → 引导服务器终端 `pi` → `/login`。
+ */
+function PiRuntimeContent({ nav }: { nav: SettingsNav }) {
   const { t } = useT();
+  const { confirm, holder: confirmHolder } = useConfirm();
   const queryClient = useQueryClient();
-
-  const [activePresetId, setActivePresetId] = useState(pi?.activePresetId ?? "");
-  const [firecrawlKey, setFirecrawlKey] = useState("");
-  const [firecrawlClearing, setFirecrawlClearing] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [justSaved, setJustSaved] = useState(false);
+  const statusQuery = useQuery({ queryKey: PI_AGENT_CONFIG_QUERY_KEY, queryFn: getPiAgentStatus });
+  const [busyProvider, setBusyProvider] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const hasFirecrawlKey = Boolean(pi?.firecrawlApiKeyMasked);
-  const firecrawlDirty = (firecrawlClearing && hasFirecrawlKey) || firecrawlKey.trim() !== "";
-  const dirty = !loading && (activePresetId !== (pi?.activePresetId ?? "") || firecrawlDirty);
+  const status = statusQuery.data;
 
-  const handleSave = async () => {
-    if (loading) return;
+  const handleLogout = async (providerId: string) => {
+    if (busyProvider) return;
+    const ok = await confirm({
+      title: t("settings.piAgent.logout"),
+      message: t("settings.piAgent.logoutConfirm", { provider: providerId }),
+      confirmLabel: t("settings.piAgent.logout"),
+      cancelLabel: t("cancel"),
+      tone: "danger",
+    });
+    if (!ok) return;
     setError(null);
-    setSaving(true);
+    setBusyProvider(providerId);
     try {
-      const input: UpdatePiRuntimeRequest = { activePresetId };
-      // firecrawl key 语义：清除 → 空串（移除）；非空 → 新 key；空 + 未清除 → 不改。
-      if (firecrawlClearing) input.firecrawlApiKey = "";
-      else if (firecrawlKey.trim()) input.firecrawlApiKey = firecrawlKey.trim();
-      await updatePiRuntime(input);
-      await queryClient.invalidateQueries({ queryKey: ["settings"] });
-      setFirecrawlKey("");
-      setFirecrawlClearing(false);
-      setJustSaved(true);
-      window.setTimeout(() => setJustSaved(false), 2000);
+      await deletePiAgentCredential(providerId);
+      await queryClient.invalidateQueries({ queryKey: PI_AGENT_CONFIG_QUERY_KEY });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setSaving(false);
+      setBusyProvider(null);
     }
   };
 
-  const selectedLabel = activePresetId
-    ? (pi?.presets.find((p) => p.id === activePresetId)?.label ?? activePresetId)
-    : t("settings.piActivePresetNone");
+  const openCredentialEditor = () =>
+    nav.push({
+      key: "pi-agent-credential-new",
+      title: t("settings.piAgent.addCredential"),
+      node: <PiAgentCredentialEditorPage nav={nav} />,
+    });
+
+  const openDefaultModelPage = () =>
+    nav.push({
+      key: "pi-agent-default-model",
+      title: t("settings.piAgent.defaultModel"),
+      node: <PiAgentDefaultModelPage nav={nav} />,
+    });
+
+  const openModelsJsonEditor = () =>
+    nav.push({
+      key: "pi-agent-models-json",
+      title: t("settings.piAgent.modelsJson"),
+      node: <PiAgentModelsJsonEditorPage nav={nav} />,
+    });
+
+  const defaultModelLabel = status?.defaultProvider
+    ? `${status.defaultProvider} / ${status.defaultModel ?? ""}`
+    : status
+      ? t("settings.piAgent.defaultModelNone")
+      : "";
 
   return (
     <div className="flex flex-col">
+      {confirmHolder}
+
+      {/* 段 1：配置目录（只读）+ 共享语义说明 */}
       <div className="sgroup">
-        {/* 值行：激活预设（None = 停用）——点行推入选择页（决策 49），选中即提交返回。 */}
+        <CardField label={t("settings.piAgent.agentDir")}>
+          {statusQuery.isPending ? (
+            <span className="skeleton-shimmer block h-4 w-56 rounded" />
+          ) : (
+            <span
+              className="block truncate font-mono text-caption text-ink-1"
+              title={status?.agentDir}
+            >
+              {status?.agentDir ?? "—"}
+            </span>
+          )}
+        </CardField>
+      </div>
+      <p className="kfoot mx-4">{t("settings.piAgent.sectionHint")}</p>
+
+      {statusQuery.isError ? (
+        <p className="mx-4 mt-2 text-footnote text-error">
+          {statusQuery.error?.message ?? t("settings.piAgent.loadFailed")}
+        </p>
+      ) : null}
+
+      {/* 段 2：登录凭证（只读列举 + 登出；写入走推入页） */}
+      <section className="flex flex-col">
+        <div className="sect">{t("settings.piAgent.credentials")}</div>
+        <div className="sgroup">
+          {statusQuery.isPending ? (
+            <div aria-hidden="true">
+              {Array.from({ length: PRESET_SKELETON_ROW_COUNT }, (_, i) => (
+                <div className="setrow h-auto items-center gap-2 py-2.5" key={i}>
+                  <span className="min-w-0 flex-1">
+                    <span className="skeleton-shimmer block h-4 w-32 rounded" />
+                    <span className="skeleton-shimmer mt-1.5 block h-3 w-20 rounded" />
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : statusQuery.isError ? null : !status || status.credentials.length === 0 ? (
+            <p className="py-2.5 text-footnote text-ink-2">
+              {t("settings.piAgent.credentialsEmpty")}
+            </p>
+          ) : (
+            status.credentials.map((cred) => (
+              <div className="setrow gap-2" key={cred.providerId}>
+                <span className="tx">
+                  <span className="tt mono">{cred.providerId}</span>
+                  <span className="st">
+                    {cred.type === "oauth"
+                      ? t("settings.piAgent.credTypeOauth")
+                      : t("settings.piAgent.credTypeApiKey")}
+                  </span>
+                </span>
+                <button
+                  className={`shrink-0 ${settingsTextButtonClasses} text-error`}
+                  disabled={busyProvider !== null}
+                  onClick={() => void handleLogout(cred.providerId)}
+                  type="button"
+                >
+                  {t("settings.piAgent.logout")}
+                </button>
+              </div>
+            ))
+          )}
+          <button
+            className="setrow row-sep cursor-pointer text-primary disabled:cursor-default disabled:opacity-40"
+            disabled={statusQuery.isPending || statusQuery.isError}
+            onClick={openCredentialEditor}
+            type="button"
+          >
+            ＋ {t("settings.piAgent.addCredential")}
+          </button>
+        </div>
+        <p className="kfoot mx-4">{t("settings.piAgent.oauthHint")}</p>
+      </section>
+
+      {/* 段 3 + 4：默认模型 / models.json（都是「值行 → 推入页」） */}
+      <div className="sgroup">
         <button
           className="setrow h-auto cursor-pointer py-2.5 disabled:cursor-default disabled:opacity-60"
-          disabled={loading}
-          onClick={() =>
-            nav.push({
-              key: "pi-active-preset",
-              title: t("settings.activePreset"),
-              node: (
-                <SettingsChoicePage
-                  items={[
-                    {
-                      key: "",
-                      label: t("settings.piActivePresetNone"),
-                      isActive: activePresetId === "",
-                      onSelect: () => setActivePresetId(""),
-                    },
-                    ...(pi?.presets ?? []).map((p) => ({
-                      key: p.id,
-                      label: p.label,
-                      isActive: p.id === activePresetId,
-                      onSelect: () => setActivePresetId(p.id),
-                    })),
-                  ]}
-                  onClose={nav.pop}
-                />
-              ),
-            })
-          }
+          disabled={statusQuery.isPending || statusQuery.isError}
+          onClick={openDefaultModelPage}
           type="button"
         >
           <span className="min-w-0 flex-1">
-            <span className="block">{t("settings.activePreset")}</span>
-            <span className={settingsHintClasses}>{t("settings.piActivePresetHint")}</span>
+            <span className="block">{t("settings.piAgent.defaultModel")}</span>
+            <span className={settingsHintClasses}>{t("settings.piAgent.defaultModelHint")}</span>
           </span>
-          <span className="v">{selectedLabel}</span>
+          <span className="v">{defaultModelLabel}</span>
           <span className="ar">
             <RowChevron />
           </span>
         </button>
-
-        {/* firecrawl 输入行：卡内裸输入；清除/取消小钮落在行首 label 行右侧。 */}
-        <CardField
-          hint={t("settings.firecrawlKeyHint")}
-          label={
-            <span className="flex items-center justify-between gap-2">
-              {t("settings.firecrawlKey")}
-              {hasFirecrawlKey && !firecrawlClearing ? (
-                <button
-                  className={`shrink-0 ${settingsTextButtonClasses}`}
-                  onClick={() => setFirecrawlClearing(true)}
-                  type="button"
-                >
-                  {t("settings.clear")}
-                </button>
-              ) : null}
-              {firecrawlClearing ? (
-                <button
-                  className={`shrink-0 ${settingsTextButtonClasses}`}
-                  onClick={() => setFirecrawlClearing(false)}
-                  type="button"
-                >
-                  {t("cancel")}
-                </button>
-              ) : null}
-            </span>
-          }
+        <button
+          className="setrow h-auto cursor-pointer py-2.5 disabled:cursor-default disabled:opacity-60"
+          disabled={statusQuery.isPending || statusQuery.isError}
+          onClick={openModelsJsonEditor}
+          type="button"
         >
-          <input
-            aria-label={t("settings.firecrawlKey")}
-            autoComplete="off"
-            className={settingsBareInputClasses}
-            onChange={(e) => setFirecrawlKey(e.target.value)}
-            placeholder={
-              hasFirecrawlKey ? pi?.firecrawlApiKeyMasked : t("settings.firecrawlKeyBlank")
-            }
-            type="text"
-            value={firecrawlKey}
-          />
-        </CardField>
-
-        {/* 保存行（组末行）：显式保存语义不变。 */}
-        <div className="setrow">
-          <span
-            className={`text-footnote ${justSaved ? "font-medium text-success-text" : "text-ink-2"}`}
-          >
-            {justSaved ? `✓ ${t("settings.saved")}` : dirty ? t("settings.unsavedChanges") : ""}
+          <span className="min-w-0 flex-1">
+            <span className="block">{t("settings.piAgent.modelsJson")}</span>
+            <span className={settingsHintClasses}>{t("settings.piAgent.modelsJsonHint")}</span>
           </span>
-          <button
-            className={`ml-auto ${settingsPrimaryButtonClasses}`}
-            disabled={loading || !dirty || saving}
-            onClick={handleSave}
-            type="button"
-          >
-            {saving ? t("settings.saving") : t("settings.save")}
-          </button>
-        </div>
+          <span className="v">
+            {status
+              ? status.modelsJsonValid
+                ? t("settings.piAgent.modelsJsonValid")
+                : t("settings.piAgent.modelsJsonInvalid")
+              : ""}
+          </span>
+          <span className="ar">
+            <RowChevron />
+          </span>
+        </button>
       </div>
 
-      <p className="kfoot mx-4">{t("settings.piHint")}</p>
       {error && <p className="mx-4 mt-2 text-footnote text-error">{error}</p>}
-
-      <PiPresetListSection nav={nav} presets={pi?.presets ?? []} loading={loading} />
 
       <PiPackagesSection />
     </div>
@@ -1619,230 +1647,34 @@ function PiPackagesSection() {
 }
 
 /**
- * pi 预设列表段（v5 presets 体系）：sect + sgroup 分组行（v2 设置语言）+ 整行点击推入编辑页
- *（决策 49：编辑/新建 = 推入页，删除收进编辑器页底部破坏性行）；删除走 confirm +
- * deletePiPreset，即时持久化 + invalidate settings。删除激活预设的级联清空由后端保证。
+ * 项目级 Pi「添加 API key 凭证」推入页：provider 值行 → SettingsChoicePage（仅认证形态
+ * 支持 api_key 的 provider——oauth-only 无法非交互写入）+ apiKey 输入（只写不回显，保存后
+ * 永不预填）+ 全宽保存。成功 → setQueryData 落全量状态并 pop；失败错误行留页。
+ * 页面自持 state（push 时刻快照语义）；providers 经 query 读最新缓存。
  */
-function PiPresetListSection({
-  presets,
-  loading = false,
-  nav,
-}: {
-  presets: PiPresetMasked[];
-  loading?: boolean;
-  nav: SettingsNav;
-}) {
-  const { t } = useT();
-
-  const openEditor = (preset: PiPresetMasked | null) => {
-    nav.push({
-      key: preset ? `pi-preset-${preset.id}` : "pi-preset-new",
-      title: preset ? t("settings.editPreset") : t("settings.newPreset"),
-      node: <PiPresetEditorPage nav={nav} onClose={nav.pop} preset={preset} />,
-    });
-  };
-
-  return (
-    <section className="flex flex-col">
-      <div className="sect">{t("settings.presets")}</div>
-      <div className="sgroup">
-        <div className="max-h-72 overflow-y-auto">
-          {loading ? (
-            <div aria-hidden="true">
-              {Array.from({ length: PRESET_SKELETON_ROW_COUNT }, (_, i) => (
-                <div className="setrow h-auto items-center gap-2 py-2.5" key={i}>
-                  <span className="min-w-0 flex-1">
-                    <span className="skeleton-shimmer block h-4 w-28 rounded" />
-                    <span className="skeleton-shimmer mt-1.5 block h-3 w-48 rounded" />
-                  </span>
-                  <span className="skeleton-shimmer size-8 shrink-0 rounded-md" />
-                </div>
-              ))}
-            </div>
-          ) : presets.length === 0 ? (
-            <p className="py-2.5 text-footnote text-ink-2">{t("settings.piNoPresets")}</p>
-          ) : (
-            presets.map((p) => <PiPresetRow key={p.id} preset={p} onOpen={() => openEditor(p)} />)
-          )}
-        </div>
-        {/* 添加行（Apple 分组列表添加行惯例）：c-primary 文字 + ＋ 前缀；滚动容器外，
-            与列表段之间用 row-sep 伪元素线分隔（.setrow + .setrow 隔容器不生效；
-            出血盒上 border-t 必通栏，见 v2-primitives .sgroup 段注释）。 */}
-        <button
-          className="setrow row-sep cursor-pointer text-primary disabled:cursor-default disabled:opacity-40"
-          disabled={loading}
-          onClick={() => openEditor(null)}
-          type="button"
-        >
-          ＋ {t("settings.addPreset")}
-        </button>
-      </div>
-      <p className="kfoot mx-4">{t("settings.piPresetsHint")}</p>
-    </section>
-  );
-}
-
-/** pi 预设导航行：label + provider/model 摘要 + 右 chevron（Apple 二级导航行惯例；
- *  删除入口在编辑器页内）。 */
-function PiPresetRow({ preset, onOpen }: { preset: PiPresetMasked; onOpen: () => void }) {
-  return (
-    <div
-      className="setrow h-auto cursor-pointer gap-2 py-2.5"
-      onClick={onOpen}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onOpen();
-        }
-      }}
-      role="button"
-      tabIndex={0}
-    >
-      <span className="min-w-0 flex-1">
-        <span className="block truncate">{preset.label}</span>
-        <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-caption text-ink-2">
-          <span>
-            {preset.provider} / {preset.model}
-          </span>
-          {preset.baseUrl ? <span>{preset.baseUrl}</span> : null}
-          {preset.apiKeyMasked ? <span>{preset.apiKeyMasked}</span> : null}
-        </span>
-      </span>
-      <span className="ar">
-        <RowChevron />
-      </span>
-    </div>
-  );
-}
-
-// provider 认证形态的选择页标记文案（对齐 pi-agent-dashboard「Subscriptions (OAuth) / API Keys」分组语义）。
-function piAuthTypeLabel(authType: PiProviderAuthType): string {
-  switch (authType) {
-    case "api_key":
-      return "API key";
-    case "oauth":
-      return "OAuth";
-    case "both":
-      return "API key / OAuth";
-    default:
-      return "";
-  }
-}
-
-/**
- * pi 预设编辑/新建推入页（决策 49，取代 PiPresetDialog 的 sheet/dialog 分流）。预设 =
- * provider + model + apiKey + 可选 baseUrl/api（自定义兼容端点）。不做模型发现/测试连接
- *（决策 4：model id 手填）。apiKey 编辑态留空 = 不改（后端回退原 key）；baseUrl 显式空串 =
- * 删除（联动删 api）。api 选择页仅 baseUrl 非空时可达。
- * 页面自持：props 是 push 时刻的快照（初值 + 回调），不读父级活值；provider/api 再推入
- * 选择页（决策 49）——nav 由列表层捕获传入（pop/push 均 useCallback 稳定引用）。
- */
-function PiPresetEditorPage({
-  nav,
-  preset,
-  onClose,
-}: {
-  nav: SettingsNav;
-  preset: PiPresetMasked | null;
-  onClose: () => void;
-}) {
+function PiAgentCredentialEditorPage({ nav }: { nav: SettingsNav }) {
   const { t } = useT();
   const queryClient = useQueryClient();
-  const isEdit = preset !== null;
-  const { confirm, holder: confirmHolder } = useConfirm();
-  const deleteMutation = useMutation({
-    mutationFn: deletePiPreset,
-    // 删除成功 → invalidate + 返回（列表经 settings 重查刷新，行消失）。
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["settings"] });
-      onClose();
-    },
-  });
+  const statusQuery = useQuery({ queryKey: PI_AGENT_CONFIG_QUERY_KEY, queryFn: getPiAgentStatus });
+  const providers = (statusQuery.data?.providers ?? []).filter(
+    (p) => p.authType === "api_key" || p.authType === "both",
+  );
 
-  // 破坏性行（Apple 二级页惯例：删除放表单末尾）：confirm alert 是 runtime 段唯一弹层（决策 49）。
-  const handleDelete = async () => {
-    if (!preset) return;
-    const ok = await confirm({
-      title: t("settings.deletePreset"),
-      message: t("settings.piDeletePresetConfirm", { label: preset.label }),
-      confirmLabel: t("settings.deletePreset"),
-      cancelLabel: t("cancel"),
-      tone: "danger",
-    });
-    if (ok) await deleteMutation.mutateAsync(preset.id);
-  };
-
-  const [label, setLabel] = useState(preset?.label ?? "");
-  const [provider, setProvider] = useState(preset?.provider ?? "");
-  const [model, setModel] = useState(preset?.model ?? "");
+  const [providerId, setProviderId] = useState("");
   const [apiKey, setApiKey] = useState("");
-  const [baseUrl, setBaseUrl] = useState(preset?.baseUrl ?? "");
-  const [api, setApi] = useState<PiProviderApi | undefined>(preset?.api);
-  const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  // 内置 provider 枚举（原 ProviderSelect 的 query 移入页面层；枚举失败静默降级手填——
-  // provider 列表是可选便利，不影响自定义 id 手填路径）。activeProvider = 当前值命中内置
-  // 项（行显示显示名）；认证形态决定 apiKey 输入框渲染与必填校验，枚举失败/自定义 id →
-  // unknown（apiKey 可选）。
-  const providersQuery = useQuery({ queryKey: ["pi-providers"], queryFn: listPiProviders });
-  const builtin = providersQuery.data?.providers ?? [];
-  const activeProvider = builtin.find((p) => p.id === provider.trim());
-  const activeAuthType = activeProvider?.authType ?? "unknown";
+  const activeProvider = providers.find((p) => p.id === providerId);
 
-  const trimmedBaseUrl = baseUrl.trim();
-  const showApiSelect = trimmedBaseUrl !== "";
-
-  const handleSubmit = async () => {
+  const handleSave = async () => {
+    if (!providerId || !apiKey.trim()) return;
     setError(null);
-    const trimmedLabel = label.trim();
-    const trimmedProvider = provider.trim();
-    const trimmedModel = model.trim();
-    if (!trimmedLabel) {
-      setError(t("settings.labelHint"));
-      return;
-    }
-    if (!trimmedProvider) {
-      setError(t("settings.piProvider"));
-      return;
-    }
-    if (!trimmedModel) {
-      setError(t("settings.piModel"));
-      return;
-    }
-    // 新建态 apiKey 必填仅限纯 API-key 型 provider；OAuth/both/unknown 可留空（走凭证链）。
-    if (!isEdit && activeAuthType === "api_key" && !apiKey.trim()) {
-      setError(t("settings.apiKey"));
-      return;
-    }
     setSaving(true);
     try {
-      if (isEdit && preset) {
-        // apiKey 留空 = 不传 = 不改（后端回退原 key）；baseUrl 显式空串 = 删除（联动删 api）。
-        const input: UpdatePiPresetRequest = {
-          label: trimmedLabel,
-          provider: trimmedProvider,
-          model: trimmedModel,
-          baseUrl: trimmedBaseUrl,
-        };
-        if (apiKey.trim()) input.apiKey = apiKey.trim();
-        if (trimmedBaseUrl && api) input.api = api;
-        await updatePiPreset(preset.id, input);
-      } else {
-        const input: CreatePiPresetRequest = {
-          label: trimmedLabel,
-          provider: trimmedProvider,
-          apiKey: apiKey.trim(),
-          model: trimmedModel,
-        };
-        if (trimmedBaseUrl) {
-          input.baseUrl = trimmedBaseUrl;
-          if (api) input.api = api;
-        }
-        await createPiPreset(input);
-      }
-      await queryClient.invalidateQueries({ queryKey: ["settings"] });
-      onClose();
+      const next = await createPiAgentCredential({ providerId, apiKey: apiKey.trim() });
+      queryClient.setQueryData<PiAgentStatusResponse>(PI_AGENT_CONFIG_QUERY_KEY, next);
+      nav.pop();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -1850,50 +1682,25 @@ function PiPresetEditorPage({
     }
   };
 
-  // 表单体两端共享（多端同构铁律：行为能力单份，只分容器）。页体 = 「底 + 白卡 + 内容」
-  //（2026-12-04 真机反馈①：平铺 Field 表单与 Apple 分组表单语言不符）——凭证字段收进
-  // sgroup 卡（CardField 堆叠行 + bare 输入），可点字段 = 卡内 button.setrow 值行
-  // （按压 edge-to-edge），测试连接/保存/删除组在卡外。
   return (
     <div className="flex flex-col gap-4 px-4 pt-1 pb-2">
       <div className="sgroup mx-0">
-        <CardField label={t("settings.label")}>
-          <input
-            aria-label={t("settings.label")}
-            className={settingsBareInputClasses}
-            onChange={(e) => setLabel(e.target.value)}
-            placeholder={t("settings.labelHint")}
-            type="text"
-            value={label}
-          />
-        </CardField>
-        {/* 选择页单入口（决策 49，取代「选择器 + 文本框」双入口）：点值行推入 provider
-            选择页（手填行 + 内置列表，页内一键提交/返回）。行显示 = 内置显示名，否则
-            原值，否则占位（枚举失败静默降级为纯手填，provider 列表是可选便利）。 */}
         <button
-          className="setrow h-auto cursor-pointer gap-2 py-2.5"
+          className="setrow h-auto cursor-pointer gap-2 py-2.5 disabled:cursor-default disabled:opacity-60"
+          disabled={statusQuery.isPending}
           onClick={() =>
             nav.push({
-              key: "pi-preset-provider",
-              title: t("settings.piProvider"),
+              key: "pi-agent-credential-provider",
+              title: t("settings.piAgent.pickProvider"),
               node: (
                 <SettingsChoicePage
-                  items={builtin.map((p) => {
-                    const authLabel = piAuthTypeLabel(p.authType);
-                    return {
-                      key: p.id,
-                      label: p.name,
-                      description: authLabel ? `${p.id} · ${authLabel}` : p.id,
-                      isActive: p.id === provider.trim(),
-                      onSelect: () => setProvider(p.id),
-                    };
-                  })}
-                  manual={{
-                    label: t("settings.piProvider"),
-                    value: provider,
-                    placeholder: "anthropic",
-                    onChange: setProvider,
-                  }}
+                  items={providers.map((p) => ({
+                    key: p.id,
+                    label: p.name,
+                    description: p.id,
+                    isActive: p.id === providerId,
+                    onSelect: () => setProviderId(p.id),
+                  }))}
                   onClose={nav.pop}
                 />
               ),
@@ -1902,131 +1709,267 @@ function PiPresetEditorPage({
           type="button"
         >
           <span className="min-w-0 flex-1">
-            <span className="block">{t("settings.piProvider")}</span>
-            <span className="mt-0.5 block text-caption leading-5 text-ink-2">
-              {t("settings.piProviderHint")}
-            </span>
+            <span className="block">{t("settings.piAgent.provider")}</span>
+            <span className={settingsHintClasses}>{t("settings.piAgent.pickProvider")}</span>
           </span>
           <span className="v">
-            {activeProvider?.name ?? (provider || t("settings.piProviderPick"))}
+            {activeProvider?.name ?? (providerId || t("settings.piAgent.pickProvider"))}
           </span>
           <span className="ar">
             <RowChevron />
           </span>
         </button>
-        <CardField label={t("settings.piModel")} hint={t("settings.piModelHint")}>
+        <CardField hint={t("settings.piAgent.apiKeyHint")} label={t("settings.apiKey")}>
           <input
-            aria-label={t("settings.piModel")}
+            aria-label={t("settings.apiKey")}
+            autoComplete="off"
             className={settingsBareInputClasses}
-            onChange={(e) => setModel(e.target.value)}
-            placeholder="claude-sonnet-5"
-            type="text"
-            value={model}
+            onChange={(e) => setApiKey(e.target.value)}
+            placeholder="sk-..."
+            type="password"
+            value={apiKey}
           />
         </CardField>
-        {activeAuthType === "oauth" ? (
-          <CardField label={t("settings.apiKey")}>
-            <p className="text-caption leading-5 text-ink-2">{t("settings.piAuthOauthHint")}</p>
-          </CardField>
-        ) : (
-          <CardField
-            label={t("settings.apiKey")}
-            hint={
-              isEdit
-                ? t("settings.apiKeyHint")
-                : activeAuthType === "api_key"
-                  ? undefined
-                  : activeAuthType === "both"
-                    ? t("settings.piApiKeyOptionalHint")
-                    : t("settings.piApiKeyLocalHint")
-            }
-          >
-            {/* 明文：个人私有部署无密码管理器必要；placeholder 露 masked 指纹提示已配置。 */}
-            <input
-              aria-label={t("settings.apiKey")}
-              autoComplete="off"
-              className={settingsBareInputClasses}
-              onChange={(e) => setApiKey(e.target.value)}
-              placeholder={isEdit ? preset?.apiKeyMasked : "sk-ant-..."}
-              type="text"
-              value={apiKey}
-            />
-          </CardField>
-        )}
-        <CardField label={t("settings.baseUrl")} hint={t("settings.piBaseUrlHint")}>
-          <input
-            aria-label={t("settings.baseUrl")}
-            className={settingsBareInputClasses}
-            onChange={(e) => setBaseUrl(e.target.value)}
-            placeholder="https://api.example.com"
-            type="text"
-            value={baseUrl}
-          />
-        </CardField>
-        {showApiSelect && (
-          <button
-            className="setrow h-auto cursor-pointer gap-2 py-2.5"
-            onClick={() =>
-              nav.push({
-                key: "pi-preset-api",
-                title: t("settings.piApi"),
-                node: (
-                  <SettingsChoicePage
-                    items={PI_PROVIDER_APIS.map((value) => ({
-                      key: value,
-                      label: value,
-                      isActive: value === api,
-                      onSelect: () => setApi(value),
-                    }))}
-                    onClose={nav.pop}
-                  />
-                ),
-              })
-            }
-            type="button"
-          >
-            <span className="min-w-0 flex-1">
-              <span className="block">{t("settings.piApi")}</span>
-              <span className="mt-0.5 block text-caption leading-5 text-ink-2">
-                {t("settings.piApiHint")}
-              </span>
-            </span>
-            <span className="v">{api ?? t("settings.piApiDefault")}</span>
-            <span className="ar">
-              <RowChevron />
-            </span>
-          </button>
-        )}
       </div>
 
       {error && <p className="text-footnote text-error">{error}</p>}
 
-      {/* 主操作 = 全宽实心保存钮（Apple 表单动作区，2026-12-04）：取消由头部返回承担
-          （推入页语义），不再占按钮位；删除行独占一组放最底。 */}
+      <button
+        className={settingsPrimaryBlockButtonClasses}
+        disabled={saving || !providerId || !apiKey.trim()}
+        onClick={() => void handleSave()}
+        type="button"
+      >
+        {saving ? t("settings.saving") : t("settings.piAgent.addCredential")}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * 项目级 Pi「默认模型」推入页：provider 值行（SettingsChoicePage，选中只回填本地 state）
+ * + 该 provider 的模型行列表，点模型行即 PUT 并 pop（只决定新会话起始模型）。
+ * provider 初值 = 当前默认 provider（query 数据到达后派生）；无默认 = 首个有模型的 provider。
+ */
+function PiAgentDefaultModelPage({ nav }: { nav: SettingsNav }) {
+  const { t } = useT();
+  const queryClient = useQueryClient();
+  const statusQuery = useQuery({ queryKey: PI_AGENT_CONFIG_QUERY_KEY, queryFn: getPiAgentStatus });
+  const status = statusQuery.data;
+  const providers = (status?.providers ?? []).filter(
+    (p) => (status?.models[p.id]?.length ?? 0) > 0,
+  );
+
+  const [pickedProviderId, setPickedProviderId] = useState("");
+  const [savingModelId, setSavingModelId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const activeProviderId =
+    pickedProviderId ||
+    (providers.some((p) => p.id === status?.defaultProvider)
+      ? (status?.defaultProvider ?? "")
+      : (providers[0]?.id ?? ""));
+  const activeProvider = providers.find((p) => p.id === activeProviderId);
+  const models = status?.models[activeProviderId] ?? [];
+
+  const handleSelect = async (modelId: string) => {
+    if (!activeProviderId || savingModelId) return;
+    setError(null);
+    setSavingModelId(modelId);
+    try {
+      const next = await putPiAgentDefaultModel({ providerId: activeProviderId, modelId });
+      queryClient.setQueryData<PiAgentStatusResponse>(PI_AGENT_CONFIG_QUERY_KEY, next);
+      nav.pop();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSavingModelId(null);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-4 px-4 pt-1 pb-2">
+      <div className="sgroup mx-0">
+        <button
+          className="setrow h-auto cursor-pointer gap-2 py-2.5 disabled:cursor-default disabled:opacity-60"
+          disabled={statusQuery.isPending || providers.length === 0}
+          onClick={() =>
+            nav.push({
+              key: "pi-agent-default-provider",
+              title: t("settings.piAgent.pickProvider"),
+              node: (
+                <SettingsChoicePage
+                  items={providers.map((p) => ({
+                    key: p.id,
+                    label: p.name,
+                    description: p.id,
+                    isActive: p.id === activeProviderId,
+                    onSelect: () => setPickedProviderId(p.id),
+                  }))}
+                  onClose={nav.pop}
+                />
+              ),
+            })
+          }
+          type="button"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block">{t("settings.piAgent.provider")}</span>
+            <span className={settingsHintClasses}>{t("settings.piAgent.pickProvider")}</span>
+          </span>
+          <span className="v">
+            {activeProvider?.name ?? (activeProviderId || t("settings.piAgent.provider"))}
+          </span>
+          <span className="ar">
+            <RowChevron />
+          </span>
+        </button>
+      </div>
+
+      {statusQuery.isPending ? (
+        <div aria-hidden="true" className="sgroup mx-0">
+          {Array.from({ length: PRESET_SKELETON_ROW_COUNT }, (_, i) => (
+            <div className="setrow h-auto items-center gap-2 py-2.5" key={i}>
+              <span className="skeleton-shimmer block h-4 w-40 rounded" />
+            </div>
+          ))}
+        </div>
+      ) : models.length === 0 ? (
+        <p className="text-footnote text-ink-2">{t("settings.piAgent.modelsEmpty")}</p>
+      ) : (
+        <div className="max-h-96 overflow-y-auto">
+          <div className="sgroup mx-0">
+            {models.map((m) => {
+              const isCurrent =
+                activeProviderId === status?.defaultProvider && m.id === status.defaultModel;
+              return (
+                <button
+                  className="setrow h-auto cursor-pointer gap-2 py-2.5 disabled:cursor-default disabled:opacity-60"
+                  disabled={savingModelId !== null}
+                  key={m.id}
+                  onClick={() => void handleSelect(m.id)}
+                  type="button"
+                >
+                  <span className="tx">
+                    <span className="tt">{m.name}</span>
+                    {m.name !== m.id ? <span className="st font-mono">{m.id}</span> : null}
+                  </span>
+                  {isCurrent ? (
+                    <span className="ar text-primary">
+                      <RowCheck />
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {error && <p className="text-footnote text-error">{error}</p>}
+      <p className="kfoot">{t("settings.piAgent.defaultModelHint")}</p>
+    </div>
+  );
+}
+
+/**
+ * 项目级 Pi models.json 编辑推入页：GET 原文后挂内层编辑组件（初始 content 一次性注入、
+ * 本地 state 为准）。保存走服务端同口径校验——失败错误行留页不关页（校验原文透传）；
+ * 成功更新 status + models-json 两份缓存后 pop。
+ */
+function PiAgentModelsJsonEditorPage({ nav }: { nav: SettingsNav }) {
+  const { t } = useT();
+  const queryClient = useQueryClient();
+  const modelsQuery = useQuery({
+    queryKey: PI_AGENT_MODELS_JSON_QUERY_KEY,
+    queryFn: getPiAgentModelsJson,
+  });
+
+  if (modelsQuery.isPending) {
+    return (
+      <div aria-hidden="true" className="flex flex-col gap-4 px-4 pt-1 pb-2">
+        <div className="flex h-[50vh] min-h-0 flex-col overflow-hidden rounded-input border border-sep bg-codeblock">
+          <span className="skeleton-shimmer m-4 block h-4 w-40 rounded" />
+        </div>
+      </div>
+    );
+  }
+  if (modelsQuery.isError) {
+    return (
+      <p className="px-4 pt-1 text-footnote text-error">
+        {modelsQuery.error?.message ?? t("settings.piAgent.modelsJsonLoadFailed")}
+      </p>
+    );
+  }
+
+  return (
+    <PiAgentModelsJsonEditor
+      initialContent={modelsQuery.data.content}
+      initialError={modelsQuery.data.error ?? null}
+      onSaved={(nextStatus, content) => {
+        queryClient.setQueryData<PiAgentStatusResponse>(PI_AGENT_CONFIG_QUERY_KEY, nextStatus);
+        queryClient.setQueryData(PI_AGENT_MODELS_JSON_QUERY_KEY, { content, valid: true });
+        nav.pop();
+      }}
+    />
+  );
+}
+
+function PiAgentModelsJsonEditor({
+  initialContent,
+  initialError,
+  onSaved,
+}: {
+  initialContent: string;
+  initialError: string | null;
+  onSaved: (status: PiAgentStatusResponse, content: string) => void;
+}) {
+  const { t } = useT();
+  const [content, setContent] = useState(initialContent);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(initialError);
+
+  const handleSave = async () => {
+    setError(null);
+    setSaving(true);
+    try {
+      const next = await putPiAgentModelsJson(content);
+      onSaved(next, content);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-4 px-4 pt-1 pb-2">
+      {/* CodeEditor 根 = flex-1 + absolute 内层：外层必须钉高（h-[50vh]），
+          否则高度链断裂（frontend-notes §8）。 */}
+      <div className="flex h-[50vh] min-h-0 flex-col overflow-hidden rounded-input border border-sep bg-codeblock">
+        <Suspense
+          fallback={
+            <div className="flex flex-1 items-center justify-center bg-codeblock text-footnote text-ink-2">
+              {t("files.loadingEditor")}
+            </div>
+          }
+        >
+          <CodeEditor name="models.json" onChange={setContent} value={content} />
+        </Suspense>
+      </div>
+
+      {error && <p className="text-footnote text-error">{error}</p>}
+
       <button
         className={settingsPrimaryBlockButtonClasses}
         disabled={saving}
-        onClick={handleSubmit}
+        onClick={() => void handleSave()}
         type="button"
       >
         {saving ? t("settings.saving") : t("settings.save")}
       </button>
 
-      {/* 破坏性行（编辑态）：Apple 二级页把删除放表单末尾的组卡里（红字居中）。
-          mx-0：编辑器根容器已有 px-4，`.sgroup` 自带 16px margin 会再内缩一档
-          （2026-12-04 真机反馈「两个按钮一长一短」）——取消组卡外边距，与保存钮同宽同位。 */}
-      {isEdit ? (
-        <div className="sgroup mx-0">
-          <button
-            className="setrow w-full cursor-pointer justify-center text-error"
-            onClick={handleDelete}
-            type="button"
-          >
-            {t("settings.deletePreset")}
-          </button>
-        </div>
-      ) : null}
-      {confirmHolder}
+      <p className="kfoot">{t("settings.piAgent.modelsJsonSaveHint")}</p>
     </div>
   );
 }

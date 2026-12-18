@@ -96,6 +96,15 @@ import type {
   InstallPiPackageResponse,
   ListPiPackagesResponse,
   RemovePiPackageResponse,
+  CreatePiAgentCredentialRequest,
+  CreatePiAgentCredentialResponse,
+  DeletePiAgentCredentialResponse,
+  GetPiAgentModelsJsonResponse,
+  PiAgentStatusResponse,
+  PutPiAgentDefaultModelRequest,
+  PutPiAgentDefaultModelResponse,
+  PutPiAgentModelsJsonRequest,
+  PutPiAgentModelsJsonResponse,
   UpdateAcpRuntimeRequest,
   UpdateAcpRuntimeResponse,
   UpdateCodexRuntimeRequest,
@@ -1609,6 +1618,61 @@ export async function removePiPackage(source: string): Promise<RemovePiPackageRe
     "api.piPackageRemoveFailed",
     { method: "DELETE" },
     120_000,
+    true,
+  );
+}
+
+// ── 项目级 pi 运行时配置（~/.pi/agent；与终端 pi、项目 Pi 会话共享）──────────────
+// 读状态 / 写 API key 凭证 / 登出 / 默认模型 / models.json 原文编辑。
+// 凭据只写不回显：状态响应只含 {providerId,type}，不带任何密钥字段。
+export async function getPiAgentStatus(): Promise<PiAgentStatusResponse> {
+  return fetchJson("/api/pi/config", "api.piAgentFetchFailed");
+}
+
+export async function createPiAgentCredential(
+  input: CreatePiAgentCredentialRequest,
+): Promise<CreatePiAgentCredentialResponse> {
+  return fetchJson("/api/pi/config/credentials", "api.piAgentCredentialCreateFailed", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(input satisfies CreatePiAgentCredentialRequest),
+  });
+}
+
+export async function deletePiAgentCredential(
+  providerId: string,
+): Promise<DeletePiAgentCredentialResponse> {
+  return fetchJson(
+    `/api/pi/config/credentials?provider=${encodeURIComponent(providerId)}`,
+    "api.piAgentCredentialDeleteFailed",
+    { method: "DELETE" },
+  );
+}
+
+export async function putPiAgentDefaultModel(
+  input: PutPiAgentDefaultModelRequest,
+): Promise<PutPiAgentDefaultModelResponse> {
+  return fetchJson("/api/pi/config/default-model", "api.piAgentDefaultModelFailed", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(input satisfies PutPiAgentDefaultModelRequest),
+  });
+}
+
+export async function getPiAgentModelsJson(): Promise<GetPiAgentModelsJsonResponse> {
+  return fetchJson("/api/pi/config/models-json", "api.piAgentModelsJsonFetchFailed");
+}
+
+export async function putPiAgentModelsJson(content: string): Promise<PutPiAgentModelsJsonResponse> {
+  return fetchJson(
+    "/api/pi/config/models-json",
+    "api.piAgentModelsJsonSaveFailed",
+    {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content } satisfies PutPiAgentModelsJsonRequest),
+    },
+    undefined,
     true,
   );
 }

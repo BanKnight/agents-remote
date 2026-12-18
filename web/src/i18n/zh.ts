@@ -497,6 +497,12 @@ export const zh: Record<TranslationKey, string> = {
   "api.piPackageInstallFailed": "安装 Pi 扩展失败",
   "api.piPackageRemoveFailed": "卸载 Pi 扩展失败",
   "api.piProvidersFailed": "获取 pi provider 列表失败",
+  "api.piAgentFetchFailed": "读取 Pi 配置失败",
+  "api.piAgentCredentialCreateFailed": "保存 API key 失败",
+  "api.piAgentCredentialDeleteFailed": "登出失败",
+  "api.piAgentDefaultModelFailed": "保存默认模型失败",
+  "api.piAgentModelsJsonFetchFailed": "读取 models.json 失败",
+  "api.piAgentModelsJsonSaveFailed": "保存 models.json 失败",
   "api.presetCreateFailed": "新增预设失败",
   "api.presetUpdateFailed": "更新预设失败",
   "api.presetDeleteFailed": "删除预设失败",
@@ -982,6 +988,39 @@ export const zh: Record<TranslationKey, string> = {
   "settings.effort": "思考强度",
   "settings.effortHint": "spawn 时注入 CLAUDE_CODE_EFFORT_LEVEL 环境变量。不影响已经在运行的会话。",
   "settings.save": "保存",
+
+  // ── Settings: 项目级 Pi 运行时（~/.pi/agent） ──────────────────
+  "settings.piAgent.sectionHint":
+    "与终端 pi 和项目 Pi 会话共用同一配置目录。改动对新会话生效，运行中的会话不受影响。",
+  "settings.piAgent.agentDir": "配置目录",
+  "settings.piAgent.credentials": "登录凭证",
+  "settings.piAgent.credentialsEmpty": "尚未配置凭证。",
+  "settings.piAgent.credTypeApiKey": "API key",
+  "settings.piAgent.credTypeOauth": "OAuth",
+  "settings.piAgent.logout": "登出",
+  "settings.piAgent.logoutConfirm":
+    "删除「{{provider}}」的登录凭证？使用它的新会话将无法认证，运行中的会话不受影响。",
+  "settings.piAgent.addCredential": "添加 API key 凭证",
+  "settings.piAgent.pickProvider": "选择 Provider",
+  "settings.piAgent.apiKeyHint": "仅保存在此服务器；保存后不会回显。",
+  "settings.piAgent.oauthHint":
+    "OAuth 订阅登录请在服务器终端运行 pi，输入 /login 完成；完成后这里会显示登录态。",
+  "settings.piAgent.credentialCount": "{{n}} 个凭证",
+  "settings.piAgent.notConfigured": "未配置",
+  "settings.piAgent.loadFailed": "读取 Pi 配置失败",
+  "settings.piAgent.defaultModel": "默认模型",
+  "settings.piAgent.defaultModelNone": "未设置",
+  "settings.piAgent.defaultModelHint": "只决定新会话的起始模型；会话内可随时切换模型与思考强度。",
+  "settings.piAgent.provider": "Provider",
+  "settings.piAgent.pickModel": "选择模型",
+  "settings.piAgent.modelsEmpty": "该 Provider 没有可用模型。",
+  "settings.piAgent.modelsJson": "models.json",
+  "settings.piAgent.modelsJsonHint":
+    "自定义 provider / 模型目录。保存即原文写入；保存前会按 pi 启动口径校验。",
+  "settings.piAgent.modelsJsonValid": "有效",
+  "settings.piAgent.modelsJsonInvalid": "无效",
+  "settings.piAgent.modelsJsonLoadFailed": "读取 models.json 失败",
+  "settings.piAgent.modelsJsonSaveHint": "保存前校验；失败会显示错误原因，不会写入。",
 
   // ── Settings: pi runtime（v5 presets 体系，chat 全局会话运行时） ──
   "settings.piHint":

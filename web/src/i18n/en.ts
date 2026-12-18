@@ -506,6 +506,12 @@ export const en = {
   "api.piPackageInstallFailed": "Failed to install Pi extension",
   "api.piPackageRemoveFailed": "Failed to remove Pi extension",
   "api.piProvidersFailed": "Failed to fetch pi providers",
+  "api.piAgentFetchFailed": "Failed to read Pi configuration",
+  "api.piAgentCredentialCreateFailed": "Failed to save API key",
+  "api.piAgentCredentialDeleteFailed": "Failed to log out",
+  "api.piAgentDefaultModelFailed": "Failed to save default model",
+  "api.piAgentModelsJsonFetchFailed": "Failed to read models.json",
+  "api.piAgentModelsJsonSaveFailed": "Failed to save models.json",
   "api.presetCreateFailed": "Failed to add preset",
   "api.presetUpdateFailed": "Failed to update preset",
   "api.presetDeleteFailed": "Failed to delete preset",
@@ -1001,6 +1007,41 @@ export const en = {
   "settings.saving": "Saving…",
   "settings.saved": "Saved",
   "settings.unsavedChanges": "Unsaved changes",
+
+  // ── Settings: 项目级 Pi 运行时（~/.pi/agent） ──────────────────
+  "settings.piAgent.sectionHint":
+    "Shared with terminal pi and project Pi sessions. Changes apply to new sessions; running sessions are unaffected.",
+  "settings.piAgent.agentDir": "Config directory",
+  "settings.piAgent.credentials": "Credentials",
+  "settings.piAgent.credentialsEmpty": "No credentials configured yet.",
+  "settings.piAgent.credTypeApiKey": "API key",
+  "settings.piAgent.credTypeOauth": "OAuth",
+  "settings.piAgent.logout": "Log out",
+  "settings.piAgent.logoutConfirm":
+    'Remove credentials for "{{provider}}"? New sessions will not authenticate; running sessions are unaffected.',
+  "settings.piAgent.addCredential": "Add API key credential",
+  "settings.piAgent.pickProvider": "Select provider",
+  "settings.piAgent.apiKeyHint": "Stored on this server only; never shown again after saving.",
+  "settings.piAgent.oauthHint":
+    "For OAuth subscription login, run pi in a server terminal and enter /login; the credential will appear here once complete.",
+  "settings.piAgent.credentialCount": "{{n}} credentials",
+  "settings.piAgent.notConfigured": "Not configured",
+  "settings.piAgent.loadFailed": "Failed to read Pi configuration",
+  "settings.piAgent.defaultModel": "Default model",
+  "settings.piAgent.defaultModelNone": "Not set",
+  "settings.piAgent.defaultModelHint":
+    "Only sets the starting model for new sessions; you can switch model and thinking level inside a session.",
+  "settings.piAgent.provider": "Provider",
+  "settings.piAgent.pickModel": "Select model",
+  "settings.piAgent.modelsEmpty": "No models available for this provider.",
+  "settings.piAgent.modelsJson": "models.json",
+  "settings.piAgent.modelsJsonHint":
+    "Custom provider / model catalog. Saved verbatim; validated with the same loader pi uses at startup.",
+  "settings.piAgent.modelsJsonValid": "Valid",
+  "settings.piAgent.modelsJsonInvalid": "Invalid",
+  "settings.piAgent.modelsJsonLoadFailed": "Failed to read models.json",
+  "settings.piAgent.modelsJsonSaveHint":
+    "Validated before saving; failures show the reason and are not written.",
 
   // ── Settings: pi runtime（v5 presets 体系，chat 全局会话运行时） ──
   "settings.piHint":
