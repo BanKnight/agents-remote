@@ -725,56 +725,6 @@ export type ClaudeRuntimeConfig = {
   effort: EffortLevel;
 };
 
-// ── pi runtime（chat 模式全局会话运行时）────────────────────────────
-// pi 走 SDK 库嵌入（非 spawn）。v5 起为多 preset 体系（仿 claude presets）：
-// presets[] + activePresetId。启用语义 = presets 非空 且 activePresetId 命中一个
-// provider/model 齐备的 preset（apiKey 可选，空 = 走 SDK 凭证链 auth.json/env）；
-// 空 = 未启用（chat 会话 stream 出 SESSION_NOT_CONFIGURED）。provider 是 pi 内置
-// provider id（anthropic/openai/deepseek/groq/openrouter...）或自定义 id；自定义 id
-// （或内置 id + baseUrl）= OpenAI/Anthropic 兼容端点（Ollama/vLLM/LM Studio/网关），
-// 运行时经 modelRuntime.registerProvider 程序化注册（不写 models.json）。
-
-/** 自定义兼容端点的线协议枚举（pi SDK Api 的子集）。UI 默认 openai-completions。 */
-export type PiProviderApi =
-  | "openai-completions"
-  | "openai-responses"
-  | "anthropic-messages"
-  | "google-generative-ai";
-export const PI_PROVIDER_APIS: readonly PiProviderApi[] = [
-  "openai-completions",
-  "openai-responses",
-  "anthropic-messages",
-  "google-generative-ai",
-];
-
-export type PiPreset = {
-  id: string;
-  label: string;
-  /** pi 内置 provider id 或自定义 id（自定义须配 baseUrl）。 */
-  provider: string;
-  /** 可选：空 = 走 SDK 凭证链（隔离 auth.json → env）。OAuth 订阅 provider 与 keyless 本地端点合法留空。 */
-  apiKey?: string;
-  /** 手填 model id（不做发现/测试连接）。 */
-  model: string;
-  /** 非空 = 自定义兼容端点，运行时 registerProvider 注册进 catalog。 */
-  baseUrl?: string;
-  /** 线协议；仅 baseUrl 非空时有效。缺省运行时按 openai-completions 处理。 */
-  api?: PiProviderApi;
-};
-
-export type PiPresetMasked = Omit<PiPreset, "apiKey"> & {
-  apiKeyMasked: string;
-  hasApiKey: boolean;
-};
-
-/** v5：presets + activePresetId。未启用 = presets 空 或 activePresetId 空/未命中。 */
-export type PiRuntimeConfig = {
-  presets: PiPreset[];
-  activePresetId: string;
-  /** 工具层凭证（firecrawl web 搜索/抓取），跨 preset 共享。可选：填 key 提升限额，缺失 = 匿名限额（工具恒注册）。 */
-  firecrawlApiKey?: string;
-};
-
 // ── 项目级 pi 运行时配置（~/.pi/agent，pi CLI / 项目 Pi 会话共享）──────────────
 // 与旧 chat 全局 runtime（隔离目录 ~/.agents-remote/pi-agent）不同：这套配置直接落
 // pi 自己的 agent 目录（AGENTS_REMOTE_PI_AGENT_DIR ?? PI_CODING_AGENT_DIR ?? ~/.pi/agent），
@@ -1290,8 +1240,6 @@ export type SettingsState = {
       enable1mContext: boolean;
       effort: EffortLevel;
     };
-    // v5：pi 恒存在（非 optional）。空 presets + activePresetId:"" = 未启用。
-    pi: PiRuntimeConfig;
     // Phase 1 凭据最小切片（恒存在；apiKey 缺省 = 未配置，回退父 env）。
     acp: AcpRuntimeConfig;
     // codex 凭据切片（恒存在；{} = 未配置，回退 codex 自身凭证链）。
@@ -1380,8 +1328,6 @@ export type GetSettingsResponse = {
         enable1mContext: boolean;
         effort: EffortLevel;
       };
-      // v5 起 pi 键恒存在；presets 空 = 未启用。firecrawlApiKey 只露 masked（同 apiKey 语义）。
-      pi: { presets: PiPresetMasked[]; activePresetId: string; firecrawlApiKeyMasked: string };
       acp: AcpRuntimeConfigMasked;
       codex: CodexCredentialsMasked;
     };
@@ -1427,35 +1373,9 @@ export type UpdateClaudeRuntimeResponse = {
   runtime: ClaudeRuntimeConfig;
 };
 
-// ── pi preset / runtime 请求响应（v5）──────────────────────────────
-// apiKey 可选：空 = 走 SDK 凭证链（auth.json/env），OAuth/keyless 端点合法。
-export type CreatePiPresetRequest = {
-  label: string;
-  provider: string;
-  apiKey?: string;
-  model: string;
-  baseUrl?: string;
-  api?: PiProviderApi;
-};
-
-// apiKey 空/缺省 = 不改（编辑态留空保留原 key，与 claude preset PUT 一致）。
-// baseUrl 显式空串 = 删除（联动删 api）。api 须配有效 baseUrl。
-export type UpdatePiPresetRequest = {
-  label?: string;
-  provider?: string;
-  model?: string;
-  apiKey?: string;
-  baseUrl?: string;
-  api?: PiProviderApi;
-};
-
-export type PiPresetResponse = {
-  preset: PiPresetMasked;
-};
-
 // ── acp runtime 请求响应（per-provider 凭据切片）────────────────────
 // provider 必填且须为注册表中 transport=acp 的 provider（路由校验）。apiKey 空/缺省 =
-// 不改（编辑态留空保留原 key，与 claude/pi preset PUT 一致）；baseUrl 显式空串 = 删除，
+// 不改（编辑态留空保留原 key，与 claude preset PUT 一致）；baseUrl 显式空串 = 删除，
 // 非空 = 设置。响应只回该 provider 的 masked 切片（原始 key 不出 api 进程）。
 export type UpdateAcpRuntimeRequest = {
   provider: AgentProvider;
@@ -1612,22 +1532,6 @@ export type AgentProviderInfo = {
 
 export type ListAgentProvidersResponse = { providers: AgentProviderInfo[] };
 
-export type DeletePiPresetResponse = {
-  deleted: true;
-  id: string;
-};
-
-/** PUT /api/settings/runtimes/pi 语义 = activate：只更新 activePresetId（空串 = 停用 pi）。
- * firecrawlApiKey 可同请求更新：undefined = 不改，空串 = 删除，非空 = 设置。 */
-export type UpdatePiRuntimeRequest = {
-  activePresetId?: string;
-  firecrawlApiKey?: string;
-};
-
-export type UpdatePiRuntimeResponse = {
-  runtime: { activePresetId: string; firecrawlApiKeyMasked: string };
-};
-
 // GET /api/settings/runtimes/pi/providers 响应：pi SDK 内置 provider 运行时枚举（id + 显示名 + 认证形态）。
 // 无网络、无凭证、只读 SDK 目录；SDK 升级时列表自动跟随，前端不做硬编码。
 // authType 由 SDK Provider.auth 静态字段推导（oauth 存在 / apiKey.login 存在），unknown = 自定义 id 不在枚举内。
@@ -1637,10 +1541,6 @@ export type PiProviderInfo = {
   id: string;
   name: string;
   authType: PiProviderAuthType;
-};
-
-export type ListPiProvidersResponse = {
-  providers: PiProviderInfo[];
 };
 
 // ── 全局总览置顶会话（pin）──────────────────────────────────
@@ -2059,64 +1959,10 @@ export type RollbackCheckpointResponse = {
   warnings: string[];
 };
 
-// -- Chat Sessions（全局会话，不绑项目，pi SDK 嵌入运行时）--
-// 设计见 docs/design-v1/workbench-views.md §3.1。chat 全局、无 projectName，独立 ChatSessionRegistry
-//（不进现有 SessionRegistry，其按 projectName 分片）。Phase 1 仅元数据 CRUD，Phase 3 接 pi 运行时。
-
-export type ChatSessionStatus = "idle" | "running" | "closed" | "error";
-
-export type ChatSession = {
-  id: string;
-  displayName: string;
-  status: ChatSessionStatus;
-  createdAt: string;
-  updatedAt: string;
-  /** pi SessionManager 的 session id（Phase 3 接入后回填，用于定位 pi JSONL 历史）。 */
-  piSessionId?: string;
-  /** 置顶（列表置顶组，管理操作不更新 updatedAt）。可选，旧 JSON 无此字段。 */
-  pinned?: boolean;
-  /** 归档时间戳（列表归档折叠组）；null/缺失 = 未归档。 */
-  archivedAt?: string;
-};
-
-export type ListChatSessionsResponse = {
-  sessions: ChatSession[];
-};
-
-export type CreateChatSessionRequest = {
-  displayName?: string;
-};
-
-export type CreateChatSessionResponse = {
-  session: ChatSession;
-};
-
-export type ChatSessionDetailResponse = {
-  session: ChatSession;
-};
-
-export type RenameChatSessionRequest = {
-  displayName: string;
-};
-
-export type RenameChatSessionResponse = {
-  session: ChatSession;
-};
-
-export type CloseChatSessionResponse = {
-  session: ChatSession;
-};
-
-export type UpdateChatSessionResponse = {
-  session: ChatSession;
-};
-
-// -- Pi Stream Messages（/api/chat-sessions/:id/stream，pi SDK 嵌入运行时）--
-// 设计见 docs/design-v1/workbench-views.md §3.1 与 docs/research/pi-access-options.md §9.1。
+// -- Pi Stream Messages（项目级 pi provider 的 agent 流；原全局 chat pi-stream 退役后仅此一处消费）--
 // 传输层与 claude-stream 字节级一致（复用 session_init/history_*/live_*/ended 批处理 markers）；
-// 区别在 payload：pi 发 pi 原生事件（一行一 JSON，message_update 已剥离 partial 快照）。
-// pi 原生事件的具体形状只在 api 端存在（pi SDK 类型，见 api/src/pi-events.ts），shared 只
-// 声明外层帧协议；web 端消费 pi_event 时按需声明局部类型解码（Phase 4 detail adapter）。
+// payload 是 pi 原生事件帧（pi --mode rpc 的 toJsonEvent 形状，服务端透传 delta）。
+// shared 只声明外层帧协议；web 端消费 pi_event 时按需声明局部类型解码（见 web pi-frames.ts）。
 
 export type PiNativeEventShape = {
   type: string;
@@ -2174,22 +2020,6 @@ export type PiStreamServerMessage =
   | {
       // 心跳 ack：服务端收到 {type:"ping"} 回此帧（与 claude-stream 同语义）。
       type: "pong";
-    };
-
-export type PiStreamClientMessage =
-  | {
-      type: "user";
-      text: string;
-      /** 客户端生成的本地 uuid（crypto.randomUUID()）：server 原样注入 pi_user_echo，用于把 echo 对齐到已发送消息。 */
-      uuid?: string;
-      /** 图片附件（base64 data 不含 data: 前缀），透传 pi prompt images。 */
-      images?: { data: string; mimeType: string }[];
-    }
-  | {
-      type: "interrupt";
-    }
-  | {
-      type: "ping";
     };
 
 // -- Pi Agent Stream Messages（/api/projects/:p/agent-sessions/:id/pi-stream）--

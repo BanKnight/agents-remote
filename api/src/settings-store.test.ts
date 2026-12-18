@@ -9,14 +9,13 @@ import {
   activePresetView,
   buildAvailableAliases,
   buildAvailableModels,
-  legacyPiToPresets,
   maskApiKey,
   migrateV1ToV2,
-  migrateV4ToV5,
+  migrateV4ToV6,
+  migrateV5ToV6,
   normalizeAcp,
   resolveModelId,
   toMaskedAcpRuntime,
-  toMaskedPiPreset,
   toMaskedPreset,
 } from "./settings-store";
 
@@ -78,7 +77,7 @@ test("corrupt settings.yaml → throws error without echoing apiKey source (secr
   expect(msg).not.toContain("AR-LEAK-MARKER-33333"); // 源码值不回显（机密收口）
 });
 
-test("SettingsStore.write then read round-trips and keeps 0o600 file mode + schemaVersion 5", async () => {
+test("SettingsStore.write then read round-trips and keeps 0o600 file mode + schemaVersion 6", async () => {
   const dir = await makeTempDir();
   const path = join(dir, "settings.yaml");
   const store = new SettingsStore({ path });
@@ -99,7 +98,6 @@ test("SettingsStore.write then read round-trips and keeps 0o600 file mode + sche
         enable1mContext: true,
         effort: "max",
       },
-      pi: { presets: [], activePresetId: "" },
       acp: {},
       codex: {},
     },
@@ -115,7 +113,7 @@ test("SettingsStore.write then read round-trips and keeps 0o600 file mode + sche
   expect(fileStat.mode & 0o077).toBe(0);
 
   const raw = parseYaml(await readFile(path, "utf8"));
-  expect(raw.schemaVersion).toBe(5);
+  expect(raw.schemaVersion).toBe(6);
 });
 
 test("SettingsStore.update applies mutator as read-modify-write", async () => {
@@ -163,130 +161,8 @@ test("SettingsStore.read tolerates v2 partial files (normalizes missing fields)"
   expect(state.runtimes.claude.presets).toEqual([]);
   expect(state.runtimes.claude.effort).toBe("high");
   expect(state.runtimes.claude.activePresetId).toBe("");
-  // pi 缺省 → 未启用默认（presets 空 + activePresetId 空）。
-  expect(state.runtimes.pi).toEqual({ presets: [], activePresetId: "" });
-});
-
-// ── pi runtime normalize + mask（v5 presets 体系）──────────────────────────────
-
-test("normalizeSettings: pi presets 数组 → 过滤非法 + 规整；activePresetId 忠实保留", async () => {
-  const dir = await makeTempDir();
-  const path = join(dir, "settings.yaml");
-
-  await writeFile(
-    path,
-    stringifyYaml({
-      runtimes: {
-        claude: { presets: [] },
-        pi: {
-          presets: [
-            {
-              id: "p1",
-              label: "内置",
-              provider: "anthropic",
-              apiKey: "sk-pi-abc",
-              model: "claude-sonnet-5",
-            },
-            {
-              id: "p2",
-              label: "Ollama",
-              provider: "ollama",
-              apiKey: "ollama",
-              model: "llama3.1:8b",
-              baseUrl: "http://localhost:11434/v1",
-              api: "openai-completions",
-            },
-            { id: "p3", label: "OAuth 订阅", provider: "openai-codex", model: "gpt-5" }, // 无 apiKey → 保留（走凭证链）
-            { noId: true }, // 无 id → 过滤
-          ],
-          activePresetId: "p2",
-        },
-      },
-    }),
-    { mode: 0o600 },
-  );
-  const state = await new SettingsStore({ path }).read();
-  expect(state.runtimes.pi).toEqual({
-    presets: [
-      {
-        id: "p1",
-        label: "内置",
-        provider: "anthropic",
-        apiKey: "sk-pi-abc",
-        model: "claude-sonnet-5",
-      },
-      {
-        id: "p2",
-        label: "Ollama",
-        provider: "ollama",
-        apiKey: "ollama",
-        model: "llama3.1:8b",
-        baseUrl: "http://localhost:11434/v1",
-        api: "openai-completions",
-      },
-      {
-        id: "p3",
-        label: "OAuth 订阅",
-        provider: "openai-codex",
-        model: "gpt-5",
-      },
-    ],
-    activePresetId: "p2",
-  });
-});
-
-test("normalizeSettings: pi.firecrawlApiKey 非空保留；空/缺省不写入", async () => {
-  const dir = await makeTempDir();
-  const path = join(dir, "settings.yaml");
-  await writeFile(
-    path,
-    stringifyYaml({
-      runtimes: {
-        claude: { presets: [] },
-        pi: {
-          presets: [
-            {
-              id: "p1",
-              label: "A",
-              provider: "anthropic",
-              apiKey: "sk-a",
-              model: "m1",
-            },
-          ],
-          activePresetId: "p1",
-          firecrawlApiKey: "fc-secret-123",
-        },
-      },
-    }),
-    { mode: 0o600 },
-  );
-  const state = await new SettingsStore({ path }).read();
-  expect(state.runtimes.pi.firecrawlApiKey).toBe("fc-secret-123");
-
-  await writeFile(
-    path,
-    stringifyYaml({
-      runtimes: {
-        claude: { presets: [] },
-        pi: {
-          presets: [
-            {
-              id: "p1",
-              label: "A",
-              provider: "anthropic",
-              apiKey: "sk-a",
-              model: "m1",
-            },
-          ],
-          activePresetId: "p1",
-          firecrawlApiKey: "",
-        },
-      },
-    }),
-    { mode: 0o600 },
-  );
-  const blank = await new SettingsStore({ path }).read();
-  expect(blank.runtimes.pi).not.toHaveProperty("firecrawlApiKey");
+  // v6：runtimes 无 pi 键（旧全局聊天 Pi 整维退役）。
+  expect(state.runtimes).not.toHaveProperty("pi");
 });
 
 test("normalizeSettings: runtimes.codex 宽松规整（非空字符串保留；空切片落 {}）", async () => {
@@ -322,142 +198,6 @@ test("normalizeSettings: runtimes.codex 宽松规整（非空字符串保留；�
   );
   const junk = await new SettingsStore({ path }).read();
   expect(junk.runtimes.codex).toEqual({});
-});
-
-test("normalizeSettings: api 无 baseUrl → 丢弃（线协议只对自定义端点有效）", async () => {
-  const dir = await makeTempDir();
-  const path = join(dir, "settings.yaml");
-  await writeFile(
-    path,
-    stringifyYaml({
-      runtimes: {
-        claude: { presets: [] },
-        pi: {
-          presets: [
-            {
-              id: "p1",
-              label: "A",
-              provider: "anthropic",
-              apiKey: "sk-a",
-              model: "m1",
-              api: "openai-completions", // 无 baseUrl → 丢弃
-            },
-          ],
-          activePresetId: "p1",
-        },
-      },
-    }),
-    { mode: 0o600 },
-  );
-  const state = await new SettingsStore({ path }).read();
-  expect(state.runtimes.pi.presets[0]).not.toHaveProperty("api");
-  expect(state.runtimes.pi.presets[0]).not.toHaveProperty("baseUrl");
-});
-
-test("normalizeSettings: 无 presets 键的 object（v4 单块形状）→ legacyPiToPresets 双保险", async () => {
-  const dir = await makeTempDir();
-  const path = join(dir, "settings.yaml");
-  // 绕过 read() 分流的 v4 单块文件（无 schemaVersion 或 schemaVersion 非 4）。
-  await writeFile(
-    path,
-    stringifyYaml({
-      runtimes: {
-        claude: { presets: [] },
-        pi: { provider: "anthropic", apiKey: "sk-pi-abc", model: "claude-sonnet-5" },
-      },
-    }),
-    { mode: 0o600 },
-  );
-  const state = await new SettingsStore({ path }).read();
-  expect(state.runtimes.pi.presets).toHaveLength(1);
-  expect(state.runtimes.pi.presets[0]).toMatchObject({
-    provider: "anthropic",
-    apiKey: "sk-pi-abc",
-    model: "claude-sonnet-5",
-  });
-  expect(state.runtimes.pi.activePresetId).toBe(state.runtimes.pi.presets[0].id);
-});
-
-test("SettingsStore: pi round-trip 落盘 + 0o600 + schemaVersion 5", async () => {
-  const dir = await makeTempDir();
-  const path = join(dir, "settings.yaml");
-  const store = new SettingsStore({ path });
-
-  const state: SettingsState = {
-    runtimes: {
-      claude: {
-        presets: [],
-        activePresetId: "",
-        enable1mContext: false,
-        effort: "high",
-      },
-      pi: {
-        presets: [
-          {
-            id: "p1",
-            label: "内置",
-            provider: "anthropic",
-            apiKey: "sk-pi-xyz123456",
-            model: "claude-sonnet-5",
-          },
-        ],
-        activePresetId: "p1",
-      },
-    },
-    skills: { sources: [] },
-  };
-  await store.write(state);
-
-  const roundTrip = await store.read();
-  expect(roundTrip.runtimes.pi).toEqual(state.runtimes.pi);
-
-  const fileStat = await stat(path);
-  expect(fileStat.mode & 0o077).toBe(0);
-  const raw = parseYaml(await readFile(path, "utf8"));
-  expect(raw.schemaVersion).toBe(5);
-  expect(raw.runtimes.pi.presets[0].apiKey).toBe("sk-pi-xyz123456");
-});
-
-test("toMaskedPiPreset: apiKey mask + hasApiKey；baseUrl/api 条件展开；不泄露原 key", () => {
-  const masked = toMaskedPiPreset({
-    id: "p1",
-    label: "内置",
-    provider: "anthropic",
-    apiKey: "sk-pi-abc123456",
-    model: "claude-sonnet-5",
-  });
-  expect(masked.provider).toBe("anthropic");
-  expect(masked.model).toBe("claude-sonnet-5");
-  expect(masked.hasApiKey).toBe(true);
-  expect(masked.apiKeyMasked).not.toContain("abc123456");
-  expect(masked.apiKeyMasked).toBe(maskApiKey("sk-pi-abc123456"));
-  expect(masked).not.toHaveProperty("apiKey");
-  expect(masked).not.toHaveProperty("baseUrl");
-  expect(masked).not.toHaveProperty("api");
-
-  const withUrl = toMaskedPiPreset({
-    id: "p2",
-    label: "Ollama",
-    provider: "ollama",
-    apiKey: "ollama",
-    model: "llama3.1:8b",
-    baseUrl: "http://localhost:11434/v1",
-    api: "openai-completions",
-  });
-  expect(withUrl.baseUrl).toBe("http://localhost:11434/v1");
-  expect(withUrl.api).toBe("openai-completions");
-});
-
-test("toMaskedPiPreset: 无 apiKey → hasApiKey false + apiKeyMasked 空串", () => {
-  const masked = toMaskedPiPreset({
-    id: "p3",
-    label: "OAuth 订阅",
-    provider: "openai-codex",
-    model: "gpt-5",
-  });
-  expect(masked.hasApiKey).toBe(false);
-  expect(masked.apiKeyMasked).toBe("");
-  expect(masked).not.toHaveProperty("apiKey");
 });
 
 // ── acp 凭据切片（per-provider）───────────────────────────────────────────
@@ -497,7 +237,7 @@ test("normalizeAcp: 旧单套形状迁入 omp；新形状按 provider 键控过�
   });
   expect(normalizeAcp({ gemini: { apiKey: "sk-g" }, unrelated: "x" })).toEqual({});
 
-  // 空串丢弃；纯空白 length>0 保留（nonEmptyString 语义，与 pi preset normalize 一致）。
+  // 空串丢弃；纯空白 length>0 保留（nonEmptyString 语义）。
   expect(normalizeAcp({ omp: { apiKey: "", baseUrl: "" } })).toEqual({});
   expect(normalizeAcp({ omp: { apiKey: "  " } })).toEqual({ omp: { apiKey: "  " } });
   expect(normalizeAcp({ omp: { apiKey: 123, baseUrl: null } })).toEqual({});
@@ -505,116 +245,111 @@ test("normalizeAcp: 旧单套形状迁入 omp；新形状按 provider 键控过�
   expect(normalizeAcp("nope")).toEqual({});
 });
 
-test("migrateV1ToV2: 输出 pi 未启用默认（v1 无 pi 概念）", () => {
+// ── v4/v5 → v6 迁移（旧 runtimes.pi 整维丢弃，其余段保全）────────────────────
+
+test("migrateV5ToV6: pi 键丢弃、其余段保全", () => {
+  const v6 = migrateV5ToV6({
+    schemaVersion: 5,
+    runtimes: {
+      claude: {
+        presets: [{ id: "cp1", label: "A", apiKey: "sk-a", modelMapping: ALIAS_MAPPING }],
+        activePresetId: "cp1",
+        enable1mContext: false,
+        effort: "high",
+      },
+      pi: {
+        presets: [
+          {
+            id: "p1",
+            label: "内置",
+            provider: "anthropic",
+            apiKey: "sk-pi-abc",
+            model: "claude-sonnet-5",
+          },
+        ],
+        activePresetId: "p1",
+        firecrawlApiKey: "fc-secret-123",
+      },
+    },
+    skills: { sources: [{ id: "s1", type: "github", repo: "o/r" }] },
+  });
+  expect(v6.runtimes).not.toHaveProperty("pi");
+  expect(v6.runtimes.claude.presets).toHaveLength(1);
+  expect(v6.runtimes.claude.presets[0].apiKey).toBe("sk-a");
+  expect(v6.skills?.sources).toHaveLength(1);
+});
+
+test("migrateV4ToV6: v4 单块 pi 丢弃、claude/skills 保全", () => {
+  const v6 = migrateV4ToV6({
+    schemaVersion: 4,
+    runtimes: {
+      claude: {
+        presets: [{ id: "cp1", label: "A", apiKey: "sk-a", modelMapping: ALIAS_MAPPING }],
+        activePresetId: "cp1",
+        enable1mContext: false,
+        effort: "high",
+      },
+      pi: { provider: "anthropic", apiKey: "sk-pi-abc", model: "claude-sonnet-5" },
+    },
+    skills: { sources: [{ id: "s1", type: "github", repo: "o/r" }] },
+  });
+  expect(v6.runtimes).not.toHaveProperty("pi");
+  expect(v6.runtimes.claude.presets[0].apiKey).toBe("sk-a");
+  expect(v6.skills?.sources).toHaveLength(1);
+});
+
+test("SettingsStore.read 迁移 v5 文件（schemaVersion=5）→ pi 键丢弃、不落盘；write 后无 pi 键", async () => {
+  const dir = await makeTempDir();
+  const path = join(dir, "settings.yaml");
+  await writeFile(
+    path,
+    stringifyYaml({
+      schemaVersion: 5,
+      runtimes: {
+        claude: { presets: [], activePresetId: "", enable1mContext: false, effort: "high" },
+        pi: {
+          presets: [
+            {
+              id: "p1",
+              label: "内置",
+              provider: "anthropic",
+              apiKey: "sk-pi-abc",
+              model: "claude-sonnet-5",
+            },
+          ],
+          activePresetId: "p1",
+          firecrawlApiKey: "fc-secret-123",
+        },
+      },
+    }),
+    { mode: 0o600 },
+  );
+  const store = new SettingsStore({ path });
+  const state = await store.read();
+  expect(state.runtimes).not.toHaveProperty("pi");
+
+  // 迁移纯内存不落盘：磁盘仍 v5。
+  const rawBefore = parseYaml(await readFile(path, "utf8"));
+  expect(rawBefore.schemaVersion).toBe(5);
+
+  // write 后落盘 v6 且无 pi 键。
+  await store.write(state);
+  const raw = parseYaml(await readFile(path, "utf8"));
+  expect(raw.schemaVersion).toBe(6);
+  expect(raw.runtimes).not.toHaveProperty("pi");
+});
+
+test("migrateV1ToV2 / cloneDefaultSettings: runtimes 无 pi 键（v6 目标态）", async () => {
   const v2 = migrateV1ToV2({
     schemaVersion: 1,
     providers: [{ id: "prov_a", label: "A", apiKey: "sk-a" }],
     runtimes: { claude: { providerId: "prov_a", modelMapping: CONCRETE_MAPPING } },
   });
-  expect(v2.runtimes.pi).toEqual({ presets: [], activePresetId: "" });
-});
+  expect(v2.runtimes).not.toHaveProperty("pi");
 
-test("cloneDefaultSettings（read 无文件）: pi 未启用默认", async () => {
   const dir = await makeTempDir();
   const state = await new SettingsStore({ path: join(dir, "settings.yaml") }).read();
-  expect(state.runtimes.pi).toEqual({ presets: [], activePresetId: "" });
-});
-
-// ── v4 → v5 迁移（最高风险防线：v4 被 v5 覆盖后不可逆，凭证不能丢）──────────
-
-test("legacyPiToPresets: v4 单块三项全非空 → 单 preset + activePresetId 同 id", () => {
-  const out = legacyPiToPresets(
-    { provider: "anthropic", apiKey: "sk-pi-abc", model: "claude-sonnet-5" },
-    () => "fixed-id",
-  );
-  expect(out).toEqual({
-    presets: [
-      {
-        id: "fixed-id",
-        label: "anthropic",
-        provider: "anthropic",
-        apiKey: "sk-pi-abc",
-        model: "claude-sonnet-5",
-      },
-    ],
-    activePresetId: "fixed-id",
-  });
-});
-
-test("legacyPiToPresets: 部分配置/缺 pi → 空默认（不半启用）", () => {
-  expect(legacyPiToPresets({ provider: "anthropic", apiKey: "sk-a" }, () => "x")).toEqual({
-    presets: [],
-    activePresetId: "",
-  });
-  expect(legacyPiToPresets(undefined, () => "x")).toEqual({ presets: [], activePresetId: "" });
-  expect(legacyPiToPresets("junk", () => "x")).toEqual({ presets: [], activePresetId: "" });
-});
-
-test("migrateV4ToV5: v4 单块 → presets 结构，claude/skills 委托 normalize 保留", () => {
-  const v5 = migrateV4ToV5(
-    {
-      schemaVersion: 4,
-      runtimes: {
-        claude: {
-          presets: [{ id: "cp1", label: "A", apiKey: "sk-a", modelMapping: ALIAS_MAPPING }],
-          activePresetId: "cp1",
-          enable1mContext: false,
-          effort: "high",
-        },
-        pi: { provider: "anthropic", apiKey: "sk-pi-abc", model: "claude-sonnet-5" },
-      },
-      skills: { sources: [{ id: "s1", type: "github", repo: "o/r" }] },
-    },
-    () => "fixed-id",
-  );
-  expect(v5.runtimes.pi).toEqual({
-    presets: [
-      {
-        id: "fixed-id",
-        label: "anthropic",
-        provider: "anthropic",
-        apiKey: "sk-pi-abc",
-        model: "claude-sonnet-5",
-      },
-    ],
-    activePresetId: "fixed-id",
-  });
-  // claude/skills 委托 normalizeSettings 解析，不丢。
-  expect(v5.runtimes.claude.presets).toHaveLength(1);
-  expect(v5.skills?.sources).toHaveLength(1);
-});
-
-test("migrateV4ToV5: 无 pi / 部分 pi → 空默认", () => {
-  const noPi = migrateV4ToV5({ schemaVersion: 4, runtimes: { claude: { presets: [] } } });
-  expect(noPi.runtimes.pi).toEqual({ presets: [], activePresetId: "" });
-
-  const partial = migrateV4ToV5({
-    schemaVersion: 4,
-    runtimes: { claude: { presets: [] }, pi: { provider: "anthropic" } },
-  });
-  expect(partial.runtimes.pi).toEqual({ presets: [], activePresetId: "" });
-});
-
-test("SettingsStore.read 迁移 v4 文件（schemaVersion=4）→ 合成 v5 不落盘", async () => {
-  const dir = await makeTempDir();
-  const path = join(dir, "settings.yaml");
-  const v4 = {
-    schemaVersion: 4,
-    runtimes: {
-      claude: { presets: [], activePresetId: "", enable1mContext: false, effort: "high" },
-      pi: { provider: "anthropic", apiKey: "sk-pi-abc", model: "claude-sonnet-5" },
-    },
-  };
-  await writeFile(path, stringifyYaml(v4), { mode: 0o600 });
-
-  const state = await new SettingsStore({ path }).read();
-  expect(state.runtimes.pi.presets).toHaveLength(1);
-  expect(state.runtimes.pi.presets[0].apiKey).toBe("sk-pi-abc");
-  expect(state.runtimes.pi.activePresetId).toBe(state.runtimes.pi.presets[0].id);
-
-  // 迁移是纯内存合成，不主动落盘：磁盘仍是 v4。
-  const raw = parseYaml(await readFile(path, "utf8"));
-  expect(raw.schemaVersion).toBe(4);
+  expect(state.runtimes).not.toHaveProperty("pi");
 });
 
 // ── v1 → v2 迁移（最高风险防线：v1 被 v2 覆盖后不可逆，凭证不能丢）──────────
@@ -716,7 +451,6 @@ test("migrateV1ToV2: 非 object 输入 → 返回默认结构（不抛错）", (
   expect(migrateV1ToV2(null)).toEqual({
     runtimes: {
       claude: { presets: [], activePresetId: "", enable1mContext: false, effort: "high" },
-      pi: { presets: [], activePresetId: "" },
       acp: {},
       codex: {},
     },
@@ -726,7 +460,6 @@ test("migrateV1ToV2: 非 object 输入 → 返回默认结构（不抛错）", (
   expect(migrateV1ToV2("junk")).toEqual({
     runtimes: {
       claude: { presets: [], activePresetId: "", enable1mContext: false, effort: "high" },
-      pi: { presets: [], activePresetId: "" },
       acp: {},
       codex: {},
     },
@@ -784,7 +517,7 @@ test("SettingsStore.read normalizeSkillSources：legacy 补 github、local/git �
   ]);
 });
 
-test("SettingsStore 迁移后 write 持久化为 v5（v1 磁盘被覆盖，providers 顶层消失）", async () => {
+test("SettingsStore 迁移后 write 持久化为 v6（v1 磁盘被覆盖，providers 顶层消失）", async () => {
   const dir = await makeTempDir();
   const path = join(dir, "settings.yaml");
   await writeFile(
@@ -798,11 +531,11 @@ test("SettingsStore 迁移后 write 持久化为 v5（v1 磁盘被覆盖，provi
   );
   const store = new SettingsStore({ path });
 
-  // update 触发 read（迁移）+ write（v5 落盘）。
+  // update 触发 read（迁移）+ write（v6 落盘）。
   await store.update((s) => s);
 
   const raw = parseYaml(await readFile(path, "utf8"));
-  expect(raw.schemaVersion).toBe(5);
+  expect(raw.schemaVersion).toBe(6);
   expect(raw.runtimes.claude.presets[0].id).toBe("p1");
   expect(raw.runtimes.claude.presets[0].apiKey).toBe("sk-a");
   expect(raw.providers).toBeUndefined();

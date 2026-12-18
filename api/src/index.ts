@@ -77,19 +77,13 @@ import { listOmpHistory } from "./omp-history";
 import { resolveProjectPath } from "./project-paths";
 import { readFile, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { ensureRuntimePaths, resolveRuntimePaths } from "./runtime-dir";
 import { handleSessionRoutes } from "./session-routes";
 import { SessionRegistry, type RuntimeResources, type SessionMetadata } from "./session-registry";
 import { listOrphanQueueSessionIds, pruneQueueTmpFiles, removeSessionQueue } from "./queue-store";
 import { SessionShellHub } from "./session-shell-hub";
-import { ChatSessionRegistry, DEFAULT_CHAT_TITLE } from "./chat-session-registry";
-import { handleChatSessionRoutes } from "./chat-session-routes";
-import { startChatIdleRecycler } from "./chat-idle-recycler";
 import { startSessionSettleSweeper } from "./session-settle-sweeper";
-import { PiRuntime } from "./pi-runtime";
-import { handlePiStreamUpgrade, PiStreamController } from "./pi-stream";
 import { handleSessionStreamUpgrade, SessionStreamController } from "./session-stream";
 import { TmuxRuntime } from "./tmux-runtime";
 import { loadConfig } from "./config";
@@ -152,8 +146,6 @@ type FetchHandlerOptions = {
   agentTui?: AgentTuiController;
   acpStreamController?: AcpStreamController;
   codexStreamController?: CodexStreamController;
-  piStreamController?: PiStreamController;
-  /** 项目级 pi provider 的 agent 流控制器（RPC 子进程，与全局 chat 的 piStreamController 并行）。 */
   piAgentStreamController?: PiAgentStreamController;
   projectFilesService?: ProjectFilesService;
   projectPagesService?: ProjectPagesService;
@@ -167,7 +159,6 @@ type FetchHandlerOptions = {
   projectCloneService?: ProjectCloneService;
   projectsRoot?: string;
   sessionRegistry?: SessionRegistry;
-  chatSessionRegistry?: ChatSessionRegistry;
   settingsStore?: SettingsStore;
   stateStore?: StateStore;
   pushKeys?: PushKeyManager;
@@ -203,10 +194,6 @@ type WebSocketData =
       sessionId: string;
       runtimeKey: string;
       status: AgentSessionStatus;
-    }
-  | {
-      kind: "pi-stream";
-      chatId: string;
     }
   | {
       kind: "acp-stream";
@@ -452,21 +439,6 @@ export const createFetchHandler =
       const stateResponse = await handleStateRoutes(request, url, options.stateStore);
       if (stateResponse) {
         return withRefresh(stateResponse);
-      }
-    }
-
-    // pi-stream upgrade：/api/chat-sessions/:chatId/stream 全局无项目作用域，upgrade 显式鉴权
-    // （401 未认证 / 404 会话不存在），独立于下方 projectsRoot 守卫。
-    if (options.piStreamController && options.chatSessionRegistry) {
-      const piUpgrade = await handlePiStreamUpgrade(
-        request,
-        url,
-        auth,
-        options.chatSessionRegistry,
-        server,
-      );
-      if (piUpgrade.matched) {
-        return withRefresh(piUpgrade.response);
       }
     }
 
@@ -761,17 +733,6 @@ export const createFetchHandler =
 
       if (sessionResponse) {
         return withRefresh(sessionResponse);
-      }
-    }
-
-    if (options.chatSessionRegistry) {
-      const chatSessionResponse = await handleChatSessionRoutes(
-        request,
-        url,
-        options.chatSessionRegistry,
-      );
-      if (chatSessionResponse) {
-        return withRefresh(chatSessionResponse);
       }
     }
 
@@ -2728,10 +2689,6 @@ export const startApi = async () => {
     },
   };
   const sessionRegistry = new SessionRegistry({ stateDir: runtimePaths.stateDir, runtime });
-  // chat 会话元数据持久目录：~/.agents-remote/chat-sessions/（跨重启保留；与 pi
-  // SessionManager JSONL 历史同持久语义，设计 docs/design-v1/workbench-views.md §3.1）。
-  const chatSessionsDir = resolve(homedir(), ".agents-remote/chat-sessions");
-  const chatSessionRegistry = new ChatSessionRegistry({ sessionsDir: chatSessionsDir });
   const streamController = new SessionStreamController(runtime, sessionRegistry);
   // Turn 级 checkpoint 装配（T3 学习点③）：refs 单源捕获服务 + turn 编排，注入 runtime
   //（stdout uuid 采集 / result 收口 / respawn 清理）与 stream controller（上行 user 帧）。
@@ -2746,15 +2703,6 @@ export const startApi = async () => {
     sessionRegistry,
     turnCheckpointer,
   );
-  // pi chat 运行时：进程内 AgentSession，懒启动（首次 WS open）。cwd=PROJECTS_ROOT，
-  // agentDir 隔离在 ~/.agents-remote/pi-agent（决策 7/9）。apiKey 内存覆盖不落盘。
-  const piRuntime = new PiRuntime({
-    settingsStore,
-    baseDir: resolve(homedir(), ".agents-remote"),
-    chatSessionsDir,
-    defaultCwd: config.projectsRoot,
-  });
-  const piStreamController = new PiStreamController(piRuntime, chatSessionRegistry);
   // acp sessionId backfill（session/new 返回后回写 metadata；API 重启 loadSession 恢复靠它）
   // + 活动 bump（真实 update 唯一入口，loadSession 回放不经它——镜像 claude processStdoutLine）。
   acpRuntime.setOnAcpSessionId((sessionId, acpSessionId) => {
@@ -3038,30 +2986,6 @@ export const startApi = async () => {
     sessionRegistry.getAgentAutoRetryConfig(sessionId);
   claudeRuntime.setAutoRetryConfigProvider(autoRetryConfigSource);
   codexRuntime.setAutoRetryConfigProvider(autoRetryConfigSource);
-  // pi 事件流 → 元数据同步：piSessionId backfill（幂等只写一次）+ 活动 bump updatedAt（分钟截断）。
-  piRuntime.setOnPiSessionId((chatId, piSessionId) => {
-    chatSessionRegistry.setPiSessionId(chatId, piSessionId);
-  });
-  piRuntime.setOnActivity((chatId) => {
-    void chatSessionRegistry.recordActivityChat(chatId);
-  });
-  // LLM 标题落盘（首条 user 消息后一次性生成）：默认名守卫——用户手动改名的会话不覆盖。
-  piRuntime.setOnTitle((chatId, title) => {
-    void (async () => {
-      const session = await chatSessionRegistry.getChatSession(chatId);
-      if (session && session.displayName === DEFAULT_CHAT_TITLE) {
-        chatSessionRegistry.setChatTitle(chatId, title);
-      }
-    })();
-  });
-  // closeChatSession → 销毁进程内 AgentSession + 清理 pi JSONL。hook 失败仅 warn，不阻塞元数据清理。
-  chatSessionRegistry.setCloseHook(async (chatId) => {
-    await piRuntime.close(chatId);
-    await piRuntime.removeSessionFiles(chatId);
-  });
-  // chat 会话空闲回收（设计 workbench-views §3.1.1）：空会话 3min 后清出列表 + idle 运行时
-  // 10min 后 dispose（历史保留，重进 resume）。startApi 内启动——测试走 createFetchHandler 不经过。
-  startChatIdleRecycler({ piRuntime, registry: chatSessionRegistry, chatSessionsDir });
   // 会话自动 settle（docs/design/session-attention.md §4.2）：done/error 且 7 天不活跃 →
   // 移出活跃注意力集（不删除、可恢复）。同 startApi 内启动——测试走 createFetchHandler 不经过。
   startSessionSettleSweeper({ registry: sessionRegistry });
@@ -3249,7 +3173,6 @@ export const startApi = async () => {
     } satisfies SessionCheckpointsDeps,
     acpStreamController,
     codexStreamController,
-    piStreamController,
     piAgentStreamController,
     projectFilesService,
     projectPagesService,
@@ -3262,7 +3185,6 @@ export const startApi = async () => {
     projectCloneService,
     projectsRoot: config.projectsRoot,
     sessionRegistry,
-    chatSessionRegistry,
     settingsStore,
     stateStore,
     pushKeys,
@@ -3308,11 +3230,6 @@ export const startApi = async () => {
             console.error("[codex-stream] open handler error", err);
           });
         }
-        if (ws.data?.kind === "pi-stream") {
-          piStreamController.open(ws).catch((err) => {
-            console.error("[pi-stream] open handler error", err);
-          });
-        }
         if (ws.data?.kind === "pi-agent-stream") {
           piAgentStreamController.open(ws).catch((err) => {
             console.error("[pi-agent-stream] open handler error", err);
@@ -3345,10 +3262,6 @@ export const startApi = async () => {
           void codexStreamController.message(ws, message);
           return;
         }
-        if (ws.data?.kind === "pi-stream") {
-          void piStreamController.message(ws, message);
-          return;
-        }
         if (ws.data?.kind === "pi-agent-stream") {
           void piAgentStreamController.message(ws, message);
           return;
@@ -3374,9 +3287,6 @@ export const startApi = async () => {
         }
         if (ws.data?.kind === "codex-stream") {
           codexStreamController.close(ws);
-        }
-        if (ws.data?.kind === "pi-stream") {
-          piStreamController.close(ws);
         }
         if (ws.data?.kind === "pi-agent-stream") {
           piAgentStreamController.close(ws);

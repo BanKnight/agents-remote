@@ -68,7 +68,6 @@ const SETTINGS_FIXTURE = {
   settings: {
     runtimes: {
       claude: { presets: [], activePresetId: "", enable1mContext: false, effort: "high" },
-      pi: { presets: [], activePresetId: "", firecrawlApiKeyMasked: "" },
       acp: {},
     },
     skills: { sources: [] },

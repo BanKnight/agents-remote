@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import type { ClaudeModelMapping, PiProviderInfo } from "@agents-remote/shared";
+import type { ClaudeModelMapping } from "@agents-remote/shared";
 import { AuthService } from "./auth";
 import { createFetchHandler } from "./index";
 import { handleSettingsRoutes } from "./settings-routes";
@@ -67,40 +67,6 @@ const seedPreset = (
     },
   }));
 
-const seedPiPreset = (
-  store: SettingsStore,
-  id: string,
-  overrides: Partial<{
-    label: string;
-    provider: string;
-    apiKey: string;
-    model: string;
-    baseUrl: string;
-    api: string;
-  }> = {},
-) =>
-  store.update((s) => ({
-    ...s,
-    runtimes: {
-      ...s.runtimes,
-      pi: {
-        ...s.runtimes.pi,
-        presets: [
-          ...s.runtimes.pi.presets,
-          {
-            id,
-            label: overrides.label ?? "Pi",
-            provider: overrides.provider ?? "anthropic",
-            apiKey: overrides.apiKey ?? "sk-pi-a",
-            model: overrides.model ?? "claude-sonnet-5",
-            ...(overrides.baseUrl ? { baseUrl: overrides.baseUrl } : {}),
-            ...(overrides.api ? { api: overrides.api } : {}),
-          },
-        ],
-      },
-    },
-  }));
-
 // ── GET /api/settings ──
 
 test("GET /api/settings returns defaults when empty", async () => {
@@ -116,12 +82,8 @@ test("GET /api/settings returns defaults when empty", async () => {
   expect(body.settings.runtimes.claude.presets).toEqual([]);
   expect(body.settings.runtimes.claude.activePresetId).toBe("");
   expect(body.settings.runtimes.claude.effort).toBe("high");
-  // v5：pi 键恒存在；presets 空 + activePresetId 空 = 未启用；firecrawl key 无 → masked 空串。
-  expect(body.settings.runtimes.pi).toEqual({
-    presets: [],
-    activePresetId: "",
-    firecrawlApiKeyMasked: "",
-  });
+  // v6：pi 键整维退役（反向锁——GET 响应不得再出现 pi 键）。
+  expect(body.settings.runtimes).not.toHaveProperty("pi");
   // acp 凭据切片 per-provider；未配置 → omp 键缺省（空 map，normalize 不落空键）。
   expect(body.settings.runtimes.acp).toEqual({});
 });
@@ -152,301 +114,6 @@ test("GET agent-providers：返回注册表投影（omp 带 credentialsEnv；不
   expect(byId.get("codex")).not.toHaveProperty("credentialsEnv");
   // 全列表不暴露 command（spawn 命令是 api 侧实现细节）。
   expect(JSON.stringify(body)).not.toContain('"command"');
-});
-
-// ── GET /api/settings/runtimes/pi/providers（内置 provider 枚举）──
-
-test("GET pi providers：注入枚举 → 200 返回 provider 列表", async () => {
-  const store = await makeStore();
-  const res = await handleSettingsRoutes(
-    makeRequest("GET", "/api/settings/runtimes/pi/providers"),
-    makeUrl("/api/settings/runtimes/pi/providers"),
-    store,
-    {
-      listPiProviders: async (): Promise<PiProviderInfo[]> => [
-        { id: "anthropic", name: "Anthropic" },
-        { id: "openai", name: "OpenAI" },
-      ],
-    },
-  );
-
-  expect(res?.status).toBe(200);
-  expect(await res!.json()).toEqual({
-    providers: [
-      { id: "anthropic", name: "Anthropic" },
-      { id: "openai", name: "OpenAI" },
-    ],
-  });
-});
-
-test("GET pi providers：枚举失败 → 200 降级空数组（前端手填兜底，不 500 阻塞设置弹窗）", async () => {
-  const store = await makeStore();
-  const res = await handleSettingsRoutes(
-    makeRequest("GET", "/api/settings/runtimes/pi/providers"),
-    makeUrl("/api/settings/runtimes/pi/providers"),
-    store,
-    {
-      listPiProviders: async (): Promise<PiProviderInfo[]> => {
-        throw new Error("SDK enumerate failed");
-      },
-    },
-  );
-
-  expect(res?.status).toBe(200);
-  expect(await res!.json()).toEqual({ providers: [] });
-});
-
-// ── pi runtime（v5 presets 体系）──
-
-test("POST /api/settings/runtimes/pi/presets 创建 → 201 masked；GET 回读 masked、原 key 不出进程", async () => {
-  const store = await makeStore();
-  const create = await handleSettingsRoutes(
-    makeRequest("POST", "/api/settings/runtimes/pi/presets", {
-      label: "内置",
-      provider: "anthropic",
-      apiKey: "sk-pi-abc123456",
-      model: "claude-sonnet-5",
-    }),
-    makeUrl("/api/settings/runtimes/pi/presets"),
-    store,
-  );
-  expect(create?.status).toBe(201);
-  const created = await create!.json();
-  expect(created.preset.provider).toBe("anthropic");
-  expect(created.preset.model).toBe("claude-sonnet-5");
-  expect(created.preset.hasApiKey).toBe(true);
-  expect(created.preset.apiKeyMasked).not.toContain("abc123456");
-  expect(created.preset).not.toHaveProperty("apiKey");
-  expect(created.preset.id).toBeTruthy();
-
-  // GET 回读：masked，不带原 key。
-  const get = await handleSettingsRoutes(
-    makeRequest("GET", "/api/settings"),
-    makeUrl("/api/settings"),
-    store,
-  );
-  const getBody = await get!.json();
-  expect(getBody.settings.runtimes.pi.presets[0].apiKeyMasked).toBe(created.preset.apiKeyMasked);
-  expect(JSON.stringify(getBody)).not.toContain("sk-pi-abc123456");
-
-  // 重启（新 store 同 path）回读：配置持久。
-  const store2 = new SettingsStore({ path: store.getPath() });
-  const get2 = await handleSettingsRoutes(
-    makeRequest("GET", "/api/settings"),
-    makeUrl("/api/settings"),
-    store2,
-  );
-  const get2Body = await get2!.json();
-  expect(get2Body.settings.runtimes.pi.presets[0].provider).toBe("anthropic");
-  expect(get2Body.settings.runtimes.pi.presets[0].model).toBe("claude-sonnet-5");
-});
-
-test("POST pi preset 支持自定义 baseUrl + api；api 无 baseUrl → 400", async () => {
-  const store = await makeStore();
-  const withUrl = await handleSettingsRoutes(
-    makeRequest("POST", "/api/settings/runtimes/pi/presets", {
-      label: "Ollama",
-      provider: "ollama",
-      apiKey: "ollama",
-      model: "llama3.1:8b",
-      baseUrl: "http://localhost:11434/v1",
-      api: "openai-completions",
-    }),
-    makeUrl("/api/settings/runtimes/pi/presets"),
-    store,
-  );
-  expect(withUrl?.status).toBe(201);
-  const created = await withUrl!.json();
-  expect(created.preset.baseUrl).toBe("http://localhost:11434/v1");
-  expect(created.preset.api).toBe("openai-completions");
-
-  // api 给了但 baseUrl 空 → 400（api 只对自定义端点有意义）。
-  const apiNoUrl = await handleSettingsRoutes(
-    makeRequest("POST", "/api/settings/runtimes/pi/presets", {
-      label: "Bad",
-      provider: "anthropic",
-      apiKey: "sk-x",
-      model: "m1",
-      api: "openai-completions",
-    }),
-    makeUrl("/api/settings/runtimes/pi/presets"),
-    store,
-  );
-  expect(apiNoUrl?.status).toBe(400);
-});
-
-test("POST pi preset 缺 label/provider/model → 400；缺 apiKey → 201（可选，走凭证链）", async () => {
-  const store = await makeStore();
-  const cases: Record<string, unknown>[] = [
-    { provider: "anthropic", apiKey: "sk-x", model: "m1" }, // 缺 label
-    { label: "A", apiKey: "sk-x", model: "m1" }, // 缺 provider
-    { label: "A", provider: "anthropic", apiKey: "sk-x" }, // 缺 model
-  ];
-  for (const body of cases) {
-    const res = await handleSettingsRoutes(
-      makeRequest("POST", "/api/settings/runtimes/pi/presets", body),
-      makeUrl("/api/settings/runtimes/pi/presets"),
-      store,
-    );
-    expect(res?.status).toBe(400);
-  }
-
-  // 缺 apiKey（OAuth 订阅 / keyless 本地端点）→ 201，preset 无 apiKey 字段。
-  const res = await handleSettingsRoutes(
-    makeRequest("POST", "/api/settings/runtimes/pi/presets", {
-      label: "OAuth 订阅",
-      provider: "openai-codex",
-      model: "gpt-5",
-    }),
-    makeUrl("/api/settings/runtimes/pi/presets"),
-    store,
-  );
-  expect(res?.status).toBe(201);
-  const created = (await res?.json()) as { preset: { hasApiKey: boolean; apiKeyMasked: string } };
-  expect(created.preset.hasApiKey).toBe(false);
-  expect(created.preset.apiKeyMasked).toBe("");
-});
-
-test("PUT pi preset: apiKey 留空保留原值；baseUrl 显式空串删除（联动删 api）", async () => {
-  const store = await makeStore();
-  await seedPiPreset(store, "p1", {
-    apiKey: "sk-pi-keepme-123456",
-    baseUrl: "http://localhost:11434/v1",
-    api: "openai-completions",
-  });
-
-  // 只改 model，apiKey 留空 → 保留原 key。
-  const res = await handleSettingsRoutes(
-    makeRequest("PUT", "/api/settings/runtimes/pi/presets/p1", { model: "qwen2.5-coder:7b" }),
-    makeUrl("/api/settings/runtimes/pi/presets/p1"),
-    store,
-  );
-  expect(res?.status).toBe(200);
-  const body = await res!.json();
-  expect(body.preset.model).toBe("qwen2.5-coder:7b");
-  expect(body.preset.apiKeyMasked).not.toContain("keepme");
-  const afterKeep = await store.read();
-  expect(afterKeep.runtimes.pi.presets[0].apiKey).toBe("sk-pi-keepme-123456");
-
-  // baseUrl 显式空串 → 删除 baseUrl + 联动删 api。
-  const delUrl = await handleSettingsRoutes(
-    makeRequest("PUT", "/api/settings/runtimes/pi/presets/p1", { baseUrl: "" }),
-    makeUrl("/api/settings/runtimes/pi/presets/p1"),
-    store,
-  );
-  expect(delUrl?.status).toBe(200);
-  const afterDel = await store.read();
-  expect(afterDel.runtimes.pi.presets[0]).not.toHaveProperty("baseUrl");
-  expect(afterDel.runtimes.pi.presets[0]).not.toHaveProperty("api");
-});
-
-test("PUT pi preset 404 when id not found", async () => {
-  const store = await makeStore();
-  const res = await handleSettingsRoutes(
-    makeRequest("PUT", "/api/settings/runtimes/pi/presets/missing", { model: "m1" }),
-    makeUrl("/api/settings/runtimes/pi/presets/missing"),
-    store,
-  );
-  expect(res?.status).toBe(404);
-});
-
-test("DELETE pi preset 删除激活 preset → 级联清空 activePresetId（pi 停用）", async () => {
-  const store = await makeStore();
-  await seedPiPreset(store, "p1");
-  await store.update((s) => ({
-    ...s,
-    runtimes: { ...s.runtimes, pi: { ...s.runtimes.pi, activePresetId: "p1" } },
-  }));
-
-  const del = await handleSettingsRoutes(
-    makeRequest("DELETE", "/api/settings/runtimes/pi/presets/p1"),
-    makeUrl("/api/settings/runtimes/pi/presets/p1"),
-    store,
-  );
-  expect(del?.status).toBe(200);
-  expect((await del!.json()).deleted).toBe(true);
-
-  const after = await store.read();
-  expect(after.runtimes.pi.presets).toHaveLength(0);
-  expect(after.runtimes.pi.activePresetId).toBe("");
-});
-
-test("DELETE pi preset 404 when id not found", async () => {
-  const store = await makeStore();
-  const res = await handleSettingsRoutes(
-    makeRequest("DELETE", "/api/settings/runtimes/pi/presets/missing"),
-    makeUrl("/api/settings/runtimes/pi/presets/missing"),
-    store,
-  );
-  expect(res?.status).toBe(404);
-});
-
-test("PUT /api/settings/runtimes/pi = activate：合法 id 激活；空串停用；未知 id 400", async () => {
-  const store = await makeStore();
-  await seedPiPreset(store, "p1");
-
-  const activate = await handleSettingsRoutes(
-    makeRequest("PUT", "/api/settings/runtimes/pi", { activePresetId: "p1" }),
-    makeUrl("/api/settings/runtimes/pi"),
-    store,
-  );
-  expect(activate?.status).toBe(200);
-  expect((await activate!.json()).runtime.activePresetId).toBe("p1");
-
-  const unknown = await handleSettingsRoutes(
-    makeRequest("PUT", "/api/settings/runtimes/pi", { activePresetId: "nope" }),
-    makeUrl("/api/settings/runtimes/pi"),
-    store,
-  );
-  expect(unknown?.status).toBe(400);
-
-  const deactivate = await handleSettingsRoutes(
-    makeRequest("PUT", "/api/settings/runtimes/pi", { activePresetId: "" }),
-    makeUrl("/api/settings/runtimes/pi"),
-    store,
-  );
-  expect(deactivate?.status).toBe(200);
-  expect((await deactivate!.json()).runtime.activePresetId).toBe("");
-});
-
-test("PUT /api/settings/runtimes/pi firecrawl key：设置 → masked；缺省不改；清空移除", async () => {
-  const store = await makeStore();
-  await seedPiPreset(store, "p1");
-
-  // 设置 key：响应 masked，落盘非 masked。
-  const set = await handleSettingsRoutes(
-    makeRequest("PUT", "/api/settings/runtimes/pi", {
-      activePresetId: "p1",
-      firecrawlApiKey: "fc-super-secret-42",
-    }),
-    makeUrl("/api/settings/runtimes/pi"),
-    store,
-  );
-  expect(set?.status).toBe(200);
-  const setBody = (await set!.json()) as { runtime: { firecrawlApiKeyMasked: string } };
-  expect(setBody.runtime.firecrawlApiKeyMasked).toContain("...");
-  expect(setBody.runtime.firecrawlApiKeyMasked).not.toContain("secret");
-  expect((await store.read()).runtimes.pi.firecrawlApiKey).toBe("fc-super-secret-42");
-
-  // 缺省（undefined）→ 不改（key 保留）。
-  const noop = await handleSettingsRoutes(
-    makeRequest("PUT", "/api/settings/runtimes/pi", { activePresetId: "p1" }),
-    makeUrl("/api/settings/runtimes/pi"),
-    store,
-  );
-  expect(noop?.status).toBe(200);
-  expect((await store.read()).runtimes.pi.firecrawlApiKey).toBe("fc-super-secret-42");
-
-  // 空串 → 移除（只传 firecrawl 字段，activePresetId 缺省 = 不改，不得被清空）。
-  const remove = await handleSettingsRoutes(
-    makeRequest("PUT", "/api/settings/runtimes/pi", { firecrawlApiKey: "" }),
-    makeUrl("/api/settings/runtimes/pi"),
-    store,
-  );
-  expect(remove?.status).toBe(200);
-  const after = await store.read();
-  expect(after.runtimes.pi).not.toHaveProperty("firecrawlApiKey");
-  expect(after.runtimes.pi.activePresetId).toBe("p1");
 });
 
 // ── PUT /api/settings/runtimes/acp（per-provider 凭据切片）──
@@ -663,17 +330,24 @@ test("PUT codex runtime: apiKey 空串清空后无剩余字段 → 切片回落 
   expect((await store.read()).runtimes.codex).toEqual({});
 });
 
-test("PUT runtimes/claude 保留 pi presets + skills（applyClaudeRuntimePatch 展开合并回归）", async () => {
+test("PUT runtimes/claude 保留 acp/codex 凭据切片 + skills（applyClaudeRuntimePatch 展开合并回归）", async () => {
   const store = await makeStore();
-  // 先 seed claude preset + pi preset + skill source。
+  // 先 seed claude preset + acp/codex 凭据切片 + skill source。
   await seedPreset(store, "cp1", { label: "A", apiKey: "sk-a" });
-  await seedPiPreset(store, "pp1", { apiKey: "sk-pi-a" });
+  await store.update((s) => ({
+    ...s,
+    runtimes: {
+      ...s.runtimes,
+      acp: { omp: { apiKey: "sk-acp-seed" } },
+      codex: { apiKey: "sk-codex-seed" },
+    },
+  }));
   await store.update((s) => ({
     ...s,
     skills: { sources: [{ id: "src1", type: "github", repo: "o/r" }] },
   }));
 
-  // PUT claude 旋钮（effort）——旧 bug 会清空 pi presets + skills。
+  // PUT claude 旋钮（effort）——旧 bug 会清空其它凭据段 + skills。
   const res = await handleSettingsRoutes(
     makeRequest("PUT", "/api/settings/runtimes/claude", { effort: "max" }),
     makeUrl("/api/settings/runtimes/claude"),
@@ -683,8 +357,8 @@ test("PUT runtimes/claude 保留 pi presets + skills（applyClaudeRuntimePatch �
 
   const after = await store.read();
   expect(after.runtimes.claude.presets).toHaveLength(1);
-  expect(after.runtimes.pi.presets).toHaveLength(1);
-  expect(after.runtimes.pi.activePresetId).toBe("");
+  expect(after.runtimes.acp.omp?.apiKey).toBe("sk-acp-seed");
+  expect(after.runtimes.codex.apiKey).toBe("sk-codex-seed");
   expect(after.skills?.sources).toHaveLength(1);
 });
 
