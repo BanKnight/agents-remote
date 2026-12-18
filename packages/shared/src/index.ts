@@ -775,6 +775,67 @@ export type PiRuntimeConfig = {
   firecrawlApiKey?: string;
 };
 
+// ── 项目级 pi 运行时配置（~/.pi/agent，pi CLI / 项目 Pi 会话共享）──────────────
+// 与旧 chat 全局 runtime（隔离目录 ~/.agents-remote/pi-agent）不同：这套配置直接落
+// pi 自己的 agent 目录（AGENTS_REMOTE_PI_AGENT_DIR ?? PI_CODING_AGENT_DIR ?? ~/.pi/agent），
+// 与终端 `pi` 和项目 Pi 会话（RPC 子进程）共享。只读状态 + API key 凭证写入/删除 +
+// 默认 provider/model + models.json 原文编辑。OAuth 登录不做（多步交互回调，引导终端 `/login`）。
+
+export type PiAgentCredentialInfo = {
+  providerId: string;
+  type: "api_key" | "oauth";
+};
+
+export type PiAgentModelInfo = {
+  id: string;
+  name: string;
+};
+
+/** GET /api/pi/config 及所有写路由的统一响应（写后回全量状态，前端 setQueryData 免重查）。 */
+export type PiAgentStatusResponse = {
+  agentDir: string;
+  credentials: PiAgentCredentialInfo[];
+  providers: PiProviderInfo[];
+  /** key = providerId；仅列该 provider 目录内的可选模型（id/name）。 */
+  models: Record<string, PiAgentModelInfo[]>;
+  defaultProvider?: string;
+  defaultModel?: string;
+  modelsJsonValid: boolean;
+  modelsJsonError?: string;
+};
+
+export type CreatePiAgentCredentialRequest = {
+  providerId: string;
+  apiKey: string;
+};
+
+export type CreatePiAgentCredentialResponse = PiAgentStatusResponse;
+
+export type DeletePiAgentCredentialResponse = {
+  providerId: string;
+  loggedOut: true;
+};
+
+export type PutPiAgentDefaultModelRequest = {
+  providerId: string;
+  modelId: string;
+};
+
+export type PutPiAgentDefaultModelResponse = PiAgentStatusResponse;
+
+export type GetPiAgentModelsJsonResponse = {
+  /** 原文（JSONC 注释/尾逗号原样保留）；文件不存在 = 空串。 */
+  content: string;
+  valid: boolean;
+  error?: string;
+};
+
+export type PutPiAgentModelsJsonRequest = {
+  content: string;
+};
+
+export type PutPiAgentModelsJsonResponse = PiAgentStatusResponse;
+
 // ── acp runtime（Phase 1 ACP PoC；per-provider 凭据切片）─────────────────────
 // 共性/差异分离：切片结构 {apiKey?, baseUrl?} 是跨 ACP CLI 的共性（masked/PUT 语义/
 // spawn env 注入机制全共享）；差异（注入的 env 变量名、是否回退 claude preset）由
@@ -3949,6 +4010,15 @@ export type ApiErrorCode =
   | "PI_PACKAGE_LIST_FAILED"
   | "PI_PACKAGE_INSTALL_FAILED"
   | "PI_PACKAGE_REMOVE_FAILED"
+  | "PI_AGENT_READ_FAILED"
+  | "PI_AGENT_INVALID"
+  | "PI_AGENT_LOGIN_FAILED"
+  | "PI_AGENT_LOGOUT_FAILED"
+  | "PI_AGENT_CREDENTIAL_NOT_FOUND"
+  | "PI_AGENT_DEFAULT_MODEL_FAILED"
+  | "PI_AGENT_WRITE_FAILED"
+  | "PI_AGENT_MODELS_INVALID"
+  | "PI_AGENT_MODELS_TOO_LARGE"
   | "MCP_HUB_START_FAILED"
   | "MCP_INJECT_UNSUPPORTED"
   | "MCP_CONFIG_INVALID"

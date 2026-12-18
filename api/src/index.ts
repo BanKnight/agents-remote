@@ -100,6 +100,7 @@ import { SettingsStore } from "./settings-store";
 import { StateStore } from "./state-store";
 import { handleStateRoutes } from "./state-routes";
 import { handlePiPackageRoutes } from "./pi-packages";
+import { handlePiAgentConfigRoutes } from "./pi-agent-config";
 import { handleSettingsRoutes } from "./settings-routes";
 import { PushKeyManager } from "./push-keys";
 import { PushSubscriptionStore } from "./push-subscription-store";
@@ -403,6 +404,12 @@ export const createFetchHandler =
     const piPackagesResponse = await handlePiPackageRoutes(request, url);
     if (piPackagesResponse) {
       return withRefresh(piPackagesResponse);
+    }
+
+    // 项目级 pi 运行时配置（~/.pi/agent）：登录态 / API key 凭证 / 默认模型 / models.json。
+    const piAgentConfigResponse = await handlePiAgentConfigRoutes(request, url);
+    if (piAgentConfigResponse) {
+      return withRefresh(piAgentConfigResponse);
     }
 
     // skill install/update 异步任务的 SSE 进度流（不依赖 settingsStore，只需 registry + server）。

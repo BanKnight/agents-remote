@@ -1,8 +1,7 @@
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DefaultPackageManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { piSpawnEnv } from "./pi-agent-runtime";
+import { resolvePiAgentDir } from "./pi-agent-config";
 import type {
   InstallPiPackageRequest,
   InstallPiPackageResponse,
@@ -29,17 +28,11 @@ import { jsonError } from "./http-auth";
 const NPM_SOURCE_PATTERN =
   /^npm:(@[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*|[a-z0-9][a-z0-9._-]*)(@[a-z0-9._^~*<>=|-]+)?$/i;
 
-/** pi 共享 agent 目录（与 RPC/终端形态同口径；测试隔离 seam 优先）。 */
-const piAgentDir = (): string =>
-  process.env.AGENTS_REMOTE_PI_AGENT_DIR ??
-  process.env.PI_CODING_AGENT_DIR ??
-  join(homedir(), ".pi", "agent");
-
 /** 只操作 pi 自己的 agent 目录（global settings 单源）——manager 的 cwd 同取该目录，
  *  任何 project 落盘路径都不碰真实项目 `.pi`；每次请求重读 env（测试隔离 seam 可在
  *  用例内切换 AGENTS_REMOTE_PI_AGENT_DIR）。 */
 const createManager = () => {
-  const agentDir = piAgentDir();
+  const agentDir = resolvePiAgentDir();
   const settingsManager = SettingsManager.create(agentDir, agentDir);
   return new DefaultPackageManager({ cwd: agentDir, agentDir, settingsManager });
 };
@@ -65,7 +58,7 @@ const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
 const runWorker = async (kind: "install" | "remove", source: string): Promise<boolean> => {
-  const agentDir = piAgentDir();
+  const agentDir = resolvePiAgentDir();
   const proc = Bun.spawn([process.execPath, PI_PACKAGE_WORKER_PATH, kind, source], {
     cwd: agentDir,
     env: { ...piSpawnEnv(), PI_CODING_AGENT_DIR: agentDir },
