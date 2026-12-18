@@ -151,6 +151,19 @@ const buildStatus = async (agentDir: string): Promise<PiAgentStatusResponse> => 
   };
 };
 
+/**
+ * content-length 预检（security-reviewer P3）：body 全量进内存前先挡超限 — 超限直接判
+ * 413。返回 null = 合法大小可读；返回 Response = 已构成拒绝响应（调用方直接 return）。
+ * 无 content-length（chunked）时放行，靠解析后字节数兜底。
+ */
+const bodyTooLarge = (request: Request, maxBytes: number): Response | null => {
+  const len = Number(request.headers.get("content-length"));
+  if (Number.isFinite(len) && len > maxBytes) {
+    return jsonError("PI_AGENT_MODELS_TOO_LARGE", "Request body too large", 413);
+  }
+  return null;
+};
+
 const readJsonBody = async <T>(request: Request): Promise<T | undefined> => {
   try {
     const parsed = (await request.json()) as unknown;
@@ -190,6 +203,8 @@ export const handlePiAgentConfigRoutes = async (
   }
 
   if (path === "/api/pi/config/credentials" && request.method === "POST") {
+    const tooLarge = bodyTooLarge(request, MAX_MODELS_JSON_BYTES);
+    if (tooLarge) return tooLarge;
     const body = await readJsonBody<CreatePiAgentCredentialRequest>(request);
     if (!body) return jsonError("PI_AGENT_INVALID", "Invalid JSON body", 400);
     const providerId = typeof body.providerId === "string" ? body.providerId.trim() : "";
@@ -217,8 +232,12 @@ export const handlePiAgentConfigRoutes = async (
         });
         return Response.json(await buildStatus(agentDir), { status: 201 });
       } catch (error) {
-        // 原始错误可能含 SDK/网络细节，只进服务端日志，对外稳定文案。
-        console.error(`[pi-agent-config] login failed: ${providerId}`, error);
+        // 原始错误只进服务端日志（先抹 apiKey 防 SDK 回显进 stderr），对外稳定文案。
+        const raw = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+        console.error(
+          `[pi-agent-config] login failed: ${providerId}`,
+          raw.replaceAll(apiKey, "***").slice(0, 500),
+        );
         return jsonError("PI_AGENT_LOGIN_FAILED", "Login failed", 500);
       }
     });
@@ -246,6 +265,8 @@ export const handlePiAgentConfigRoutes = async (
   }
 
   if (path === "/api/pi/config/default-model" && request.method === "PUT") {
+    const tooLarge = bodyTooLarge(request, MAX_MODELS_JSON_BYTES);
+    if (tooLarge) return tooLarge;
     const body = await readJsonBody<PutPiAgentDefaultModelRequest>(request);
     if (!body) return jsonError("PI_AGENT_INVALID", "Invalid JSON body", 400);
     const providerId = typeof body.providerId === "string" ? body.providerId.trim() : "";
@@ -294,6 +315,8 @@ export const handlePiAgentConfigRoutes = async (
   }
 
   if (path === "/api/pi/config/models-json" && request.method === "PUT") {
+    const tooLarge = bodyTooLarge(request, MAX_MODELS_JSON_BYTES);
+    if (tooLarge) return tooLarge;
     const body = await readJsonBody<PutPiAgentModelsJsonRequest>(request);
     if (!body || typeof body.content !== "string") {
       return jsonError("PI_AGENT_INVALID", "content is required", 400);
@@ -309,7 +332,9 @@ export const handlePiAgentConfigRoutes = async (
         if (!validity.valid) {
           return jsonError("PI_AGENT_MODELS_INVALID", validity.error ?? "Invalid models.json", 400);
         }
-        await writeTextAtomic(join(agentDir, "models.json"), content, 0o644);
+        // 0600：SDK schema 允许 providers[].apiKey 内嵌明文（校验走同一 load 口径），
+        // 0644 会让同机其他本地账号读走 key（security-reviewer P1）；与 auth.json 同级收紧。
+        await writeTextAtomic(join(agentDir, "models.json"), content, 0o600);
         return Response.json(await buildStatus(agentDir));
       } catch (error) {
         console.error("[pi-agent-config] write models.json failed", error);

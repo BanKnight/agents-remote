@@ -249,10 +249,25 @@ test("PUT models-json：JSONC 注释/尾逗号原文逐字节往返 + 状态反�
   expect(status.models.mock).toEqual([{ id: "mock-model", name: "Mock Model" }]);
 
   expect(await readFile(join(agentDir, "models.json"), "utf8")).toBe(VALID_MODELS_JSON);
+  // 0600：fixture 含明文 apiKey（SDK schema 允许内嵌，校验同口径）→ 落盘须与 auth.json 同级收紧。
+  const mode = (await stat(join(agentDir, "models.json"))).mode & 0o777;
+  expect(mode).toBe(0o600);
   const fetched = (await (await call(
     "/api/pi/config/models-json",
   ))!.json()) as GetPiAgentModelsJsonResponse;
   expect(fetched).toEqual({ content: VALID_MODELS_JSON, valid: true });
+});
+
+test("写路由 content-length 预检：声明超限 → 413（不读 body）", async () => {
+  const response = (await call("/api/pi/config/credentials", {
+    method: "POST",
+    headers: { "content-type": "application/json", "content-length": String(256 * 1024 + 1) },
+    body: JSON.stringify({ providerId: "anthropic", apiKey: "k".repeat(64) }),
+  }))!;
+  expect(response.status).toBe(413);
+  expect(((await response.json()) as { error: { code: string } }).error.code).toBe(
+    "PI_AGENT_MODELS_TOO_LARGE",
+  );
 });
 
 test("PUT models-json：坏内容 400 且不覆盖既有文件", async () => {

@@ -1044,14 +1044,6 @@ function ClaudeRuntimeContent({
   );
 }
 
-// ── pi runtime detail：激活预设 + 预设列表（v5 presets 体系） ──────────
-
-/**
- * pi 运行时段（v5 presets 体系）：chat 全局会话运行时。顶部 = 激活预设选择（None = 停用，
- * Save 持久化 activePresetId）；下方 = 预设列表 CRUD（PiPresetListSection，每个预设自带
- * provider/model/apiKey/baseUrl/api，CRUD 即时持久化）。key 只随 activePresetId 变
- * （见 SettingsContent），preset CRUD 不触发 remount。
- */
 /**
  * ACP 运行时段（per-provider 凭据切片）：provider 列表来自 GET /api/agent-providers
  * （profile 注册表投影——新 ACP CLI 注册后此列表自动跟随，UI 零改动），每个
@@ -1379,7 +1371,9 @@ function PiRuntimeContent({ nav }: { nav: SettingsNav }) {
     });
 
   const defaultModelLabel = status?.defaultProvider
-    ? `${status.defaultProvider} / ${status.defaultModel ?? ""}`
+    ? status.defaultModel
+      ? `${status.defaultProvider} / ${status.defaultModel}`
+      : status.defaultProvider
     : status
       ? t("settings.piAgent.defaultModelNone")
       : "";
@@ -1398,7 +1392,7 @@ function PiRuntimeContent({ nav }: { nav: SettingsNav }) {
               className="block truncate font-mono text-caption text-ink-1"
               title={status?.agentDir}
             >
-              {status?.agentDir ?? "—"}
+              {status?.agentDir ?? ""}
             </span>
           )}
         </CardField>
@@ -1418,11 +1412,12 @@ function PiRuntimeContent({ nav }: { nav: SettingsNav }) {
           {statusQuery.isPending ? (
             <div aria-hidden="true">
               {Array.from({ length: PRESET_SKELETON_ROW_COUNT }, (_, i) => (
-                <div className="setrow h-auto items-center gap-2 py-2.5" key={i}>
-                  <span className="min-w-0 flex-1">
-                    <span className="skeleton-shimmer block h-4 w-32 rounded" />
-                    <span className="skeleton-shimmer mt-1.5 block h-3 w-20 rounded" />
+                <div className="setrow gap-2" key={i}>
+                  <span className="tx">
+                    <span className="skeleton-shimmer sk-title block w-32 rounded" />
+                    <span className="skeleton-shimmer sk-sub mt-0.5 block w-20 rounded" />
                   </span>
+                  <span className="skeleton-shimmer size-8 shrink-0 rounded-md" />
                 </div>
               ))}
             </div>
@@ -1442,7 +1437,7 @@ function PiRuntimeContent({ nav }: { nav: SettingsNav }) {
                   </span>
                 </span>
                 <button
-                  className={`shrink-0 ${settingsTextButtonClasses} text-error`}
+                  className={`inline-flex min-h-11 shrink-0 items-center justify-center ${settingsTextButtonClasses} text-error`}
                   disabled={busyProvider !== null}
                   onClick={() => void handleLogout(cred.providerId)}
                   type="button"
@@ -1474,7 +1469,9 @@ function PiRuntimeContent({ nav }: { nav: SettingsNav }) {
         >
           <span className="min-w-0 flex-1">
             <span className="block">{t("settings.piAgent.defaultModel")}</span>
-            <span className={settingsHintClasses}>{t("settings.piAgent.defaultModelHint")}</span>
+            <span className={settingsHintClasses}>
+              {t("settings.piAgent.defaultModelHintShort")}
+            </span>
           </span>
           <span className="v">{defaultModelLabel}</span>
           <span className="ar">
@@ -1491,7 +1488,7 @@ function PiRuntimeContent({ nav }: { nav: SettingsNav }) {
             <span className="block">{t("settings.piAgent.modelsJson")}</span>
             <span className={settingsHintClasses}>{t("settings.piAgent.modelsJsonHint")}</span>
           </span>
-          <span className="v">
+          <span className={status && !status.modelsJsonValid ? "v text-error" : "v"}>
             {status
               ? status.modelsJsonValid
                 ? t("settings.piAgent.modelsJsonValid")
@@ -1599,7 +1596,7 @@ function PiPackagesSection() {
                 ) : null}
               </span>
               <button
-                className={`shrink-0 ${settingsTextButtonClasses} text-error`}
+                className={`inline-flex min-h-11 shrink-0 items-center justify-center ${settingsTextButtonClasses} text-error`}
                 disabled={busy !== null}
                 onClick={() => handleRemove(pkg.source)}
                 type="button"
@@ -1687,7 +1684,7 @@ function PiAgentCredentialEditorPage({ nav }: { nav: SettingsNav }) {
       <div className="sgroup mx-0">
         <button
           className="setrow h-auto cursor-pointer gap-2 py-2.5 disabled:cursor-default disabled:opacity-60"
-          disabled={statusQuery.isPending}
+          disabled={statusQuery.isPending || statusQuery.isError}
           onClick={() =>
             nav.push({
               key: "pi-agent-credential-provider",
@@ -1710,7 +1707,6 @@ function PiAgentCredentialEditorPage({ nav }: { nav: SettingsNav }) {
         >
           <span className="min-w-0 flex-1">
             <span className="block">{t("settings.piAgent.provider")}</span>
-            <span className={settingsHintClasses}>{t("settings.piAgent.pickProvider")}</span>
           </span>
           <span className="v">
             {activeProvider?.name ?? (providerId || t("settings.piAgent.pickProvider"))}
@@ -1726,7 +1722,9 @@ function PiAgentCredentialEditorPage({ nav }: { nav: SettingsNav }) {
             className={settingsBareInputClasses}
             onChange={(e) => setApiKey(e.target.value)}
             placeholder="sk-..."
-            type="password"
+            // type=text 与本文件 ACP/Codex/预设凭据字段同口径（2229 行裁决：password
+            // 会触发浏览器保存密码提示）；口令遮蔽仅靠 autoComplete=off，保存后永不预填。
+            type="text"
             value={apiKey}
           />
         </CardField>
@@ -1815,7 +1813,6 @@ function PiAgentDefaultModelPage({ nav }: { nav: SettingsNav }) {
         >
           <span className="min-w-0 flex-1">
             <span className="block">{t("settings.piAgent.provider")}</span>
-            <span className={settingsHintClasses}>{t("settings.piAgent.pickProvider")}</span>
           </span>
           <span className="v">
             {activeProvider?.name ?? (activeProviderId || t("settings.piAgent.provider"))}
@@ -1829,11 +1826,18 @@ function PiAgentDefaultModelPage({ nav }: { nav: SettingsNav }) {
       {statusQuery.isPending ? (
         <div aria-hidden="true" className="sgroup mx-0">
           {Array.from({ length: PRESET_SKELETON_ROW_COUNT }, (_, i) => (
-            <div className="setrow h-auto items-center gap-2 py-2.5" key={i}>
-              <span className="skeleton-shimmer block h-4 w-40 rounded" />
+            <div className="setrow gap-2" key={i}>
+              <span className="tx">
+                <span className="skeleton-shimmer sk-title block w-40 rounded" />
+                <span className="skeleton-shimmer sk-sub mt-0.5 block w-28 rounded" />
+              </span>
             </div>
           ))}
         </div>
+      ) : statusQuery.isError ? (
+        <p className="text-footnote text-error">
+          {statusQuery.error?.message ?? t("settings.piAgent.loadFailed")}
+        </p>
       ) : models.length === 0 ? (
         <p className="text-footnote text-ink-2">{t("settings.piAgent.modelsEmpty")}</p>
       ) : (

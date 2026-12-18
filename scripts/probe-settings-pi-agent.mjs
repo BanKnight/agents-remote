@@ -18,7 +18,7 @@
 //   - Pi detail 五段：配置目录只读行（title = agentDir 全路径）、登录凭证空态、
 //     OAuth 引导常驻、默认模型值行、models.json 值行（有效态）、扩展段在场；
 //   - 凭证编辑推入页：provider 值行 → 选择页（两步回填）、apiKey 输入
-//     type=password、Save 未选 provider 时 disabled、填齐启用、保存后 pop
+//     type=text + autoComplete=off（本文件凭据字段同口径）、Save 未选 disabled
 //     回 detail 且凭证行出现；
 //   - 默认模型两级推入页：provider 选择 → 模型行（当前项勾选），选模型即 PUT
 //     并 pop 回 detail、值行同步；
@@ -208,6 +208,17 @@ async function run() {
           )
           .count();
       const back = () => page.getByRole("button", { name: "Back" }).click();
+      // 骨架态取证（design P1-1）：首轮 /api/pi/config 延迟放行 → root 行与 detail 页
+      // 同 key 查询同处 pending（detail 复用同查，不另发请求）→ detail 骨架行可采样；
+      // part 2 的 root 值断言须等延迟放行数据到达后再断言。
+      let piCfgDelayArmed = true;
+      page.route(/\/api\/pi\/config$/, async (route) => {
+        if (piCfgDelayArmed) {
+          piCfgDelayArmed = false;
+          await new Promise((res) => setTimeout(res, 3500));
+        }
+        await route.continue();
+      });
 
       await page.goto(`${WEB}/`);
       await page.getByLabel("Access password").fill(PROBE_PASSWORD);
@@ -218,6 +229,24 @@ async function run() {
       // （label + 值同钮），按子串定位、禁纯 "Provider"（那是旧链路行名）。
       const piRow = page.locator("button.setrow", { hasText: "Pi runtime" });
       await piRow.waitFor({ timeout: 5000 });
+      // 首查被延迟 3.5s 覆盖：root Pi 行与 detail 页同 key 查询同处 pending。
+      // 延迟窗口内先点进 detail 采样骨架行高（60 档），再回 root 等真实值断言。
+      await piRow.click();
+      ok((await h1Text()) === "Pi runtime", "Pi 行 → detail（标题 = Pi runtime）");
+      const skelH = await page
+        .locator(".sgroup .setrow:has(.sk-title)")
+        .first()
+        .evaluate((el) => Math.round(el.getBoundingClientRect().height))
+        .catch(() => -1);
+      ok(Math.abs(skelH - 60) <= 1, `凭证骨架行高 = 60 档 ±1（实测 ${skelH}）`);
+      await back();
+      // 数据到达信号 = agentDir title span 出现（root 行同查 resolve 后渲染真实值）；
+      // waitForFunction 在栈切换期 rAF 轮询不可靠（诊断实证：同路径 waitForTimeout 5s 后
+      // 文本已对、waitForFunction 8s 仍超时）→ 用 locator 等待 + 文本含串断言。
+      await page
+        .locator(`span[title="${piAgentDir}"]`)
+        .waitFor({ timeout: 10000 })
+        .catch(() => {});
       ok(
         (await piRow.textContent())?.includes("Not configured") === true,
         "root Pi 行值 = 未配置（凭证 0）",
@@ -231,6 +260,11 @@ async function run() {
       console.log("Part 3: Pi detail 五段（目录只读 / 凭证空态 / 值行 / OAuth 引导 / 扩展段）");
       await piRow.click();
       ok((await h1Text()) === "Pi runtime", "Pi 行 → detail（标题 = Pi runtime）");
+      // 等延迟放行后真实态（骨架窗口已耗尽）：title span 出现即数据到达。
+      await page
+        .locator(`span[title="${piAgentDir}"]`)
+        .waitFor({ timeout: 8000 })
+        .catch(() => {});
       const agentDirSpan = page.locator(`span[title="${piAgentDir}"]`);
       ok((await agentDirSpan.count()) === 1, "配置目录只读行在场（title = agentDir 全路径）");
       ok(
@@ -282,8 +316,9 @@ async function run() {
       ok((await provRow.textContent())?.includes("Anthropic") === true, "provider 行回填显示名");
       const keyInput = page.getByLabel("API key");
       ok(
-        (await keyInput.getAttribute("type")) === "password",
-        "apiKey 输入 type=password（不回显语义）",
+        (await keyInput.getAttribute("type")) === "text" &&
+          (await keyInput.getAttribute("autocomplete")) === "off",
+        "apiKey 输入 type=text + autoComplete=off（与本文件凭据字段同口径，design P2-5）",
       );
       await keyInput.fill("sk-probe-fake-key-12345");
       ok(!(await credSave.isDisabled()), "填齐 provider + key 后 Save 启用");
@@ -366,6 +401,9 @@ async function run() {
       ok((await h1Text()) === "Pi runtime", "保存成功 → pop 回 detail");
       const mjOnDisk = await readFile(join(piAgentDir, "models.json"), "utf8").catch(() => "");
       ok(mjOnDisk === goodJson, "models.json 原文逐字节往返（含 JSONC 注释保留）");
+      // 0600 防回潮（security P1）：SDK schema 允许内嵌明文 apiKey，落盘须与 auth.json 同级。
+      const mjMode = (await stat(join(piAgentDir, "models.json"))).mode & 0o777;
+      ok(mjMode === 0o600, `models.json 落盘 0600（实测 ${mjMode.toString(8)}）`);
       ok((await mjRow.textContent())?.includes("Valid") === true, "保存后值行 = 有效");
 
       // 坏 JSON：错误行留页不关页、盘上原文不变。
@@ -385,6 +423,17 @@ async function run() {
 
       console.log("Part 7: 登出确认（Cancel 不删 → 确认删除行消失）");
       const logoutBtn = page.getByRole("button", { name: "Log out", exact: true }).first();
+      // 行内钮触达下限（design P1-2，frontend-notes §7）：行高 60 双行档内钮实测 ≥44。
+      const logoutH = await logoutBtn.evaluate((el) =>
+        Math.round(el.getBoundingClientRect().height),
+      );
+      ok(logoutH >= 44, `登出钮触达高 ≥44（实测 ${logoutH}）`);
+      // 凭证行双行档（design P1-1 修后）：真实行走 :has(.st) 60px 档。
+      const credRowH = await page
+        .locator(".sgroup .setrow", { hasText: "anthropic" })
+        .first()
+        .evaluate((el) => Math.round(el.getBoundingClientRect().height));
+      ok(Math.abs(credRowH - 60) <= 1, `凭证真实行高 = 60 档（实测 ${credRowH}）`);
       await logoutBtn.click();
       const dialog = page.locator("dialog.lg-dialog[open]");
       await dialog.waitFor({ timeout: 5000 });

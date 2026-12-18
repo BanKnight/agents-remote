@@ -995,6 +995,7 @@ export const zh: Record<TranslationKey, string> = {
   "settings.piAgent.defaultModel": "默认模型",
   "settings.piAgent.defaultModelNone": "未设置",
   "settings.piAgent.defaultModelHint": "只决定新会话的起始模型；会话内可随时切换模型与思考强度。",
+  "settings.piAgent.defaultModelHintShort": "仅决定新会话的起始模型。",
   "settings.piAgent.provider": "Provider",
   "settings.piAgent.pickModel": "选择模型",
   "settings.piAgent.modelsEmpty": "该 Provider 没有可用模型。",

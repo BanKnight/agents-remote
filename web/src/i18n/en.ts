@@ -1015,6 +1015,7 @@ export const en = {
   "settings.piAgent.defaultModelNone": "Not set",
   "settings.piAgent.defaultModelHint":
     "Only sets the starting model for new sessions; you can switch model and thinking level inside a session.",
+  "settings.piAgent.defaultModelHintShort": "Only sets the starting model for new sessions.",
   "settings.piAgent.provider": "Provider",
   "settings.piAgent.pickModel": "Select model",
   "settings.piAgent.modelsEmpty": "No models available for this provider.",

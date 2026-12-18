@@ -60,14 +60,6 @@ type PiAssistantDelta = {
 export type PiUserEchoFrame = { type: "pi_user_echo"; text: string; uuid: string };
 export type PiEventFrameMsg = { type: "pi_event"; event: PiEvent };
 
-/** composer 图片附件（base64 data 不含 data: 前缀，发送时透传 user 帧 images）。 */
-export type PiAttachment = {
-  id: string;
-  data: string;
-  mimeType: string;
-  previewUrl: string;
-};
-
 // ── state 模型（raw 日志 + 派生渲染，State/Render 分离）────────────────
 //
 // Pass 1（handleFrame）：全部原始帧进唯一 state 有序日志 `rawMessages`（pi_event /

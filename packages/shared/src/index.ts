@@ -1532,7 +1532,7 @@ export type AgentProviderInfo = {
 
 export type ListAgentProvidersResponse = { providers: AgentProviderInfo[] };
 
-// GET /api/settings/runtimes/pi/providers 响应：pi SDK 内置 provider 运行时枚举（id + 显示名 + 认证形态）。
+// GET /api/pi/config 响应的 providers 段：pi SDK 内置 provider 运行时枚举（id + 显示名 + 认证形态）。
 // 无网络、无凭证、只读 SDK 目录；SDK 升级时列表自动跟随，前端不做硬编码。
 // authType 由 SDK Provider.auth 静态字段推导（oauth 存在 / apiKey.login 存在），unknown = 自定义 id 不在枚举内。
 export type PiProviderAuthType = "api_key" | "oauth" | "both" | "unknown";
@@ -1981,16 +1981,9 @@ export type PiUserEchoFrame = {
   uuid: string;
 };
 
-export type PiChatTitleFrame = {
-  type: "chat_title";
-  /** LLM 生成的会话标题（首条 user 消息后一次性生成）。走 relay live buffer，reconnect 可见；持久化在 registry 元数据 displayName。 */
-  title: string;
-};
-
 export type PiStreamServerMessage =
   | PiEventFrame
   | PiUserEchoFrame
-  | PiChatTitleFrame
   | {
       type: "error";
       code: ApiErrorCode;
