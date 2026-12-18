@@ -2,7 +2,7 @@
 //
 // 覆盖单测验不到的真实浏览器行为（DOM 几何硬数据，禁截图）：
 //   Part 1 07 设置 root：五组结构（.sect 组标题 ×4 + .sgroup ×4 + .logout）+ 值行内容
-//     （外观/语言三态值、Claude/Pi 预设名、Firecrawl 已设置 ok 绿、自动重试真实默认值 3 次
+//     （外观/语言三态值、Claude 激活预设名、项目级 Pi 凭证数 ok 绿、自动重试真实默认值 3 次
 //      60 秒 mono 文案、服务器 host mono）+ .setrow 几何 ≥44px + `.back` 返回文字「项目」。
 //   Part 2 设置 detail：外观/语言行 → general detail（语言 = 勾选列表三态，2026-12-04
 //     换代取代 .segc）→ 语言切 en → UI 文案变英文（真实语言切换）→ 切回中文；
@@ -53,19 +53,7 @@ const SETTINGS = {
         enable1mContext: false,
         effort: "high",
       },
-      pi: {
-        presets: [
-          {
-            id: "pi1",
-            label: "Pi 主预设",
-            provider: "openai",
-            model: "gpt-x",
-            apiKeyMasked: "sk-…1234",
-          },
-        ],
-        activePresetId: "pi1",
-        firecrawlApiKeyMasked: "fc-…9xyz",
-      },
+      // 旧 runtimes.pi（全局聊天 Pi presets/firecrawl）已随 settings v6 退役，fixture 不再带。
       acp: {},
     },
     skills: { sources: [] },
@@ -95,7 +83,18 @@ async function setupMocks(page) {
   );
   await page.route("**/api/settings", (r) => r.fulfill(json(SETTINGS)));
   await page.route("**/api/agent-providers", (r) => r.fulfill(json({ providers: [] })));
-  await page.route("**/api/pi/providers", (r) => r.fulfill(json({ providers: [] })));
+  // root Pi 行值位读项目级配置（Step 2）：1 个凭证 → 「1 个凭证」+ ok 绿。
+  await page.route("**/api/pi/config", (r) =>
+    r.fulfill(
+      json({
+        agentDir: "/tmp/probe-pi-agent",
+        credentials: [{ providerId: "anthropic", type: "api_key" }],
+        providers: [],
+        models: {},
+        modelsJsonValid: true,
+      }),
+    ),
+  );
   await page.route("**/api/auth/me", (r) => {
     authMeCalls++;
     if (authMeFail) return r.fulfill(json({ error: { code: "X", message: "offline" } }, 500));
@@ -151,7 +150,7 @@ ok(sectTexts[3] === "服务器", "④ 服务器");
 ok((await page.locator(".sgroup").count()) === 4, ".sgroup 组容器 = 4");
 ok((await page.locator(".logout").count()) === 1, "退出登录钮 = 1");
 
-// 值行：外观/语言三态值（默认跟随系统）+ Claude/Pi 预设名 + Firecrawl 已设置 + 自动重试真实默认值。
+// 值行：外观/语言三态值（默认跟随系统）+ Claude 激活预设名 + 项目级 Pi 凭证数 + 自动重试真实默认值。
 // 值文本统一去尾 ›（chevron 在 .v 内，07 原型同构）。
 const stripAr = (s) => s.replace(/›\s*$/, "").trim();
 const group1 = page.locator(".sgroup").nth(0);
@@ -159,20 +158,20 @@ ok((await group1.locator(".setrow").count()) === 3, "通用组 = 3 行（外观/
 const g1v = (await group1.locator(".setrow .v").allTextContents()).map(stripAr);
 ok(g1v[0] === "跟随系统" && g1v[1] === "跟随系统", "外观/语言默认值 = 跟随系统");
 const group2 = page.locator(".sgroup").nth(1);
+ok((await group2.locator(".setrow").count()) === 4, "RUNTIME 组 = 4 行（Claude/Pi/ACP/Codex）");
 ok(
-  (await group2.locator(".setrow").count()) === 5,
-  "RUNTIME 组 = 5 行（Claude/Pi/Firecrawl/ACP/Codex）",
+  (await page.locator(".setrow", { hasText: "Firecrawl" }).count()) === 0,
+  "反向锁：root 无 Firecrawl 行（旧功能已删）",
 );
 const g2v = (await group2.locator(".setrow .v").allTextContents()).map(stripAr);
 ok(g2v[0] === "Anthropic 官方", "Claude 行 = 激活预设名");
-ok(g2v[1] === "Pi 主预设", "Pi 行 = 激活预设名");
-ok(g2v[2] === "已设置", "Firecrawl 行 = 已设置");
+ok(g2v[1] === "1 个凭证", "Pi 行 = 项目级凭证数（mock 1 个凭证）");
 ok(
-  (await group2.locator(".setrow").nth(2).locator(".v").getAttribute("class"))?.includes("ok") ===
+  (await group2.locator(".setrow").nth(1).locator(".v").getAttribute("class"))?.includes("ok") ===
     true,
-  "Firecrawl 已设置 = ok 绿",
+  "Pi 行有凭证 = ok 绿",
 );
-ok(g2v[3] === "未配置", "ACP 行 = 未配置（mock acp 无凭据）");
+ok(g2v[2] === "未配置", "ACP 行 = 未配置（mock acp 无凭据）");
 const group3 = page.locator(".sgroup").nth(2);
 const g3v = await group3.locator(".setrow .v").allTextContents();
 const g3labels = await group3.locator(".setrow").allTextContents();
@@ -190,7 +189,7 @@ ok(g3v[2].includes("请继续"), "重发文案含真实默认文案");
 const group4 = page.locator(".sgroup").nth(3);
 // `.ar` › chevron：可进 detail 的行（通用/RUNTIME）有，静态行（自动重试/PWA/host）无——07 原型。
 ok((await group1.locator(".setrow .ar").count()) === 3, "通用组 3 行均带 › chevron");
-ok((await group2.locator(".setrow .ar").count()) === 5, "RUNTIME 组 5 行均带 › chevron");
+ok((await group2.locator(".setrow .ar").count()) === 4, "RUNTIME 组 4 行均带 › chevron");
 ok((await group3.locator(".setrow .ar").count()) === 0, "自动重试组静态行无 ›");
 ok(
   (await group4.locator(".setrow .ar").count()) === 0,
@@ -433,9 +432,16 @@ const confirmStyle = await confirmBtn.evaluate((n) => ({
   destructive: n.hasAttribute("data-destructive"),
   bg: getComputedStyle(n).backgroundColor,
 }));
+// 色值按语义判定（红系：R≈1、G/B 远低于 R）——写死逐分量数值会在 glisse
+// 透明度合成微漂时过期（0.2196→0.2314 基线 fail 实证，2026-12-19）。
+const bgNums = confirmStyle.bg.match(/[\d.]+/g)?.map(Number) ?? [];
 ok(
-  confirmStyle.destructive && confirmStyle.bg.startsWith("color(srgb 1 0.2196"),
-  `Alert 确认钮 = destructive 红底（实测 ${confirmStyle.bg}）`,
+  confirmStyle.destructive &&
+    bgNums.length >= 3 &&
+    bgNums[0] > 0.9 &&
+    bgNums[1] < 0.4 &&
+    bgNums[2] < 0.4,
+  `Alert 确认钮 = destructive 红系底（实测 ${confirmStyle.bg}）`,
 );
 ok(
   (await page.locator("dialog.lg-dialog[open]").textContent())?.includes("服务端数据") === true,

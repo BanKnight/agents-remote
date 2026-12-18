@@ -130,7 +130,7 @@ async function setupMocks(page) {
   await page.route(/\/api\/mcp(\?.*)?$/, (r) => r.fulfill(json({ servers: [] })));
   await page.route(/\/api\/skills\/installed\?.*$/, (r) => r.fulfill(json({ skills: [] })));
   await page.route(/\/api\/skills\/updates\?.*$/, (r) => r.fulfill(json({ updates: [] })));
-  await page.route(/\/api\/chat-sessions(\?.*)?$/, (r) => r.fulfill(json({ sessions: [] })));
+  // /api/chat-sessions 已随全局聊天退役删除（本探针不再 mock，应用也不再请求）。
   // WS 阻断：handler 不 connectToServer = 页面侧连接关闭 → applyShellsFrame 不会用
   // 真实会话帧整体覆盖 ["overview"] 缓存（verification.md「mock 完备性」教训），
   // REST mock 保持唯一数据源，列表行数确定。

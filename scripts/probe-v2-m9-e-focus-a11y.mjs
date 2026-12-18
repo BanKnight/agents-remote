@@ -98,7 +98,7 @@ async function setupMocks(page) {
         settings: {
           runtimes: {
             claude: { presets: [], activePresetId: "", enable1mContext: false, effort: "medium" },
-            pi: { presets: [], activePresetId: "", firecrawlApiKeyMasked: "" },
+            // runtimes.pi 已随 settings v6 退役（旧全局聊天 Pi），fixture 不带。
             acp: {},
           },
           skills: { sources: [] },
