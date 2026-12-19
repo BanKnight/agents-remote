@@ -373,9 +373,41 @@ async function run() {
       );
       ok(settingsJson.includes('"defaultProvider"'), "settings.json 落盘含 defaultProvider");
 
-      console.log("Part 6: models.json 编辑页（保存往返 + 坏 JSON 留页）");
+      console.log("Part 6: models.json 结构化编辑 + 原文入口");
+      const readModelsOnDisk = async () =>
+        readFile(join(piAgentDir, "models.json"), "utf8").catch(() => "");
+      const waitH1 = async (expected) => {
+        await page
+          .waitForFunction(
+            (exp) => document.querySelector("h1")?.textContent?.trim() === exp,
+            expected,
+            { timeout: 10000 },
+          )
+          .catch(() => {});
+        return (await h1Text()) === expected;
+      };
+      const fillByLabel = async (label, value) => {
+        // 栈内页全部保持挂载（非栈顶仅 hidden），provider 页与 model 页同为
+        // "Name" 输入框会 strict 违反 → 只取可见的那个（当前页）。
+        await page.getByLabel(label, { exact: true }).filter({ visible: true }).fill(value);
+      };
+      const valueRow = (label) =>
+        page.locator('button.setrow:has(span:text-is("' + label + '"))').first();
+
       await mjRow.click();
-      ok((await h1Text()) === "models.json", "models.json 行 → 编辑页标题");
+      ok((await h1Text()) === "models.json", "models.json 行 → 列表页标题");
+      // code P1-1 防回潮：文件不存在（content = ""）是合法空配置，列表页须立即可用，
+      // 「添加 Provider」不得被误判未就绪而禁用（首用死锁）。
+      ok(
+        !(await page
+          .getByRole("button", { name: /Add Provider/ })
+          .filter({ visible: true })
+          .isDisabled()),
+        "空文件态：添加 Provider 可用（不被误判未就绪）",
+      );
+      // 先走「编辑 JSON 原文」写入注释 fixture（既有往返契约保留）。
+      await page.getByText("Edit JSON source", { exact: true }).click();
+      ok(await waitH1("Edit JSON source"), "「编辑 JSON 原文」行 → 原文页标题");
       const editor = page.locator(".cm-editor, .monaco-editor").first();
       await editor.waitFor({ timeout: 15000 }).catch(() => {});
       ok(
@@ -391,33 +423,232 @@ async function run() {
       await page.keyboard.press("Control+a");
       await page.keyboard.insertText(goodJson);
       await page.getByRole("button", { name: "Save", exact: true }).click();
-      await page
-        .waitForFunction(
-          () => document.querySelector("h1")?.textContent?.trim() === "Pi runtime",
-          undefined,
-          { timeout: 10000 },
-        )
-        .catch(() => {});
-      ok((await h1Text()) === "Pi runtime", "保存成功 → pop 回 detail");
-      const mjOnDisk = await readFile(join(piAgentDir, "models.json"), "utf8").catch(() => "");
+      ok(await waitH1("models.json"), "原文保存成功 → pop 回列表页");
+      const mjOnDisk = await readModelsOnDisk();
       ok(mjOnDisk === goodJson, "models.json 原文逐字节往返（含 JSONC 注释保留）");
       // 0600 防回潮（security P1）：SDK schema 允许内嵌明文 apiKey，落盘须与 auth.json 同级。
       const mjMode = (await stat(join(piAgentDir, "models.json"))).mode & 0o777;
       ok(mjMode === 0o600, `models.json 落盘 0600（实测 ${mjMode.toString(8)}）`);
       ok((await mjRow.textContent())?.includes("Valid") === true, "保存后值行 = 有效");
 
-      // 坏 JSON：错误行留页不关页、盘上原文不变。
-      await mjRow.click();
+      // 列表页空态 + 高级入口在场。
+      ok(
+        (await page.getByText("No custom Provider yet.", { exact: true }).count()) === 1,
+        "列表页空态文案在场",
+      );
+      ok(
+        (await page.getByText("Edit JSON source", { exact: true }).count()) === 1,
+        "列表页「编辑 JSON 原文」行在场",
+      );
+
+      // ＋ 添加 Provider → 模板三行 → OpenAI 兼容 → 表单 → 保存。
+      await page.getByRole("button", { name: /Add Provider/ }).click();
+      ok(await waitH1("Add Provider"), "添加 Provider → 编辑页（标题 = 添加 Provider）");
+      ok(
+        (await page.getByText("OpenAI compatible", { exact: true }).count()) === 1 &&
+          (await page.getByText("Anthropic compatible", { exact: true }).count()) === 1 &&
+          (await page.getByText("Blank", { exact: true }).count()) === 1,
+        "模板步三行在场（OpenAI / Anthropic / 空白）",
+      );
+      await page.getByText("OpenAI compatible", { exact: true }).click();
+      await fillByLabel("Provider ID", "probe-custom");
+      // code P1-2：无 baseUrl 且无 apiKey 的组合 SDK 必拒（must specify …），
+      // 表单须先行拦截、不写盘、留页显示错误。
+      const beforeGuard = await readModelsOnDisk();
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await page.waitForTimeout(300);
+      ok(
+        (await page.locator(".text-error:visible").count()) > 0 &&
+          (await h1Text()) === "Add Provider",
+        "组合预检：无 baseUrl/apiKey 保存被表单拦下、留页显示错误",
+      );
+      ok((await readModelsOnDisk()) === beforeGuard, "组合预检：被拦时未写盘");
+      await fillByLabel("Base URL", "https://api.example.com/v1");
+      await fillByLabel("API Key (optional)", "sk-probe-custom-key");
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      ok(await waitH1("models.json"), "新建 provider 保存 → pop 回列表页");
+      const customRow = page.locator("button.setrow", { hasText: "probe-custom" }).first();
+      ok((await customRow.count()) === 1, "列表出现 probe-custom 行");
+      ok(
+        ((await customRow.textContent()) ?? "").includes("0 model(s)"),
+        "probe-custom 行副信息 = 0 个模型",
+      );
+      // design P1-1 防回潮：无名 provider 的标题已是 id，副行不得复读 id。
+      ok(
+        ((await customRow.textContent()) ?? "").split("probe-custom").length === 2,
+        "无名 provider 行 id 只出现一次（不重复复读）",
+      );
+      const afterAdd = await readModelsOnDisk();
+      ok(afterAdd.includes("// probe comment"), "结构化新增后注释仍在（modify 只改路径）");
+      ok(
+        afterAdd.includes('"probe-custom"') && afterAdd.includes('"openai-completions"'),
+        "盘上含 probe-custom + api=openai-completions（模板预填生效）",
+      );
+      ok(
+        afterAdd.includes("sk-probe-custom-key"),
+        "表单 apiKey 落盘（结构化编辑路径含明文 key，与原文口径一致）",
+      );
+
+      // 进 provider → ＋添加模型 → 填全核心字段 → 保存。
+      await customRow.click();
+      ok(
+        (await valueRow("API protocol").textContent())?.includes("openai-completions") === true,
+        "provider 页 API 协议值行 = openai-completions（模板预填回显）",
+      );
+      await page.getByRole("button", { name: /Add model/ }).click();
+      ok(await waitH1("Add model"), "添加模型 → model 编辑页标题");
+      await fillByLabel("Model ID", "probe-model-1");
+      await fillByLabel("Name", "Probe Model 1");
+      await fillByLabel("Context window", "128000");
+      await fillByLabel("Max output", "4096");
+      await page.getByRole("switch", { name: /Supports reasoning/ }).click();
+      await page.getByRole("switch", { name: /Supports image input/ }).click();
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      // pop 回 provider 页是异步渲染：同步 h1Text/locator 读会读到 pop 前的
+      // model 页 DOM → 一律 waitH1 / waitFor 等在场再断言（§29 时序）。
+      ok(await waitH1("probe-custom"), "新建 model 保存 → pop 回 provider 页");
+      await page.locator("button.setrow", { hasText: "probe-model-1" }).first().waitFor();
+      ok(
+        (await page.locator("button.setrow", { hasText: "probe-model-1" }).count()) >= 1,
+        "provider 页模型行在场（probe-model-1）",
+      );
+      const afterModel = await readModelsOnDisk();
+      ok(
+        afterModel.includes('"id": "probe-model-1"') &&
+          afterModel.includes('"contextWindow": 128000') &&
+          afterModel.includes('"maxTokens": 4096') &&
+          afterModel.includes('"reasoning": true') &&
+          afterModel.includes('"image"'),
+        "盘上 model 字段齐（id/contextWindow/maxTokens/reasoning/input 含 image）",
+      );
+
+      // 编辑模型：改 maxTokens、关 reasoning → reasoning 键被删。
+      await page.locator("button.setrow", { hasText: "probe-model-1" }).first().click();
+      await fillByLabel("Max output", "8192");
+      await page.getByRole("switch", { name: /Supports reasoning/ }).click();
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      ok(await waitH1("probe-custom"), "编辑 model 保存 → pop 回 provider 页");
+      const afterEditModel = await readModelsOnDisk();
+      ok(
+        afterEditModel.includes('"maxTokens": 8192') && !afterEditModel.includes('"reasoning"'),
+        "盘上 maxTokens 更新为 8192、reasoning 键已删（清除语义）",
+      );
+
+      // 删除模型（confirm）→ 行消失。
+      await page.locator("button.setrow", { hasText: "probe-model-1" }).first().click();
+      await page.getByRole("button", { name: "Delete model", exact: true }).click();
+      const delDialog = page.locator("dialog.lg-dialog[open]");
+      await delDialog.waitFor({ timeout: 5000 });
+      await delDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+      await page.waitForFunction(() => !document.querySelector("dialog.lg-dialog[open]"));
+      ok((await h1Text()) === "Probe Model 1", "删模型 Cancel → 留在编辑页（未删）");
+      await page.getByRole("button", { name: "Delete model", exact: true }).click();
+      const delDialog2 = page.locator("dialog.lg-dialog[open]");
+      await delDialog2.waitFor({ timeout: 5000 });
+      await delDialog2.getByRole("button", { name: "Delete model", exact: true }).click();
+      ok(await waitH1("probe-custom"), "确认删模型 → pop 回 provider 页");
+      // pop 后等待行真的消失（模型页 DOM 残留会误计 count，与 h1 等待同源问题）。
+      await page
+        .locator("button.setrow", { hasText: "probe-model-1" })
+        .waitFor({ state: "detached", timeout: 5000 })
+        .catch(() => {});
+      ok(
+        (await page.locator("button.setrow", { hasText: "probe-model-1" }).count()) === 0,
+        "模型行消失",
+      );
+      ok(!(await readModelsOnDisk()).includes("probe-model-1"), "盘上无 probe-model-1（已删）");
+
+      // 删除 Provider（confirm）→ 列表空态、注释仍在。
+      await page.getByRole("button", { name: "Delete Provider", exact: true }).click();
+      const delDialog3 = page.locator("dialog.lg-dialog[open]");
+      await delDialog3.waitFor({ timeout: 5000 });
+      await delDialog3.getByRole("button", { name: "Delete Provider", exact: true }).click();
+      ok(await waitH1("models.json"), "确认删 Provider → pop 回列表页");
+      ok(
+        (await page.getByText("No custom Provider yet.", { exact: true }).count()) === 1,
+        "删 Provider 后列表回空态",
+      );
+      const afterDelProvider = await readModelsOnDisk();
+      ok(
+        afterDelProvider.includes("// probe comment") && !afterDelProvider.includes("probe-custom"),
+        "盘上注释仍在、probe-custom 已删",
+      );
+      // 删后值行仍有效（空 providers 合法）。
+      ok((await mjRow.textContent())?.includes("Valid") === true, "删 Provider 后值行仍 = 有效");
+
+      // code P1-2 门控：自定义 provider 无 baseUrl（仅 apiKey）时「添加模型」须禁用
+      // 且门控原因可见——加模型必被 SDK 拒（baseUrl required），不能等到保存才 400。
+      await page.getByRole("button", { name: /Add Provider/ }).click();
+      ok(await waitH1("Add Provider"), "（门控用）再次添加 Provider");
+      await page.getByText("OpenAI compatible", { exact: true }).click();
+      await fillByLabel("Provider ID", "probe-keyonly");
+      await fillByLabel("API Key (optional)", "sk-keyonly");
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      ok(await waitH1("models.json"), "keyonly provider 保存 → pop 回列表页");
+      await page.locator("button.setrow", { hasText: "probe-keyonly" }).first().click();
+      ok(await waitH1("probe-keyonly"), "进入 keyonly provider 页");
+      const addModelBtn = page.getByRole("button", { name: /Add model/ }).filter({ visible: true });
+      ok(await addModelBtn.isDisabled(), "无 baseUrl 自定义 provider：添加模型禁用");
+      ok(
+        (await page.getByText(/Base URL is required/).count()) >= 1,
+        "门控原因 hint 可见（非静默禁用）",
+      );
+      // 删掉 keyonly。
+      await page.getByRole("button", { name: "Delete Provider", exact: true }).click();
+      const delDialog4 = page.locator("dialog.lg-dialog[open]");
+      await delDialog4.waitFor({ timeout: 5000 });
+      await delDialog4.getByRole("button", { name: "Delete Provider", exact: true }).click();
+      ok(await waitH1("models.json"), "删除 keyonly → 回列表页");
+
+      // code P1-2 例外：内置 id（openai）+ apiKey 在场可免 baseUrl 加模型
+      // （靠 baseModels 继承官方端点，实测接受）→「添加模型」可用，不假拦。
+      await page.getByRole("button", { name: /Add Provider/ }).click();
+      await page.getByText("OpenAI compatible", { exact: true }).click();
+      await fillByLabel("Provider ID", "openai");
+      await fillByLabel("API Key (optional)", "sk-openai-probe");
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      ok(await waitH1("models.json"), "openai provider 保存 → pop 回列表页");
+      await page.locator("button.setrow", { hasText: "openai" }).first().click();
+      ok(await waitH1("openai"), "进入 openai provider 页");
+      ok(
+        !(await page
+          .getByRole("button", { name: /Add model/ })
+          .filter({ visible: true })
+          .isDisabled()),
+        "内置 id + apiKey：添加模型可用（继承例外不假拦）",
+      );
+      await page.getByRole("button", { name: "Delete Provider", exact: true }).click();
+      const delDialog5 = page.locator("dialog.lg-dialog[open]");
+      await delDialog5.waitFor({ timeout: 5000 });
+      await delDialog5.getByRole("button", { name: "Delete Provider", exact: true }).click();
+      ok(await waitH1("models.json"), "删除 openai provider → 回列表页");
+      // 恢复盘上口径：注释仍在、两个临时 provider 均已删。
+      const afterGate = await readModelsOnDisk();
+      ok(
+        afterGate.includes("// probe comment") &&
+          !afterGate.includes("probe-keyonly") &&
+          !afterGate.includes('"openai"'),
+        "门控用 provider 已删净、注释仍在",
+      );
+
+      // 坏 JSON：原文页保存失败留页、盘上不变；列表页降级提示 + 添加禁用。
+      await page.getByText("Edit JSON source", { exact: true }).click();
       const cm2 = page.locator(".cm-content").first();
       await cm2.click();
       await page.keyboard.press("Control+a");
       await page.keyboard.insertText("{ this is not json");
       await page.getByRole("button", { name: "Save", exact: true }).click();
       await page.waitForTimeout(1200);
-      ok((await h1Text()) === "models.json", "坏 JSON 保存失败 → 留在编辑页");
+      ok((await h1Text()) === "Edit JSON source", "坏 JSON 保存失败 → 留在原文页");
       ok((await page.locator(".text-error:visible").count()) > 0, "错误行在场（校验原文透传）");
-      const mjAfterBad = await readFile(join(piAgentDir, "models.json"), "utf8").catch(() => "");
-      ok(mjAfterBad === goodJson, "坏 JSON 未写盘（原文不变）");
+      ok((await readModelsOnDisk()) === afterGate, "坏 JSON 未写盘（原文不变）");
+      await back();
+      ok((await h1Text()) === "models.json", "返回列表页");
+      // 坏 JSON 未写盘，盘上仍为合法原文 → 列表页无解析错误行（降级分支待手工：盘上真坏时验）。
+      ok(
+        (await page.locator(".text-error:visible").count()) === 0,
+        "列表页无解析错误行（盘上原文合法、降级分支未触发）",
+      );
       await back();
       ok((await h1Text()) === "Pi runtime", "返回 detail");
 

@@ -1,4 +1,4 @@
-import { type ReactNode, lazy, Suspense, useEffect, useRef, useState } from "react";
+import { type ReactNode, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AUTO_RETRY_DEFAULT,
@@ -37,6 +37,20 @@ import { clearAuthOk } from "../../lib/auth-storage";
 import { readBuildStamp } from "../../lib/build-info";
 import { isDiagEnabled, setDiagEnabled } from "../../lib/diag-log";
 import { isStandaloneDisplay } from "../../lib/display-mode";
+import {
+  addModel,
+  addProvider,
+  parseModelsJson,
+  patchModel,
+  patchProvider,
+  PROVIDER_API_CHOICES,
+  removeModel,
+  removeProvider,
+  validateProviderId,
+  type ModelSummary,
+  type PatchValue,
+  type ProviderSummary,
+} from "../../lib/models-json";
 import {
   canUsePush,
   disablePush,
@@ -1367,7 +1381,7 @@ function PiRuntimeContent({ nav }: { nav: SettingsNav }) {
     nav.push({
       key: "pi-agent-models-json",
       title: t("settings.piAgent.modelsJson"),
-      node: <PiAgentModelsJsonEditorPage nav={nav} />,
+      node: <PiAgentModelsJsonListPage nav={nav} />,
     });
 
   const defaultModelLabel = status?.defaultProvider
@@ -1872,6 +1886,883 @@ function PiAgentDefaultModelPage({ nav }: { nav: SettingsNav }) {
 
       {error && <p className="text-footnote text-error">{error}</p>}
       <p className="kfoot">{t("settings.piAgent.defaultModelHint")}</p>
+    </div>
+  );
+}
+
+/**
+ * 项目级 Pi models.json 服务端保存原语：PUT 全量原文（服务端同口径校验）→
+ * 双 key setQueryData（栈下方页订阅同 key 即时刷新）→ 调用方决定 pop 与否。
+ */
+async function savePiModelsJson(
+  queryClient: ReturnType<typeof useQueryClient>,
+  nextContent: string,
+): Promise<PiAgentStatusResponse> {
+  const nextStatus = await putPiAgentModelsJson(nextContent);
+  queryClient.setQueryData<PiAgentStatusResponse>(PI_AGENT_CONFIG_QUERY_KEY, nextStatus);
+  queryClient.setQueryData(PI_AGENT_MODELS_JSON_QUERY_KEY, { content: nextContent, valid: true });
+  return nextStatus;
+}
+
+/** 开关行（role=switch，与通知段 kindRow 同形）：label + hint 左，51×31 开关右。 */
+function SettingsSwitchRow({
+  label,
+  hint,
+  checked,
+  disabled,
+  onToggle,
+}: {
+  label: string;
+  hint?: string;
+  checked: boolean;
+  disabled?: boolean;
+  onToggle: (next: boolean) => void;
+}) {
+  return (
+    <button
+      aria-checked={checked}
+      className="setrow h-auto cursor-pointer gap-3 py-2.5 disabled:cursor-default disabled:opacity-60"
+      disabled={disabled}
+      onClick={() => onToggle(!checked)}
+      role="switch"
+      type="button"
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block">{label}</span>
+        {hint ? <span className={settingsHintClasses}>{hint}</span> : null}
+      </span>
+      <span aria-hidden="true" className={`ml-auto shrink-0 ${toggleSwitchTrackClasses(checked)}`}>
+        <span className={toggleSwitchKnobClasses(checked)} />
+      </span>
+    </button>
+  );
+}
+
+/**
+ * 项目级 Pi models.json 列表推入页（depth 1）：providers 列表 + 添加入口 + 原文入口。
+ * 派生只读缓存（parseModelsJson 纯函数派生产物，保存后经同 key 缓存自动刷新）；
+ * 解析失败降级为「只能走原文」——添加 / 编辑禁用，错误行在场。
+ */
+function PiAgentModelsJsonListPage({ nav }: { nav: SettingsNav }) {
+  const { t } = useT();
+  const modelsQuery = useQuery({
+    queryKey: PI_AGENT_MODELS_JSON_QUERY_KEY,
+    queryFn: getPiAgentModelsJson,
+  });
+  // 逐键编辑 / 重渲染不必全量重解析：内容不变就复用上次派生（perf P2）。
+  // 空串是合法空配置（文件不存在），不能当未就绪（code P1-1 死锁）；
+  // undefined 仅首查 pending 态（下方 isPending 分支兜底）。
+  const content = modelsQuery.data?.content;
+  const parsed = useMemo(
+    () => (content === undefined ? null : parseModelsJson(content)),
+    [content],
+  );
+  // 服务端 `valid` 是唯一权威：前端 jsonc 接受 `/* */`、服务端只剥 `//`
+  // （security P2-2），两侧判读可能分歧——任一侧不通过都降级为「只走原文」。
+  const serverValid = modelsQuery.data?.valid !== false;
+  const parseOk = parsed?.ok === true && serverValid;
+  const providers = parsed?.ok ? parsed.providers : [];
+
+  const openProviderEditor = (provider: ProviderSummary | null) =>
+    nav.push({
+      key: provider ? `pi-agent-provider-${provider.id}` : "pi-agent-provider-new",
+      title: provider ? (provider.name ?? provider.id) : t("settings.piAgent.providerAdd"),
+      node: <PiAgentProviderEditorPage nav={nav} provider={provider} />,
+    });
+
+  const openRawEditor = () =>
+    nav.push({
+      key: "pi-agent-models-json-raw",
+      title: t("settings.piAgent.advancedRaw"),
+      node: <PiAgentModelsJsonEditorPage nav={nav} />,
+    });
+
+  return (
+    <div className="flex flex-col gap-4 px-4 pt-1 pb-2">
+      {modelsQuery.isPending ? (
+        <div aria-hidden="true" className="sgroup mx-0">
+          {Array.from({ length: PRESET_SKELETON_ROW_COUNT }, (_, i) => (
+            <div className="setrow gap-2" key={i}>
+              <span className="tx">
+                <span className="skeleton-shimmer sk-title block w-32 rounded" />
+                <span className="skeleton-shimmer sk-sub mt-0.5 block w-20 rounded" />
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : modelsQuery.isError ? (
+        <p className="text-footnote text-error">
+          {modelsQuery.error?.message ?? t("settings.piAgent.modelsJsonLoadFailed")}
+        </p>
+      ) : (
+        <>
+          <div className="sgroup mx-0">
+            {!parseOk ? (
+              <p className="py-2.5 text-footnote text-error">
+                {t("settings.piAgent.providersParseFailed")}
+                {/* 服务端 schema 不通过时透传原因（code P2-4），与前端解析失败分开。 */}
+                {!serverValid && modelsQuery.data?.error ? (
+                  <span className="mt-1 block font-mono text-caption">
+                    {modelsQuery.data.error}
+                  </span>
+                ) : null}
+              </p>
+            ) : providers.length === 0 ? (
+              <p className="py-2.5 text-footnote text-ink-2">
+                {t("settings.piAgent.providersEmpty")}
+              </p>
+            ) : (
+              providers.map((p) => (
+                <button
+                  className="setrow h-auto cursor-pointer gap-2 py-2.5"
+                  key={p.id}
+                  onClick={() => openProviderEditor(p)}
+                  type="button"
+                >
+                  <span className="tx">
+                    {/* 无名时标题已是 id，副行只留计数，不复读 id。 */}
+                    <span className="tt">{p.name ?? p.id}</span>
+                    <span className="st">
+                      {p.name ? `${p.id} · ` : ""}
+                      {t("settings.piAgent.providerModelsCount", { n: p.models.length })}
+                    </span>
+                  </span>
+                  <span className="ar">
+                    <RowChevron />
+                  </span>
+                </button>
+              ))
+            )}
+            <button
+              className="setrow row-sep cursor-pointer text-primary disabled:cursor-default disabled:opacity-40"
+              disabled={!parseOk}
+              onClick={() => openProviderEditor(null)}
+              type="button"
+            >
+              ＋ {t("settings.piAgent.providerAdd")}
+            </button>
+          </div>
+
+          <div className="sgroup mx-0">
+            <button
+              className="setrow h-auto cursor-pointer py-2.5"
+              onClick={openRawEditor}
+              type="button"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block">{t("settings.piAgent.advancedRaw")}</span>
+                <span className={settingsHintClasses}>{t("settings.piAgent.advancedRawHint")}</span>
+              </span>
+              <span className="ar">
+                <RowChevron />
+              </span>
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 项目级 Pi provider 编辑推入页（depth 2）：名称 / Base URL / API 协议 / API Key /
+ * 模型列表（models 随缓存派生，栈下方保存后自动刷新）。新建时内嵌模板步
+ * （OpenAI 兼容 / Anthropic 兼容 / 空白）；既有 provider 的 ID 只读。
+ * 保存 = 脏字段 patch（lib/models-json）→ PUT 全量原文 → 双 key 落缓存 → pop；
+ * 删除走页底破坏性行（useConfirm）。
+ */
+function PiAgentProviderEditorPage({
+  nav,
+  provider,
+}: {
+  nav: SettingsNav;
+  /** push 时刻快照；null = 新建（模板步 → 表单）。 */
+  provider: ProviderSummary | null;
+}) {
+  const { t } = useT();
+  const { confirm, holder: confirmHolder } = useConfirm();
+  const queryClient = useQueryClient();
+  const modelsQuery = useQuery({
+    queryKey: PI_AGENT_MODELS_JSON_QUERY_KEY,
+    queryFn: getPiAgentModelsJson,
+  });
+  const isNew = provider === null;
+
+  const [templatePicked, setTemplatePicked] = useState(!isNew);
+  const [providerId, setProviderId] = useState(provider?.id ?? "");
+  const [name, setName] = useState(provider?.name ?? "");
+  const [baseUrl, setBaseUrl] = useState(provider?.baseUrl ?? "");
+  const [api, setApi] = useState(provider?.api ?? "");
+  const [apiKey, setApiKey] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const content = modelsQuery.data?.content ?? "";
+  // 表单逐键输入会重渲染本页：内容不变即复用派生（perf P2）。
+  const parsed = useMemo(() => parseModelsJson(content), [content]);
+  const liveProvider = isNew
+    ? null
+    : parsed.ok
+      ? (parsed.providers.find((p) => p.id === provider!.id) ?? null)
+      : null;
+  // 「可继承官方端点」判据 = 服务端 status.models[id] 非空（SDK applyModelsJson 的
+  // defaults = baseModels[0]，仅内置 provider 有）。用 status.providers 的 id 集合
+  // 会误判：自定义条目经 models.json 写入后也出现在该列表里（探针实抓）。
+  // 另：文件已过 SDK 校验时，自定义 provider 带 models 必已有 baseUrl，
+  // 故无 models 的纯自定义条目为空、内置 provider 非空，两条路径收敛同一判据
+  //（code P1-2）。
+  const statusQuery = useQuery({
+    queryKey: PI_AGENT_CONFIG_QUERY_KEY,
+    queryFn: getPiAgentStatus,
+  });
+  const providerHasBuiltinModels = (providerId: string): boolean =>
+    (statusQuery.data?.models[providerId] ?? []).length > 0;
+  const canAddModel = Boolean(
+    liveProvider &&
+    (liveProvider.baseUrl || (providerHasBuiltinModels(liveProvider.id) && liveProvider.hasApiKey)),
+  );
+
+  const pickTemplate = (pickedApi: string) => {
+    setApi(pickedApi);
+    setTemplatePicked(true);
+  };
+
+  const handleSave = async () => {
+    setError(null);
+    const trimmedId = providerId.trim();
+    if (isNew) {
+      const idError = validateProviderId(trimmedId);
+      if (idError) {
+        // 空 / 非法分文案（code P2-6）：错误信息应直接指向修复动作。
+        setError(
+          t(
+            idError === "empty"
+              ? "settings.piAgent.providerIdRequired"
+              : "settings.piAgent.providerIdInvalid",
+          ),
+        );
+        return;
+      }
+      if (parsed.ok && parsed.providers.some((p) => p.id === trimmedId)) {
+        setError(t("settings.piAgent.providerIdDuplicate"));
+        return;
+      }
+      if (!api.trim()) {
+        setError(t("settings.piAgent.providerApiRequired"));
+        return;
+      }
+      // SDK 组合预检（code P1-2）：无 baseUrl/apiKey 的条目必被服务端 400
+      // （headers/compat 等冷门字段走原文，不在此表单设防）——提前在表单内拦下。
+      if (!baseUrl.trim() && !apiKey.trim()) {
+        setError(t("settings.piAgent.providerViableRequired"));
+        return;
+      }
+    } else {
+      // 编辑既有 provider：SDK 要求条目至少一项可用字段、且有 models 时 baseUrl 必填。
+      // 冷门字段（headers/compat 等）本表单不碰，存在性走 hasOtherViableField；
+      // 有 models 且清掉 baseUrl 时，只有「内置 id + 已有/新填 apiKey」能靠
+      // baseModels 继承官方端点（code P1-2 实测口径）。
+      if (liveProvider) {
+        const nextBaseUrl = baseUrl.trim();
+        const nextHasApiKey = liveProvider.hasApiKey || apiKey.trim() !== "";
+        const inheritsBaseUrl = providerHasBuiltinModels(liveProvider.id) && nextHasApiKey;
+        if (liveProvider.models.length > 0 && !nextBaseUrl && !inheritsBaseUrl) {
+          setError(t("settings.piAgent.providerBaseUrlRequiredForModels"));
+          return;
+        }
+        if (!nextBaseUrl && !nextHasApiKey && !liveProvider.hasOtherViableField) {
+          setError(t("settings.piAgent.providerViableRequired"));
+          return;
+        }
+      }
+    }
+    setSaving(true);
+    try {
+      const nextContent = isNew
+        ? addProvider(content, trimmedId, {
+            name: name.trim() || undefined,
+            baseUrl: baseUrl.trim() || undefined,
+            api: api.trim() || undefined,
+            apiKey: apiKey.trim() || undefined,
+          })
+        : patchProvider(
+            content,
+            provider!.id,
+            buildProviderPatch(provider!, { name, baseUrl, api, apiKey }),
+          );
+      await savePiModelsJson(queryClient, nextContent);
+      nav.pop();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (isNew || !provider) return;
+    const ok = await confirm({
+      title: t("settings.piAgent.deleteProvider"),
+      message: t("settings.piAgent.deleteProviderConfirm", { id: provider.id }),
+      confirmLabel: t("settings.piAgent.deleteProvider"),
+      cancelLabel: t("cancel"),
+      tone: "danger",
+    });
+    if (!ok) return;
+    setError(null);
+    setSaving(true);
+    try {
+      await savePiModelsJson(queryClient, removeProvider(content, provider.id));
+      nav.pop();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openModelEditor = (model: ModelSummary | null) =>
+    nav.push({
+      key: model
+        ? `pi-agent-model-${provider!.id}-${model.id}`
+        : `pi-agent-model-new-${provider!.id}`,
+      title: model ? (model.name ?? model.id) : t("settings.piAgent.providerAddModel"),
+      node: <PiAgentModelEditorPage nav={nav} providerId={provider!.id} model={model} />,
+    });
+
+  const openApiPicker = () =>
+    nav.push({
+      key: "pi-agent-provider-api",
+      title: t("settings.piAgent.providerApi"),
+      node: (
+        <SettingsChoicePage
+          // SettingsChoicePage items 是纯展示列表，无「自定义」行——
+          // 展开兜底项由 manual 手填行承担（既有先例：凭据 provider 选择页）。
+          items={PROVIDER_API_CHOICES.map((choice) => ({
+            key: choice,
+            label: choice,
+            isActive: choice === api,
+            onSelect: () => setApi(choice),
+          }))}
+          manual={{
+            label: t("settings.piAgent.providerApi"),
+            value: api,
+            onChange: (v) => setApi(v),
+          }}
+          onClose={nav.pop}
+        />
+      ),
+    });
+
+  if (!templatePicked) {
+    return (
+      <div className="flex flex-col gap-4 px-4 pt-1 pb-2">
+        {confirmHolder}
+        <div className="sgroup mx-0">
+          <button
+            className="setrow h-auto cursor-pointer py-2.5"
+            onClick={() => pickTemplate("openai-completions")}
+            type="button"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block">{t("settings.piAgent.providerTemplateOpenAi")}</span>
+              <span className={settingsHintClasses}>
+                {t("settings.piAgent.providerTemplateOpenAiDesc")}
+              </span>
+            </span>
+          </button>
+          <button
+            className="setrow h-auto cursor-pointer py-2.5"
+            onClick={() => pickTemplate("anthropic-messages")}
+            type="button"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block">{t("settings.piAgent.providerTemplateAnthropic")}</span>
+              <span className={settingsHintClasses}>
+                {t("settings.piAgent.providerTemplateAnthropicDesc")}
+              </span>
+            </span>
+          </button>
+          <button
+            className="setrow h-auto cursor-pointer py-2.5"
+            onClick={() => pickTemplate("")}
+            type="button"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block">{t("settings.piAgent.providerTemplateBlank")}</span>
+              <span className={settingsHintClasses}>
+                {t("settings.piAgent.providerTemplateBlankDesc")}
+              </span>
+            </span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-4 px-4 pt-1 pb-2">
+      {confirmHolder}
+      <div className="sgroup mx-0">
+        {isNew ? (
+          <CardField
+            hint={t("settings.piAgent.providerIdHint")}
+            label={t("settings.piAgent.providerId")}
+          >
+            <input
+              aria-label={t("settings.piAgent.providerId")}
+              autoCapitalize="off"
+              autoComplete="off"
+              autoCorrect="off"
+              className={settingsBareInputClasses}
+              onChange={(e) => setProviderId(e.target.value)}
+              placeholder="openai"
+              spellCheck={false}
+              type="text"
+              value={providerId}
+            />
+          </CardField>
+        ) : (
+          <CardField label={t("settings.piAgent.providerId")}>
+            <span className="block truncate font-mono text-ink-1">{provider!.id}</span>
+          </CardField>
+        )}
+        <CardField label={t("settings.piAgent.providerName")}>
+          <input
+            aria-label={t("settings.piAgent.providerName")}
+            autoComplete="off"
+            className={settingsBareInputClasses}
+            onChange={(e) => setName(e.target.value)}
+            type="text"
+            value={name}
+          />
+        </CardField>
+        <CardField
+          hint={t("settings.piAgent.providerBaseUrlHint")}
+          label={t("settings.piAgent.providerBaseUrl")}
+        >
+          <input
+            aria-label={t("settings.piAgent.providerBaseUrl")}
+            autoCapitalize="off"
+            autoComplete="off"
+            autoCorrect="off"
+            className={settingsBareInputClasses}
+            onChange={(e) => setBaseUrl(e.target.value)}
+            placeholder={
+              api === "anthropic-messages"
+                ? "https://api.anthropic.com"
+                : api === "openai-completions"
+                  ? "https://api.openai.com/v1"
+                  : "https://…"
+            }
+            spellCheck={false}
+            type="text"
+            value={baseUrl}
+          />
+        </CardField>
+        <button className="setrow cursor-pointer gap-2" onClick={openApiPicker} type="button">
+          <span className="min-w-0 flex-1">
+            <span className="block">{t("settings.piAgent.providerApi")}</span>
+          </span>
+          <span className="v">{api || "—"}</span>
+          <span className="ar">
+            <RowChevron />
+          </span>
+        </button>
+        <CardField
+          hint={
+            isNew
+              ? t("settings.piAgent.providerApiKeyNewHint")
+              : liveProvider?.hasApiKey
+                ? t("settings.piAgent.providerApiKeyKeepHint")
+                : t("settings.piAgent.providerApiKeyNewHint")
+          }
+          label={t("settings.piAgent.providerApiKey")}
+        >
+          <input
+            aria-label={t("settings.piAgent.providerApiKey")}
+            autoComplete="off"
+            className={settingsBareInputClasses}
+            onChange={(e) => setApiKey(e.target.value)}
+            placeholder={liveProvider?.hasApiKey ? "••••••••" : "sk-..."}
+            type="text"
+            value={apiKey}
+          />
+        </CardField>
+      </div>
+
+      {!isNew ? (
+        <section className="flex flex-col">
+          <div className="sect">{t("settings.piAgent.providerModels")}</div>
+          <div className="sgroup mx-0">
+            {modelsQuery.isPending ? (
+              <div aria-hidden="true">
+                {Array.from({ length: PRESET_SKELETON_ROW_COUNT }, (_, i) => (
+                  <div className="setrow gap-2" key={i}>
+                    <span className="tx">
+                      <span className="skeleton-shimmer sk-title block w-32 rounded" />
+                      <span className="skeleton-shimmer sk-sub mt-0.5 block w-20 rounded" />
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : !liveProvider ? (
+              <p className="py-2.5 text-footnote text-ink-2">
+                {t("settings.piAgent.providerUnavailable")}
+              </p>
+            ) : liveProvider.models.length === 0 ? (
+              <p className="py-2.5 text-footnote text-ink-2">
+                {t("settings.piAgent.providerModelsEmpty")}
+              </p>
+            ) : (
+              liveProvider.models.map((m, index) => (
+                <button
+                  className="setrow h-auto cursor-pointer gap-2 py-2.5"
+                  // 手改文件可能出现同 id 两条，按首匹配定位是既有口径；
+                  // key 只防 React 重复警告，不改变定位语义（code P2-5）。
+                  key={`${m.id}-${index}`}
+                  onClick={() => openModelEditor(m)}
+                  type="button"
+                >
+                  <span className="tx">
+                    {/* 无名时标题已是 id，副行不再复读（与默认模型页 :1873 守卫同口径）。 */}
+                    <span className="tt">{m.name ?? m.id}</span>
+                    {m.name ? <span className="st font-mono">{m.id}</span> : null}
+                  </span>
+                  <span className="ar">
+                    <RowChevron />
+                  </span>
+                </button>
+              ))
+            )}
+            <button
+              className="setrow row-sep cursor-pointer text-primary disabled:cursor-default disabled:opacity-40"
+              disabled={!canAddModel}
+              onClick={() => openModelEditor(null)}
+              type="button"
+            >
+              ＋ {t("settings.piAgent.providerAddModel")}
+            </button>
+          </div>
+          {/* 门控原因（缺 baseUrl 的 provider 加模型必被服务端拒），不做静默禁用。 */}
+          {liveProvider && !canAddModel ? (
+            <p className="px-1 pt-1.5">
+              <span className={settingsHintClasses}>
+                {t("settings.piAgent.providerBaseUrlRequiredForModels")}
+              </span>
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+
+      {error && <p className="text-footnote text-error">{error}</p>}
+
+      <button
+        className={settingsPrimaryBlockButtonClasses}
+        disabled={saving || modelsQuery.isPending || modelsQuery.isError}
+        onClick={() => void handleSave()}
+        type="button"
+      >
+        {saving ? t("settings.saving") : t("settings.save")}
+      </button>
+
+      {/* 破坏性行独占一组放表单最底（spec §3.6，与预设编辑页删除行同形）。 */}
+      {!isNew ? (
+        <div className="sgroup mx-0">
+          <button
+            className="setrow w-full cursor-pointer justify-center text-error"
+            disabled={saving}
+            onClick={() => void handleDelete()}
+            type="button"
+          >
+            {t("settings.piAgent.deleteProvider")}
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** 既有 provider 的脏字段 patch：逐字段与初值比较（trim 后），空 = 删键；apiKey 非空才写。 */
+function buildProviderPatch(
+  initial: ProviderSummary,
+  form: { name: string; baseUrl: string; api: string; apiKey: string },
+): Record<string, PatchValue> {
+  const patch: Record<string, PatchValue> = {};
+  const name = form.name.trim();
+  if (name !== (initial.name ?? "")) patch.name = name || undefined;
+  const baseUrl = form.baseUrl.trim();
+  if (baseUrl !== (initial.baseUrl ?? "")) patch.baseUrl = baseUrl || undefined;
+  const api = form.api.trim();
+  if (api !== (initial.api ?? "")) patch.api = api || undefined;
+  const apiKey = form.apiKey.trim();
+  if (apiKey) patch.apiKey = apiKey;
+  return patch;
+}
+
+/**
+ * 项目级 Pi model 编辑推入页（depth 3）：ID / 名称 / 上下文窗口 / 最大输出 /
+ * reasoning 开关 / 图像输入开关。新建时 UI 不显示 baseUrl 预填（走协议默认）。
+ * 保存 = 脏字段 patch（按 id 定位）→ PUT → pop；删除走页底破坏性行。
+ *
+ * 开关语义：reasoning 关闭 = 删键（patch undefined）；图像输入未切换过不写，
+ * 开 → `["text","image"]`、关 → `["text"]`（仅在初值已含 image 时关才触发写，
+ * 避免无谓地把原文 `input` 改写成同义文本——脏判定在 handleSave 内完成）。
+ */
+function PiAgentModelEditorPage({
+  nav,
+  providerId,
+  model,
+}: {
+  nav: SettingsNav;
+  providerId: string;
+  /** push 时刻快照；null = 新建。 */
+  model: ModelSummary | null;
+}) {
+  const { t } = useT();
+  const { confirm, holder: confirmHolder } = useConfirm();
+  const queryClient = useQueryClient();
+  const modelsQuery = useQuery({
+    queryKey: PI_AGENT_MODELS_JSON_QUERY_KEY,
+    queryFn: getPiAgentModelsJson,
+  });
+  const isNew = model === null;
+
+  const [modelId, setModelId] = useState(model?.id ?? "");
+  const [name, setName] = useState(model?.name ?? "");
+  const [contextWindow, setContextWindow] = useState(
+    model?.contextWindow !== undefined ? String(model.contextWindow) : "",
+  );
+  const [maxTokens, setMaxTokens] = useState(
+    model?.maxTokens !== undefined ? String(model.maxTokens) : "",
+  );
+  const [reasoning, setReasoning] = useState(model?.reasoning ?? false);
+  const [imageInput, setImageInput] = useState(model?.hasImageInput ?? false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const content = modelsQuery.data?.content ?? "";
+  // 表单逐键输入会重渲染本页：内容不变即复用派生（perf P2）。
+  const parsed = useMemo(() => parseModelsJson(content), [content]);
+  // 「可继承」判据与 provider 页同源：status.models[id] 非空（baseModels[0] 存在）。
+  // 同 key 缓存，provider 页已拉取时零额外请求（code P1-2）。
+  const statusQuery = useQuery({
+    queryKey: PI_AGENT_CONFIG_QUERY_KEY,
+    queryFn: getPiAgentStatus,
+  });
+
+  const parsePositiveInt = (raw: string): number | undefined | "invalid" => {
+    const trimmed = raw.trim();
+    if (trimmed === "") return undefined;
+    if (!/^\d+$/.test(trimmed)) return "invalid";
+    const n = Number(trimmed);
+    return Number.isInteger(n) && n > 0 ? n : "invalid";
+  };
+
+  const handleSave = async () => {
+    setError(null);
+    const trimmedId = modelId.trim();
+    if (isNew) {
+      if (!trimmedId) {
+        setError(t("settings.piAgent.modelIdRequired"));
+        return;
+      }
+      const live = parsed.ok
+        ? (parsed.providers.find((p) => p.id === providerId)?.models ?? [])
+        : [];
+      if (live.some((m) => m.id === trimmedId)) {
+        setError(t("settings.piAgent.modelIdDuplicate"));
+        return;
+      }
+    }
+    // SDK 组合预检（code P1-2）：provider 无 baseUrl 时加模型必被服务端 400，
+    // 除非内置 id 且 apiKey 在场（靠 baseModels 继承官方端点）。入口按钮已同口径
+    // 门控，此处再拦一次防缓存不同步。
+    const liveProvider = parsed.ok
+      ? (parsed.providers.find((p) => p.id === providerId) ?? null)
+      : null;
+    if (isNew) {
+      const inheritsBaseUrl =
+        (statusQuery.data?.models[providerId] ?? []).length > 0 &&
+        (liveProvider?.hasApiKey ?? false);
+      if (!liveProvider?.baseUrl && !inheritsBaseUrl) {
+        setError(t("settings.piAgent.providerBaseUrlRequiredForModels"));
+        return;
+      }
+    }
+    const cw = parsePositiveInt(contextWindow);
+    if (cw === "invalid") {
+      setError(t("settings.piAgent.positiveIntOnly"));
+      return;
+    }
+    const mt = parsePositiveInt(maxTokens);
+    if (mt === "invalid") {
+      setError(t("settings.piAgent.positiveIntOnly"));
+      return;
+    }
+
+    let nextContent: string;
+    try {
+      if (isNew) {
+        nextContent = addModel(content, providerId, {
+          id: trimmedId,
+          name: name.trim() || undefined,
+          contextWindow: cw,
+          maxTokens: mt,
+          reasoning: reasoning || undefined,
+          input: imageInput ? ["text", "image"] : ["text"],
+        });
+      } else {
+        const patch: Record<string, PatchValue> = {};
+        const trimmedName = name.trim();
+        if (trimmedName !== (model!.name ?? "")) patch.name = trimmedName || undefined;
+        if (cw !== model!.contextWindow) patch.contextWindow = cw;
+        if (mt !== model!.maxTokens) patch.maxTokens = mt;
+        if (reasoning !== model!.reasoning) patch.reasoning = reasoning ? true : undefined;
+        if (imageInput !== model!.hasImageInput) {
+          patch.input = imageInput ? ["text", "image"] : ["text"];
+        }
+        nextContent = patchModel(content, providerId, model!.id, patch);
+      }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      setError(/not found/i.test(message) ? t("settings.piAgent.modelNotFound") : message);
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await savePiModelsJson(queryClient, nextContent);
+      nav.pop();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (isNew || !model) return;
+    const ok = await confirm({
+      title: t("settings.piAgent.deleteModel"),
+      message: t("settings.piAgent.deleteModelConfirm", { id: model.id }),
+      confirmLabel: t("settings.piAgent.deleteModel"),
+      cancelLabel: t("cancel"),
+      tone: "danger",
+    });
+    if (!ok) return;
+    setError(null);
+    setSaving(true);
+    try {
+      await savePiModelsJson(queryClient, removeModel(content, providerId, model.id));
+      nav.pop();
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      setError(/not found/i.test(message) ? t("settings.piAgent.modelNotFound") : message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-4 px-4 pt-1 pb-2">
+      {confirmHolder}
+      <div className="sgroup mx-0">
+        {isNew ? (
+          <CardField hint={t("settings.piAgent.modelIdHint")} label={t("settings.piAgent.modelId")}>
+            <input
+              aria-label={t("settings.piAgent.modelId")}
+              autoCapitalize="off"
+              autoComplete="off"
+              autoCorrect="off"
+              className={settingsBareInputClasses}
+              onChange={(e) => setModelId(e.target.value)}
+              placeholder="gpt-4o-mini"
+              spellCheck={false}
+              type="text"
+              value={modelId}
+            />
+          </CardField>
+        ) : (
+          <CardField label={t("settings.piAgent.modelId")}>
+            <span className="block truncate font-mono text-ink-1">{model!.id}</span>
+          </CardField>
+        )}
+        <CardField label={t("settings.piAgent.modelName")}>
+          <input
+            aria-label={t("settings.piAgent.modelName")}
+            autoComplete="off"
+            className={settingsBareInputClasses}
+            onChange={(e) => setName(e.target.value)}
+            type="text"
+            value={name}
+          />
+        </CardField>
+        <CardField
+          hint={t("settings.piAgent.modelWindowHint")}
+          label={t("settings.piAgent.modelContextWindow")}
+        >
+          <input
+            aria-label={t("settings.piAgent.modelContextWindow")}
+            autoComplete="off"
+            className={settingsBareInputClasses}
+            inputMode="numeric"
+            onChange={(e) => setContextWindow(e.target.value)}
+            placeholder="128000"
+            type="text"
+            value={contextWindow}
+          />
+        </CardField>
+        <CardField label={t("settings.piAgent.modelMaxTokens")}>
+          <input
+            aria-label={t("settings.piAgent.modelMaxTokens")}
+            autoComplete="off"
+            className={settingsBareInputClasses}
+            inputMode="numeric"
+            onChange={(e) => setMaxTokens(e.target.value)}
+            placeholder="4096"
+            type="text"
+            value={maxTokens}
+          />
+        </CardField>
+        <SettingsSwitchRow
+          checked={reasoning}
+          hint={t("settings.piAgent.modelReasoningHint")}
+          label={t("settings.piAgent.modelReasoning")}
+          onToggle={setReasoning}
+        />
+        <SettingsSwitchRow
+          checked={imageInput}
+          hint={t("settings.piAgent.modelImageInputHint")}
+          label={t("settings.piAgent.modelImageInput")}
+          onToggle={setImageInput}
+        />
+      </div>
+
+      {error && <p className="text-footnote text-error">{error}</p>}
+
+      <button
+        className={settingsPrimaryBlockButtonClasses}
+        disabled={saving || modelsQuery.isPending || modelsQuery.isError}
+        onClick={() => void handleSave()}
+        type="button"
+      >
+        {saving ? t("settings.saving") : t("settings.save")}
+      </button>
+
+      {/* 破坏性行独占一组放表单最底（spec §3.6，与预设编辑页删除行同形）。 */}
+      {!isNew ? (
+        <div className="sgroup mx-0">
+          <button
+            className="setrow w-full cursor-pointer justify-center text-error"
+            disabled={saving}
+            onClick={() => void handleDelete()}
+            type="button"
+          >
+            {t("settings.piAgent.deleteModel")}
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

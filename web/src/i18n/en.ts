@@ -1027,6 +1027,72 @@ export const en = {
   "settings.piAgent.modelsJsonLoadFailed": "Failed to read models.json",
   "settings.piAgent.modelsJsonSaveHint":
     "Validated before saving; failures show the reason and are not written.",
+  "settings.piAgent.providerAdd": "Add Provider",
+  "settings.piAgent.providerTemplateOpenAi": "OpenAI compatible",
+  "settings.piAgent.providerTemplateOpenAiDesc":
+    "api = openai-completions; works with OpenAI-compatible gateways (baseUrl ending in /v1).",
+  "settings.piAgent.providerTemplateAnthropic": "Anthropic compatible",
+  "settings.piAgent.providerTemplateAnthropicDesc":
+    "api = anthropic-messages; for Anthropic gateways.",
+  "settings.piAgent.providerTemplateBlank": "Blank",
+  "settings.piAgent.providerTemplateBlankDesc":
+    "Start from scratch; pick the API protocol before saving.",
+  "settings.piAgent.providersEmpty": "No custom Provider yet.",
+  "settings.piAgent.providersParseFailed":
+    'models.json cannot be parsed; fix it via "Edit JSON source".',
+  "settings.piAgent.providerModelsCount": "{{n}} model(s)",
+  "settings.piAgent.providerId": "Provider ID",
+  "settings.piAgent.providerIdHint":
+    "Starts with a letter or digit; letters, digits, . _ - only. Cannot be changed after creation.",
+  "settings.piAgent.providerIdRequired": "Provider ID is required.",
+  "settings.piAgent.providerIdInvalid":
+    "Invalid Provider ID: must start with a letter or digit and contain only letters, digits, . _ -.",
+  "settings.piAgent.providerIdDuplicate": "This Provider ID already exists.",
+  "settings.piAgent.providerName": "Name",
+  "settings.piAgent.providerBaseUrl": "Base URL",
+  "settings.piAgent.providerBaseUrlHint":
+    "Empty = keep the built-in Provider's official endpoint; required for custom IDs.",
+  "settings.piAgent.providerViableRequired":
+    "Set a Base URL or an API Key; otherwise this Provider cannot be loaded.",
+  "settings.piAgent.providerBaseUrlRequiredForModels":
+    "This Provider has models or is about to add one: a Base URL is required (built-in Providers may leave it empty when an API Key is set).",
+  "settings.piAgent.providerApi": "API protocol",
+  "settings.piAgent.providerApiRequired": "Pick an API protocol (or fill it in manually below).",
+  "settings.piAgent.providerApiKey": "API Key (optional)",
+  "settings.piAgent.providerApiKeyKeepHint":
+    "Already configured; leave empty to keep, or enter a new value to overwrite.",
+  "settings.piAgent.providerApiKeyNewHint":
+    "Can also stay empty; add it later under Login credentials.",
+  "settings.piAgent.providerModels": "Models",
+  "settings.piAgent.providerModelsEmpty": "No models added yet.",
+  "settings.piAgent.providerUnavailable":
+    "This Provider is no longer available (deleted or unparsable). Go back and retry.",
+  "settings.piAgent.providerAddModel": "Add model",
+  "settings.piAgent.deleteProvider": "Delete Provider",
+  "settings.piAgent.deleteProviderConfirm":
+    'Delete Provider "{{id}}" and all its models? This cannot be undone; compat, cost and other fields go with it.',
+  "settings.piAgent.modelId": "Model ID",
+  "settings.piAgent.modelIdHint":
+    "Upstream model name, e.g. gpt-4o-mini. Cannot be changed after creation.",
+  "settings.piAgent.modelIdRequired": "Model ID is required.",
+  "settings.piAgent.modelIdDuplicate": "This model ID already exists.",
+  "settings.piAgent.modelNotFound": "This model no longer exists; go back and retry.",
+  "settings.piAgent.modelName": "Name",
+  "settings.piAgent.modelContextWindow": "Context window",
+  "settings.piAgent.modelMaxTokens": "Max output",
+  "settings.piAgent.modelWindowHint":
+    "Positive integer token count; empty = remove (protocol default).",
+  "settings.piAgent.modelReasoning": "Supports reasoning",
+  "settings.piAgent.modelReasoningHint": "Off = remove the key from the config.",
+  "settings.piAgent.modelImageInput": "Supports image input",
+  "settings.piAgent.modelImageInputHint": 'On = input becomes ["text", "image"].',
+  "settings.piAgent.positiveIntOnly": "Must be a positive integer (or empty).",
+  "settings.piAgent.deleteModel": "Delete model",
+  "settings.piAgent.deleteModelConfirm":
+    'Delete model "{{id}}"? Its cost and other fields go with it.',
+  "settings.piAgent.advancedRaw": "Edit JSON source",
+  "settings.piAgent.advancedRawHint":
+    "Advanced fields (compat / cost / headers) and comments live here.",
   "settings.piPackages": "Extensions",
   "settings.piPackagesHint":
     "User-level pi extensions (npm packages), shared with terminal pi via ~/.pi/agent. Installing or removing applies to new sessions; running sessions are unaffected.",
