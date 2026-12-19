@@ -18,7 +18,8 @@
 //     （warning 图标 + 标题 + .btns 取消/立即重试 + .tm 倒计时文案）→ 点「立即重试」→ POST
 //     /auto-retry/fire 恰 1 次；点取消 → POST /auto-retry/cancel。
 //   Part 6 03e 子 agent 概览条：注入 Agent tool_use + parent_tool_use_id 子消息 → .subbar
-//     绿 tint（背景 ≠ 透明 + 文字 = c-success-text）→ 点条触发 scrollToMessage（不抛错）。
+//     单 agent 中性卡（button.sub：bg-elevated + 44px 行高 + Phosphor chevron + 运行中 sr-only）
+//     → 点条触发 scrollToMessage（不抛错）。
 //   Part 7 Git 根版式（390 视口，2026-12-06）：无 large title、三个 SectionTitle
 //     20/25 600 左缘 16、grouped 卡内距 16 / radius-card、>6 分支截前 5 +「全部分支」行尾
 //     = 分支总数、查看分支 aria-checked、提交 = glisse filled 按钮（40 高 / 全宽 / primary）。
@@ -623,7 +624,7 @@ await page.waitForTimeout(600);
 ok((await page.locator(".count").count()) === 0, "fire 后 status=false → .count 消失");
 
 // ── Part 6: 03e 子 agent 概览条 ──────────────────────────────────────────────
-console.log("Part 6: 03e 子 agent 概览条（.subbar 绿 tint）");
+console.log("Part 6: 03e 子 agent 概览条（.subbar 单 agent 中性卡）");
 const subSessionId = "agent_probe-subagent";
 const subSession = {
   id: subSessionId,
@@ -685,11 +686,41 @@ if (subSocket) {
 const subbar = page.locator(".subbar");
 ok((await subbar.count()) === 1, "03e .subbar 概览条出现");
 if ((await subbar.count()) === 1) {
-  const subStyle = await subbar.evaluate((el) => {
-    const cs = getComputedStyle(el);
-    return { bg: cs.backgroundColor, color: cs.color };
+  const subGeom = await subbar.evaluate((el) => {
+    const btn = el.querySelector("button.sub");
+    const probe = document.createElement("div");
+    probe.style.backgroundColor = "var(--bg-elevated)";
+    document.body.appendChild(probe);
+    const elevated = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    if (!btn) return { hasBtn: false };
+    return {
+      hasBtn: true,
+      bg: getComputedStyle(btn).backgroundColor,
+      elevated,
+      h: btn.getBoundingClientRect().height,
+      icons: btn.querySelectorAll("[data-shell-icon]").length,
+      raw: btn.textContent ?? "",
+      sr: btn.querySelector(".sr-only")?.textContent ?? "",
+    };
   });
-  ok(subStyle.bg !== "rgba(0, 0, 0, 0)", `.subbar 有绿色 tint 衬底（${subStyle.bg}）`);
+  ok(
+    subGeom.hasBtn && subGeom.bg === subGeom.elevated,
+    `03e 单 agent 卡底 = --bg-elevated（实际 ${subGeom.bg} / ${subGeom.elevated}）`,
+  );
+  ok(subGeom.hasBtn && subGeom.h >= 44, `03e 单 agent 卡触控高 ≥44px（实际 ${subGeom.h}）`);
+  ok(
+    subGeom.hasBtn && subGeom.icons === 1,
+    `03e 单 agent 卡披露 chevron 走 ShellIcon（实际 ${subGeom.icons}）`,
+  );
+  ok(
+    subGeom.hasBtn && !/[▸▾›✓]/.test(subGeom.raw),
+    `03e 单 agent 卡无裸字符箭头/勾（实际 ${subGeom.raw?.trim()}）`,
+  );
+  ok(
+    subGeom.hasBtn && subGeom.sr.includes("运行中"),
+    `03e 单 agent 卡含可读状态文本（sr-only 实际「${subGeom.sr}」）`,
+  );
   const subText = await subbar.textContent();
   ok(subText?.includes("Explore") === true, `.subbar 显示 subagentType（${subText?.trim()}）`);
   // 整条可点（点按跳转 scrollToMessage，不抛错）。

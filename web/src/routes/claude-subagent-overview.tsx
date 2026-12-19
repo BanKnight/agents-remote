@@ -1,14 +1,15 @@
-// ── 子 agent 概览条（03e · v1.5 批 7 换代）──────────────────────────────
-// 规格来源：design_spec.md §4.1:118（按需行「子 agent 概览条」，绿 tint，仅并行子 agent
-// 存在时）+ 原型 docs/design/workspace-subagent-list.html。CSS 单源 = v2-primitives.css
-// 的 .subbar / .sub / .slist / .subrow（含 .dot/.st/.tm/.ar/.done），此处只消费。
+// ── 子 agent 概览条（03e · v1.5 批 7 换代 · 2026-12-19 苹果化）────────────────
+// 规格来源：design_spec.md §4.1:132（按需行「子 agent 概览条」，中性 grouped list 卡，
+// 仅并行子 agent 存在时）+ redesign-v2 §6.67。CSS 单源 = v2-primitives.css 的
+// button.sub / .slist / .subrow（含 .dot/.st/.tm/.ar 与 .subname 文字列），此处只消费。
 //
 // 单 / 多 agent 分流：
-// - 单 agent（运行中）= 单行 chip 点按直跳（保持旧 .subbar chip 形态逐字节不变——
+// - 单 agent（运行中）= 单行卡片点按直跳（保留 .subbar 容器类名——
 //   probe-claude-detail-perf.mjs 断言 .subbar 在场）；单 agent 但非 running → 不渲染。
-// - 多 agent（≥2，含已完成）= 计数条「n 个子 agent · m 运行中」点按展开 .slist 列表卡
-//   逐行跳转；完成行置灰置底；全部完成（running 归零）→ 自动折叠回单行「n 个子 agent
-//   已完成」（保留入口）；行点按 = 跳转到该子 agent 卡并展开（跳转不改概览条展开状态）。
+// - 多 agent（≥2，含已完成）= 计数条「n 个子 agent · m 运行中」+ 披露 chevron 点按展开
+//   .slist 列表卡逐行跳转；完成行置灰置底；全部完成（running 归零）→ 自动折叠回单行
+//   「n 个子 agent 已完成」（保留入口）；行点按 = 跳转到该子 agent 卡并展开（跳转不改
+//   概览条展开状态）。状态只由 8px 状态点 + 状态字着色表达（Phosphor chevron 取代裸字符）。
 //
 // 回合边界推导（「新回合开始时清空」）：扫 thread.messages，先定位最后一条 user 消息的
 // index，只保留 index > lastUserIndex 的 agent-container 消息——新 user 消息一落地，
@@ -21,6 +22,7 @@
 import { useAuiState } from "@assistant-ui/react";
 import { atom, useAtom } from "jotai";
 import { useEffect, useMemo, useState } from "react";
+import { ShellIcon } from "../components/shell/icons";
 import { useT } from "../i18n";
 import { formatDuration } from "../lib/utils";
 
@@ -114,28 +116,32 @@ export function SubagentOverviewBar({ onJump }: { onJump: (index: number) => voi
   );
 
   if (entries.length === 0) return null;
-  // 单 agent 非 running → 概览条仅并行子 agent 存在时出现（spec §4.1:118）。
+  // 单 agent 非 running → 概览条仅并行子 agent 存在时出现（spec §4.1:132）。
   if (entries.length === 1 && entries[0].status !== "running") return null;
 
-  // 分支 A：单 agent（运行中）= 单行 chip 点按直跳（与旧 .subbar 渲染逐字节同款；
-  // probe-claude-detail-perf.mjs 断言 .subbar 在场，类名与结构不可变）。
+  // 分支 A：单 agent（运行中）= 单行卡片点按直跳（复用 button.sub 卡片语言；
+  // probe-claude-detail-perf.mjs 断言 .subbar 在场，类名保留）。
   if (entries.length === 1) {
     const agent = entries[0];
     return (
       <div
+        role="group"
         aria-label={t("claude.agent.runningAriaLabel")}
-        className="subbar flex shrink-0 flex-wrap items-center gap-1.5 px-3 py-1.5 sm:px-5"
+        className="subbar shrink-0 px-3 py-1.5 sm:px-5"
       >
-        <button
-          type="button"
-          onClick={() => onJump(agent.index)}
-          className="inline-flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-full px-2 py-0.5 text-micro transition hover:brightness-105"
-        >
-          <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-current" />
-          <span className="shrink-0 font-semibold">{agent.subagentType}</span>
-          {agent.description ? (
-            <span className="min-w-0 truncate opacity-70">{agent.description}</span>
-          ) : null}
+        <button type="button" onClick={() => onJump(agent.index)} className="sub text-body">
+          <span aria-hidden="true" className="dot run" />
+          <span className="subname">
+            <span className="nt">{agent.subagentType}</span>
+            {agent.description ? (
+              <>
+                <span className="sdot">·</span>
+                <span className="nd text-subhead">{agent.description}</span>
+              </>
+            ) : null}
+          </span>
+          <span className="sr-only">{t("status.running")}</span>
+          <ShellIcon name="chevron-right" className="ar size-3.5" />
         </button>
       </div>
     );
@@ -144,23 +150,35 @@ export function SubagentOverviewBar({ onJump }: { onJump: (index: number) => voi
   // 分支 B：多 agent = 计数条头行 + 展开列表卡（workspace-subagent-list）。
   return (
     <div
+      role="group"
       aria-label={t("claude.agent.overviewAriaLabel")}
       className="flex shrink-0 flex-col gap-1.5 px-3 py-1.5 sm:px-5"
     >
       <button
         type="button"
-        className="sub cursor-pointer"
+        className={"sub text-body" + (runningCount === 0 ? " complete" : "")}
         onClick={() => setExpanded(!expanded)}
         aria-expanded={expanded}
       >
-        <span>
-          {`${expanded ? "▾" : "▸"} ${
-            runningCount > 0
-              ? t("claude.agent.subagentCount", { count: entries.length, running: runningCount })
-              : t("claude.agent.subagentDoneShort", { count: entries.length })
-          }`}
+        <span aria-hidden="true" className={runningCount > 0 ? "dot run" : "dot done"} />
+        <span className="subname">
+          {runningCount > 0 ? (
+            <>
+              <span className="nt">
+                {t("claude.agent.subagentTotal", { count: entries.length })}
+              </span>
+              <span className="sdot">·</span>
+              <span className="nactive">
+                {t("claude.agent.subagentRunning", { running: runningCount })}
+              </span>
+            </>
+          ) : (
+            <span className="nt">
+              {t("claude.agent.subagentDoneShort", { count: entries.length })}
+            </span>
+          )}
         </span>
-        <span>{expanded ? t("claude.agent.collapse") : null}</span>
+        <ShellIcon name="chevron-right" className={"ar size-3.5" + (expanded ? " open" : "")} />
       </button>
       {expanded ? (
         <div className="slist">
@@ -170,7 +188,11 @@ export function SubagentOverviewBar({ onJump }: { onJump: (index: number) => voi
               <button
                 key={entry.index}
                 type="button"
-                className={"subrow cursor-pointer " + (isRunning ? "" : "complete")}
+                className={
+                  "subrow text-body " +
+                  (isRunning ? "" : "complete") +
+                  (entry.status === "error" ? " error" : "")
+                }
                 onClick={() => {
                   // 跳转 + 一次性展开信号；不碰 expanded = 跳转不改概览条展开状态。
                   setExpandSignal({ index: entry.index });
@@ -181,17 +203,22 @@ export function SubagentOverviewBar({ onJump }: { onJump: (index: number) => voi
                   aria-hidden="true"
                   className={
                     entry.status === "running"
-                      ? "dot bg-success"
+                      ? "dot run"
                       : entry.status === "error"
-                        ? "dot bg-error"
-                        : "dot bg-on-surface/30"
+                        ? "dot err"
+                        : "dot done"
                   }
                 />
-                <span className="min-w-0 truncate">
-                  {entry.subagentType}
-                  {entry.description ? ` · ${entry.description}` : ""}
+                <span className="subname">
+                  <span className="nt">{entry.subagentType}</span>
+                  {entry.description ? (
+                    <>
+                      <span className="sdot">·</span>
+                      <span className="nd text-subhead">{entry.description}</span>
+                    </>
+                  ) : null}
                 </span>
-                <span className="st">
+                <span className="st text-footnote">
                   {entry.status === "running"
                     ? t("status.running")
                     : entry.status === "complete"
@@ -200,14 +227,10 @@ export function SubagentOverviewBar({ onJump }: { onJump: (index: number) => voi
                         ? t("status.error")
                         : t("claude.agent.statusInterrupted")}
                 </span>
-                <span className="tm">
-                  {entry.durationMs && entry.durationMs > 0
-                    ? formatDuration(entry.durationMs)
-                    : "—"}
-                </span>
-                <span aria-hidden="true" className="ar">
-                  ›
-                </span>
+                {entry.durationMs && entry.durationMs > 0 ? (
+                  <span className="tm text-footnote">{formatDuration(entry.durationMs)}</span>
+                ) : null}
+                <ShellIcon name="chevron-right" className="ar size-3.5" />
               </button>
             );
           })}

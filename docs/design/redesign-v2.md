@@ -3613,3 +3613,49 @@ pan 不重夹（下一次缩放/手势自愈）。机制解释（回应「为什
 `translate` 平移，transform 不在滚动链上、引擎无惯性可用——不是平台「只接管一部分」，
 是放大态的机制被从 scroll 换成了 transform（流体页面横向可滚量为 0，原生滚动表达不了
 放大态的平移；iframe 也没有独立 visual viewport）。此结论沉淀 frontend-notes §53。
+
+### §6.67 子 agent 概览条苹果化：绿 tint 配色卡 → 中性 grouped list 卡（2026-12-19 真机反馈）
+
+**真机判词**：「agent 对话的顶部，多个子 agent 展示那里样式不符合要求，优化成苹果的样式吧」。
+
+**问题**：原实现沿用 v1.5 原型 `workspace-subagent-list.html` 的绿 tint 视觉——`.sub` 计数条
+与 `.slist` 列表卡铺 `--tint-green` + 绿色描边、行 13px/9px 内距、状态字/箭头/行色全绿系，
+并混用裸字符 `▸/▾/›/✓`；与 iOS 26 grouped list 语言（中性 surface 卡 + 发丝线 + 语义色
+只作状态点）不符，触控行高低于 44px。
+
+**定案（标尺：design_spec §7.1/§7.8/§7.9 + HIG lists/typography/icons；两路 reviewer 消化后）**：
+- **中性卡**：`button.sub` 头行与 `.slist` 卡 = `bg-elevated` + `1px solid var(--sep)` +
+  `radius-card`；悬停/按压复用行交互单源 token（`--hover-overlay` 仅 hover-capable
+  媒体内、`--active-overlay` 置其后；`button.sub` 以背景图层叠在卡底上，`.subrow`
+  直接作背景色），双主题一致。
+- **触控行高 44px**（`--size-row-page`）：头行与每行 `min-height: 44px`、内距左右 16
+  （卡局部变量 `--sub-inset/--sub-dot/--sub-gap`，hairline 左端 `calc(内距+点+间距)`、
+  右端 `var(--sub-inset)` 与内容右内距对齐）。
+- **层次**：头行 17/600（`text-body`），主名 17/600 ink-1、描述 15 ink-2
+  （`text-subhead`）、状态/时长 13（`text-footnote`，数字 tabular-nums）；状态只由
+  8px 状态点 + 状态字着色，状态点复用 `.dot` 单源变体（`.dot.run` / `.dot.err` /
+  `.dot.done`），状态字运行绿（success-text）/ 错误红（danger-text）/ 完成灰
+  （`--ink-3`，P3-15 锁死）/ 中断灰。长 `subagentType`/`description` 均可收缩省略
+  （`.nt`/`.nd` 单行 ellipsis + `min-width: 0`，不再撑破卡片）。
+- **图标**：裸字符 `▸/▾/›/✓` 全换 Phosphor（`ShellIcon name="chevron-right"` 14px
+  `size-3.5`、`--ink-2`，展开时 `.ar.open` `rotate: 90deg`）；`statusComplete` 文案去 ✓
+  （「完成」/「Done」）；头行去掉「收起」文字（`aria-expanded` + chevron 已表达）。
+  单 agent 卡补 `sr-only`「运行中」（状态不只靠色点）；容器 `role="group"` + aria-label。
+- **分隔线**：`::before` hairline 从文字列起、右端对齐内容尾缘。
+- **单 agent 直跳卡**同用 `button.sub`（保留 `.subbar` 容器类名，perf 探针契约）；
+  去掉 `animate-pulse`（状态语言 §4.2：working 独占绿色，脉动已退役）。
+
+**命名碰撞修复**：
+- `move-sheet.tsx` 的 `<span class="sub">`（项目根标注）与概览条 `.sub` 同名，旧裸 `.sub`
+  规则会污染该 span；新规则全写 `button.sub`（元素限定），冲突消失。
+- `.subrow.complete` 撞上 03c 完成横幅裸类 `.complete`（border-radius 20px / 600 字重 /
+  `.tm margin-left:auto` 泄漏到完成行）——§34 `.dot.done` 同族；横幅只有一个消费点
+  （`ClaudeSessionDetailRoute` 回合统计），按「改消费面小的那一方」让位改名
+  `.turn-complete`（row 的 `.complete` 保留为探针契约）。
+
+**探针**：`probe-v15-batch7-skeleton.mjs` Part 3 同步——P3-1/P3-13 文案去裸字符，新增
+P3-1b~e / P3-13b~c3 / P3-13d（44px 行高、ShellIcon chevron 与 14px、无裸字符箭头/勾、
+卡底 = `--bg-elevated`、完成行无圆角泄漏、hairline 左右端按 computed 派生核对）；
+P3-15 完成色不变。`probe-v2-m8-gaps.mjs` Part 6 同步为单 agent 中性卡口径（bg-elevated /
+44px / chevron / 无裸字符 / sr-only 运行中）。i18n：`claude.agent.subagentCount` 拆为
+`subagentTotal` + `subagentRunning`（分色排版），`claude.agent.collapse` 移除。

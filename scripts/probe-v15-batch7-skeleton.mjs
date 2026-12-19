@@ -553,8 +553,38 @@ function seedTwoAgents(socket) {
     const headText = (await p3.locator(".sub").textContent()) ?? "";
     ok(
       headText.includes("2 个子 agent") && headText.includes("2 运行中"),
-      `P3-1 计数条头行「▸ 2 个子 agent · 2 运行中」（实际 ${headText.trim()}）`,
+      `P3-1 计数条头行「2 个子 agent · 2 运行中」（实际 ${headText.trim()}）`,
     );
+    {
+      // 苹果化契约（redesign-v2 §6.67）：44px 触控行高 + Phosphor chevron + 无裸字符箭头。
+      const headGeom = await p3.evaluate(() => {
+        const el = document.querySelector(".sub");
+        if (!el) return null;
+        const st = getComputedStyle(el);
+        const probe = document.createElement("div");
+        probe.style.backgroundColor = "var(--bg-elevated)";
+        document.body.appendChild(probe);
+        const elevated = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return {
+          h: el.getBoundingClientRect().height,
+          icons: el.querySelectorAll("[data-shell-icon]").length,
+          raw: el.textContent ?? "",
+          bg: st.backgroundColor,
+          elevated,
+        };
+      });
+      ok(headGeom != null && headGeom.h >= 44, `P3-1b 头行触控高 ≥44px（实际 ${headGeom?.h}）`);
+      ok(headGeom?.icons === 1, `P3-1c 头行披露 chevron 走 ShellIcon（实际 ${headGeom?.icons}）`);
+      ok(
+        headGeom != null && !/[▸▾›✓]/.test(headGeom.raw),
+        `P3-1d 头行无裸字符箭头/勾（实际 ${headGeom?.raw.trim()}）`,
+      );
+      ok(
+        headGeom != null && headGeom.bg === headGeom.elevated,
+        `P3-1e 头行中性卡底 = --bg-elevated（实际 ${headGeom?.bg} / ${headGeom?.elevated}）`,
+      );
+    }
     ok((await p3.locator(".subbar").count()) === 0, "P3-2 多 agent → 旧单 chip .subbar 形态不渲染");
 
     // 展开 → .slist + 2 行（running 段在前）。
@@ -566,7 +596,7 @@ function seedTwoAgents(socket) {
         slist: document.querySelectorAll(".slist").length,
         rows: rows.length,
         first: rows[0]?.textContent ?? "",
-        runningDots: rows.filter((r) => r.querySelector(".dot.bg-success")).length,
+        runningDots: rows.filter((r) => r.querySelector(".dot.run")).length,
       };
     });
     ok(listGeom.slist === 1 && listGeom.rows === 2, "P3-3 展开 → .slist 列表卡 + 2 行");
@@ -631,7 +661,7 @@ function seedTwoAgents(socket) {
     }));
     ok(
       doneGeom.head.includes("2 个子 agent 已完成"),
-      `P3-10 完成态头行「▸ 2 个子 agent 已完成」（实际 ${doneGeom.head.trim()}）`,
+      `P3-10 完成态头行「2 个子 agent 已完成」（实际 ${doneGeom.head.trim()}）`,
     );
     ok(doneGeom.slist === 0, "P3-11 running 归零 → 自动折叠（.slist 消失，入口保留）");
 
@@ -640,7 +670,7 @@ function seedTwoAgents(socket) {
     await p3.waitForTimeout(300);
     const doneRows = await p3.evaluate(() => {
       const rows = [...document.querySelectorAll(".subrow")];
-      // 完成行类名 = .complete（03c 完成横幅 .done 改名 .complete，§34 批次）。
+      // 完成行类名 = .complete（子 agent 行状态契约；03c 横幅已让位 .turn-complete）。
       const doneRow = rows.find((r) => r.classList.contains("complete"));
       return {
         done: rows.filter((r) => r.classList.contains("complete")).length,
@@ -652,9 +682,53 @@ function seedTwoAgents(socket) {
     });
     ok(doneRows.done === 2, `P3-12 完成行 .complete 置灰（${doneRows.done}/2）`);
     ok(
-      doneRows.first.includes("完成 ✓"),
-      `P3-13 行状态文案「完成 ✓」（实际 ${doneRows.first.slice(0, 50)}）`,
+      doneRows.first.includes("完成") && !doneRows.first.includes("✓"),
+      `P3-13 行状态文案「完成」（无裸勾字符；实际 ${doneRows.first.slice(0, 50)}）`,
     );
+    {
+      const rowGeom = await p3.evaluate(() => {
+        const rows = [...document.querySelectorAll(".subrow")];
+        const first = rows[0];
+        const second = rows[1];
+        const cs = second ? getComputedStyle(second) : null;
+        const sep = second ? getComputedStyle(second, "::before") : null;
+        const dot = second?.querySelector(".dot");
+        const icon = first?.querySelector("[data-shell-icon]");
+        return {
+          minH:
+            rows.length > 0 ? Math.min(...rows.map((r) => r.getBoundingClientRect().height)) : 0,
+          icons: first ? first.querySelectorAll("[data-shell-icon]").length : 0,
+          iconW: icon ? icon.getBoundingClientRect().width : 0,
+          // 几何期望按运行时 computed 派生（不抄写死常量，§29）。
+          borderRadius: first ? getComputedStyle(first).borderRadius : null,
+          sepLeft: sep ? parseFloat(sep.left) : null,
+          sepRight: sep ? parseFloat(sep.right) : null,
+          expectedLeft:
+            cs && dot
+              ? parseFloat(cs.paddingLeft) +
+                dot.getBoundingClientRect().width +
+                parseFloat(cs.columnGap || cs.gap || "0")
+              : null,
+          expectedRight: cs ? parseFloat(cs.paddingRight) : null,
+        };
+      });
+      ok(rowGeom.minH >= 44, `P3-13b 列表行触控高 ≥44px（实际 ${rowGeom.minH}）`);
+      ok(rowGeom.icons === 1, `P3-13c 行尾披露 chevron 走 ShellIcon（实际 ${rowGeom.icons}）`);
+      ok(
+        rowGeom.iconW === 14,
+        `P3-13c2 披露 chevron = 14px（与行原语 RowChevron 对齐，实际 ${rowGeom.iconW}）`,
+      );
+      ok(
+        rowGeom.borderRadius === "0px",
+        `P3-13c3 完成行无圆角泄漏（防 .complete 撞名，实际 ${rowGeom.borderRadius}）`,
+      );
+      ok(
+        rowGeom.expectedLeft != null &&
+          Math.abs(rowGeom.sepLeft - rowGeom.expectedLeft) <= 0.5 &&
+          Math.abs(rowGeom.sepRight - rowGeom.expectedRight) <= 0.5,
+        `P3-13d 行间 hairline 从文字列起、右端对齐内容尾缘（实测 left ${rowGeom.sepLeft}/right ${rowGeom.sepRight}，期望 ${rowGeom.expectedLeft}/${rowGeom.expectedRight}）`,
+      );
+    }
     {
       // --ink-3 以 HEX 存储、computed color 是 rgb() —— hex→rgb 归一 + 去空白后比对同源。
       const toRgb = (hexOrRgb) => {
