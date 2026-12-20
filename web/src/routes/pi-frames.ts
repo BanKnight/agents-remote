@@ -52,7 +52,23 @@ export type PiSystemMessage = {
   timestamp?: number;
 };
 
-export type PiMessage = PiUserMessage | PiAssistantMessage | PiToolResultMessage | PiSystemMessage;
+// 扩展注入的自定义消息（`sendCustomMessage`）——pi-code 后台命令完成通知即
+// `customType:"bash-background"`、`display:true`。display !== true 不渲染（只留 raw）。
+export type PiCustomMessage = {
+  role: "custom";
+  customType: string;
+  content: unknown;
+  display?: boolean;
+  details?: unknown;
+  timestamp?: number;
+};
+
+export type PiMessage =
+  | PiUserMessage
+  | PiAssistantMessage
+  | PiToolResultMessage
+  | PiSystemMessage
+  | PiCustomMessage;
 
 type PiEvent = { type: string } & Record<string, unknown>;
 
@@ -227,6 +243,20 @@ function toolResultText(message: PiToolResultMessage): string {
     .join("\n");
 }
 
+/** custom message 的展示文本（content 可能是 string 或 text block 数组）。 */
+function customMessageText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((c) =>
+      c && typeof c === "object" && typeof (c as { text?: unknown }).text === "string"
+        ? (c as { text: string }).text
+        : "",
+    )
+    .filter(Boolean)
+    .join("\n");
+}
+
 /**
  * Pass 2 纯函数：raw 日志 → ThreadMessageLike[]。
  * - echo（未确认）→ user 气泡（isOptimistic 语义：uuid 作 id，确认后由 message 条目接管）。
@@ -280,7 +310,25 @@ export function piFramesToThreadMessages(raw: PiRawItem[]): ThreadMessageLike[] 
       });
       continue;
     }
-    // 其余 role（system 等）不进渲染投影（state 仍保留，UI = f(state) 的子集投影）。
+    // 其余 role（system / custom 等）不进渲染投影（state 仍保留，UI = f(state) 的子集投影）。
+    if (m.role === "custom") {
+      // 扩展注入的自定义消息（如 pi-code 后台任务完成通知）：仅 display:true 才进渲染，
+      // 投影为 system 消息走通知行（MessageRouter 按 systemMessageType 路由）。
+      if (m.display !== true) continue;
+      const text = customMessageText(m.content);
+      if (!text) continue;
+      messages.push({
+        role: "system",
+        content: [{ type: "text", text }],
+        metadata: {
+          custom: {
+            systemMessageType: m.customType,
+            ...(m.details != null ? { details: m.details } : {}),
+          },
+        },
+      });
+      continue;
+    }
     if (m.role !== "toolResult") continue;
     // toolResult：回填前文 tool-call part。
     const resultText = toolResultText(m);
@@ -392,7 +440,7 @@ export function applyPiFrame(
               if (item.text === text) return raw;
               break;
             }
-            if (item.message.role === "system") continue;
+            if (item.message.role === "system" || item.message.role === "custom") continue;
             if (item.message.role === "user" && userMessageText(item.message) === text) return raw;
             break;
           }
@@ -401,6 +449,17 @@ export function applyPiFrame(
         if (message.role === "system" && raw.length > 0) {
           const tail = raw[raw.length - 1];
           if (tail.kind === "message" && tail.message.role === "system") {
+            return [...raw.slice(0, -1), { kind: "message", message, final: true }];
+          }
+        }
+        // custom：start/end 携带同一条消息——end 替换尾部同 customType 条目，不占两份。
+        if (message.role === "custom" && raw.length > 0) {
+          const tail = raw[raw.length - 1];
+          if (
+            tail.kind === "message" &&
+            tail.message.role === "custom" &&
+            tail.message.customType === message.customType
+          ) {
             return [...raw.slice(0, -1), { kind: "message", message, final: true }];
           }
         }

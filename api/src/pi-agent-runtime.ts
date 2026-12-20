@@ -156,17 +156,64 @@ const PI_UI_RESPONSE_TIMEOUT_MS = 5 * 60_000;
  *  所以 idle 时再等一个复核窗口复确认，避免把真跑的 run 误判成无 run。 */
 const PI_PROMPT_SETTLE_RECHECK_MS = 120;
 
-/** 合成历史时只放行 web 渲染层认识的三种 role（自定义 message 形态跳过，防前端按
- *  toolResult 形状解码时崩）。 */
+/** 合成历史时只放行 web 渲染层认识的 role（自定义 message 形态跳过，防前端按
+ *  toolResult 形状解码时崩）。`custom` 只来自 custom_message 条目（见下）。 */
 const PI_RENDERABLE_ROLES = new Set(["user", "assistant", "toolResult"]);
 
-/** session entry 的最小形状（`get_entries` 返回 append-only 条目；message 条目带 message）。 */
+/** session entry 的最小形状（`get_entries` 返回 append-only 条目；message 条目带 message，
+ *  custom_message 条目直接平铺 customType/content/display/details/timestamp）。 */
 export type PiSessionFileEntry = {
   id: string;
   parentId?: string | null;
   type?: string;
   message?: Record<string, unknown>;
+  customType?: string;
+  content?: unknown;
+  display?: boolean;
+  details?: unknown;
+  timestamp?: string | number;
 };
+
+/** custom_message 条目 → role:"custom" 消息（与 live `sendCustomMessage` 帧同形：
+ *  timestamp 归一为 ms；缺失/非法时间戳省略该字段）。 */
+export function customMessageFromEntry(
+  entry: PiSessionFileEntry,
+): Record<string, unknown> | undefined {
+  if (entry.type !== "custom_message" || typeof entry.customType !== "string") return undefined;
+  const rawTs = entry.timestamp;
+  const parsed =
+    typeof rawTs === "number" ? rawTs : typeof rawTs === "string" ? Date.parse(rawTs) : Number.NaN;
+  return {
+    role: "custom",
+    customType: entry.customType,
+    content: entry.content ?? [],
+    ...(entry.display !== undefined ? { display: entry.display } : {}),
+    ...(entry.details !== undefined ? { details: entry.details } : {}),
+    ...(Number.isFinite(parsed) ? { timestamp: parsed } : {}),
+  };
+}
+
+/** 活跃分支条目 → 可渲染历史消息（按文件序；user 消息带上 entryId 作 checkpoint 锚）。 */
+export function historyMessagesFromChain(
+  chain: PiSessionFileEntry[],
+): { message: Record<string, unknown>; entryId?: string }[] {
+  const out: { message: Record<string, unknown>; entryId?: string }[] = [];
+  for (const node of chain) {
+    const message =
+      node.message ?? (node.type === "custom_message" ? customMessageFromEntry(node) : undefined);
+    if (!message || typeof message.role !== "string") continue;
+    if (message.role === "custom") {
+      out.push({ message });
+      continue;
+    }
+    if (!PI_RENDERABLE_ROLES.has(message.role)) continue;
+    out.push({
+      message,
+      ...(message.role === "user" && typeof node.id === "string" ? { entryId: node.id } : {}),
+    });
+  }
+  return out;
+}
 
 /**
  * 活跃分支（leaf 沿 parentId 回溯的祖先集，按文件序过滤）：`get_entries` 是 append-only
@@ -818,11 +865,7 @@ export class PiAgentRuntime {
   /** 活跃分支的 message 条目 → 历史行（seq 0..n-1，user 消息带 pi_user_entry）。 */
   private buildHistoryLines(entry: PiSessionEntry, chain: PiSessionFileEntry[]): string[] {
     const lines: string[] = [];
-    for (const node of chain) {
-      const message = node.message;
-      if (!message || typeof message.role !== "string" || !PI_RENDERABLE_ROLES.has(message.role)) {
-        continue;
-      }
+    for (const { message, entryId } of historyMessagesFromChain(chain)) {
       for (const eventType of ["message_start", "message_end"]) {
         lines.push(
           this.serialize(entry, {
@@ -832,16 +875,16 @@ export class PiAgentRuntime {
           }),
         );
       }
-      if (message.role === "user" && typeof node.id === "string") {
+      if (message.role === "user" && entryId) {
         lines.push(
           this.serialize(entry, {
             type: "pi_user_entry",
             seq: entry.nextSeq++,
-            entryId: node.id,
+            entryId,
             text: messageTextOf(message),
           }),
         );
-        entry.lastUserEntryId = node.id;
+        entry.lastUserEntryId = entryId;
       }
     }
     return lines;

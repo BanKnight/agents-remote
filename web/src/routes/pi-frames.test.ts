@@ -466,3 +466,89 @@ describe("pi_user_entry（checkpoint 锚绑定）", () => {
     expect(echoes.map((e) => e.entryId)).toEqual(["e1", "e2"]);
   });
 });
+
+// 扩展注入的自定义消息（pi-code 后台命令完成通知 customType:"bash-background"）。
+describe("custom message（bash-background 完成通知）", () => {
+  const customMsg = (customType: string, content: unknown, display?: boolean) => ({
+    role: "custom" as const,
+    customType,
+    content,
+    ...(display !== undefined ? { display } : {}),
+    timestamp: 10,
+  });
+
+  test("message_start + message_end → raw 单条目 final:true（不双条）", () => {
+    let raw = applyPiFrame(
+      [],
+      piEvent({
+        type: "message_start",
+        message: customMsg("bash-background", [{ type: "text", text: "done" }], true),
+      }),
+    );
+    raw = applyPiFrame(
+      raw,
+      piEvent({
+        type: "message_end",
+        message: customMsg("bash-background", [{ type: "text", text: "done" }], true),
+      }),
+    );
+    expect(raw).toHaveLength(1);
+    expect(raw[0]).toMatchObject({ kind: "message", final: true });
+  });
+
+  test("display:true → 投影为 system 消息（systemMessageType = customType，content 支持 block 数组与字符串）", () => {
+    const raw = reduce([
+      piEvent({
+        type: "message_end",
+        message: customMsg(
+          "bash-background",
+          [{ type: "text", text: 'Background command bg1 ("sleep 3") completed (exit code 0).' }],
+          true,
+        ),
+      }),
+      piEvent({
+        type: "message_end",
+        message: customMsg("other-type", "plain string body", true),
+      }),
+    ]);
+    const messages = piFramesToThreadMessages(raw);
+    expect(messages).toHaveLength(2);
+    expect(messages[0]).toMatchObject({
+      role: "system",
+      content: [
+        { type: "text", text: 'Background command bg1 ("sleep 3") completed (exit code 0).' },
+      ],
+      metadata: { custom: { systemMessageType: "bash-background" } },
+    });
+    expect(messages[1]).toMatchObject({
+      role: "system",
+      content: [{ type: "text", text: "plain string body" }],
+      metadata: { custom: { systemMessageType: "other-type" } },
+    });
+  });
+
+  test("display:false / 缺省 → 进 raw 但不入渲染投影", () => {
+    const raw = reduce([
+      piEvent({ type: "message_end", message: customMsg("hidden", "secret", false) }),
+      piEvent({
+        type: "message_end",
+        message: customMsg("hidden2", "secret", undefined),
+      }),
+    ]);
+    expect(raw).toHaveLength(2);
+    expect(piFramesToThreadMessages(raw)).toHaveLength(0);
+  });
+
+  test("echo → system → custom → user message_end：user 回溯跨过 custom 不双气泡", () => {
+    const raw = reduce([
+      echo("go", "u1"),
+      piEvent({ type: "message_start", message: userMsg("go") }),
+      piEvent({
+        type: "message_end",
+        message: customMsg("bash-background", "completed", true),
+      }),
+      piEvent({ type: "message_end", message: userMsg("go") }),
+    ]);
+    expect(piFramesToThreadMessages(raw).filter((m) => m.role === "user")).toHaveLength(1);
+  });
+});

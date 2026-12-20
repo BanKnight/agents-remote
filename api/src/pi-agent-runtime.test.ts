@@ -9,6 +9,8 @@ import {
   activeEntryChain,
   buildPiTerminalArgs,
   buildUiResponsePayload,
+  customMessageFromEntry,
+  historyMessagesFromChain,
   messageTextOf,
   piSpawnEnv,
   piTerminalEnv,
@@ -529,6 +531,64 @@ test("messageTextOf: 字符串 / text block 数组 / 非数组容错", () => {
   ).toBe("line 1\nline 2");
   expect(messageTextOf({ role: "user", content: 42 })).toBe("");
   expect(messageTextOf(undefined)).toBe("");
+});
+
+// custom_message 条目（pi-code 后台命令完成通知等）：回放合成为 role:"custom" 消息帧，
+// 与 live sendCustomMessage 帧同形；普通 custom 状态条目（pi-code:todo）不进历史。
+test("historyMessagesFromChain: custom_message 合成 custom 消息，custom 状态条目跳过", () => {
+  const chain = [
+    { id: "a", parentId: null, type: "message", message: { role: "user", content: "hi" } },
+    {
+      id: "b",
+      parentId: "a",
+      type: "custom_message",
+      customType: "bash-background",
+      content: "Background command sh-1 completed (exit code 0)",
+      display: true,
+      details: { shellId: "sh-1" },
+      timestamp: "2026-12-21T01:02:03.000Z",
+    },
+    {
+      id: "c",
+      parentId: "b",
+      type: "custom",
+      customType: "pi-code:todo",
+      data: { todos: [], nextId: 1 },
+    },
+    {
+      id: "d",
+      parentId: "c",
+      type: "message",
+      message: { role: "assistant", content: [{ type: "text", text: "ok" }] },
+    },
+  ];
+  const out = historyMessagesFromChain(chain);
+  expect(out.map((item) => item.message.role)).toEqual(["user", "custom", "assistant"]);
+  expect(out[0]?.entryId).toBe("a");
+  expect(out[1]?.message).toEqual({
+    role: "custom",
+    customType: "bash-background",
+    content: "Background command sh-1 completed (exit code 0)",
+    display: true,
+    details: { shellId: "sh-1" },
+    timestamp: Date.parse("2026-12-21T01:02:03.000Z"),
+  });
+  expect(out[2]?.entryId).toBeUndefined();
+});
+
+test("customMessageFromEntry: display 缺省省略、timestamp 非法省略、非 custom_message 返回 undefined", () => {
+  expect(
+    customMessageFromEntry({
+      id: "x",
+      type: "custom_message",
+      customType: "note",
+      content: [{ type: "text", text: "hello" }],
+    }),
+  ).toEqual({ role: "custom", customType: "note", content: [{ type: "text", text: "hello" }] });
+  expect(customMessageFromEntry({ id: "y", type: "message" })).toBeUndefined();
+  expect(
+    customMessageFromEntry({ id: "z", type: "custom_message", customType: "x", timestamp: "bad" }),
+  ).toEqual({ role: "custom", customType: "x", content: [] });
 });
 
 // ── checkpoint 锚 / fork 编排（批次4）────────────────────────────────────────

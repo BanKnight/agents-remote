@@ -9,6 +9,7 @@ import { ShellIcon } from "../shell/icons";
 import { formatDuration } from "../../lib/utils";
 import { CollapsibleSection } from "./collapsible-section";
 import { CodemodeToolUI } from "./codemode-tool-ui";
+import { TodoToolUI } from "./todo-tool-ui";
 import { ToolHead, type ToolHeadStatus, ToolIcon } from "./tool-head";
 import {
   CANVAS_APP_URI,
@@ -34,7 +35,12 @@ function makeToolRenderer(config: {
   icon: string;
   typeLabel?: string; // i18n key for the badge (tool type). Falls back to toolName.
   detail?: (args: Record<string, unknown>, toolName: string) => string | null;
-  badge?: (args: Record<string, unknown>, toolName: string) => string | null;
+  badge?: (
+    args: Record<string, unknown>,
+    toolName: string,
+    result: string,
+    t: TranslateFn,
+  ) => string | null;
   body?: (args: Record<string, unknown>) => ReactNode | null;
   footer?: (
     result: string,
@@ -72,7 +78,7 @@ function makeToolRenderer(config: {
     // A dynamic badge (when defined) wins, but a null result must not erase the
     // pill — fall back to the i18n type label, then the raw tool name, so every
     // tool always shows a background badge.
-    const dynamicBadge = badge ? badge(args, toolName) : null;
+    const dynamicBadge = badge ? badge(args, toolName, resultStr, t) : null;
     const badgeText = dynamicBadge ?? (typeLabel ? t(typeLabel as TranslationKey) : toolName);
     const hasArgs = argsText.length > 0 && argsText !== "{}";
     const skillContent =
@@ -549,6 +555,35 @@ const PiFindToolUI = makeToolRenderer({
   },
 });
 
+// pi bash（pi-code 扩展）：与 Claude "Bash" 分开注册——后台命令（显式
+// run_in_background 或结果文本带后台 ID）在徽章处标「后台」。
+const PI_BACKGROUND_BADGE_RE =
+  /Command running in background with ID:|moved to the background \(ID:/;
+
+const PiBashToolUI = makeToolRenderer({
+  icon: "terminal",
+  typeLabel: "claude.tool.bash",
+  detail: (args) => {
+    const desc = typeof args.description === "string" ? args.description.trim() : "";
+    if (desc) return desc.slice(0, 80);
+    const cmd = typeof args.command === "string" ? args.command : "";
+    return cmd ? `$ ${cmd.slice(0, 80)}` : null;
+  },
+  badge: (args, _toolName, result, t) =>
+    args.run_in_background === true || PI_BACKGROUND_BADGE_RE.test(result)
+      ? t("pi.bash.background")
+      : null,
+});
+
+const TaskStopToolUI = makeToolRenderer({
+  icon: "terminal",
+  typeLabel: "pi.tool.taskStop",
+  detail: (args) => {
+    const taskId = typeof args.task_id === "string" ? args.task_id : "";
+    return taskId || null;
+  },
+});
+
 export const MCPToolRenderer = makeToolRenderer({
   icon: "mcp",
   typeLabel: "claude.tool.mcp",
@@ -629,7 +664,7 @@ toolRegistry.set("NotebookEdit", NotebookEditToolUI);
 toolRegistry.set("EnterPlanMode", EnterPlanModeToolUI);
 toolRegistry.set("slash-command", CommandOutputUI);
 // Codex equivalents (lowercase)
-toolRegistry.set("bash", BashToolUI);
+toolRegistry.set("bash", PiBashToolUI);
 toolRegistry.set("agent", AgentToolUI);
 // pi built-in tools (lowercase, args differ from claude: read/ls use `path`)
 toolRegistry.set("read", PiReadToolUI);
@@ -637,6 +672,8 @@ toolRegistry.set("ls", PiLsToolUI);
 toolRegistry.set("grep", PiGrepToolUI);
 toolRegistry.set("find", PiFindToolUI);
 toolRegistry.set("codemode", CodemodeToolUI);
+toolRegistry.set("todo", TodoToolUI);
+toolRegistry.set("task_stop", TaskStopToolUI);
 
 // ── MCP Apps display tool（SEP-1865）宿主卡片 ────────────────────────────────
 // structuredContent 合法 → McpAppCard 沙箱 iframe（模板经 mcp-ui-resource 回源,

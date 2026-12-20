@@ -87,7 +87,7 @@ export function PiChatPanel({
     commands,
     title,
     notice,
-    statusLine,
+    statusLines,
     stats,
     queue,
     retry,
@@ -200,18 +200,20 @@ export function PiChatPanel({
                 {notice.message}
               </div>
             ) : null}
-            {statusLine ? (
-              // 扩展 setStatus（如 rewind 的进度提示）：细状态行，随下一次 setStatus 或
-              // 重连重置消失（pi 不提供显式清除通道时由 text 为空置 null）。
+            {Object.entries(statusLines).map(([key, text]) => (
+              // 扩展 setStatus（如 rewind 进度、pi-keeper 模式、background-bash 后台计数）：
+              // 按 statusKey 分行的细状态行，多扩展并存互不覆盖；setStatus(key, undefined)
+              // 或重连重置清除。
               <div
+                key={key}
                 className="shrink-0 truncate border-b border-on-surface/10 px-4 py-1 text-center text-caption text-on-surface-muted"
-                data-pi-status={statusLine.key}
+                data-pi-status={key}
                 role="status"
-                title={statusLine.text ?? statusLine.key}
+                title={text || key}
               >
-                {statusLine.text ?? statusLine.key}
+                {text || key}
               </div>
-            ) : null}
+            ))}
             {compaction ? (
               // 压缩运行态 = 纯状态（不可中止、无动作）：走既有顶部细状态条通道，与
               // notice/statusLine 同形态；不再在 composer 上方叠第二张浮动卡（design

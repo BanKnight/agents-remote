@@ -1965,6 +1965,18 @@ function SystemChatBubble() {
     );
   }
 
+  // pi 扩展自定义消息（pi-code Background Bash 完成通知）：轻量 inline 行，
+  // 与 informational 同形态；前缀走 i18n，正文保持 pi 原文。
+  if (systemMessageType === "bash-background") {
+    const text = messageContentText((message as { content?: unknown }).content);
+    if (!text) return null;
+    return (
+      <MessagePrimitive.Root className="flex justify-start px-3 py-1.5 sm:px-5 group relative">
+        <BashBackgroundNoticeRow text={text} />
+      </MessagePrimitive.Root>
+    );
+  }
+
   // Hook card: hook_started + hook_response pair shown as a single
   // default-collapsed ToolHead-styled card, consistent with compact-block.
   if (systemMessageType === "hook-card") {
@@ -3550,6 +3562,53 @@ function InformationalNotice({ headIndex }: { headIndex: number }) {
   );
 }
 
+// pi custom message（bash-background 完成通知）正文在 content parts 里
+// （string 或 [{type:"text",text}] 数组），metadata.custom 只带 customType。
+function messageContentText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((part) =>
+      part && typeof part === "object" && typeof (part as { text?: unknown }).text === "string"
+        ? (part as { text: string }).text
+        : "",
+    )
+    .filter(Boolean)
+    .join("\n");
+}
+
+// bash-background 完成通知行：轻量 inline 行（同 InformationalNotice 形态），
+// 前缀 i18n「后台任务」，正文是 pi-code 原文（含命令/退出码/输出路径）。
+function BashBackgroundNoticeRow({ text }: { text: string }) {
+  const { t } = useT();
+  return (
+    <div
+      data-pi-custom="bash-background"
+      className="inline-flex max-w-full items-start gap-1.5 rounded-input px-2.5 py-1 bg-on-surface/5 text-on-surface-soft"
+    >
+      <span className="mt-0.5 shrink-0 [&_svg]:size-3.5">
+        <ShellIcon name="terminal" />
+      </span>
+      <span className="min-w-0 text-caption break-words">
+        <span className="mr-1.5 font-medium text-on-surface">
+          {t("pi.customMessage.bashBackground")}
+        </span>
+        <span className="whitespace-pre-wrap">{text}</span>
+      </span>
+    </div>
+  );
+}
+
+function BashBackgroundNotice({ headIndex }: { headIndex: number }) {
+  const text = useAuiState((s) => messageContentText(s.thread.messages[headIndex]?.content));
+  if (!text) return null;
+  return (
+    <div className="flex justify-start px-3 py-1.5 sm:px-5">
+      <BashBackgroundNoticeRow text={text} />
+    </div>
+  );
+}
+
 type CommandOutputCustom = {
   systemMessageType: "command-output";
   commandName?: string;
@@ -3721,6 +3780,8 @@ function MessageRouter({
   if (custom?.systemMessageType === "vcs-change") return <VcsChangeNotice headIndex={index} />;
   if (custom?.systemMessageType === "informational")
     return <InformationalNotice headIndex={index} />;
+  if (custom?.systemMessageType === "bash-background")
+    return <BashBackgroundNotice headIndex={index} />;
   if (custom?.systemMessageType === "compact-progress") return <CompactProgress />;
   if (custom?.systemMessageType === "compact-abort")
     return (

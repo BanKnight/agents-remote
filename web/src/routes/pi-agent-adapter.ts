@@ -46,7 +46,14 @@ const PI_AGENT_RESTORE_TIMEOUT_MS = 3_000;
  *  通知」混为一谈，design review P2）。 */
 export type PiAgentNotice = { message: string; notifyType?: string; seq: number };
 
-export type PiAgentStatusLine = { key: string; text?: string } | null;
+/** 多扩展状态行（按 statusKey 存储；background-bash 的 background-shells 与
+ *  pi-keeper/plan 的 pi-keeper-mode 等可并存，互不覆盖）。 */
+export type PiAgentStatusLines = Record<string, string>;
+export const EMPTY_PI_STATUS_LINES: PiAgentStatusLines = {};
+
+/** 剥离 ANSI SGR/CSI 转义（pi-code 用 theme.fg 给 status 上色，web 状态行走 token 配色）。 */
+// eslint-disable-next-line no-control-regex -- 状态行来自 pi-code 的 theme.fg 上色，需剥离 ESC 序列
+const ANSI_ESCAPE_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
 
 /** pi 原生转向/后续队列（queue_update 与重连快照同源，latest-wins）。 */
 export type PiQueueState = { steering: string[]; followUp: string[] };
@@ -79,17 +86,26 @@ export function piStatsToContextUsage(
   };
 }
 
-/** `pi_status` 帧 → 状态行（Pi `setStatus(key, undefined)` = 删除该 key，JSON 里
- *  statusText 缺席；有文本 = 设置/覆盖）。空 key = 清除当前状态行。清空只清同 key
- *  的状态行，不误伤其它 key。 */
+/** `pi_status` 帧 → 多 key 状态行 map（Pi `setStatus(key, undefined)` = 删除该 key，JSON
+ *  里 statusText 缺席；有文本 = 设置/覆盖）。空 key = 清除全部状态行。无变化时返回原引用
+ *  （React 免重渲染）。文本里的 ANSI 转义在此剥离。 */
 export function applyPiStatus(
-  current: PiAgentStatusLine,
+  current: PiAgentStatusLines,
   statusKey: string,
   statusText?: string,
-): PiAgentStatusLine {
-  if (statusKey === "") return null;
-  if (statusText === undefined) return current && current.key === statusKey ? null : current;
-  return { key: statusKey, text: statusText };
+): PiAgentStatusLines {
+  if (statusKey === "") {
+    return Object.keys(current).length === 0 ? current : EMPTY_PI_STATUS_LINES;
+  }
+  if (statusText === undefined) {
+    if (!(statusKey in current)) return current;
+    const next = { ...current };
+    delete next[statusKey];
+    return next;
+  }
+  const text = statusText.replace(ANSI_ESCAPE_RE, "");
+  if (current[statusKey] === text) return current;
+  return { ...current, [statusKey]: text };
 }
 
 /**
@@ -155,7 +171,7 @@ export function usePiAgentSession(
   const [title, setTitle] = useState<string | null>(null);
   const [notice, setNotice] = useState<PiAgentNotice | null>(null);
   const noticeSeqRef = useRef(0);
-  const [statusLine, setStatusLine] = useState<PiAgentStatusLine>(null);
+  const [statusLines, setStatusLines] = useState<PiAgentStatusLines>(EMPTY_PI_STATUS_LINES);
   /** 会话统计（get_session_stats；连接/轮末/压缩后刷新）。 */
   const [stats, setStats] = useState<PiAgentSessionStats | null>(null);
   const [queue, setQueue] = useState<PiQueueState>(EMPTY_PI_QUEUE);
@@ -302,7 +318,7 @@ export function usePiAgentSession(
     setCommands([]);
     setTitle(null);
     setNotice(null);
-    setStatusLine(null);
+    setStatusLines(EMPTY_PI_STATUS_LINES);
     setStats(null);
     setQueue(EMPTY_PI_QUEUE);
     setRetry(null);
@@ -408,7 +424,7 @@ export function usePiAgentSession(
         return;
       }
       if (msg.type === "pi_status") {
-        setStatusLine((prev) => applyPiStatus(prev, msg.statusKey, msg.statusText));
+        setStatusLines((prev) => applyPiStatus(prev, msg.statusKey, msg.statusText));
         return;
       }
       if (msg.type === "pi_title") {
@@ -837,7 +853,7 @@ export function usePiAgentSession(
     commands,
     title,
     notice,
-    statusLine,
+    statusLines,
     stats,
     queue,
     retry,

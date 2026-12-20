@@ -1,30 +1,44 @@
 import { describe, expect, test } from "bun:test";
 import { applyPiStatus, piStatsToContextUsage } from "./pi-agent-adapter";
 
-describe("applyPiStatus", () => {
-  test("有文本：设置/覆盖状态行", () => {
-    expect(applyPiStatus(null, "plan-mode", "◆ plan · drafting")).toEqual({
-      key: "plan-mode",
-      text: "◆ plan · drafting",
+describe("applyPiStatus（多 key 状态行）", () => {
+  test("有文本：设置/覆盖对应 key 的状态行", () => {
+    expect(applyPiStatus({}, "plan-mode", "◆ plan · drafting")).toEqual({
+      "plan-mode": "◆ plan · drafting",
     });
-    expect(applyPiStatus({ key: "plan-mode", text: "旧" }, "plan-mode", "◆ plan · ready")).toEqual({
-      key: "plan-mode",
-      text: "◆ plan · ready",
+    expect(applyPiStatus({ "plan-mode": "旧" }, "plan-mode", "◆ plan · ready")).toEqual({
+      "plan-mode": "◆ plan · ready",
     });
   });
 
   test("statusText 缺席（setStatus(key, undefined)）：清除同 key 状态行", () => {
-    expect(applyPiStatus({ key: "plan-mode", text: "◆ plan · drafting" }, "plan-mode")).toBeNull();
+    expect(applyPiStatus({ "plan-mode": "◆ plan · drafting" }, "plan-mode")).toEqual({});
   });
 
-  test("清除只针对同 key，不误伤其它扩展的状态行", () => {
-    const other = { key: "plan-mode", text: "◆ plan · drafting" };
-    expect(applyPiStatus(other, "other-ext")).toBe(other);
+  test("多扩展并存：不同 key 各自保留，清除只删同 key 不误伤其它", () => {
+    let cur = applyPiStatus({}, "pi-keeper-mode", "≡ plan");
+    cur = applyPiStatus(cur, "background-shells", "1 shell running");
+    expect(cur).toEqual({ "pi-keeper-mode": "≡ plan", "background-shells": "1 shell running" });
+    // 清除不存在的 key：返回原引用（免重渲染）。
+    expect(applyPiStatus(cur, "other-ext")).toBe(cur);
+    cur = applyPiStatus(cur, "background-shells");
+    expect(cur).toEqual({ "pi-keeper-mode": "≡ plan" });
   });
 
-  test("空 statusKey：清除当前状态行", () => {
-    expect(applyPiStatus({ key: "plan-mode", text: "x" }, "")).toBeNull();
-    expect(applyPiStatus(null, "")).toBeNull();
+  test("无变化返回原引用（值相同不触发更新）", () => {
+    const cur = { "plan-mode": "◆ plan · ready" };
+    expect(applyPiStatus(cur, "plan-mode", "◆ plan · ready")).toBe(cur);
+  });
+
+  test("空 statusKey：清除全部状态行", () => {
+    expect(applyPiStatus({ "plan-mode": "x", k2: "y" }, "")).toEqual({});
+    expect(applyPiStatus({}, "")).toEqual({});
+  });
+
+  test("ANSI 转义被剥离（pi-code 用 theme.fg 给 status 上色）", () => {
+    expect(applyPiStatus({}, "background-shells", "\x1b[38;5;33m1 shell running\x1b[39m")).toEqual({
+      "background-shells": "1 shell running",
+    });
   });
 });
 
