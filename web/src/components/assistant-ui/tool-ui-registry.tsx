@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
 import { ShellIcon } from "../shell/icons";
 import { formatDuration } from "../../lib/utils";
 import { CollapsibleSection } from "./collapsible-section";
+import { CodemodeToolUI } from "./codemode-tool-ui";
 import { ToolHead, type ToolHeadStatus, ToolIcon } from "./tool-head";
 import {
   CANVAS_APP_URI,
@@ -635,6 +636,7 @@ toolRegistry.set("read", PiReadToolUI);
 toolRegistry.set("ls", PiLsToolUI);
 toolRegistry.set("grep", PiGrepToolUI);
 toolRegistry.set("find", PiFindToolUI);
+toolRegistry.set("codemode", CodemodeToolUI);
 
 // ── MCP Apps display tool（SEP-1865）宿主卡片 ────────────────────────────────
 // structuredContent 合法 → McpAppCard 沙箱 iframe（模板经 mcp-ui-resource 回源,

@@ -91,6 +91,19 @@ export function piSpawnEnv(): Record<string, string> {
 }
 
 /**
+ * codemode 启用参数：`+codemode` 是 `--tools` modifier，只追加默认工具选择（保留
+ * read/bash/edit/write，不覆盖用户 settings 的 defaultTools），RPC 与 terminal TUI
+ * 两形态一致启用。**强制附加**：用户 settings 写 `-codemode` 或白名单排除也退不掉；
+ * 嵌套调用仍逐次过 pi-keeper 的 tool_call 权限 hook（带 parentToolCallId）与 plan 拒答。
+ */
+export const PI_CODEMODE_TOOL_ARGS = ["--tools", "+codemode"] as const;
+
+/** RPC 形态 argv 前缀（web 会话走这条；与 buildPiTerminalArgs 同序：command → mode → mcp → codemode）。 */
+export function buildPiRpcArgs(command: string[], mcpArgs: string[] = []): string[] {
+  return [...command, "--mode", "rpc", ...mcpArgs, ...PI_CODEMODE_TOOL_ARGS];
+}
+
+/**
  * terminal 形态 argv（agent-tui 的 switchPiToTerminal 用）：`node <cli> --session <file>`
  * 或 `--session-id <id>`（creating it if missing）——**不带 `--mode rpc`**，CLI 缺省即交互
  * TUI；模型/thinking/历史由 session 自身恢复（我们不重复持久化进 metadata）。
@@ -102,7 +115,7 @@ export function buildPiTerminalArgs(
   command: string[] = [resolveNodeBin(), resolvePiCliPath()],
   mcpArgs: string[] = [],
 ): string[] {
-  const args = [...command, ...mcpArgs];
+  const args = [...command, ...mcpArgs, ...PI_CODEMODE_TOOL_ARGS];
   // `--session` 只认真实存在的文件：pi 的 get_state 在首条消息前就报告 sessionFile
   // （计划路径，磁盘上还没有文件，实测 0.84.2）——拿不存在的路径喂 `--session` 时 pi
   // 会**静默生成一个全新随机 session id**（实测），会话身份漂移。文件不存在 → 回落
@@ -622,12 +635,7 @@ export class PiAgentRuntime {
     if (this.sessions.has(target.runtimeKey)) return;
 
     const mcp = this.mcpSpawnConfig(target.projectName, target.sessionId);
-    const args = [
-      ...(this.command ?? [resolveNodeBin(), resolvePiCliPath()]),
-      "--mode",
-      "rpc",
-      ...mcp.args,
-    ];
+    const args = buildPiRpcArgs(this.command ?? [resolveNodeBin(), resolvePiCliPath()], mcp.args);
     // `--session` 只认真实存在的文件（同 buildPiTerminalArgs 注释：不存在的路径会让 pi
     // 静默换新 id）；否则回落 `--session-id` 保住会话身份。
     if (target.piSessionFile && existsSync(target.piSessionFile)) {
@@ -887,6 +895,12 @@ export class PiAgentRuntime {
   private handleAgentEvent(entry: PiSessionEntry, event: Record<string, unknown>): void {
     const type = event.type as string;
     this.onActivity?.(entry.sessionId);
+
+    if (type === "tool_execution_update") {
+      // codemode 等扩展每次嵌套调用都推全量 details 快照（O(N²) 字节），web 不消费
+      // tool_execution_update（running 判定只用 tool_execution_start）→ 不入 relay。
+      return;
+    }
 
     if (type === "message_start") {
       this.emitEvent(entry, event);

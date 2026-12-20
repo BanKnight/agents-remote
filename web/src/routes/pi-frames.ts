@@ -39,10 +39,11 @@ export type PiToolResultMessage = {
   toolName: string;
   // pi 1.10 标准路径是 content block 数组；defensive 兼容字符串（子集解码不设全信）。
   content: string | (PiTextContent | PiImageContent)[];
+  // 工具自定义 details（如 codemode 的 { calls, fullOutputPath }）——原样透传到 UI artifact。
+  details?: unknown;
   isError: boolean;
   timestamp: number;
 };
-
 // pi 上下文里还有 role:"system" 消息（含 pi-keeper 注入的隐藏纠正等）——不进渲染
 // 投影（Pass 2 跳过），但会作为 message_start/end 帧到达，必须能安全进 raw 日志。
 export type PiSystemMessage = {
@@ -291,7 +292,14 @@ export function piFramesToThreadMessages(raw: PiRawItem[]): ThreadMessageLike[] 
       );
       if (idx === -1) continue;
       const content = (bubble.content as Record<string, unknown>[]).map((p, j) =>
-        j === idx ? { ...p, result: resultText, ...(m.isError ? { isError: true } : {}) } : p,
+        j === idx
+          ? {
+              ...p,
+              result: resultText,
+              ...(m.details != null ? { artifact: m.details } : {}),
+              ...(m.isError ? { isError: true } : {}),
+            }
+          : p,
       );
       messages[i] = { ...bubble, content } as unknown as ThreadMessageLike;
       break;

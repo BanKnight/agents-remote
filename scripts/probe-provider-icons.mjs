@@ -3,7 +3,7 @@
 // + inline style 容器免疫（computed fill 非 none）；② 桌面左栏实例试点行（.dicon 容器）
 // 三 provider 行：claude 彩色 / omp text-warning 染色 / svg 显式尺寸非 0×0（§15⑤ WebKit
 // flex 收缩防线）；③ 桌面新建菜单三行品牌化（agent 行无 sparkles ShellIcon 残留 = 旧通用
-// 图标退役负向证据）；④ 移动新建 sheet 三行品牌化 + tile 中性底。
+// 图标退役负向证据）；④ 移动新建 sheet 四行品牌化（含 pi） + tile 中性底。
 // 密码由脚本自读，不进 agent 上下文。用法：bun scripts/probe-provider-icons.mjs
 import { chromium } from "@playwright/test";
 import { readAppPassword } from "./lib/deploy-config.mjs";
@@ -261,8 +261,8 @@ try {
   });
   const providersInSheet = sheetRows.map((r) => r.provider).sort();
   check(
-    "Part4 移动新建 sheet：claude/codex/omp 三行品牌 svg",
-    JSON.stringify(providersInSheet) === JSON.stringify(["claude", "codex", "omp"]) &&
+    "Part4 移动新建 sheet：claude/codex/omp/pi 四行品牌 svg",
+    JSON.stringify(providersInSheet) === JSON.stringify(["claude", "codex", "omp", "pi"]) &&
       sheetRows.every((r) => !r.svgRect.startsWith("0x0")),
     sheetRows.map((r) => `${r.provider}:${r.svgRect}`).join(" "),
   );

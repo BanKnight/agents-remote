@@ -1,8 +1,8 @@
 // provider 注册表 mock（GET /api/agent-providers）单源：能力声明表批（2026-11-13）起，
 // web 的自动重试可用面 / 双模式门禁 / 显示名 / 创建菜单行都由该端点驱动——浏览器探针
 // 若不 mock 而透传真实后端，则隔离环境 / 后端挂时 caps undefined → 控件消失 → 断言假
-// FAIL（负向断言更会掩盖「永不渲染」类回归）。三 provider 值与 api/src/
-// agent-provider-profiles.ts 注册表同值；改注册表时同步这里。
+// FAIL（负向断言更会掩盖「永不渲染」类回归）。四 provider（claude/omp/codex/pi）
+// 值与 api/src/agent-provider-profiles.ts 注册表同值；改注册表时同步这里。
 export const AGENT_PROVIDER_REGISTRY = [
   {
     provider: "claude",
@@ -44,6 +44,20 @@ export const AGENT_PROVIDER_REGISTRY = [
       approvals: { center: "native", oneClick: "all" },
       autoRetry: "native",
       configSwitch: "nextTurn",
+    },
+  },
+  {
+    provider: "pi",
+    label: "Pi",
+    transport: "pi",
+    displayNamePrefix: "Pi Agent",
+    capabilities: {
+      history: "native",
+      mcpInject: "native",
+      modes: { dualMode: "native", terminalResumeId: "piSessionId" },
+      approvals: { center: "unsupported", oneClick: "partial" },
+      autoRetry: "unsupported",
+      configSwitch: "immediate",
     },
   },
 ];

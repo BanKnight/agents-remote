@@ -3,6 +3,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  PI_CODEMODE_TOOL_ARGS,
+  buildPiRpcArgs,
   PiAgentRuntime,
   activeEntryChain,
   buildPiTerminalArgs,
@@ -82,14 +84,40 @@ test("mcpSpawnConfig: --extension 加载 ar-hub 扩展，env 传带 origin 的 p
   });
 });
 
-test("buildPiTerminalArgs: mcp args 拼在 command 之后，session 参数仍完整", () => {
+test("buildPiTerminalArgs: mcp args + codemode 启用参数拼在 command 之后，session 参数仍完整", () => {
   expect(
     buildPiTerminalArgs(
       { piSessionId: "pi-1" },
       ["node", "cli.js"],
       ["--extension", "/x/ar-hub-mcp.mjs"],
     ),
-  ).toEqual(["node", "cli.js", "--extension", "/x/ar-hub-mcp.mjs", "--session-id", "pi-1"]);
+  ).toEqual([
+    "node",
+    "cli.js",
+    "--extension",
+    "/x/ar-hub-mcp.mjs",
+    "--tools",
+    "+codemode",
+    "--session-id",
+    "pi-1",
+  ]);
+});
+
+test("PI_CODEMODE_TOOL_ARGS: 只追加 codemode（不替换默认工具选择）", () => {
+  expect(PI_CODEMODE_TOOL_ARGS).toEqual(["--tools", "+codemode"]);
+});
+
+test("buildPiRpcArgs: mode + mcp args + codemode 启用参数（web 会话实际走的分支）", () => {
+  expect(buildPiRpcArgs(["node", "cli.js"], ["--extension", "/x/ar-hub-mcp.mjs"])).toEqual([
+    "node",
+    "cli.js",
+    "--mode",
+    "rpc",
+    "--extension",
+    "/x/ar-hub-mcp.mjs",
+    "--tools",
+    "+codemode",
+  ]);
 });
 
 test("piTerminalEnv: 合并 mcp env；无 agent 目录且无 extra → undefined（不写空 -e）", () => {

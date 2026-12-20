@@ -198,16 +198,29 @@ export function createIdbReplayStore(): ReplayCacheStore | null {
           const store = tx.objectStore(REPLAY_CACHE_META_STORE);
           const valuesReq = store.getAll();
           const keysReq = store.getAllKeys();
-          valuesReq.onsuccess = () => {
-            // getAll 与 getAllKeys 同 request 队列序，结果同序（IndexedDB 规范）。
-            const values = valuesReq.result as Array<{ savedAt: number; chars: number }>;
+          // getAll 与 getAllKeys 同 request 队列序、结果同序（IndexedDB 规范），但两个
+          // onsuccess 的到达次序不保证——必须等两者都完成后才读 result（提前读未完成的
+          // request 会抛 InvalidStateError，Promise 永不 settle）。
+          let values: Array<{ savedAt: number; chars: number }> | null = null;
+          let keys: IDBValidKey[] | null = null;
+          const finish = () => {
+            const v = values;
+            const k = keys;
+            if (!v || !k) return;
             resolve(
-              keysReq.result?.length === values.length
-                ? keysReq.result.map((key, i) => ({ key: key as string, ...values[i]! }))
-                : [],
+              k.length === v.length ? k.map((key, i) => ({ key: key as string, ...v[i]! })) : [],
             );
           };
+          valuesReq.onsuccess = () => {
+            values = valuesReq.result as Array<{ savedAt: number; chars: number }>;
+            finish();
+          };
+          keysReq.onsuccess = () => {
+            keys = keysReq.result as IDBValidKey[];
+            finish();
+          };
           valuesReq.onerror = () => reject(valuesReq.error ?? new Error("indexedDB getAll failed"));
+          keysReq.onerror = () => reject(keysReq.error ?? new Error("indexedDB getAllKeys failed"));
         });
       }, []);
     },

@@ -60,6 +60,10 @@ describe("pi tool renderer registry", () => {
     }
   });
 
+  test("codemode 注册为专用卡片（非通用回退）", () => {
+    expect(getToolRenderer("codemode")).not.toBe(getToolRenderer("unknown_tool"));
+  });
+
   test("unknown tool still falls back to GenericToolUI", () => {
     const generic = getToolRenderer("definitely_not_a_tool");
     const generic2 = getToolRenderer("generic_tool");

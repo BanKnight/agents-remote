@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 // Standard collapsible section for content nested inside a chat bubble.
 //
@@ -27,18 +27,23 @@ export function CollapsibleSection({
   dividerClassName?: string;
 }) {
   const [expanded, setExpanded] = useState(defaultExpanded);
+  const contentId = useId();
   return (
     <div className={className}>
       <button
         type="button"
-        className="flex w-full items-center gap-1.5 text-left hover:opacity-80 transition cursor-pointer"
+        aria-expanded={expanded}
+        aria-controls={expanded ? contentId : undefined}
+        className="flex w-full items-center gap-1.5 text-left hover:opacity-80 active:opacity-70 transition cursor-pointer touch:min-h-11"
         onClick={() => setExpanded((v) => !v)}
       >
         <span className="text-micro shrink-0 opacity-70">{expanded ? "▾" : "▸"}</span>
         {typeof header === "function" ? header(expanded) : header}
       </button>
       {expanded && children ? (
-        <div className={`mt-1.5 border-t pt-1.5 ${dividerClassName}`}>{children}</div>
+        <div id={contentId} className={`mt-1.5 border-t pt-1.5 ${dividerClassName}`}>
+          {children}
+        </div>
       ) : null}
     </div>
   );

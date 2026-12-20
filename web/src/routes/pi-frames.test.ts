@@ -291,6 +291,34 @@ describe("piFramesToThreadMessages", () => {
     });
   });
 
+  test("toolResult.details 投影到 tool-call part 的 artifact（codemode 嵌套调用清单）", () => {
+    const details = {
+      calls: [{ id: "c1/0", name: "read", args: '{"path":"a.ts"}', status: "ok", durationMs: 12 }],
+      fullOutputPath: "/tmp/out.txt",
+    };
+    const raw = reduce([
+      piEvent({
+        type: "message_end",
+        message: assistantMsg([toolCall("t1", "codemode"), toolCall("t2", "read")]),
+      }),
+      piEvent({
+        type: "message_end",
+        message: {
+          ...toolResultMsg("t1", "Script completed\noutput"),
+          details,
+        },
+      }),
+      piEvent({ type: "message_end", message: toolResultMsg("t2", "file body") }),
+    ]);
+    const parts = piFramesToThreadMessages(raw)[0].content as Record<string, unknown>[];
+    expect(parts.find((p) => p.toolCallId === "t1")).toMatchObject({
+      result: "Script completed\noutput",
+      artifact: details,
+    });
+    // 无 details 的 toolResult 不带 artifact 键。
+    expect(parts.find((p) => p.toolCallId === "t2")).not.toHaveProperty("artifact");
+  });
+
   test("多轮完整流：echo/user/assistant/toolResult 序列 → 气泡顺序正确", () => {
     const raw = reduce([
       echo("first question", "u1"),
