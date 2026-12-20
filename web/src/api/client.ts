@@ -92,6 +92,8 @@ import type {
   InstallPiPackageResponse,
   ListPiPackagesResponse,
   RemovePiPackageResponse,
+  UpdatePiPackageResourceRequest,
+  UpdatePiPackageResourceResponse,
   CreatePiAgentCredentialRequest,
   CreatePiAgentCredentialResponse,
   DeletePiAgentCredentialResponse,
@@ -1493,6 +1495,17 @@ export async function removePiPackage(source: string): Promise<RemovePiPackageRe
     120_000,
     true,
   );
+}
+
+/** 启停单个扩展资源（写 pi settings 的 `+/-pattern`；对新会话生效）。 */
+export async function updatePiPackageResource(
+  input: UpdatePiPackageResourceRequest,
+): Promise<UpdatePiPackageResourceResponse> {
+  return fetchJson("/api/pi/packages", "api.piPackageToggleFailed", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(input satisfies UpdatePiPackageResourceRequest),
+  });
 }
 
 // ── 项目级 pi 运行时配置（~/.pi/agent；与终端 pi、项目 Pi 会话共享）──────────────

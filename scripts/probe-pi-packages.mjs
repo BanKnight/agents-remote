@@ -4,11 +4,8 @@
 //   - GET /api/pi/packages 走真实 API 进程返回全量用户级列表；
 //   - 设置页 Pi detail 的「扩展」段在场（安装输入行 + 安装钮 + 列表行与 GET 一致）；
 //   - 来源白名单错误经 UI 安装钮透传（git: 来源 → 错误文案落界面，不写任何盘）；
-//   - 空输入时安装钮 disabled；列表行数与 API 列表一致（每个可见行有卸载钮）。
-//
-// 全程只读 + 一次注定失败的 POST（400 白名单拒绝，无 side effect）——**不做真实 npm
-// 安装**（会改写共享 ~/.pi/agent/settings.json 与全局 npm root；真实安装/卸载交用户
-// 手动 checklist）。locale=en-US 对齐稳定文案。密码自读不打印。
+//   - 空输入时安装钮 disabled；列表行与 API 列表一致（行 = 推入详情页按钮，卸载钮在详情页）；
+//   - 详情页（只读断言）：标题 / 版本 / 逐资源开关 aria-checked 与 API 一致 / 卸载钮 / Back 回退。
 // 用法：bun scripts/probe-pi-packages.mjs
 import { chromium } from "@playwright/test";
 import { readAppPassword } from "./lib/deploy-config.mjs";
@@ -87,8 +84,10 @@ async function run() {
     await page.waitForSelector("nav[aria-label]", { timeout: 10_000 });
 
     await page.getByRole("button", { name: "Settings" }).click();
-    await page.getByRole("button", { name: "Provider" }).waitFor({ timeout: 5_000 });
-    await page.getByRole("button", { name: "Provider" }).click();
+    // root Pi 行按钮（label + 值同钮），按子串定位。
+    const piRow = page.locator("button.setrow", { hasText: "Pi runtime" });
+    await piRow.waitFor({ timeout: 5_000 });
+    await piRow.click();
     ok(((await page.locator("h1").textContent()) ?? "").trim() === "Pi runtime", "Pi detail 在场");
 
     // 扩展段：段标题 + 安装输入行 + 安装钮（空输入 disabled）。
@@ -104,23 +103,117 @@ async function run() {
       "空输入时安装钮 disabled",
     );
 
-    // 列表行与 API GET 一致：每个 source 文本可见、每行一个 Remove 钮。
+    // 列表行与 API GET 一致：每个 source 文本可见（行 = 推入详情页的按钮，行内不再有卸载钮）。
+    // 整行主文本 `.tt` 精确匹配（防 `npm:foo` / `npm:foo-bar` 子串冲突）。
+    const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const rowFor = (source) =>
+      section
+        .locator("button.setrow")
+        .filter({ has: page.locator(".tt", { hasText: new RegExp(`^${escapeRegExp(source)}$`) }) });
     const sources = listBody.packages.map((p) => p.source);
+    // 等列表查询落定（骨架期行尚未渲染，立即 count 会假 0）。
+    if (sources.length > 0) await rowFor(sources[0]).waitFor({ timeout: 5_000 });
     let visibleSources = 0;
     for (const source of sources) {
-      if ((await section.getByText(source, { exact: true }).count()) === 1) visibleSources++;
+      if ((await rowFor(source).count()) === 1) visibleSources++;
     }
     ok(
       visibleSources === sources.length,
       `列表行与 API 一致（${visibleSources}/${sources.length}）`,
     );
-    const removeButtons = section.getByRole("button", { name: "Remove", exact: true });
     ok(
-      (await removeButtons.count()) === sources.length,
-      `每行一个卸载钮（${await removeButtons.count()}/${sources.length}）`,
+      (await section.getByRole("button", { name: "Remove", exact: true }).count()) === 0,
+      "卸载钮不再在列表行内（移入详情页）",
     );
     if (sources.length === 0) {
       ok(await section.getByText("No extensions installed yet.").isVisible(), "空列表空态文案在场");
+    }
+
+    // 详情页（只读断言：不点开关/卸载，避免改动用户真实 settings.json）：
+    // 点行 → 标题 = source、版本行 + 逐资源开关（aria-checked 与 API 一致）+ 卸载钮；Back 回 Pi runtime。
+    const firstPkg = listBody.packages[0];
+    if (firstPkg) {
+      await rowFor(firstPkg.source).click();
+      await page.getByRole("button", { name: "Back" }).waitFor({ timeout: 5_000 });
+      ok(
+        ((await page.locator("h1").textContent()) ?? "").trim() === firstPkg.source,
+        "详情页标题 = 包 source",
+      );
+      const versionText = firstPkg.installed
+        ? firstPkg.version
+          ? `v${firstPkg.version}`
+          : null
+        : "Not installed";
+      if (versionText) {
+        // 推入页栈保留上一层 DOM（隐藏）——列表行也带版本副行，须 filter visible 取当前页。
+        ok(
+          await page
+            .getByText(versionText, { exact: true })
+            .filter({ visible: true })
+            .first()
+            .isVisible(),
+          `详情页版本行在场（${versionText}）`,
+        );
+      }
+      const switches = page.getByRole("switch");
+      ok(
+        (await switches.count()) === firstPkg.resources.length,
+        `逐资源开关数 = API resources（${await switches.count()}/${firstPkg.resources.length}）`,
+      );
+      let enabledMatch = 0;
+      for (const r of firstPkg.resources) {
+        const sw = page
+          .locator(`[role="switch"][data-resource-pattern=${JSON.stringify(r.pattern)}]`)
+          .filter({ visible: true });
+        if (
+          (await sw.count()) === 1 &&
+          (await sw.getAttribute("aria-checked")) === String(r.enabled)
+        ) {
+          enabledMatch++;
+        }
+      }
+      ok(
+        enabledMatch === firstPkg.resources.length,
+        `开关 aria-checked 与 API enabled 一致（${enabledMatch}/${firstPkg.resources.length}）`,
+      );
+      ok(
+        (await page.getByRole("button", { name: "Remove", exact: true }).count()) === 1,
+        "详情页有卸载钮",
+      );
+      // 卸载行几何：整行按钮（与卡同宽）、红字居中（dangerText token #D70015）、44px 高。
+      const removeBtn = page
+        .getByRole("button", { name: "Remove", exact: true })
+        .filter({ visible: true });
+      const removeMetrics = await removeBtn.evaluate((el) => {
+        const cs = getComputedStyle(el);
+        const group = el.closest(".sgroup");
+        let groupContentWidth = 0;
+        if (group) {
+          const gcs = getComputedStyle(group);
+          groupContentWidth =
+            group.clientWidth - parseFloat(gcs.paddingLeft) - parseFloat(gcs.paddingRight);
+        }
+        return {
+          width: el.getBoundingClientRect().width,
+          height: el.getBoundingClientRect().height,
+          groupWidth: groupContentWidth,
+          justify: cs.justifyContent,
+          color: cs.color,
+        };
+      });
+      ok(
+        Math.abs(removeMetrics.width - removeMetrics.groupWidth) <= 1 &&
+          removeMetrics.justify === "center" &&
+          removeMetrics.height >= 44 &&
+          removeMetrics.color === "rgb(215, 0, 21)",
+        `卸载行全宽居中红字（宽 ${Math.round(removeMetrics.width)}/${Math.round(removeMetrics.groupWidth)}，高 ${Math.round(removeMetrics.height)}，色 ${removeMetrics.color}）`,
+      );
+      await page.getByRole("button", { name: "Back" }).click();
+      await section.waitFor({ timeout: 5_000 });
+      ok(
+        ((await page.locator("h1").textContent()) ?? "").trim() === "Pi runtime",
+        "Back 回 Pi runtime",
+      );
     }
     ok(
       await section

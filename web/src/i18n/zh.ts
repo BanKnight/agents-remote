@@ -483,6 +483,7 @@ export const zh: Record<TranslationKey, string> = {
   "api.piPackagesFetchFailed": "读取 Pi 扩展失败",
   "api.piPackageInstallFailed": "安装 Pi 扩展失败",
   "api.piPackageRemoveFailed": "卸载 Pi 扩展失败",
+  "api.piPackageToggleFailed": "更新扩展资源失败",
   "api.piAgentFetchFailed": "读取 Pi 配置失败",
   "api.piAgentCredentialCreateFailed": "保存 API key 失败",
   "api.piAgentCredentialDeleteFailed": "登出失败",
@@ -1076,7 +1077,16 @@ export const zh: Record<TranslationKey, string> = {
   "settings.piPackageRemove": "卸载",
   "settings.piPackageRemoveConfirm":
     "卸载扩展「{{source}}」？它对新会话不再生效，运行中的会话不受影响。",
-  "settings.piPackageFiltered": "未自动加载",
+  "settings.piPackageVersion": "版本",
+  "settings.piPackageNotInstalled": "未安装",
+  "settings.piPackageNotInstalledHint": "该扩展尚未安装，无法列出资源。",
+  "settings.piPackageNotFound": "该扩展已不在配置中。",
+  "settings.piPackageNoResources": "该扩展包没有提供任何资源。",
+  "settings.piPackageResourceType.extensions": "扩展",
+  "settings.piPackageResourceType.skills": "技能",
+  "settings.piPackageResourceType.prompts": "提示词",
+  "settings.piPackageResourceType.themes": "主题",
+  "settings.piPackageNewSessionHint": "启停资源对新会话生效，运行中的会话不受影响。",
   "settings.clear": "清除",
 
   // ── Settings: acp runtime（per-provider 凭据切片） ─────────────

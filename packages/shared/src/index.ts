@@ -2037,16 +2037,38 @@ export type PiRpcSlashCommand = {
   source: "extension" | "prompt" | "skill";
 };
 
-// ── Pi 扩展包管理（M5）：用户级 scope 的 `npm:` 扩展包（pi SettingsManager packages[]）──
-// 首期只暴露 user scope（project-local 安装拒绝，见 api/src/pi-packages.ts）。安装后由 pi
-// 在**新会话**启动时加载扩展（运行中的 RPC 会话不热加载）。
+// ── Pi 扩展包管理（M5）：用户级 scope 的扩展包（pi SettingsManager packages[]）──
+// 只暴露 user scope（project-local 安装拒绝，见 api/src/pi-packages.ts）。安装后由 pi
+// 在**新会话**启动时加载扩展（运行中的 RPC 会话不热加载）。资源清单来自 SDK 的
+// `resolve()`（与 pi 实际加载同一口径，enabled 已应用 settings 过滤器）。
+/** 资源类型全集（声明序 = 展示/排序序，api 校验与 web 分组共用同一常量）。 */
+export const PI_PACKAGE_RESOURCE_TYPES = ["extensions", "skills", "prompts", "themes"] as const;
+
+export type PiPackageResourceType = (typeof PI_PACKAGE_RESOURCE_TYPES)[number];
+
+export type PiPackageResource = {
+  type: PiPackageResourceType;
+  /** 展示名（与 pi config TUI 同规则：extensions 子目录 → `目录/文件`、SKILL.md → 目录名）。 */
+  name: string;
+  /** 相对包根的 pattern（settings 过滤器写盘键；不暴露绝对路径）。 */
+  pattern: string;
+  /** 应用 settings 过滤器后的生效态。 */
+  enabled: boolean;
+};
+
 export type PiPackageInfo = {
   /** pi 配置里的 source 原值（如 `npm:pi-kit`）。 */
   source: string;
   scope: "user";
-  /** true = 该包在配置中被资源过滤器收窄（autoload=false 或显式 extensions/skills 列表）。 */
+  /** true = 该包在配置中被资源过滤器收窄（显式 extensions/skills 列表或 autoload=false）。
+   *  注：当前 UI 不消费此字段（展示契约 = 版本 + 资源开关），保留为 API 语义。 */
   filtered: boolean;
-  installedPath?: string;
+  /** 包是否已落盘（配置有、但安装缺失的包仍会列出）。 */
+  installed: boolean;
+  /** 已安装版本（读包 package.json；缺失时省略）。 */
+  version?: string;
+  /** 该包解析出的全部资源（含被禁用项——启停开关的数据源）。 */
+  resources: PiPackageResource[];
 };
 
 export type ListPiPackagesResponse = { packages: PiPackageInfo[] };
@@ -2059,6 +2081,17 @@ export type InstallPiPackageRequest = {
 export type InstallPiPackageResponse = { packages: PiPackageInfo[] };
 
 export type RemovePiPackageResponse = { packages: PiPackageInfo[] };
+
+/** 启停单个资源：写 pi settings 的 `+pattern` / `-pattern`（与 `pi config` TUI 同语义）。 */
+export type UpdatePiPackageResourceRequest = {
+  source: string;
+  type: PiPackageResourceType;
+  /** 必须等于该包 resolve 出的资源 pattern（服务端校验，防向 settings 注入任意字符串）。 */
+  pattern: string;
+  enabled: boolean;
+};
+
+export type UpdatePiPackageResourceResponse = { packages: PiPackageInfo[] };
 
 /** 扩展 UI 请求（RPC extension_ui_request 的白名单投影；select/confirm/input/editor 阻塞
  *  需应答，其余 fire-and-forget 由运行时映射到独立帧）。 */
@@ -3882,6 +3915,11 @@ export type ApiErrorCode =
   | "PI_PACKAGE_LIST_FAILED"
   | "PI_PACKAGE_INSTALL_FAILED"
   | "PI_PACKAGE_REMOVE_FAILED"
+  | "PI_PACKAGE_TOGGLE_INVALID"
+  | "PI_PACKAGE_TOGGLE_FAILED"
+  | "PI_PACKAGE_RESOURCE_NOT_FOUND"
+  | "PI_PACKAGE_NOT_CONFIGURED"
+  | "PI_PACKAGE_SETTINGS_WRITE_FAILED"
   | "PI_AGENT_READ_FAILED"
   | "PI_AGENT_INVALID"
   | "PI_AGENT_LOGIN_FAILED"

@@ -1,8 +1,9 @@
 import { type ReactNode, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
   AUTO_RETRY_DEFAULT,
   EFFORT_LEVELS,
+  PI_PACKAGE_RESOURCE_TYPES,
   type AcpCredentialsMasked,
   type AcpRuntimeConfigMasked,
   type CodexCredentialsMasked,
@@ -17,6 +18,8 @@ import {
   type ListProviderModelsResponse,
   type PiAgentStatusResponse,
   type PiPackageInfo,
+  type PiPackageResource,
+  type PiPackageResourceType,
   type UpdateAcpRuntimeRequest,
   type UpdateCodexRuntimeRequest,
   type UpdateClaudePresetRequest,
@@ -32,7 +35,7 @@ import {
   settingsPrimaryButtonClasses,
   settingsTextButtonClasses,
 } from "./settings-form-classes";
-import type { TranslationKey } from "../../i18n/types";
+import type { TranslateFn, TranslationKey } from "../../i18n/types";
 import { clearAuthOk } from "../../lib/auth-storage";
 import { readBuildStamp } from "../../lib/build-info";
 import { isDiagEnabled, setDiagEnabled } from "../../lib/diag-log";
@@ -98,6 +101,7 @@ import {
   updateClaudePreset,
   updateClaudeRuntime,
   updateNotificationSettings,
+  updatePiPackageResource,
 } from "../../api/client";
 
 // CodeEditor 重依赖 CodeMirror（~75KB+）：models.json 编辑页才拉（设置 chunk 不静态携带）。
@@ -1517,73 +1521,71 @@ function PiRuntimeContent({ nav }: { nav: SettingsNav }) {
 
       {error && <p className="mx-4 mt-2 text-footnote text-error">{error}</p>}
 
-      <PiPackagesSection />
+      <PiPackagesSection nav={nav} />
     </div>
   );
 }
 
+/** 资源类型分组标签（顺序 = shared PI_PACKAGE_RESOURCE_TYPES 展示序）。 */
+const PI_PACKAGE_RESOURCE_LABEL = {
+  extensions: "settings.piPackageResourceType.extensions",
+  skills: "settings.piPackageResourceType.skills",
+  prompts: "settings.piPackageResourceType.prompts",
+  themes: "settings.piPackageResourceType.themes",
+} as const satisfies Record<PiPackageResourceType, TranslationKey>;
+
+/** 包副行文案：已装显示版本（无版本号则空），未装显示「未安装」。 */
+const piPackageSubtitle = (pkg: PiPackageInfo, t: TranslateFn): string =>
+  pkg.installed ? (pkg.version ? `v${pkg.version}` : "") : t("settings.piPackageNotInstalled");
+
+/** 启停/卸载/安装响应都带全量列表 → 直接落缓存（不额外重查）。 */
+const applyPiPackages = (queryClient: QueryClient, packages: PiPackageInfo[]) =>
+  queryClient.setQueryData(["pi-packages"], { packages });
+
 /**
- * pi 扩展（npm 包）段：用户级 ~/.pi/agent 单源，与终端 pi 共用。安装/卸载只对新会话生效，
- * 文案如实说明。列表行 = source + 卸载文字钮；安装行 = 卡内裸输入 + 组末安装钮（与 codex
- * 段同语言）。安装走 npm 可能较慢，按钮呈「安装中」态并禁用整段动作。
+ * pi 扩展（npm 包）段：用户级 ~/.pi/agent 单源，与终端 pi 共用。安装/启停/卸载只对新会话
+ * 生效，文案如实说明。列表行 = 推入包详情页（Apple 设置范式）；安装行 = 卡内裸输入 + 组末
+ * 安装钮（与 codex 段同语言）。安装走 npm 可能较慢，按钮呈「安装中」态并禁用整段动作。
  */
-function PiPackagesSection() {
+function PiPackagesSection({ nav }: { nav: SettingsNav }) {
   const { t } = useT();
   const queryClient = useQueryClient();
-  const { confirm, holder: confirmHolder } = useConfirm();
   const packagesQuery = useQuery({ queryKey: ["pi-packages"], queryFn: listPiPackages });
 
   const [source, setSource] = useState("");
-  const [busy, setBusy] = useState<"install" | "remove" | null>(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const packages = (packagesQuery.data?.packages ?? []) as PiPackageInfo[];
   const trimmed = source.trim();
 
-  // 响应带安装后的全量列表 → 直接落缓存，不额外重查（安装可能耗时，重查再等一轮不必要）。
-  const applyPackages = (next: PiPackageInfo[]) =>
-    queryClient.setQueryData(["pi-packages"], { packages: next });
-
   const handleInstall = async () => {
     if (!trimmed || busy) return;
     setError(null);
-    setBusy("install");
+    setBusy(true);
     try {
+      // 先取消在途 refetch，防止它晚到后覆盖刚写入的缓存。
+      await queryClient.cancelQueries({ queryKey: ["pi-packages"] });
       const res = await installPiPackage(trimmed);
-      applyPackages(res.packages);
+      // 响应带安装后的全量列表 → 直接落缓存，不额外重查（安装可能耗时，重查再等一轮不必要）。
+      applyPiPackages(queryClient, res.packages);
       setSource("");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   };
 
-  const handleRemove = async (pkgSource: string) => {
-    if (busy) return;
-    const ok = await confirm({
-      title: t("settings.piPackageRemove"),
-      message: t("settings.piPackageRemoveConfirm", { source: pkgSource }),
-      confirmLabel: t("settings.piPackageRemove"),
-      cancelLabel: t("cancel"),
-      tone: "danger",
+  const openPackage = (pkg: PiPackageInfo) =>
+    nav.push({
+      key: `pi-package-${pkg.source}`,
+      title: pkg.source,
+      node: <PiPackageDetailPage nav={nav} source={pkg.source} />,
     });
-    if (!ok) return;
-    setError(null);
-    setBusy("remove");
-    try {
-      const res = await removePiPackage(pkgSource);
-      applyPackages(res.packages);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(null);
-    }
-  };
 
   return (
     <section className="flex flex-col">
-      {confirmHolder}
       <div className="sect">{t("settings.piPackages")}</div>
       <div className="sgroup">
         {packagesQuery.isPending ? (
@@ -1599,26 +1601,31 @@ function PiPackagesSection() {
         ) : packages.length === 0 ? (
           <p className="py-2.5 text-footnote text-ink-2">{t("settings.piPackagesEmpty")}</p>
         ) : (
-          packages.map((pkg) => (
-            // 行主文本块走 setrow 唯一结构 `.tx > .tt(.mono) + .st`（design review P1）：
-            // 包名 = 等宽 13（长 npm 来源名不撑破行），未自动加载 = 副行 12。
-            <div className="setrow gap-2" key={pkg.source}>
-              <span className="tx">
-                <span className="tt mono">{pkg.source}</span>
-                {pkg.filtered ? (
-                  <span className="st">{t("settings.piPackageFiltered")}</span>
-                ) : null}
-              </span>
+          packages.map((pkg) => {
+            const subtitle = piPackageSubtitle(pkg, t);
+            return (
+              // 行主文本块走 setrow 唯一结构 `.tx > .tt(.mono) + .st`：包名等宽 13（长来源
+              // 名不撑破行），副行 = 版本或「未安装」。
               <button
-                className={`inline-flex min-h-11 shrink-0 items-center justify-center ${settingsTextButtonClasses} text-error`}
-                disabled={busy !== null}
-                onClick={() => handleRemove(pkg.source)}
+                className="setrow h-auto min-h-11 cursor-pointer gap-2 py-2.5"
+                key={pkg.source}
+                onClick={() => openPackage(pkg)}
                 type="button"
               >
-                {t("settings.piPackageRemove")}
+                <span className="tx">
+                  <span className="tt mono">{pkg.source}</span>
+                  {subtitle ? (
+                    <span className={pkg.installed ? "st" : "st text-warning-text"}>
+                      {subtitle}
+                    </span>
+                  ) : null}
+                </span>
+                <span className="ar">
+                  <RowChevron />
+                </span>
               </button>
-            </div>
-          ))
+            );
+          })
         )}
 
         {/* 安装行：卡内裸输入（npm: 来源单源提示）+ 组末安装钮。 */}
@@ -1635,15 +1642,11 @@ function PiPackagesSection() {
         </CardField>
         <div className="setrow">
           <span className="text-footnote text-ink-2">
-            {busy === "install"
-              ? t("settings.piPackageInstallRunning")
-              : busy === "remove"
-                ? t("settings.piPackageRemoveRunning")
-                : ""}
+            {busy ? t("settings.piPackageInstallRunning") : ""}
           </span>
           <button
             className={`ml-auto ${settingsPrimaryButtonClasses}`}
-            disabled={trimmed === "" || busy !== null}
+            disabled={trimmed === "" || busy}
             onClick={handleInstall}
             type="button"
           >
@@ -1652,8 +1655,181 @@ function PiPackagesSection() {
         </div>
       </div>
       <p className="kfoot mx-4">{t("settings.piPackagesHint")}</p>
-      {error && <p className="mx-4 mt-2 text-footnote text-error">{error}</p>}
+      {error && (
+        <p className="mx-4 mt-2 text-footnote text-error-text" role="alert">
+          {error}
+        </p>
+      )}
     </section>
+  );
+}
+
+/**
+ * 扩展包详情推入页：逐资源启停（pi settings 的 `+/-pattern`，与 `pi config` TUI 同语义）
+ * + 卸载。页面自持 state；包对象从 ["pi-packages"] 缓存实时派生（启停响应回全量列表落缓存）。
+ * 卸载成功后 pop 回列表。
+ */
+function PiPackageDetailPage({ nav, source }: { nav: SettingsNav; source: string }) {
+  const { t } = useT();
+  const queryClient = useQueryClient();
+  const { confirm, holder: confirmHolder } = useConfirm();
+  const packagesQuery = useQuery({ queryKey: ["pi-packages"], queryFn: listPiPackages });
+
+  const [busy, setBusy] = useState<string | null>(null); // 正在切换的 pattern，或 "remove"
+  const [error, setError] = useState<string | null>(null);
+
+  const pkg = (packagesQuery.data?.packages as PiPackageInfo[] | undefined)?.find(
+    (p) => p.source === source,
+  );
+
+  const applyPackages = (next: PiPackageInfo[]) => applyPiPackages(queryClient, next);
+
+  const handleToggle = async (resource: PiPackageResource) => {
+    if (busy) return;
+    setError(null);
+    setBusy(resource.pattern);
+    try {
+      await queryClient.cancelQueries({ queryKey: ["pi-packages"] });
+      const res = await updatePiPackageResource({
+        source,
+        type: resource.type,
+        pattern: resource.pattern,
+        enabled: !resource.enabled,
+      });
+      applyPackages(res.packages);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleRemove = async () => {
+    if (busy) return;
+    const ok = await confirm({
+      title: t("settings.piPackageRemove"),
+      message: t("settings.piPackageRemoveConfirm", { source }),
+      confirmLabel: t("settings.piPackageRemove"),
+      cancelLabel: t("cancel"),
+      tone: "danger",
+    });
+    if (!ok) return;
+    setError(null);
+    setBusy("remove");
+    try {
+      await queryClient.cancelQueries({ queryKey: ["pi-packages"] });
+      const res = await removePiPackage(source);
+      applyPackages(res.packages);
+      nav.pop();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setBusy(null);
+    }
+  };
+
+  if (!pkg) {
+    return (
+      <div className="px-4 pt-1 pb-2">
+        {packagesQuery.isPending ? (
+          <div aria-hidden="true" className="sgroup mx-0">
+            {Array.from({ length: PRESET_SKELETON_ROW_COUNT }, (_, i) => (
+              <div className="setrow h-auto items-center gap-2 py-2.5" key={i}>
+                <span className="skeleton-shimmer block h-4 w-40 rounded" />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-footnote text-ink-2">
+            {packagesQuery.isError
+              ? t("settings.piPackagesLoadFailed")
+              : t("settings.piPackageNotFound")}
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  const subtitle = piPackageSubtitle(pkg, t);
+
+  return (
+    <div className="flex flex-col gap-4 px-4 pt-1 pb-2">
+      {confirmHolder}
+      {subtitle ? (
+        <div className="sgroup mx-0">
+          <div className="setrow">
+            <span className="min-w-0 flex-1">{t("settings.piPackageVersion")}</span>
+            <span className={pkg.installed ? "v mr-0" : "v mr-0 text-warning-text"}>
+              {subtitle}
+            </span>
+          </div>
+        </div>
+      ) : null}
+      {error && (
+        <p className="text-footnote text-error-text" role="alert">
+          {error}
+        </p>
+      )}
+
+      {!pkg.installed ? (
+        <p className="kfoot mx-0">{t("settings.piPackageNotInstalledHint")}</p>
+      ) : pkg.resources.length === 0 ? (
+        <p className="kfoot mx-0">{t("settings.piPackageNoResources")}</p>
+      ) : (
+        PI_PACKAGE_RESOURCE_TYPES.map((type) => {
+          const items = pkg.resources.filter((r) => r.type === type);
+          if (items.length === 0) return null;
+          return (
+            <section className="flex flex-col" key={type}>
+              <div className={subtitle ? "sect mx-0 mt-0" : "sect mx-0"}>
+                {t(PI_PACKAGE_RESOURCE_LABEL[type])}
+              </div>
+              <div className="sgroup mx-0">
+                {items.map((resource) => {
+                  const on = resource.enabled;
+                  return (
+                    <button
+                      aria-checked={on}
+                      className="setrow h-auto cursor-pointer gap-3 py-2.5 disabled:cursor-default disabled:opacity-60"
+                      data-resource-pattern={resource.pattern}
+                      disabled={busy !== null}
+                      key={resource.pattern}
+                      onClick={() => void handleToggle(resource)}
+                      role="switch"
+                      title={resource.pattern}
+                      type="button"
+                    >
+                      <span className="tx">
+                        <span className="tt mono">{resource.name}</span>
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className={`ml-auto shrink-0 ${toggleSwitchTrackClasses(on)}`}
+                      >
+                        <span className={toggleSwitchKnobClasses(on)} />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })
+      )}
+
+      <div className="sgroup mx-0">
+        <button
+          className="setrow w-full cursor-pointer justify-center text-error-text disabled:cursor-default disabled:opacity-40"
+          disabled={busy !== null}
+          onClick={() => void handleRemove()}
+          type="button"
+        >
+          {busy === "remove" ? t("settings.piPackageRemoveRunning") : t("settings.piPackageRemove")}
+        </button>
+      </div>
+      {pkg.installed && pkg.resources.length > 0 ? (
+        <p className="kfoot mx-0">{t("settings.piPackageNewSessionHint")}</p>
+      ) : null}
+    </div>
   );
 }
 

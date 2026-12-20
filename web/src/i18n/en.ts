@@ -492,6 +492,7 @@ export const en = {
   "api.piPackagesFetchFailed": "Failed to load Pi extensions",
   "api.piPackageInstallFailed": "Failed to install Pi extension",
   "api.piPackageRemoveFailed": "Failed to remove Pi extension",
+  "api.piPackageToggleFailed": "Failed to update extension resource",
   "api.piAgentFetchFailed": "Failed to read Pi configuration",
   "api.piAgentCredentialCreateFailed": "Failed to save API key",
   "api.piAgentCredentialDeleteFailed": "Failed to log out",
@@ -1106,7 +1107,18 @@ export const en = {
   "settings.piPackageRemove": "Remove",
   "settings.piPackageRemoveConfirm":
     'Remove extension "{{source}}"? It will no longer load for new sessions; running sessions are unaffected.',
-  "settings.piPackageFiltered": "Not auto-loaded",
+  "settings.piPackageVersion": "Version",
+  "settings.piPackageNotInstalled": "Not installed",
+  "settings.piPackageNotInstalledHint":
+    "This extension is not installed, so its resources can't be listed.",
+  "settings.piPackageNotFound": "This extension is no longer configured.",
+  "settings.piPackageNoResources": "This package provides no resources.",
+  "settings.piPackageResourceType.extensions": "Extensions",
+  "settings.piPackageResourceType.skills": "Skills",
+  "settings.piPackageResourceType.prompts": "Prompts",
+  "settings.piPackageResourceType.themes": "Themes",
+  "settings.piPackageNewSessionHint":
+    "Enabling or disabling a resource applies to new sessions; running sessions are unaffected.",
   "settings.clear": "Clear",
 
   // ── Settings: acp runtime（per-provider 凭据切片） ─────────────
