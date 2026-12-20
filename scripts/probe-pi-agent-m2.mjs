@@ -2,7 +2,8 @@
 //
 // 覆盖：模型 / thinking 选择器的「目录驱动显隐 + 当前值回读（pi_state）+ 切换闭环
 // （仅目录 ≥2 时，set_model → refreshState → 按钮文案更新；本机未登录 pi 即跳过）」、
-// slash 弹层（get_commands 目录 → 前缀过滤 → 点项回填 `/name` 不发送）、页面无
+// slash 弹层（get_commands 目录 → 前缀过滤 → 点项回填 `/name` 不发送）、批次1 的
+// pi_session_stats / pi_queue 帧与对应 UI（上下文占用胶囊、队列条）、页面无
 // console error、piSessionFile 惰性落盘语义（首条消息前不暴露）、清理。
 //
 // 环境自适应：catalogs 由探针自己的 WS 订阅先取第一手帧（pi_models / pi_thinking_levels /
@@ -52,17 +53,29 @@ let browser;
 
 /** 打开探针自己的 WS 订阅，收集目录帧（pi 端目录在 open 后由服务端 replaySnapshot 补齐）。 */
 function captureCatalogs(forProject) {
-  const catalogs = { models: null, levels: null, commands: null, state: null };
+  const catalogs = {
+    models: null,
+    levels: null,
+    commands: null,
+    state: null,
+    stats: null,
+    queue: null,
+  };
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(
       `${WS}/api/projects/${encodeURIComponent(forProject)}/agent-sessions/${encodeURIComponent(sessionId)}/pi-agent-stream?token=${encodeURIComponent(token)}`,
     );
-    const timer = setTimeout(() => {
+    let graceTimer = null;
+    const finish = () => {
+      clearTimeout(timer);
+      if (graceTimer) clearTimeout(graceTimer);
       ws.close();
       resolve(catalogs);
-    }, 12_000);
+    };
+    const timer = setTimeout(finish, 12_000);
     ws.onerror = (err) => {
       clearTimeout(timer);
+      if (graceTimer) clearTimeout(graceTimer);
       reject(err);
     };
     ws.onmessage = (ev) => {
@@ -85,10 +98,19 @@ function captureCatalogs(forProject) {
         if (frame.type === "pi_commands" && Array.isArray(body.commands)) {
           catalogs.commands = body.commands;
         }
+        // 批次1：stats 是上下文占用/费用 UI 的真值源；queue 是队列条的真值源。
+        // stats 由 stream() 里的 refreshStats 异步补齐，可能比目录帧晚一拍——收齐目录后
+        // 不立即 resolve，留 grace 等它（未登录 pi 也不影响 get_session_stats）。
+        if (frame.type === "pi_session_stats" && body.stats) catalogs.stats = body.stats;
+        if (frame.type === "pi_queue") {
+          catalogs.queue = { steering: body.steering ?? [], followUp: body.followUp ?? [] };
+        }
         if (catalogs.models && catalogs.levels && catalogs.commands && catalogs.state) {
-          clearTimeout(timer);
-          ws.close();
-          resolve(catalogs);
+          if (catalogs.stats && catalogs.queue) {
+            finish();
+          } else if (!graceTimer) {
+            graceTimer = setTimeout(finish, 2_000);
+          }
         }
       }
     };
@@ -128,6 +150,23 @@ try {
     Boolean(catalogs.state),
     JSON.stringify(catalogs.state?.model ?? null),
   );
+  // 批次1 面：stats（上下文占用/费用）与 queue（队列快照）必须由服务端补齐。
+  check(
+    "收到 pi_session_stats 帧（上下文占用真值源）",
+    Boolean(catalogs.stats),
+    JSON.stringify(catalogs.stats?.contextUsage ?? null),
+  );
+  // contextUsage 在未配置模型时可能缺席（pi 不估算）；在场则窗口必须为正（分母有效）。
+  check(
+    "pi_session_stats 的 contextUsage 若在场则 contextWindow > 0",
+    catalogs.stats?.contextUsage ? (catalogs.stats.contextUsage.contextWindow ?? 0) > 0 : true,
+    JSON.stringify(catalogs.stats?.contextUsage ?? null),
+  );
+  check(
+    "收到 pi_queue 帧（队列快照真值源）",
+    Boolean(catalogs.queue),
+    JSON.stringify(catalogs.queue),
+  );
   const models = catalogs.models ?? [];
   const levels = catalogs.levels?.levels ?? [];
   const commands = catalogs.commands ?? [];
@@ -153,6 +192,65 @@ try {
   const input = page.getByPlaceholder("向 pi 提问...");
   await input.waitFor({ timeout: 20_000 });
   check("Pi composer 在场", await input.isVisible());
+
+  // 2b) 批次1 UI：上下文占用胶囊由 pi_session_stats 驱动；队列条由 pi_queue 驱动。
+  const usagePill = page.locator("button", { has: page.locator(".ipill.usage") }).first();
+  check("上下文占用胶囊在场（composer 底栏）", (await usagePill.count()) > 0);
+  const hasContextWindow = (catalogs.stats?.contextUsage?.contextWindow ?? 0) > 0;
+  const pctShown =
+    hasContextWindow &&
+    (await page
+      .waitForFunction(
+        () => {
+          const el = document.querySelector(".ipill.usage");
+          // 胶囊尾部带展开箭头（`0%▾`），只认前缀百分比。
+          return el ? /^\d+%/.test((el.textContent ?? "").trim()) : false;
+        },
+        undefined,
+        { timeout: 10_000 },
+      )
+      .then(() => true)
+      .catch(() => false));
+  const pillText = (
+    (await page
+      .locator(".ipill.usage")
+      .first()
+      .textContent()
+      .catch(() => "")) ?? ""
+  ).trim();
+  check(
+    "胶囊文本与 contextWindow 真值一致（有分母显示百分比，无分母留空）",
+    hasContextWindow ? pctShown : pillText === "",
+    `contextWindow=${catalogs.stats?.contextUsage?.contextWindow ?? "none"} text=${JSON.stringify(pillText)}`,
+  );
+  const queueLen =
+    (catalogs.queue?.steering?.length ?? 0) + (catalogs.queue?.followUp?.length ?? 0);
+  const queueStripCount = await page.locator("[data-pi-queue]").count();
+  check(
+    "队列条与 pi_queue 快照一致（有队列才出现）",
+    queueLen > 0 === queueStripCount > 0,
+    `queue=${queueLen} strip=${queueStripCount}`,
+  );
+
+  // 2c) usage 弹层：i18n 占位符必须真实插值（P0 回归锁——单花括号会让 `${cost}` /
+  // `第 {attempt} 次` 原样上屏，typecheck 看不出来）。
+  await usagePill.first().dispatchEvent("click");
+  const usagePop = page.locator(".u-pop").first();
+  const popOpen = await usagePop
+    .waitFor({ timeout: 8_000 })
+    .then(() => true)
+    .catch(() => false);
+  check("usage 弹层可打开", popOpen);
+  if (popOpen) {
+    const popText = ((await usagePop.textContent()) ?? "").trim();
+    check(
+      "usage 弹层无未插值占位符（无 {name} / ${name} 字面量）",
+      !/\{[A-Za-z0-9_]+\}/.test(popText) && !popText.includes("${"),
+      popText.slice(0, 160),
+    );
+    await page.keyboard.press("Escape");
+    await usagePop.waitFor({ state: "detached", timeout: 8_000 }).catch(() => {});
+  }
 
   // 3) 选择器：目录驱动显隐 + 当前值（诚实降级断言；当前模型真值来自 pi_state）
   const modelPill = page.locator('button[aria-label="模型"]');
@@ -200,9 +298,11 @@ try {
     );
     const currentText = ((await modelPill.first().textContent()) ?? "").trim();
     await modelPill.first().dispatchEvent("click");
-    const card = page.locator(".lg-menu-card").first();
+    // glisse 菜单契约：卡片 `.lg-menu-card[data-phase]`，行 = `<button role="menuitem"
+    // class="lg-menu-item">`（`div[role=menuitem]` 是 Radix 时代的选择器，已过期）。
+    const card = page.locator(".lg-menu-card[data-phase='open']").first();
     await card.waitFor({ timeout: 8_000 });
-    const rows = page.locator(".lg-menu-card").first().locator("div[role='menuitem']");
+    const rows = card.locator("[role='menuitem']");
     const rowCount = await rows.count();
     check("模型菜单项数 = 目录数", rowCount === models.length, `${rowCount} vs ${models.length}`);
     // 目标 = 目录里第一个非当前项（不靠按钮文案反查；菜单行序与目录 map 序一致）。

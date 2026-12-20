@@ -411,6 +411,7 @@ export function ContextUsageIndicator({
   account,
   onCompact,
   compactDisabled,
+  extraRows,
 }: {
   contextUsage?: ClaudeContextUsage;
   /** 账号额度段（批 E parity）：缺省 = 不渲染（apiKey/网关登录下服务端采集不到 → 恒隐藏）。 */
@@ -419,6 +420,8 @@ export function ContextUsageIndicator({
    *  codex 发 compact 帧。 */
   onCompact?: () => void;
   compactDisabled?: boolean;
+  /** 额外明细行（pi 的轮次/工具调用/费用等非 token 统计）；缺省 = 不渲染。 */
+  extraRows?: Array<[string, string]>;
 }) {
   const { t } = useT();
   const usage = contextUsage && contextUsage.contextWindow > 0 ? contextUsage : null;
@@ -441,7 +444,8 @@ export function ContextUsageIndicator({
           <SelectorTrigger
             accent="usage"
             aria-label={[t("claude.composer.contextUsageLabel"), pctLabel].join(" ").trim()}
-            badge={<ContextUsageRing pct={pct} />}
+            // 未知 ≠ 0%：分母/占用未回读时不画空环（读成「用了 0%」是假信息）。
+            badge={usage ? <ContextUsageRing pct={pct} /> : undefined}
             level={level}
           >
             {pctLabel}
@@ -509,6 +513,20 @@ export function ContextUsageIndicator({
                 </>
               )}
             </>
+          ) : null}
+          {extraRows?.length ? (
+            // 会话级统计（pi 的轮次/工具调用/费用）与 token 构成是两个数据集：分区展示，
+            // 且不依赖 usage 是否存在（否则无窗口时整段静默消失，design review P2-4）。
+            <div className={usage ? "mt-1 border-t border-sep-strong pt-2" : ""}>
+              <div className="u-rows">
+                {extraRows.map(([label, value]) => (
+                  <div className="u-row" key={label}>
+                    <span>{label}</span>
+                    <span className="u-row-val">{value}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
           ) : null}
           {account ? (
             // 分区靠强分隔线（中性发丝线在双主题下对比 1.1:1，读不出分区）。

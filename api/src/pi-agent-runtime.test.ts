@@ -183,6 +183,8 @@ test("buildUiResponsePayload: value 缺省为空串", () => {
 const FAKE_PI_RPC_SCRIPT = `
 import { createInterface } from "node:readline";
 let streaming = false;
+let statsSeq = 0;
+let failClear = false;
 const send = (o) => console.log(JSON.stringify(o));
 const respond = (msg, data) =>
   send({ type: "response", id: msg.id, command: msg.type, success: true, data });
@@ -210,7 +212,36 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (msg.type === "get_available_models") return respond(msg, { models: [] });
   if (msg.type === "get_commands") return respond(msg, { commands: [] });
   if (msg.type === "get_available_thinking_levels") return respond(msg, { levels: [] });
+  // 统计：第 3 次请求故意慢回（乱序守卫测试用），每次 tokens.total = 序号 × 100。
+  if (msg.type === "get_session_stats") {
+    statsSeq += 1;
+    const seq = statsSeq;
+    setTimeout(
+      () =>
+        respond(msg, {
+          tokens: { total: seq * 100 },
+          contextUsage: { tokens: seq * 100, contextWindow: 200000, percent: 0 },
+        }),
+      seq === 3 ? 200 : 0,
+    );
+    return;
+  }
+  if (msg.type === "clear_queue") {
+    if (failClear) {
+      send({ type: "response", id: msg.id, command: "clear_queue", success: false, error: "boom" });
+      return;
+    }
+    return respond(msg, { steering: [], followUp: [] });
+  }
   if (msg.type === "prompt") {
+    if (msg.message === "/fail-clear") {
+      failClear = true;
+      return respond(msg, {});
+    }
+    if (msg.message === "/queue-update") {
+      send({ type: "queue_update", steering: ["s1"], followUp: ["f1", "f2"] });
+      return respond(msg, {});
+    }
     respond(msg, {});
     if (msg.message === "/idle-cmd") {
       streaming = false;
@@ -278,6 +309,76 @@ test("真实 run（isStreaming=true）：复核不提前落回 done，agent_sett
     const settled = await waitFor(() => statuses.includes("done"));
     expect(settled).toBe(true);
     expect(statuses).toEqual(["working", "done"]);
+  } finally {
+    await runtime.close("rk-1");
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// ── 批次1 标量帧：乱序守卫 / 清队列失败不假成功（code review P1） ──
+
+test("get_session_stats 并发刷新：迟到响应被丢弃（statsReqId 守卫）", async () => {
+  const { runtime, dir } = await startFakePiRuntime();
+  try {
+    const totals: Array<number | undefined> = [];
+    const errors: Error[] = [];
+    const sub = runtime.stream(
+      "rk-1",
+      (line) => {
+        const frame = JSON.parse(line) as {
+          type: string;
+          stats?: { tokens?: { total?: number } };
+        };
+        if (frame.type === "pi_session_stats" && frame.stats)
+          totals.push(frame.stats.tokens?.total);
+      },
+      (err) => errors.push(err),
+    );
+    await sleep(300); // 订阅触发的刷新（#2）落地
+    // #3 = 假脚本里故意慢回 200ms， #4 = 即时返回：并发发出后，慢响应迟到必须被丢弃，
+    // 不能把客户端已经收到的 #4 覆盖回旧值。
+    await Promise.all([runtime.getSessionStats("rk-1"), runtime.getSessionStats("rk-1")]);
+    await sleep(120);
+    expect(totals).not.toContain(300);
+    expect(totals[totals.length - 1]).toBe(400);
+    expect(errors).toEqual([]);
+    sub.close();
+  } finally {
+    await runtime.close("rk-1");
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("clear_queue 失败：pi_error 如实上报，队列快照不被假清空", async () => {
+  const { runtime, dir, statuses } = await startFakePiRuntime();
+  try {
+    runtime.write("rk-1", "/queue-update");
+    expect(await waitFor(() => statuses.filter((s) => s === "done").length >= 1)).toBe(true);
+    runtime.write("rk-1", "/fail-clear");
+    expect(await waitFor(() => statuses.filter((s) => s === "done").length >= 2)).toBe(true);
+
+    const frames: Array<Record<string, unknown>> = [];
+    const sub = runtime.stream(
+      "rk-1",
+      (line) => frames.push(JSON.parse(line) as Record<string, unknown>),
+      () => {},
+    );
+    await sleep(100);
+    expect(await runtime.clearQueue("rk-1")).toBeUndefined();
+    await sleep(100);
+    sub.close();
+
+    const errors = frames.filter((f) => f.type === "pi_error");
+    expect(errors).toHaveLength(1);
+    expect(String(errors[0]?.message)).toContain("boom");
+    // 订阅快照与 clear 失败后的状态都必须保留原队列（广播空队列 = 客户端假成功）。
+    const queues = frames.filter((f) => f.type === "pi_queue");
+    expect(queues.length).toBeGreaterThan(0);
+    for (const queue of queues) {
+      const total =
+        ((queue.steering as string[]) ?? []).length + ((queue.followUp as string[]) ?? []).length;
+      expect(total).toBeGreaterThan(0);
+    }
   } finally {
     await runtime.close("rk-1");
     await rm(dir, { recursive: true, force: true });

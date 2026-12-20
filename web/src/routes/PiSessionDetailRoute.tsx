@@ -9,7 +9,7 @@ import {
   useAuiState,
   type Unstable_SlashCommand,
 } from "@assistant-ui/react";
-import type { PiRpcModelInfo, PiRpcSlashCommand } from "@agents-remote/shared";
+import type { PiAgentSessionStats, PiRpcModelInfo, PiRpcSlashCommand } from "@agents-remote/shared";
 import { useT } from "../i18n";
 import { useComposerKeyboardAvoidance } from "../lib/use-composer-keyboard-avoidance";
 import { useComposerDraft } from "../lib/composer-draft";
@@ -26,7 +26,8 @@ import {
   ComposerAttachMenu,
   useComposerAttachments,
 } from "../components/ui/composer-attach";
-import { usePiAgentSession } from "./pi-agent-adapter";
+import { piStatsToContextUsage, usePiAgentSession } from "./pi-agent-adapter";
+import type { PiQueueState } from "./pi-agent-adapter";
 import { VirtualizedThreadContent } from "./ClaudeSessionDetailRoute";
 import { ClaudeBridgeContext } from "./claude-adapter";
 import { ComposerCard, shellSurfaceClasses } from "../components/shell/shell-primitives";
@@ -36,7 +37,8 @@ import {
   TriggerPopoverItemRow,
   useTriggerPopoverActiveRef,
 } from "../components/ui/composer-trigger";
-import { ConfigSelector } from "../components/ui/composer-controls";
+import { ConfigSelector, ContextUsageIndicator } from "../components/ui/composer-controls";
+import { ShellIcon } from "../components/shell/icons";
 import { PiUiRequestDialog } from "../components/pi/pi-ui-request";
 
 /** slash 弹层的「Enter 提交」时间窗（keydown Enter → onExecute 是同一事件循环内同步的，
@@ -66,6 +68,7 @@ export function PiChatPanel({
 }) {
   const composerAttachments = useComposerAttachments({ projectName });
   const queryClient = useQueryClient();
+  const { t } = useT();
   const {
     runtime,
     connected,
@@ -79,11 +82,18 @@ export function PiChatPanel({
     title,
     notice,
     statusLine,
+    stats,
+    queue,
+    retry,
+    compaction,
     uiRequests,
     editorText,
     clearEditorText,
     respondUi,
     onCancel,
+    clearQueue,
+    abortRetry,
+    compact,
     setModel,
     setThinking,
   } = usePiAgentSession(projectName, sessionId, {
@@ -180,6 +190,18 @@ export function PiChatPanel({
               {statusLine.text ?? statusLine.key}
             </div>
           ) : null}
+          {compaction ? (
+            // 压缩运行态 = 纯状态（不可中止、无动作）：走既有顶部细状态条通道，与
+            // notice/statusLine 同形态；不再在 composer 上方叠第二张浮动卡（design
+            // review P2-1）。reason 是机器枚举，不直接露给用户（P2-3）。
+            <div
+              className="shrink-0 truncate border-b border-on-surface/10 px-4 py-1 text-center text-caption text-on-surface-muted"
+              data-pi-compaction={compaction.reason}
+              role="status"
+            >
+              {t("pi.compaction.running")}
+            </div>
+          ) : null}
           <ThreadPrimitive.Root className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
             <VirtualizedThreadContent
               loading={loading}
@@ -197,6 +219,42 @@ export function PiChatPanel({
                 className="pointer-events-auto mx-auto w-full max-w-2xl transition-transform duration-200 ease-out lg:transition-none"
                 style={{ transform: "translateY(calc(-1 * var(--composer-keyboard-offset, 0px)))" }}
               >
+                {retry ? (
+                  // 自动重试（auto_retry_start → end）：复用 03d `.count` 单源（与 claude/
+                  // codex 的 AutoRetryBanner 同一设计语言——重试源于上游错误，用 danger
+                  // tint 而非「健康运行」的绿点）。Pi 无倒计时，`.r2` 只放次数与原始错误。
+                  <div className="mb-1.5 count" data-pi-retry="true">
+                    <div className="r1">
+                      <ShellIcon className="h-[15px] w-[14px] shrink-0" name="warning-triangle" />
+                      {/* live region 只包标题（与 AutoRetryBanner 同口径）。 */}
+                      <span className="min-w-0 flex-1 truncate" role="status">
+                        {t("pi.retry.title")}
+                      </span>
+                      <span className="btns">
+                        <button className="btn ghost" onClick={abortRetry} type="button">
+                          {t("pi.retry.abort")}
+                        </button>
+                      </span>
+                    </div>
+                    {retry.maxAttempts > 0 || retry.errorMessage ? (
+                      <div className="r2">
+                        {retry.maxAttempts > 0 ? (
+                          <span className="tm">
+                            {t("pi.retry.attempt", {
+                              attempt: retry.attempt,
+                              maxAttempts: retry.maxAttempts,
+                            })}
+                          </span>
+                        ) : null}
+                        {retry.errorMessage ? (
+                          <span className="min-w-0 flex-1 truncate" title={retry.errorMessage}>
+                            {retry.errorMessage}
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
                 {/* TriggerPopoverRoot：slash（pi get_commands 目录）补全弹层的根上下文
                     （claude/codex composer 同款包裹层级）。 */}
                 <ComposerPrimitive.TriggerPopoverRoot>
@@ -211,6 +269,11 @@ export function PiChatPanel({
                       thinkingLevels={thinkingLevels}
                       thinkingCurrent={thinkingCurrent}
                       commands={commands}
+                      stats={stats}
+                      queue={queue}
+                      compacting={compaction !== null}
+                      onClearQueue={clearQueue}
+                      onCompact={compact}
                       editorText={editorText}
                       onSetModel={setModel}
                       onSetThinking={setThinking}
@@ -245,6 +308,11 @@ function ComposerWithInterruptPi({
   thinkingLevels,
   thinkingCurrent,
   commands,
+  stats,
+  queue,
+  compacting,
+  onClearQueue,
+  onCompact,
   editorText,
   onSetModel,
   onSetThinking,
@@ -260,6 +328,14 @@ function ComposerWithInterruptPi({
   thinkingLevels: string[];
   thinkingCurrent: string | null;
   commands: PiRpcSlashCommand[];
+  /** get_session_stats 快照（上下文占用环 + 轮次/费用明细）。 */
+  stats: PiAgentSessionStats | null;
+  /** pi 原生转向/后续队列（运行中输入排队）。 */
+  queue: PiQueueState;
+  /** 压缩进行中（不可中止）：压缩入口随之一并禁用，避免重复触发。 */
+  compacting: boolean;
+  onClearQueue: () => void;
+  onCompact: () => void;
   /** set_editor_text 的一次性写入（扩展把文本回填编辑器）；消费后清空。 */
   editorText: string | null;
   onSetModel: (provider: string, modelId: string) => void;
@@ -337,6 +413,27 @@ function ComposerWithInterruptPi({
   const showSend = hasInput && !inputDisabled;
   const showStop = running && !disconnected && !showSend && !!onCancel;
 
+  const contextUsage = piStatsToContextUsage(stats);
+  const queueItems = [...queue.steering, ...queue.followUp];
+  const extraRows: Array<[string, string]> | undefined = stats
+    ? [
+        ...(stats.totalMessages != null
+          ? [[t("pi.stats.messages"), String(stats.totalMessages)] as [string, string]]
+          : []),
+        ...(stats.toolCalls != null
+          ? [[t("pi.stats.toolCalls"), String(stats.toolCalls)] as [string, string]]
+          : []),
+        ...(typeof stats.cost === "number" && stats.cost > 0
+          ? [
+              [t("pi.stats.cost"), t("pi.stats.costValue", { cost: stats.cost.toFixed(4) })] as [
+                string,
+                string,
+              ],
+            ]
+          : []),
+      ]
+    : undefined;
+
   const sendComposer = () => {
     if (inputDisabled || hasUploadingAttachment) return;
     if (attachmentCount > 0 && isEmpty) {
@@ -348,6 +445,35 @@ function ComposerWithInterruptPi({
 
   return (
     <ComposerCard>
+      {queueItems.length > 0 ? (
+        // pi 原生队列（运行中输入走 follow_up，运行中 steer 也归到这里）：随会话状态
+        // 持久，队列条只做「有几条、清除」与文本预览，不伪造可编辑操作。
+        <div
+          className="border-b border-on-surface/10 px-3.5 py-2"
+          data-pi-queue={queueItems.length}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-caption font-semibold text-ink-2">
+              {t("pi.queue.title")} · {queueItems.length}
+            </span>
+            <button type="button" className="btn ghost shrink-0" onClick={onClearQueue}>
+              {t("pi.queue.clear")}
+            </button>
+          </div>
+          {/* 队列可长（上限 32 条）：限高内部滚动，别把它当 composer 的撑高器。 */}
+          <ul className="mt-1 max-h-24 space-y-1 overflow-y-auto">
+            {queueItems.map((text, index) => (
+              <li
+                key={`${index}-${text}`}
+                className="flex items-center gap-1.5 truncate text-footnote text-ink-2"
+              >
+                <span aria-hidden="true" className="dot idle" />
+                <span className="min-w-0 flex-1 truncate">{text}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {attachmentCount > 0 ? (
         <AttachmentChipRow
           attachments={attachments.attachments}
@@ -422,6 +548,12 @@ function ComposerWithInterruptPi({
           </>
         ) : null}
         <div className="ml-auto flex items-center gap-2">
+          <ContextUsageIndicator
+            compactDisabled={running || disconnected || compacting}
+            contextUsage={contextUsage}
+            extraRows={extraRows}
+            onCompact={onCompact}
+          />
           <ComposerStopSend
             onCancel={onCancel}
             send={sendComposer}

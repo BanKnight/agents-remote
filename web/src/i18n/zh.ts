@@ -1367,6 +1367,16 @@ export const zh: Record<TranslationKey, string> = {
   "pi.tool.ls": "列出",
   "pi.tool.grep": "搜索",
   "pi.tool.find": "查找",
+  "pi.queue.title": "排队中",
+  "pi.queue.clear": "清除队列",
+  "pi.retry.title": "自动重试中",
+  "pi.retry.attempt": "第 {{attempt}}/{{maxAttempts}} 次",
+  "pi.retry.abort": "停止重试",
+  "pi.compaction.running": "正在压缩上下文",
+  "pi.stats.messages": "消息",
+  "pi.stats.toolCalls": "工具调用",
+  "pi.stats.cost": "费用",
+  "pi.stats.costValue": "${{cost}}",
 
   // ── ACP（通用协议 PoC，无具名 agent，文案中性）──
   "acp.inputPlaceholder": "向 Agent 提问...",

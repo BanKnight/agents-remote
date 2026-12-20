@@ -3,6 +3,8 @@ import { useExternalStoreRuntime } from "@assistant-ui/react";
 import type { AppendMessage, ExternalStoreAdapter, ThreadMessageLike } from "@assistant-ui/react";
 import type {
   AgentSessionStatus,
+  ClaudeContextUsage,
+  PiAgentSessionStats,
   PiAgentStreamServerMessage,
   PiAgentUiRequest,
   PiRpcModelInfo,
@@ -45,6 +47,37 @@ const PI_AGENT_RESTORE_TIMEOUT_MS = 3_000;
 export type PiAgentNotice = { message: string; notifyType?: string; seq: number };
 
 export type PiAgentStatusLine = { key: string; text?: string } | null;
+
+/** pi 原生转向/后续队列（queue_update 与重连快照同源，latest-wins）。 */
+export type PiQueueState = { steering: string[]; followUp: string[] };
+export const EMPTY_PI_QUEUE: PiQueueState = { steering: [], followUp: [] };
+/** 自动重试进行中（auto_retry_start → end 之间；banner + 停止入口）。 */
+export type PiRetryState = {
+  attempt: number;
+  maxAttempts: number;
+  delayMs: number;
+  errorMessage?: string;
+};
+/** 压缩进行中（compaction_start → end 之间）。 */
+export type PiCompactionState = { reason: string };
+
+/** `get_session_stats` → 共享上下文占用指示的数据形状（Pi 无分类明细，走 usage 四行）。 */
+export function piStatsToContextUsage(
+  stats: PiAgentSessionStats | null,
+): ClaudeContextUsage | undefined {
+  const usage = stats?.contextUsage;
+  // 压缩后 pi 会给出 tokens=null + 保留窗口：未知 ≠ 0%，整段留空（环与占比不渲染）。
+  if (!usage || !(usage.contextWindow > 0) || typeof usage.tokens !== "number") return undefined;
+  const tokens = stats?.tokens ?? {};
+  return {
+    contextTokens: usage.tokens,
+    contextWindow: usage.contextWindow,
+    inputTokens: tokens.input ?? 0,
+    cacheCreationTokens: tokens.cacheWrite ?? 0,
+    cacheReadTokens: tokens.cacheRead ?? 0,
+    outputTokens: tokens.output ?? 0,
+  };
+}
 
 /** `pi_status` 帧 → 状态行（Pi `setStatus(key, undefined)` = 删除该 key，JSON 里
  *  statusText 缺席；有文本 = 设置/覆盖）。空 key = 清除当前状态行。清空只清同 key
@@ -123,6 +156,11 @@ export function usePiAgentSession(
   const [notice, setNotice] = useState<PiAgentNotice | null>(null);
   const noticeSeqRef = useRef(0);
   const [statusLine, setStatusLine] = useState<PiAgentStatusLine>(null);
+  /** 会话统计（get_session_stats；连接/轮末/压缩后刷新）。 */
+  const [stats, setStats] = useState<PiAgentSessionStats | null>(null);
+  const [queue, setQueue] = useState<PiQueueState>(EMPTY_PI_QUEUE);
+  const [retry, setRetry] = useState<PiRetryState | null>(null);
+  const [compaction, setCompaction] = useState<PiCompactionState | null>(null);
   // 阻塞型扩展 UI 请求（select/confirm/input/editor）：队列而非单槽——pi 的 select 可能
   // 在扩展内部继续发 input（后一条在前一条 resolved 后到达），多端重连时服务端也会一次
   // 补发全部 pending（pi-agent-runtime 的 replayPendingState 遍历 Map）。UI 一次只呈现
@@ -265,6 +303,10 @@ export function usePiAgentSession(
     setTitle(null);
     setNotice(null);
     setStatusLine(null);
+    setStats(null);
+    setQueue(EMPTY_PI_QUEUE);
+    setRetry(null);
+    setCompaction(null);
     setUiRequests([]);
     setEditorText(null);
     setIsRunning(false);
@@ -335,6 +377,17 @@ export function usePiAgentSession(
         setCommands(Array.isArray(msg.commands) ? msg.commands : []);
         return;
       }
+      if (msg.type === "pi_session_stats") {
+        setStats(msg.stats);
+        return;
+      }
+      if (msg.type === "pi_queue") {
+        setQueue({
+          steering: Array.isArray(msg.steering) ? msg.steering : [],
+          followUp: Array.isArray(msg.followUp) ? msg.followUp : [],
+        });
+        return;
+      }
       if (msg.type === "pi_ui_request") {
         // 去重：重连补发可能与已有请求同 id（服务端补发全部 pending）。
         setUiRequests((prev) => (prev.some((r) => r.id === msg.id) ? prev : [...prev, msg]));
@@ -376,6 +429,34 @@ export function usePiAgentSession(
         if (msg.type === "pi_event") {
           const running = eventAffectsRunning(msg.event);
           if (running !== null) setIsRunning(running);
+          const event = msg.event;
+          if (event.type === "auto_retry_start") {
+            setRetry({
+              attempt: typeof event.attempt === "number" ? event.attempt : 0,
+              maxAttempts: typeof event.maxAttempts === "number" ? event.maxAttempts : 0,
+              delayMs: typeof event.delayMs === "number" ? event.delayMs : 0,
+              ...(typeof event.errorMessage === "string"
+                ? { errorMessage: event.errorMessage }
+                : {}),
+            });
+            setIsRunning(true);
+          } else if (event.type === "auto_retry_end") {
+            setRetry(null);
+            // 重试耗尽：pi 把最终错误放在 finalError 里，丢了就只剩一个静默的空转回
+            // （code review P2）——转进既有的顶部错误条通道。
+            if (event.success === false && typeof event.finalError === "string") {
+              setStreamError(event.finalError);
+            }
+          } else if (event.type === "compaction_start") {
+            setCompaction({ reason: typeof event.reason === "string" ? event.reason : "manual" });
+          } else if (event.type === "compaction_end") {
+            setCompaction(null);
+          } else if (event.type === "agent_settled") {
+            setRetry(null);
+            setCompaction(null);
+            // settled = 队列排空；即使 queue_update 缺席也不留幽灵队列。
+            setQueue(EMPTY_PI_QUEUE);
+          }
         }
       }
     },
@@ -676,19 +757,30 @@ export function usePiAgentSession(
         .join("\n");
       if (!text && images.length === 0) return;
       setIsRunning(true);
+      // 运行中的输入走 pi 原生 follow_up 队列（与 Claude Code「排队」同语义：
+      // 等当前工具调用结束、没有更多转向消息后投递），不再落到服务端本地队列。
       sendToSocket({
-        type: "user",
+        type: isRunning ? "follow_up" : "user",
         text,
         uuid: crypto.randomUUID(),
         ...(images.length > 0 ? { images } : {}),
       });
       pendingAttachmentsRef.current?.clearPendingAttachments?.();
     },
-    [sendToSocket],
+    [sendToSocket, isRunning],
   );
 
   const onCancel = useCallback(async () => {
     sendToSocket({ type: "interrupt" });
+  }, [sendToSocket]);
+  const clearQueue = useCallback(() => {
+    sendToSocket({ type: "clear_queue" });
+  }, [sendToSocket]);
+  const abortRetry = useCallback(() => {
+    sendToSocket({ type: "abort_retry" });
+  }, [sendToSocket]);
+  const compact = useCallback(() => {
+    sendToSocket({ type: "compact" });
   }, [sendToSocket]);
 
   // 配置热切换（M2）：pi 的 set_model / set_thinking_level 即时生效（app-server 不同，
@@ -746,11 +838,18 @@ export function usePiAgentSession(
     title,
     notice,
     statusLine,
+    stats,
+    queue,
+    retry,
+    compaction,
     uiRequests,
     editorText,
     clearEditorText,
     respondUi,
     onCancel,
+    clearQueue,
+    abortRetry,
+    compact,
     setModel,
     setThinking,
   };

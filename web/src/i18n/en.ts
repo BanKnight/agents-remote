@@ -1416,6 +1416,16 @@ export const en = {
   "pi.tool.ls": "List",
   "pi.tool.grep": "Grep",
   "pi.tool.find": "Find",
+  "pi.queue.title": "Queued",
+  "pi.queue.clear": "Clear queue",
+  "pi.retry.title": "Retrying automatically",
+  "pi.retry.attempt": "Attempt {{attempt}}/{{maxAttempts}}",
+  "pi.retry.abort": "Stop retrying",
+  "pi.compaction.running": "Compacting context",
+  "pi.stats.messages": "Messages",
+  "pi.stats.toolCalls": "Tool calls",
+  "pi.stats.cost": "Cost",
+  "pi.stats.costValue": "${{cost}}",
 
   // ── ACP (generic protocol PoC, no named agent, neutral copy) ──
   "acp.inputPlaceholder": "Ask Agent...",

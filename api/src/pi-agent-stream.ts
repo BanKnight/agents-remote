@@ -161,6 +161,35 @@ export class PiAgentStreamController {
         );
         return;
       }
+      if (parsed.type === "steer" || parsed.type === "follow_up") {
+        if (typeof parsed.text !== "string") {
+          send(socket, {
+            type: "error",
+            code: "SESSION_RUNTIME_ERROR",
+            message: "Invalid queue message",
+          });
+          return;
+        }
+        const images = sanitizePiImages(parsed.images);
+        if (parsed.type === "steer") {
+          await this.piRuntime.steer(data.runtimeKey, parsed.text, parsed.uuid, images);
+        } else {
+          await this.piRuntime.followUp(data.runtimeKey, parsed.text, parsed.uuid, images);
+        }
+        return;
+      }
+      if (parsed.type === "clear_queue") {
+        await this.piRuntime.clearQueue(data.runtimeKey);
+        return;
+      }
+      if (parsed.type === "abort_retry") {
+        await this.piRuntime.abortRetry(data.runtimeKey);
+        return;
+      }
+      if (parsed.type === "get_session_stats") {
+        await this.piRuntime.getSessionStats(data.runtimeKey);
+        return;
+      }
       if (parsed.type === "interrupt") {
         await this.piRuntime.interrupt(data.runtimeKey);
         return;

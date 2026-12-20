@@ -2074,6 +2074,31 @@ export type PiAgentUiRequest =
     }
   | { type: "pi_ui_request"; id: string; method: "editor"; title: string; prefill?: string };
 
+/** `get_session_stats` 的 RPC 应答（客户端统计面板 / 上下文占用环的数据源）。
+ *  与 Pi `SessionStats` 同形；contextUsage 在无模型或刚压缩完时 tokens/percent 可为 null。 */
+export type PiAgentSessionStats = {
+  sessionFile?: string;
+  sessionId?: string;
+  userMessages?: number;
+  assistantMessages?: number;
+  toolCalls?: number;
+  toolResults?: number;
+  totalMessages?: number;
+  tokens?: {
+    input?: number;
+    output?: number;
+    cacheRead?: number;
+    cacheWrite?: number;
+    total?: number;
+  };
+  cost?: number;
+  contextUsage?: {
+    tokens: number | null;
+    contextWindow: number;
+    percent: number | null;
+  };
+};
+
 export type PiAgentStreamServerMessage =
   | {
       type: "pi_event";
@@ -2090,6 +2115,10 @@ export type PiAgentStreamServerMessage =
   | { type: "pi_models"; models: PiRpcModelInfo[] }
   | { type: "pi_thinking_levels"; levels: string[]; current?: string }
   | { type: "pi_commands"; commands: PiRpcSlashCommand[] }
+  /** 会话统计（latest-wins，连接时/每轮结束/压缩后刷新）。 */
+  | { type: "pi_session_stats"; stats: PiAgentSessionStats }
+  /** 原生转向/后续队列（latest-wins，queue_update 与重连快照共用）。 */
+  | { type: "pi_queue"; steering: string[]; followUp: string[] }
   | PiAgentUiRequest
   | { type: "pi_ui_resolved"; id: string }
   | { type: "pi_notify"; message: string; notifyType?: string }
@@ -2125,6 +2154,23 @@ export type PiAgentStreamClientMessage =
       uuid?: string;
       images?: { data: string; mimeType: string }[];
     }
+  /** 运行中插话：在当前 assistant turn 的工具调用后、下一次 LLM 调用前投递。 */
+  | {
+      type: "steer";
+      text: string;
+      uuid?: string;
+      images?: { data: string; mimeType: string }[];
+    }
+  /** 运行中排队：等 agent 没有更多工具调用/转向消息后投递。 */
+  | {
+      type: "follow_up";
+      text: string;
+      uuid?: string;
+      images?: { data: string; mimeType: string }[];
+    }
+  | { type: "clear_queue" }
+  | { type: "abort_retry" }
+  | { type: "get_session_stats" }
   | { type: "interrupt" }
   | { type: "set_model"; provider: string; modelId: string }
   | { type: "cycle_model" }

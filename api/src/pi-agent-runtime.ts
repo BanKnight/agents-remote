@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
+  PiAgentSessionStats,
   PiAgentStreamServerMessage,
   PiAgentUiRequest,
   PiRpcModelInfo,
@@ -188,6 +189,14 @@ type PiSessionEntry = {
   title?: string;
   /** 排队中的用户消息（turn 进行中入队，agent_settled 后 flush）。 */
   queue: PiPendingMessage[];
+  /** 原生转向/后续队列快照（queue_update → latest-wins 帧 + 重连补发）。 */
+  queueState: { steering: string[]; followUp: string[] };
+  /** 最近一次 get_session_stats 快照（连接/轮末/压缩后刷新，重连补发）。 */
+  stats?: PiAgentSessionStats;
+  /** 统计请求序号（乱序守卫：只认最后一次请求的响应）。 */
+  statsReqId: number;
+  /** 运行中 steer/follow_up 的在途请求数（原生队列上限判定用，见 queueNative）。 */
+  nativeQueueInFlight: number;
 };
 
 type PiPendingMessage = {
@@ -555,6 +564,9 @@ export class PiAgentRuntime {
       catalogs: {},
       title: undefined,
       queue: [],
+      queueState: { steering: [], followUp: [] },
+      statsReqId: 0,
+      nativeQueueInFlight: 0,
     };
     const conn = new PiRpcConn(
       proc,
@@ -582,6 +594,7 @@ export class PiAgentRuntime {
 
       await this.refreshState(entry);
       await this.pushCatalogs(entry);
+      await this.refreshStats(entry);
     } catch (error) {
       this.sessions.delete(target.runtimeKey);
       try {
@@ -628,6 +641,36 @@ export class PiAgentRuntime {
     this.appendFrame(entry, { type: "pi_models", models: modelList });
     this.pushThinkingLevels(entry);
     this.appendFrame(entry, { type: "pi_commands", commands: commandList });
+  }
+
+  /** get_session_stats → entry.stats + pi_session_stats 帧。统计是 latest-wins 标量：
+   *  连接、每轮结束、压缩后刷新；失败静默（不影响会话，下一次触发再补）。
+   *  乱序守卫：多个刷新并发（连接 + turn 结束 + 客户端请求）时只认最后一次请求的结果，
+   *  旧响应的迟到值不回写（code review P1）。
+   *  broadcastOnly：该帧不进回放缓冲——重连由 replaySnapshot 直接补当前快照，入列只会
+   *  在重放时被重复消费（code review P2）。 */
+  private async refreshStats(entry: PiSessionEntry): Promise<void> {
+    const reqId = ++entry.statsReqId;
+    const stats = (await entry.conn.request("get_session_stats").catch((err: unknown) => {
+      console.warn(`[pi-agent] get_session_stats failed ${entry.sessionId}`, err);
+      return undefined;
+    })) as PiAgentSessionStats | undefined;
+    if (!stats || reqId !== entry.statsReqId) return;
+    entry.stats = stats;
+    this.broadcastFrame(entry, { type: "pi_session_stats", stats });
+  }
+
+  /** 原生队列快照（queue_update latest-wins；清空后也发空数组）。
+   *  broadcastOnly 同 refreshStats：重连补发走 replaySnapshot，不进回放缓冲。 */
+  private pushQueueState(
+    entry: PiSessionEntry,
+    state: { steering: readonly string[]; followUp: readonly string[] },
+  ): void {
+    entry.queueState = {
+      steering: [...state.steering],
+      followUp: [...state.followUp],
+    };
+    this.broadcastFrame(entry, { type: "pi_queue", ...entry.queueState });
   }
 
   /** pi_thinking_levels 帧（level 列表 + 当前档；current 取 state.thinkingLevel）——
@@ -737,11 +780,33 @@ export class PiAgentRuntime {
       return;
     }
 
+    if (type === "queue_update") {
+      // latest-wins 标量：不进 pi_event 日志，改发 pi_queue（连接快照同源）。
+      this.pushQueueState(entry, {
+        steering: Array.isArray(event.steering) ? (event.steering as string[]) : [],
+        followUp: Array.isArray(event.followUp) ? (event.followUp as string[]) : [],
+      });
+      return;
+    }
+
     if (type === "agent_settled") {
       this.emitEvent(entry, event);
       this.setStatus(entry, "done");
+      // settled = 原生队列已排空：清掉快照里的残留（queue_update 若缺席也不留幽灵队列）。
+      if (entry.queueState.steering.length > 0 || entry.queueState.followUp.length > 0) {
+        this.pushQueueState(entry, { steering: [], followUp: [] });
+      }
       void this.refreshState(entry);
+      void this.refreshStats(entry);
       this.flushQueue(entry);
+      return;
+    }
+
+    if (type === "compaction_end") {
+      this.emitEvent(entry, event);
+      // 压缩改变上下文占用与 token 统计：回读 state + stats（失败静默，下一轮补）。
+      void this.refreshState(entry);
+      void this.refreshStats(entry);
       return;
     }
 
@@ -763,7 +828,12 @@ export class PiAgentRuntime {
     }
 
     this.emitEvent(entry, event);
-    if (type === "agent_start" || type === "turn_start" || type === "tool_execution_start") {
+    if (
+      type === "agent_start" ||
+      type === "turn_start" ||
+      type === "tool_execution_start" ||
+      type === "auto_retry_start"
+    ) {
       this.touchWorking(entry);
     }
     if (type === "agent_end" && event.willRetry === true) {
@@ -905,6 +975,7 @@ export class PiAgentRuntime {
       .then(() => {
         // prompt 预检成功即回；会话 id/文件在首条消息后才落盘，回读一次。
         void this.refreshState(entry);
+        void this.refreshStats(entry);
         // 扩展命令不经 agent run（无 agent_settled）：复核后落回 done 并接续队列。
         void this.settleIdlePrompt(entry);
       })
@@ -918,15 +989,130 @@ export class PiAgentRuntime {
       });
   }
 
+  /** 原生 steer/follow_up（运行中插话/排队）。空闲时回落本地队列（同 write 语义）。 */
+  private async queueNative(
+    runtimeKey: string,
+    command: "steer" | "follow_up",
+    text: string,
+    uuid?: string,
+    images?: { data: string; mimeType: string }[],
+  ): Promise<void> {
+    const entry = this.sessions.get(runtimeKey);
+    if (!entry) throw new Error("pi agent session is not running");
+    if (entry.status !== "working") {
+      this.write(runtimeKey, text, uuid, images);
+      return;
+    }
+    // 原生队列上限（security review Low）：steer/follow_up 由 pi 自己排队，本地看不到
+    // 完整队列；按「快照条数 + 在途请求数」封顶，与 write 的本地队列口径一致。
+    if (
+      entry.queueState.steering.length +
+        entry.queueState.followUp.length +
+        entry.nativeQueueInFlight >=
+      PI_PENDING_QUEUE_CAP
+    ) {
+      this.appendFrame(entry, {
+        type: "pi_notify",
+        message: "pi message queue is full: message was not sent",
+        notifyType: "error",
+      });
+      return;
+    }
+    const payload: Record<string, unknown> = { message: text };
+    if (images?.length) {
+      payload.images = images.map((i) => ({
+        type: "image",
+        data: i.data,
+        mimeType: i.mimeType,
+      }));
+    }
+    entry.nativeQueueInFlight += 1;
+    try {
+      await entry.conn.request(command, payload);
+      if (uuid) {
+        this.appendFrame(entry, { type: "pi_user_echo", seq: entry.nextSeq++, text, uuid });
+      }
+      void this.refreshStats(entry);
+    } catch (err) {
+      this.appendFrame(entry, {
+        type: "pi_error",
+        message: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      entry.nativeQueueInFlight -= 1;
+    }
+  }
+
+  steer(
+    runtimeKey: string,
+    text: string,
+    uuid?: string,
+    images?: { data: string; mimeType: string }[],
+  ): Promise<void> {
+    return this.queueNative(runtimeKey, "steer", text, uuid, images);
+  }
+
+  followUp(
+    runtimeKey: string,
+    text: string,
+    uuid?: string,
+    images?: { data: string; mimeType: string }[],
+  ): Promise<void> {
+    return this.queueNative(runtimeKey, "follow_up", text, uuid, images);
+  }
+
+  /** 清空本地队列 + pi 原生转向/后续队列。失败如实报错、**不广播假成功**（code review
+   *  P1）：客户端若收到空队列帧会以为已清空，而原生队列仍在，下一条 prompt 时被投递。 */
+  async clearQueue(runtimeKey: string): Promise<void> {
+    const entry = this.sessions.get(runtimeKey);
+    if (!entry) return;
+    // 本地待发队列（尚未进 pi）直接丢弃：用户意图是「别发了」，即使 clear_queue
+    // 失败也不能留到下一次空闲 flush。
+    entry.queue = [];
+    try {
+      await entry.conn.request("clear_queue");
+    } catch (err) {
+      this.appendFrame(entry, {
+        type: "pi_error",
+        message: err instanceof Error ? err.message : String(err),
+      });
+      return;
+    }
+    this.pushQueueState(entry, { steering: [], followUp: [] });
+  }
+
+  /** 中断自动重试（auto_retry_start 后的用户停止入口）。 */
+  async abortRetry(runtimeKey: string): Promise<void> {
+    const entry = this.sessions.get(runtimeKey);
+    if (!entry) return;
+    try {
+      await entry.conn.request("abort_retry");
+      void this.refreshStats(entry);
+    } catch (err) {
+      console.warn(`[pi-agent] abort_retry failed ${entry.sessionId}`, err);
+    }
+  }
+
+  /** 主动刷新会话统计（WS 连接 / 客户端请求共用）。 */
+  async getSessionStats(runtimeKey: string): Promise<void> {
+    const entry = this.sessions.get(runtimeKey);
+    if (!entry) return;
+    await this.refreshStats(entry);
+  }
+
   async interrupt(runtimeKey: string): Promise<void> {
     const entry = this.sessions.get(runtimeKey);
     if (!entry) return;
     entry.queue = [];
+    // 先清 pi 原生队列再 abort：否则中断后队列里遗留的 steer/followUp 会在下一次
+    // prompt 时被投递（用户意图是「停下」，不是「暂停后继续」）。
+    await this.clearQueue(runtimeKey);
     try {
       await entry.conn.request("abort");
     } catch (err) {
       console.warn(`[pi-agent] abort failed ${entry.sessionId}`, err);
     }
+    void this.refreshStats(entry);
   }
 
   async compact(runtimeKey: string): Promise<boolean> {
@@ -1002,6 +1188,8 @@ export class PiAgentRuntime {
     // relay 的 addSubscriber 已同步发完 session_init/history/live 三段，这里追加的帧
     // 落在 live_end 之后，客户端状态机按「无批标记帧」直接应用（同 codex config 帧）。
     this.replaySnapshot(entry, onData);
+    // 统计是 latest-wins 标量、随时可能变化：接入即回读一次（失败静默）。
+    void this.refreshStats(entry);
     return stream;
   }
 
@@ -1028,6 +1216,8 @@ export class PiAgentRuntime {
     }
     if (entry.catalogs.commands) send({ type: "pi_commands", commands: entry.catalogs.commands });
     if (entry.title) send({ type: "pi_title", title: entry.title });
+    if (entry.stats) send({ type: "pi_session_stats", stats: entry.stats });
+    send({ type: "pi_queue", ...entry.queueState });
   }
 
   async close(runtimeKey: string): Promise<void> {
