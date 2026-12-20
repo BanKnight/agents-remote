@@ -40,6 +40,12 @@ import {
 import { ConfigSelector, ContextUsageIndicator } from "../components/ui/composer-controls";
 import { ShellIcon } from "../components/shell/icons";
 import { PiUiRequestDialog } from "../components/pi/pi-ui-request";
+import {
+  CheckpointRollbackDialog,
+  CheckpointUIContext,
+  type CheckpointTarget,
+} from "../components/claude/checkpoint-rollback";
+import { useSessionCheckpoints } from "../hooks/session-checkpoints";
 
 /** slash 弹层的「Enter 提交」时间窗（keydown Enter → onExecute 是同一事件循环内同步的，
  *  400ms 只用于排除残留状态；超窗视作鼠标点项 = 仅回填不发送）。 */
@@ -135,6 +141,21 @@ export function PiChatPanel({
   const everConnectedRef = useRef(false);
   if (connected) everConnectedRef.current = true;
 
+  // Turn checkpoint 浮层（claude 同款接线）：目标 state + 会话级单订阅的列表经 context
+  // 下发给消息级入口按钮（frontend-notes §3；pi 的锚 = user 气泡的 entryId，经
+  // pi_user_entry 帧挂进 metadata.custom.sourceUuids，匹配逻辑零改动）。
+  const [checkpointTarget, setCheckpointTarget] = useState<CheckpointTarget | null>(null);
+  const checkpointList = useSessionCheckpoints(projectName, sessionId);
+  const checkpoints = useMemo(
+    () =>
+      checkpointList.data && checkpointList.data.repository ? checkpointList.data.checkpoints : [],
+    [checkpointList.data],
+  );
+  const checkpointUI = useMemo(
+    () => ({ projectName, sessionId, checkpoints, openCheckpoint: setCheckpointTarget }),
+    [projectName, sessionId, checkpoints],
+  );
+
   // tool card → ClaudeBridgeContext 的唯一可达面；pi 语义下无审批中心（M3 走扩展 UI），
   // 给 no-op 而非伪造。
   const bridge = useRef({
@@ -153,140 +174,150 @@ export function PiChatPanel({
   return (
     <ClaudeBridgeContext.Provider value={bridge}>
       <AssistantRuntimeProvider runtime={runtime}>
-        <div
-          className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${shellSurfaceClasses.runtimeBody}`}
-        >
-          {streamError ? (
-            // 流错误条（code review P1③）：错误帧此前只进 adapter state 零消费，失败静默。
-            // 非终态（重连 session_init 会清）→ 细横幅不挡操作；message 为第一手错误信息。
-            <div
-              className="shrink-0 border-b border-error/20 bg-error/10 px-4 py-1.5 text-center text-caption text-error"
-              role="alert"
-            >
-              {streamError}
-            </div>
-          ) : null}
-          {notice && hiddenNoticeSeq !== notice.seq ? (
-            // pi notify 横幅（design review P1）：extension 命令在 RPC 下可能只发 notice
-            // （如 `/llama` 的交互模式提示）；此前 adapter 有状态而 UI 零消费，点菜单项后
-            // 完全无回声。消息是 pi 原文（不翻译）。
-            <div
-              className="shrink-0 border-b border-on-surface/10 bg-surface-raised/70 px-4 py-1.5 text-center text-caption text-on-surface-soft"
-              role="status"
-              data-pi-notice="true"
-            >
-              {notice.message}
-            </div>
-          ) : null}
-          {statusLine ? (
-            // 扩展 setStatus（如 rewind 的进度提示）：细状态行，随下一次 setStatus 或
-            // 重连重置消失（pi 不提供显式清除通道时由 text 为空置 null）。
-            <div
-              className="shrink-0 truncate border-b border-on-surface/10 px-4 py-1 text-center text-caption text-on-surface-muted"
-              data-pi-status={statusLine.key}
-              role="status"
-              title={statusLine.text ?? statusLine.key}
-            >
-              {statusLine.text ?? statusLine.key}
-            </div>
-          ) : null}
-          {compaction ? (
-            // 压缩运行态 = 纯状态（不可中止、无动作）：走既有顶部细状态条通道，与
-            // notice/statusLine 同形态；不再在 composer 上方叠第二张浮动卡（design
-            // review P2-1）。reason 是机器枚举，不直接露给用户（P2-3）。
-            <div
-              className="shrink-0 truncate border-b border-on-surface/10 px-4 py-1 text-center text-caption text-on-surface-muted"
-              data-pi-compaction={compaction.reason}
-              role="status"
-            >
-              {t("pi.compaction.running")}
-            </div>
-          ) : null}
-          <ThreadPrimitive.Root className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-            <VirtualizedThreadContent
-              loading={loading}
-              projectName={projectName}
-              retryInfo={null}
-              sessionId={sessionId}
-              offlineCap={!connected}
-              everConnected={everConnectedRef.current}
-            />
-            <div
-              data-composer-float
-              className="pointer-events-none absolute inset-x-0 bottom-0 z-20 px-3 pb-[max(var(--shell-floating-bottom-inset),calc(var(--shell-mobile-bottom-nav-space,0px)+0.25rem))] lg:static lg:z-auto lg:px-4 lg:py-2.5 lg:pb-2.5"
-            >
+        <CheckpointUIContext.Provider value={checkpointUI}>
+          <div
+            className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${shellSurfaceClasses.runtimeBody}`}
+          >
+            {streamError ? (
+              // 流错误条（code review P1③）：错误帧此前只进 adapter state 零消费，失败静默。
+              // 非终态（重连 session_init 会清）→ 细横幅不挡操作；message 为第一手错误信息。
               <div
-                className="pointer-events-auto mx-auto w-full max-w-2xl transition-transform duration-200 ease-out lg:transition-none"
-                style={{ transform: "translateY(calc(-1 * var(--composer-keyboard-offset, 0px)))" }}
+                className="shrink-0 border-b border-error/20 bg-error/10 px-4 py-1.5 text-center text-caption text-error"
+                role="alert"
               >
-                {retry ? (
-                  // 自动重试（auto_retry_start → end）：复用 03d `.count` 单源（与 claude/
-                  // codex 的 AutoRetryBanner 同一设计语言——重试源于上游错误，用 danger
-                  // tint 而非「健康运行」的绿点）。Pi 无倒计时，`.r2` 只放次数与原始错误。
-                  <div className="mb-1.5 count" data-pi-retry="true">
-                    <div className="r1">
-                      <ShellIcon className="h-[15px] w-[14px] shrink-0" name="warning-triangle" />
-                      {/* live region 只包标题（与 AutoRetryBanner 同口径）。 */}
-                      <span className="min-w-0 flex-1 truncate" role="status">
-                        {t("pi.retry.title")}
-                      </span>
-                      <span className="btns">
-                        <button className="btn ghost" onClick={abortRetry} type="button">
-                          {t("pi.retry.abort")}
-                        </button>
-                      </span>
-                    </div>
-                    {retry.maxAttempts > 0 || retry.errorMessage ? (
-                      <div className="r2">
-                        {retry.maxAttempts > 0 ? (
-                          <span className="tm">
-                            {t("pi.retry.attempt", {
-                              attempt: retry.attempt,
-                              maxAttempts: retry.maxAttempts,
-                            })}
-                          </span>
-                        ) : null}
-                        {retry.errorMessage ? (
-                          <span className="min-w-0 flex-1 truncate" title={retry.errorMessage}>
-                            {retry.errorMessage}
-                          </span>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
-                {/* TriggerPopoverRoot：slash（pi get_commands 目录）补全弹层的根上下文
-                    （claude/codex composer 同款包裹层级）。 */}
-                <ComposerPrimitive.TriggerPopoverRoot>
-                  <ComposerPrimitive.Root>
-                    <ComposerWithInterruptPi
-                      connected={connected}
-                      onCancel={onCancel}
-                      sessionId={sessionId}
-                      attachments={composerAttachments}
-                      state={state}
-                      models={models}
-                      thinkingLevels={thinkingLevels}
-                      thinkingCurrent={thinkingCurrent}
-                      commands={commands}
-                      stats={stats}
-                      queue={queue}
-                      compacting={compaction !== null}
-                      onClearQueue={clearQueue}
-                      onCompact={compact}
-                      editorText={editorText}
-                      onSetModel={setModel}
-                      onSetThinking={setThinking}
-                      clearEditorText={clearEditorText}
-                    />
-                  </ComposerPrimitive.Root>
-                </ComposerPrimitive.TriggerPopoverRoot>
+                {streamError}
               </div>
-            </div>
-          </ThreadPrimitive.Root>
-          {/* 阻塞型扩展 UI（select/confirm/input/editor）→ glisse Dialog（M3 审批卡）。 */}
-          <PiUiRequestDialog onRespond={respondUi} requests={uiRequests} />
-        </div>
+            ) : null}
+            {notice && hiddenNoticeSeq !== notice.seq ? (
+              // pi notify 横幅（design review P1）：extension 命令在 RPC 下可能只发 notice
+              // （如 `/llama` 的交互模式提示）；此前 adapter 有状态而 UI 零消费，点菜单项后
+              // 完全无回声。消息是 pi 原文（不翻译）。
+              <div
+                className="shrink-0 border-b border-on-surface/10 bg-surface-raised/70 px-4 py-1.5 text-center text-caption text-on-surface-soft"
+                role="status"
+                data-pi-notice="true"
+              >
+                {notice.message}
+              </div>
+            ) : null}
+            {statusLine ? (
+              // 扩展 setStatus（如 rewind 的进度提示）：细状态行，随下一次 setStatus 或
+              // 重连重置消失（pi 不提供显式清除通道时由 text 为空置 null）。
+              <div
+                className="shrink-0 truncate border-b border-on-surface/10 px-4 py-1 text-center text-caption text-on-surface-muted"
+                data-pi-status={statusLine.key}
+                role="status"
+                title={statusLine.text ?? statusLine.key}
+              >
+                {statusLine.text ?? statusLine.key}
+              </div>
+            ) : null}
+            {compaction ? (
+              // 压缩运行态 = 纯状态（不可中止、无动作）：走既有顶部细状态条通道，与
+              // notice/statusLine 同形态；不再在 composer 上方叠第二张浮动卡（design
+              // review P2-1）。reason 是机器枚举，不直接露给用户（P2-3）。
+              <div
+                className="shrink-0 truncate border-b border-on-surface/10 px-4 py-1 text-center text-caption text-on-surface-muted"
+                data-pi-compaction={compaction.reason}
+                role="status"
+              >
+                {t("pi.compaction.running")}
+              </div>
+            ) : null}
+            <ThreadPrimitive.Root className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+              <VirtualizedThreadContent
+                loading={loading}
+                projectName={projectName}
+                retryInfo={null}
+                sessionId={sessionId}
+                offlineCap={!connected}
+                everConnected={everConnectedRef.current}
+              />
+              <div
+                data-composer-float
+                className="pointer-events-none absolute inset-x-0 bottom-0 z-20 px-3 pb-[max(var(--shell-floating-bottom-inset),calc(var(--shell-mobile-bottom-nav-space,0px)+0.25rem))] lg:static lg:z-auto lg:px-4 lg:py-2.5 lg:pb-2.5"
+              >
+                <div
+                  className="pointer-events-auto mx-auto w-full max-w-2xl transition-transform duration-200 ease-out lg:transition-none"
+                  style={{
+                    transform: "translateY(calc(-1 * var(--composer-keyboard-offset, 0px)))",
+                  }}
+                >
+                  {retry ? (
+                    // 自动重试（auto_retry_start → end）：复用 03d `.count` 单源（与 claude/
+                    // codex 的 AutoRetryBanner 同一设计语言——重试源于上游错误，用 danger
+                    // tint 而非「健康运行」的绿点）。Pi 无倒计时，`.r2` 只放次数与原始错误。
+                    <div className="mb-1.5 count" data-pi-retry="true">
+                      <div className="r1">
+                        <ShellIcon className="h-[15px] w-[14px] shrink-0" name="warning-triangle" />
+                        {/* live region 只包标题（与 AutoRetryBanner 同口径）。 */}
+                        <span className="min-w-0 flex-1 truncate" role="status">
+                          {t("pi.retry.title")}
+                        </span>
+                        <span className="btns">
+                          <button className="btn ghost" onClick={abortRetry} type="button">
+                            {t("pi.retry.abort")}
+                          </button>
+                        </span>
+                      </div>
+                      {retry.maxAttempts > 0 || retry.errorMessage ? (
+                        <div className="r2">
+                          {retry.maxAttempts > 0 ? (
+                            <span className="tm">
+                              {t("pi.retry.attempt", {
+                                attempt: retry.attempt,
+                                maxAttempts: retry.maxAttempts,
+                              })}
+                            </span>
+                          ) : null}
+                          {retry.errorMessage ? (
+                            <span className="min-w-0 flex-1 truncate" title={retry.errorMessage}>
+                              {retry.errorMessage}
+                            </span>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {/* TriggerPopoverRoot：slash（pi get_commands 目录）补全弹层的根上下文
+                    （claude/codex composer 同款包裹层级）。 */}
+                  <ComposerPrimitive.TriggerPopoverRoot>
+                    <ComposerPrimitive.Root>
+                      <ComposerWithInterruptPi
+                        connected={connected}
+                        onCancel={onCancel}
+                        sessionId={sessionId}
+                        attachments={composerAttachments}
+                        state={state}
+                        models={models}
+                        thinkingLevels={thinkingLevels}
+                        thinkingCurrent={thinkingCurrent}
+                        commands={commands}
+                        stats={stats}
+                        queue={queue}
+                        compacting={compaction !== null}
+                        onClearQueue={clearQueue}
+                        onCompact={compact}
+                        editorText={editorText}
+                        onSetModel={setModel}
+                        onSetThinking={setThinking}
+                        clearEditorText={clearEditorText}
+                      />
+                    </ComposerPrimitive.Root>
+                  </ComposerPrimitive.TriggerPopoverRoot>
+                </div>
+              </div>
+            </ThreadPrimitive.Root>
+            {/* 阻塞型扩展 UI（select/confirm/input/editor）→ glisse Dialog（M3 审批卡）。 */}
+            <PiUiRequestDialog onRespond={respondUi} requests={uiRequests} />
+          </div>
+        </CheckpointUIContext.Provider>
+        <CheckpointRollbackDialog
+          target={checkpointTarget}
+          onClose={() => setCheckpointTarget(null)}
+          projectName={projectName}
+          sessionId={sessionId}
+        />
       </AssistantRuntimeProvider>
     </ClaudeBridgeContext.Provider>
   );

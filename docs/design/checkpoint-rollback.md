@@ -85,9 +85,10 @@ index/工作区。
 ### 3.6 能力位解耦
 
 - 文件捕获/回滚：chat 形态恒可（非 git 项目降级为 `repository:false`，入口不出现）；
-- 对话回滚：仅 claude chat 形态（`provider !== "claude" || mode === "terminal" ||
-  !claudeSessionId` → `CONVERSATION_ROLLBACK_UNAVAILABLE` 400）；terminal 形态有 turn 信号
-  但没有上行锚 uuid（用户在 pane 里打字），本版无消息级入口。
+- 对话回滚：claude / pi 的 chat 形态（claude 需 `claudeSessionId`，pi 需 `piSessionId`；
+  terminal 形态或其它 provider → `CONVERSATION_ROLLBACK_UNAVAILABLE` 400）。terminal 形态有
+  turn 信号但没有上行锚 uuid（用户在 pane 里打字），本版无消息级入口。pi 的锚与执行方式
+  见 §8。
 
 ### 3.7 错误码
 
@@ -119,7 +120,8 @@ working/blocked，turn 在飞）/ `CHECKPOINT_CONFLICT`（expectedCommit 不符�
 
 ## 6. 不做（本版明确排除）
 
-- Codex / omp / ACP / pi 的对话回滚（能力位留口，后续按 provider 分档接入）；
+- Codex / omp / ACP 的对话回滚（能力位留口，后续按 provider 分档接入；pi 已于
+  2026-12-20 接入，见 §8）；
 - terminal（tmux）形态的消息级回滚入口（只有 turn 信号、没有上行 uuid 锚）；
 - redo / 多步撤销、按文件粒度回滚、worktree 隔离恢复；
 - 默认开启 Claude 原生 checkpointing（磁盘双份，本机实测 2 会话已 97MB）；原生
@@ -131,3 +133,44 @@ working/blocked，turn 在飞）/ `CHECKPOINT_CONFLICT`（expectedCommit 不符�
 - 入口在用户消息 hover 动作条；
 - 回滚安全策略 = 强确认 + 自动备份 + 循环清理；
 - 对话回滚本版只做 claude，其余 provider 留能力位。
+
+## 8. pi 对话回滚接入（2026-12-20，批次 4 兑现能力位）
+
+pi 没有 claude 的 `--resume-session-at`，但有原生的会话 fork：`fork {entryId}` 生成
+**新 session 文件**（`createBranchedSession`，entry id 原样保留）并替换 runtime 上下文。
+接入点如下（实测见 `scripts/probe-pi-checkpoint-fork.mjs`，真 pi + 真 git refs；机制见
+`pi-agent-runtime.ts` 注释）：
+
+### 8.1 锚 = user message 的 entryId（不是 endUuid）
+
+- `message_end{user}` 到达时，runtime 用 `get_entries` 取**最后一条 user message entry**
+  的 id（pi 在 prompt 提交时即 append，message_end 时必已存在），作为本轮
+  `anchorUuid` 传给 `TurnCheckpointer.beginTurn`——与 claude 同一条编排，refs/ordinal/
+  prune 全部复用；
+- 同一时刻向 web 发 `pi_user_entry {seq, entryId, text}` 补充帧：web 按文本把 entryId
+  挂到最近的未绑定 echo（或回放的 user 气泡）上，Pass 2 投影进
+  `metadata.custom.sourceUuids`——消息级入口的匹配逻辑（`useCheckpointEntry`）零改动；
+- 历史回放源从 `get_messages`（compaction 后的上下文）改为 `get_entries`（append-only
+  完整日志，按 leafId 回溯 active chain）：每条消息行附带 entryId，回放路径同样能出现
+  入口。副作用 = 压缩前的历史不再在回放里消失（与 live 缓冲语义一致）。
+
+### 8.2 回滚执行 = fork "before"
+
+- 对话锚 = **当前 ordinal endpoint 元数据的 anchorUuid**（该轮 user 消息 entry）——fork
+  默认 position `before`，正好截断到这条消息之前；claude 的「上一轮 endUuid」语义在本
+  provider 不适用，`resolveForkAnchor` 单独读取；
+- 路由在文件恢复之后执行：确保 runtime 存在（懒启动语义：不在跑就先 `ensureRunning`）→
+  `fork {entryId}` → `refreshState` 回读新 piSessionId/sessionFile 落盘（onPiSessionId）
+  → 以新 session 的 entries 重建 relay 历史 + 清 live + 换 epoch → 关闭该会话全部
+  `pi-agent-stream` socket（客户端 epoch 失配 → 全量重放截断后的历史）；
+- checkpoint 的 in-flight 由 `resetSession` 清；fork 后旧 ordinal 的 baseline/endpoint
+  仍有效（entry id 跨 fork 保留），用户仍可再回滚到更早的轮次。
+
+### 8.3 已知边界
+
+- fork 需要 pi 进程在场；不在跑时由回滚路由先拉起（`--session` 恢复原文件）再 fork，
+  多一次进程启动延迟；
+- pi 的 `fork` 不产生任何 RPC session 帧（`session_start reason=fork` 只走扩展事件），
+  新 id 必须主动 `get_state` 回读——不要等帧；
+- 消息回滚后原用户消息从对话中消失（与 claude 截断语义一致），composer 不回填。
+

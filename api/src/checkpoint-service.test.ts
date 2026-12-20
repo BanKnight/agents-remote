@@ -345,3 +345,32 @@ test("prune keeps the newest N ordinals and drops older refs entirely", async ()
 }, 30000);
 
 const readFile = async (path: string): Promise<string> => await Bun.file(path).text();
+
+// pi 对话回滚锚（docs/design/checkpoint-rollback.md §8.2）：fork 默认 position "before"，
+// 锚 = 本轮 endpoint 元数据的 anchorUuid（本轮 user message 的 entryId）。
+test("resolveForkAnchor: 本轮 endpoint 的 anchorUuid；缺失时退 baseline，双缺 → null", async () => {
+  const projectPath = join(root, "demo");
+  await initRepository(projectPath);
+  await writeFile(join(projectPath, "a.txt"), "one\n");
+  await git(projectPath, ["add", "."]);
+  await git(projectPath, ["commit", "-m", "initial"]);
+
+  const service = new CheckpointService();
+  await capture(service, projectPath, {
+    anchorUuid: "entry-baseline",
+    ordinal: 3,
+    phase: "baseline",
+  });
+  await capture(service, projectPath, { anchorUuid: "entry-endpoint", ordinal: 3 });
+  expect(await service.resolveForkAnchor(projectPath, SESSION, 3)).toBe("entry-endpoint");
+
+  // endpoint 捕获降级无 anchorUuid（anchorUuid: null）→ 读 baseline。
+  await capture(service, projectPath, {
+    anchorUuid: "entry-baseline-4",
+    ordinal: 4,
+    phase: "baseline",
+  });
+  await capture(service, projectPath, { anchorUuid: null, ordinal: 4 });
+  expect(await service.resolveForkAnchor(projectPath, SESSION, 4)).toBe("entry-baseline-4");
+  expect(await service.resolveForkAnchor(projectPath, SESSION, 99)).toBeNull();
+});

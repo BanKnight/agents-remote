@@ -2695,6 +2695,8 @@ export const startApi = async () => {
   const checkpointService = new CheckpointService();
   const turnCheckpointer = new TurnCheckpointer({ checkpoints: checkpointService });
   claudeRuntime.setTurnCheckpointer(turnCheckpointer);
+  // pi 同一条编排：user message_start 锚 entryId → beginTurn，agent_settled → endTurn。
+  piAgentRuntime.setTurnCheckpointer(turnCheckpointer);
   // gen-ui skill 交付的门控数据源（渐进式披露批）。
   claudeRuntime.setCapabilitiesStore(mcpCapabilitiesStore);
   const claudeStreamController = new ClaudeStreamController(
@@ -3169,6 +3171,8 @@ export const startApi = async () => {
       checkpoints: checkpointService,
       claudeRuntime,
       claudeStream: claudeStreamController,
+      piRuntime: piAgentRuntime,
+      piStream: piAgentStreamController,
       turnCheckpointer,
     } satisfies SessionCheckpointsDeps,
     acpStreamController,

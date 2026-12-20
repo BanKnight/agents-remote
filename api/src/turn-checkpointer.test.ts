@@ -138,6 +138,23 @@ test("beginTurn captures baseline, endTurn captures endpoint with last noted uui
   expect(await listRefs(projectPath, SESSION)).toEqual(["1/baseline", "1/endpoint"]);
 }, 30000);
 
+test("setAnchor backfills a late-resolved anchor; no-op after endTurn", async () => {
+  const projectPath = join(root, "demo");
+  await initRepository(projectPath);
+  const tc = checkpointer();
+
+  // pi 路径：baseline 先同步捕获（无锚），entryId 回查晚到再回填 → endpoint 带锚。
+  await tc.beginTurn({ runtimeKey: RUNTIME, sessionId: SESSION, projectPath });
+  tc.setAnchor(RUNTIME, "late-anchor");
+  await tc.endTurn(RUNTIME, false);
+  const endpoint = await readRefMeta(projectPath, refPath(SESSION, 1, "endpoint"));
+  expect(endpoint.anchorUuid).toBe("late-anchor");
+
+  // 收口后再回填（回查晚于 settled）：turn 已不在 in-flight → no-op，不写新 ref。
+  tc.setAnchor(RUNTIME, "stale-anchor");
+  expect(await listRefs(projectPath, SESSION)).toEqual(["1/baseline", "1/endpoint"]);
+}, 30000);
+
 test("concurrent beginTurn calls share one ordinal and one baseline", async () => {
   const projectPath = join(root, "demo");
   await initRepository(projectPath);

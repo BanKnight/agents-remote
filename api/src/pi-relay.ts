@@ -40,7 +40,10 @@ function codexLineAnchorId(line: string): string | null {
 function piLineAnchorId(line: string): string | null {
   try {
     const msg = JSON.parse(line) as { type?: unknown; seq?: unknown };
-    if ((msg.type === "pi_event" || msg.type === "pi_user_echo") && typeof msg.seq === "number") {
+    if (
+      (msg.type === "pi_event" || msg.type === "pi_user_echo" || msg.type === "pi_user_entry") &&
+      typeof msg.seq === "number"
+    ) {
       return String(msg.seq);
     }
     return null;
@@ -90,6 +93,11 @@ export class PiSessionRelay {
   /** 定格历史回放行（ensureRunning 时一次性调用；再次调用覆盖，幂等供测试）。 */
   loadHistory(lines: string[]): void {
     this.historyLines = lines;
+  }
+
+  /** 清空 live 缓冲（fork 换 session 文件后旧 live 行全部失效，seq 从 0 重排）。 */
+  resetLive(): void {
+    this.liveLines = [];
   }
 
   addSubscriber(
@@ -262,6 +270,8 @@ export class PiSessionRelay {
     try {
       const msg = JSON.parse(line) as { type?: unknown; event?: { type?: unknown } };
       if (msg.type === "pi_user_echo") return true;
+      // pi_user_entry 是用户消息的补充帧，紧邻其 echo → 裁到它之前会把同一条消息切成两半。
+      if (msg.type === "pi_user_entry") return false;
       return msg.type === "pi_event" && msg.event?.type === "message_start";
     } catch {
       return true;

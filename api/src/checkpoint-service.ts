@@ -507,6 +507,27 @@ export class CheckpointService {
     return typeof endUuid === "string" && MESSAGE_UUID_RE.test(endUuid) ? endUuid : null;
   }
 
+  /**
+   * pi 对话回滚锚：本轮 endpoint 元数据的 anchorUuid（= 本轮 user message 的 pi entryId）
+   * ——pi fork 的 position 默认 "before"，正好截断到这条消息之前；claude 的「上一轮
+   * endUuid」语义在 pi 不适用（见 docs/design/checkpoint-rollback.md §8.2）。
+   * endpoint 捕获降级（无 anchorUuid）→ 读本轮 baseline 元数据；双缺 → null。
+   */
+  async resolveForkAnchor(
+    projectPath: string,
+    sessionId: string,
+    ordinal: number,
+  ): Promise<string | null> {
+    const sessionKey = checkpointSessionKey(sessionId);
+    for (const phase of ["endpoint", "baseline"] as const) {
+      const meta = await this.readRefMeta(projectPath, checkpointRef(sessionKey, ordinal, phase));
+      const anchor = meta?.anchorUuid;
+      // 元数据可被改写（agent 也能 update-ref），读回处再校验形态——它最终进 pi fork 的 entryId。
+      if (typeof anchor === "string" && MESSAGE_UUID_RE.test(anchor)) return anchor;
+    }
+    return null;
+  }
+
   /** 保留最近 N 轮，删除更早 ordinal 的全部 ref（含 baseline/restore-backup）。 */
   async prune(projectPath: string, sessionId: string): Promise<void> {
     if (!(await this.isProjectWorktree(projectPath))) return;

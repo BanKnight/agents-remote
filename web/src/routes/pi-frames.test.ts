@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { PiStreamServerMessage } from "@agents-remote/shared";
+import type { PiAgentStreamServerMessage, PiStreamServerMessage } from "@agents-remote/shared";
 import { applyPiFrame, piFramesToThreadMessages, type PiRawItem } from "./pi-frames";
 
 // 帧构造 helper（与 shared PiStreamServerMessage 形状对齐）。
@@ -7,6 +7,8 @@ const piEvent = (event: Record<string, unknown>): PiStreamServerMessage =>
   ({ type: "pi_event", event }) as unknown as PiStreamServerMessage;
 const echo = (text: string, uuid: string): PiStreamServerMessage =>
   ({ type: "pi_user_echo", text, uuid }) as unknown as PiStreamServerMessage;
+const userEntry = (entryId: string, text: string): PiAgentStreamServerMessage =>
+  ({ type: "pi_user_entry", seq: 0, entryId, text }) as unknown as PiAgentStreamServerMessage;
 
 const userMsg = (text: string) => ({
   role: "user" as const,
@@ -34,7 +36,7 @@ const toolResultMsg = (toolCallId: string, text: string, isError = false) => ({
   timestamp: 3,
 });
 
-const reduce = (frames: PiStreamServerMessage[]): PiRawItem[] =>
+const reduce = (frames: (PiStreamServerMessage | PiAgentStreamServerMessage)[]): PiRawItem[] =>
   frames.reduce((raw, f) => applyPiFrame(raw, f), [] as PiRawItem[]);
 
 describe("applyPiFrame", () => {
@@ -389,5 +391,50 @@ describe("piFramesToThreadMessages", () => {
     expect(raw.filter((it) => it.kind === "message" && it.message.role === "system")).toHaveLength(
       1,
     );
+  });
+});
+
+// `pi_user_entry` 补充帧（checkpoint 锚）：pi RPC 的 message_start 不带 entryId，runtime
+// 用 get_entries 回查后按文本挂到对应 user 气泡上；Pass 2 投影进
+// `metadata.custom.sourceUuids`，供 useCheckpointEntry 匹配本轮 anchorUuid。
+describe("pi_user_entry（checkpoint 锚绑定）", () => {
+  test("live：echo 未确认 + 补充帧 → 挂到 echo，投影出 sourceUuids", () => {
+    const raw = reduce([echo("hi", "u1"), userEntry("e1", "hi")]);
+    expect(raw).toHaveLength(1);
+    expect(raw[0]).toMatchObject({ kind: "echo", entryId: "e1" });
+    const messages = piFramesToThreadMessages(raw);
+    expect(messages).toHaveLength(1);
+    expect(messages[0].metadata).toEqual({ custom: { sourceUuids: ["e1"] } });
+  });
+
+  test("回放：user message 条目 + 补充帧 → 挂到 message 条目，投影出 sourceUuids", () => {
+    const raw = reduce([
+      piEvent({ type: "message_end", message: userMsg("hi") }),
+      userEntry("e1", "hi"),
+    ]);
+    expect(raw).toHaveLength(1);
+    expect(raw[0]).toMatchObject({ kind: "message", entryId: "e1" });
+    expect(piFramesToThreadMessages(raw)[0].metadata).toEqual({
+      custom: { sourceUuids: ["e1"] },
+    });
+  });
+
+  test("文本不匹配 → 不误绑（该气泡只是没有 checkpoint 入口）", () => {
+    const raw = reduce([echo("hi", "u1"), userEntry("e1", "totally different")]);
+    expect(raw[0]).toMatchObject({ kind: "echo" });
+    expect((raw[0] as { entryId?: string }).entryId).toBeUndefined();
+  });
+
+  test("已绑定的不重绑（第二个补充帧挂到更早的同文本气泡）", () => {
+    const raw = reduce([
+      echo("same", "u1"),
+      piEvent({ type: "message_start", message: userMsg("same") }),
+      userEntry("e1", "same"),
+      echo("same", "u2"),
+      piEvent({ type: "message_start", message: userMsg("same") }),
+      userEntry("e2", "same"),
+    ]);
+    const echoes = raw.filter((it) => it.kind === "echo") as { entryId?: string }[];
+    expect(echoes.map((e) => e.entryId)).toEqual(["e1", "e2"]);
   });
 });

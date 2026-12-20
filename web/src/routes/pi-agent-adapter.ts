@@ -114,7 +114,7 @@ function eventAffectsRunning(event: Record<string, unknown>): boolean | null {
 
 /** 消息帧才进 raw 日志（其余帧族都是标量/瞬态）。 */
 function isMessageFrame(msg: PiAgentStreamServerMessage): boolean {
-  if (msg.type === "pi_user_echo") return true;
+  if (msg.type === "pi_user_echo" || msg.type === "pi_user_entry") return true;
   if (msg.type !== "pi_event") return false;
   const type = msg.event.type;
   if (type !== "message_start" && type !== "message_update" && type !== "message_end") {
@@ -424,7 +424,7 @@ export function usePiAgentSession(
         setStreamError(msg.message);
         return;
       }
-      if (msg.type === "pi_event" || msg.type === "pi_user_echo") {
+      if (msg.type === "pi_event" || msg.type === "pi_user_echo" || msg.type === "pi_user_entry") {
         if (typeof msg.seq === "number") anchorRef.current = String(msg.seq);
         if (msg.type === "pi_event") {
           const running = eventAffectsRunning(msg.event);

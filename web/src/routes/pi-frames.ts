@@ -1,5 +1,5 @@
 import type { ThreadMessageLike } from "@assistant-ui/react";
-import type { PiStreamServerMessage } from "@agents-remote/shared";
+import type { PiAgentStreamServerMessage, PiStreamServerMessage } from "@agents-remote/shared";
 
 // pi 帧管道（项目级 provider 用；原全局聊天 adapter 的纯函数部分抽出）：
 // Pass 1 = applyPiFrame 把原始帧进唯一 state 有序日志（rawMessages），Pass 2 =
@@ -78,9 +78,15 @@ export type PiEventFrameMsg = { type: "pi_event"; event: PiEvent };
 //（与 claude-adapter applyToolResultsToMessages 同语义，但 pi 的 result 是独立 message
 // 而非 content block，天然有序无需倒扫）。
 
+// `entryId` = pi session entry 的 id（`pi_user_entry` 补充帧按文本回挂）——checkpoint 锚，
+// Pass 2 投影进 `metadata.custom.sourceUuids`（与 claude 的 uuid 锚同一消费面）。
 export type PiRawItem =
-  | { kind: "echo"; text: string; uuid: string; confirmed: boolean }
-  | { kind: "message"; message: PiMessage; final: boolean };
+  | { kind: "echo"; text: string; uuid: string; confirmed: boolean; entryId?: string }
+  | { kind: "message"; message: PiMessage; final: boolean; entryId?: string };
+
+/** checkpoint 元数据投影（user 气泡的 sourceUuids = 其 pi entryId）。 */
+const entryMetadata = (entryId: string | undefined): ThreadMessageLike["metadata"] =>
+  entryId ? { custom: { sourceUuids: [entryId] } } : undefined;
 
 /**
  * RPC message_update 的 delta 累积（copy-on-write）：项目级 provider 的服务端**透传**
@@ -236,12 +242,17 @@ export function piFramesToThreadMessages(raw: PiRawItem[]): ThreadMessageLike[] 
         role: "user",
         content: item.text,
         id: `echo-${item.uuid}`,
+        ...(item.entryId ? { metadata: entryMetadata(item.entryId) } : {}),
       });
       continue;
     }
     const m = item.message;
     if (m.role === "user") {
-      messages.push({ role: "user", content: userMessageText(m) });
+      messages.push({
+        role: "user",
+        content: userMessageText(m),
+        ...(item.entryId ? { metadata: entryMetadata(item.entryId) } : {}),
+      });
       continue;
     }
     if (m.role === "assistant") {
@@ -294,7 +305,39 @@ export function piFramesToThreadMessages(raw: PiRawItem[]): ThreadMessageLike[] 
 /**
  * 导出为纯函数（raw → next raw 供单测）；adapter 内只做 setter 接线。
  */
-export function applyPiFrame(raw: PiRawItem[], msg: PiStreamServerMessage): PiRawItem[] {
+/**
+ * `pi_user_entry` 的 entryId 按文本回挂：从尾部找同文本、尚未绑定 entryId 的 user 条目
+ *（live 是待确认 echo，回放是 user message 条目）；找不到 → 原样返回（该气泡只是没有
+ * checkpoint 入口，不影响消息本身）。
+ */
+function bindUserEntry(raw: PiRawItem[], entryId: string, text: string): PiRawItem[] {
+  const normalized = text.trim();
+  for (let i = raw.length - 1; i >= 0; i--) {
+    const item = raw[i];
+    const itemText =
+      item.kind === "echo"
+        ? item.text
+        : item.message.role === "user"
+          ? userMessageText(item.message)
+          : undefined;
+    if (itemText === undefined || item.entryId) continue;
+    if (itemText.trim() !== normalized) continue;
+    const next = [...raw];
+    next[i] = { ...item, entryId };
+    return next;
+  }
+  // 未命中是异常（帧序错位/文本被改写）：只影响该气泡的回滚入口，诊断值高、不影响渲染。
+  console.warn(`[pi-frames] pi_user_entry ${entryId} has no matching user bubble`);
+  return raw;
+}
+
+export function applyPiFrame(
+  raw: PiRawItem[],
+  msg: PiStreamServerMessage | PiAgentStreamServerMessage,
+): PiRawItem[] {
+  if (msg.type === "pi_user_entry") {
+    return bindUserEntry(raw, msg.entryId, msg.text);
+  }
   if (msg.type === "pi_user_echo") {
     const echo = msg as unknown as PiUserEchoFrame;
     return [...raw, { kind: "echo", text: echo.text, uuid: echo.uuid, confirmed: false }];

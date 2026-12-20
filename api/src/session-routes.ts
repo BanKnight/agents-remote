@@ -29,6 +29,8 @@ import { isSupportedPermissionMode } from "./agent-provider-profiles";
 import type { AgentTuiController } from "./agent-tui";
 import type { ClaudeRuntime } from "./claude-runtime";
 import type { ClaudeStreamController } from "./claude-stream";
+import type { PiAgentRuntime } from "./pi-agent-runtime";
+import type { PiAgentStreamController } from "./pi-agent-stream";
 import { CheckpointError, CheckpointService } from "./checkpoint-service";
 import type { TurnCheckpointer } from "./turn-checkpointer";
 import type { RollbackCheckpointRequest, RollbackCheckpointResponse } from "@agents-remote/shared";
@@ -65,6 +67,9 @@ export type SessionCheckpointsDeps = {
   checkpoints: CheckpointService;
   claudeRuntime: ClaudeRuntime;
   claudeStream: ClaudeStreamController;
+  /** pi 对话回滚执行器（fork）+ 关 socket（epoch 失配 → 全量重放截断后的历史）。 */
+  piRuntime?: PiAgentRuntime;
+  piStream?: PiAgentStreamController;
   /** in-flight turn 判据（registry metadata 落盘有延迟，status 可能滞后于真实 turn）。 */
   turnCheckpointer?: TurnCheckpointer;
 };
@@ -571,32 +576,64 @@ const handleCheckpointRoute = async (
   let backupRef: string | undefined;
 
   // 能力前置闸：必须在任何不可逆动作之前（文件恢复后才发现对话不可用 = 已改工作区
-  // 却报 400，客户端以为整体失败）。仅 claude chat 形态；terminal 无上行锚 uuid、
-  // 其它 provider 未接入——能力位 providerCanRollbackConversation 本批只 claude。
-  // 截断锚同在此处解析：ordinal>1 却无上轮 endUuid（上轮捕获降级）同样是「对话回滚
-  // 不可用」，与形态判定同一语义层，必须一起挡在文件恢复之前。
+  // 却报 400，客户端以为整体失败）。claude / pi 的 chat 形态（terminal 无上行锚 uuid）；
+  // pi 的锚 = 本轮 user message entryId（fork "before" 语义，见 checkpoint-rollback.md
+  // §8.1/§8.2），claude 的锚 = 上一轮 endUuid。锚解析与形态判定同一语义层，必须一起
+  // 挡在文件恢复之前。
   let conversationAnchor: string | null = null;
+  let forkedEntryId: string | null = null;
   if (body.restoreConversation) {
-    if (
-      metadata.provider !== "claude" ||
-      metadata.mode === "terminal" ||
-      !metadata.claudeSessionId
-    ) {
+    if (metadata.mode === "terminal") {
       return jsonError(
         "CONVERSATION_ROLLBACK_UNAVAILABLE",
-        "Conversation rollback requires a claude chat session",
+        "Conversation rollback requires a chat session",
         400,
       );
     }
-    conversationAnchor = await deps.checkpoints.resolveConversationAnchor(
-      projectPath,
-      sessionId,
-      route.ordinal,
-    );
-    if (route.ordinal > 1 && conversationAnchor === null) {
+    if (metadata.provider === "claude") {
+      if (!metadata.claudeSessionId) {
+        return jsonError(
+          "CONVERSATION_ROLLBACK_UNAVAILABLE",
+          "Conversation rollback requires a claude chat session",
+          400,
+        );
+      }
+      conversationAnchor = await deps.checkpoints.resolveConversationAnchor(
+        projectPath,
+        sessionId,
+        route.ordinal,
+      );
+      if (route.ordinal > 1 && conversationAnchor === null) {
+        return jsonError(
+          "CONVERSATION_ROLLBACK_UNAVAILABLE",
+          "Previous turn has no conversation anchor",
+          400,
+        );
+      }
+    } else if (metadata.provider === "pi") {
+      if (!metadata.piSessionId || !deps.piRuntime || !deps.piStream) {
+        return jsonError(
+          "CONVERSATION_ROLLBACK_UNAVAILABLE",
+          "Conversation rollback requires a pi chat session",
+          400,
+        );
+      }
+      forkedEntryId = await deps.checkpoints.resolveForkAnchor(
+        projectPath,
+        sessionId,
+        route.ordinal,
+      );
+      if (forkedEntryId === null) {
+        return jsonError(
+          "CONVERSATION_ROLLBACK_UNAVAILABLE",
+          "This turn has no conversation anchor",
+          400,
+        );
+      }
+    } else {
       return jsonError(
         "CONVERSATION_ROLLBACK_UNAVAILABLE",
-        "Previous turn has no conversation anchor",
+        "Conversation rollback is not supported for this provider",
         400,
       );
     }
@@ -618,16 +655,15 @@ const handleCheckpointRoute = async (
     }
   }
 
-  // 2. 对话回滚（能力与截断锚已在前置闸校验；局部 const 承接收窄，跨 if 块 TS 不再 narrow）。
-  const claudeSessionId = metadata.claudeSessionId;
-  if (body.restoreConversation && claudeSessionId) {
+  // 2. 对话回滚（能力与锚已在前置闸校验；局部 const 承接收窄，跨 if 块 TS 不再 narrow）。
+  if (body.restoreConversation && metadata.provider === "claude" && metadata.claudeSessionId) {
     try {
       await deps.claudeRuntime.rollbackConversation(
         metadata.runtimeKey,
         projectPath,
         project.name,
         sessionId,
-        claudeSessionId,
+        metadata.claudeSessionId,
         conversationAnchor,
         metadata.modelAlias ?? metadata.model,
         metadata.permissionMode,
@@ -640,6 +676,33 @@ const handleCheckpointRoute = async (
     }
     // 关 WS → 各端自动重连：新 relay 以截断后的 JSONL 重放（switchEffort 先例）。
     deps.claudeStream.closeSessionSockets(metadata.runtimeKey);
+  }
+
+  if (body.restoreConversation && metadata.provider === "pi" && forkedEntryId) {
+    const piRuntime = deps.piRuntime;
+    const piStream = deps.piStream;
+    // 前置闸（614 行）已保证两者非空；此守卫只为 TS 收窄（forkedEntryId 非空蕴含闸已过）。
+    if (piRuntime && piStream) {
+      try {
+        // 懒启动语义：pi 进程不在跑（空闲回收/API 重启后）先按原 session 拉起再 fork。
+        await piRuntime.ensureRunning({
+          sessionId,
+          projectName: project.name,
+          runtimeKey: metadata.runtimeKey,
+          projectPath,
+          piSessionId: metadata.piSessionId,
+          piSessionFile: metadata.piSessionFile,
+          model: metadata.modelAlias ?? metadata.model,
+          thinkingLevel: metadata.effort,
+        });
+        await piRuntime.forkConversation(metadata.runtimeKey, forkedEntryId);
+      } catch (error) {
+        warnings.push("conversation_rollback_failed");
+        console.error("[checkpoint] pi conversation fork failed", error);
+      }
+      // 关 socket → 各端重连：epoch 失配 → relay 全量重放截断后的历史。
+      piStream.closeSessionSockets(metadata.runtimeKey);
+    }
   }
 
   // 3. 同项目其它 working 会话警示（共享工作区，恢复会波及其未提交成果；不阻断——

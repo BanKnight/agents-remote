@@ -4,13 +4,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   PiAgentRuntime,
+  activeEntryChain,
   buildPiTerminalArgs,
   buildUiResponsePayload,
+  messageTextOf,
   piSpawnEnv,
   piTerminalEnv,
   routeExtensionUiFrame,
 } from "./pi-agent-runtime";
 import { PI_HUB_EXTENSION_PATH } from "./mcp-injector";
+import type { TurnCheckpointer } from "./turn-checkpointer";
 
 // pi 子进程 env 白名单（security review P0）：API 进程的密钥/内部配置不得经环境
 // 泄漏给 agent 执行面（其 shell 工具继承 env，transcript 会回传浏览器）。
@@ -452,6 +455,232 @@ test("clear_queue 失败：pi_error 如实上报，队列快照不被假清空",
       expect(total).toBeGreaterThan(0);
     }
   } finally {
+    await runtime.close("rk-1");
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// 历史回放源 = get_entries（append-only 全量文件，含 fork/rewind 弃掉的旁支）：
+// 只取当前 leaf 沿 parentId 的祖先链；leaf 缺失/不在条目表时全量兜底（宁多放不丢史）。
+test("activeEntryChain: 沿 parentId 回溯取祖先链，旁支排除、按文件序", () => {
+  const entries = [
+    { id: "a", parentId: null, type: "message" },
+    { id: "b", parentId: "a", type: "message" },
+    { id: "c", parentId: "b", type: "message" },
+    // fork 后弃掉的旁支（c 之后又回到 b 分叉出 d）。
+    { id: "d", parentId: "b", type: "message" },
+    { id: "e", parentId: "d", type: "message" },
+  ];
+  expect(activeEntryChain(entries, "e").map((entry) => entry.id)).toEqual(["a", "b", "d", "e"]);
+  expect(activeEntryChain(entries, "c").map((entry) => entry.id)).toEqual(["a", "b", "c"]);
+});
+
+test("activeEntryChain: leaf 缺失 / 不在条目表 → 全量兜底；环安全", () => {
+  const entries = [
+    { id: "a", parentId: "b", type: "message" },
+    { id: "b", parentId: "a", type: "message" },
+  ];
+  expect(activeEntryChain(entries, undefined)).toBe(entries);
+  expect(activeEntryChain(entries, null)).toBe(entries);
+  expect(activeEntryChain(entries, "missing")).toBe(entries);
+  // 环（双向 parentId）不应死循环——回溯只走一次每个 id。
+  expect(activeEntryChain(entries, "a").map((entry) => entry.id)).toEqual(["a", "b"]);
+});
+
+test("messageTextOf: 字符串 / text block 数组 / 非数组容错", () => {
+  expect(messageTextOf({ role: "user", content: "hi" })).toBe("hi");
+  expect(
+    messageTextOf({
+      role: "user",
+      content: [
+        { type: "text", text: "line 1" },
+        { type: "image", data: "x", mimeType: "image/png" },
+        { type: "text", text: "line 2" },
+      ],
+    }),
+  ).toBe("line 1\nline 2");
+  expect(messageTextOf({ role: "user", content: 42 })).toBe("");
+  expect(messageTextOf(undefined)).toBe("");
+});
+
+// ── checkpoint 锚 / fork 编排（批次4）────────────────────────────────────────
+// pi RPC 事件不带 entryId：message_start{user} 到达后 runtime 用 get_entries 回查、
+// 按文本挂 entryId → `pi_user_entry` 补充帧 + beginTurn(anchorUuid)；agent_settled →
+// endTurn。fork 换新 session 后清 live、按新链重建 history、旧分支不再回放。
+const FAKE_PI_CHECKPOINT_SCRIPT = `
+import { createInterface } from "node:readline";
+let seq = 0;
+let sessionId = "fake-session-1";
+let entries = [];
+const send = (o) => console.log(JSON.stringify(o));
+const respond = (msg, data) =>
+  send({ type: "response", id: msg.id, command: msg.type, success: true, data });
+createInterface({ input: process.stdin }).on("line", (line) => {
+  if (!line.trim()) return;
+  let msg;
+  try {
+    msg = JSON.parse(line);
+  } catch {
+    return;
+  }
+  if (msg.type === "get_entries") {
+    return respond(msg, { entries, leafId: entries.at(-1)?.id ?? null });
+  }
+  if (msg.type === "get_state") return respond(msg, { sessionId, isStreaming: false });
+  if (msg.type === "get_available_models") return respond(msg, { models: [] });
+  if (msg.type === "get_commands") return respond(msg, { commands: [] });
+  if (msg.type === "get_available_thinking_levels") return respond(msg, { levels: [] });
+  if (msg.type === "get_session_stats") return respond(msg, { tokens: { total: 0 } });
+  if (msg.type === "fork") {
+    const at = entries.findIndex((e) => e.id === msg.entryId);
+    entries = entries.slice(0, at === -1 ? entries.length : at);
+    sessionId = "fake-session-2";
+    return respond(msg, {});
+  }
+  if (msg.type === "prompt") {
+    respond(msg, {});
+    const id = "u" + ++seq;
+    const message = { role: "user", content: msg.message };
+    entries.push({ id, parentId: entries.at(-1)?.id ?? null, type: "message", message });
+    send({ type: "agent_start" });
+    send({ type: "message_start", message });
+    // NO_SETTLE 前缀：模拟 abort 后 pi 不派发 agent_settled（interrupt 收口兜底用例）。
+    if (String(msg.message).startsWith("NO_SETTLE")) return;
+    setTimeout(() => {
+      send({
+        type: "message_end",
+        message: { role: "assistant", content: [{ type: "text", text: "ok" }], timestamp: 2 },
+      });
+      send({ type: "agent_settled" });
+    }, 20);
+    return;
+  }
+  if (msg.id !== undefined) respond(msg, {});
+});
+`;
+
+const startCheckpointRuntime = async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pi-fork-"));
+  const scriptPath = join(dir, "fake-pi.mjs");
+  await writeFile(scriptPath, FAKE_PI_CHECKPOINT_SCRIPT);
+  const calls: string[] = [];
+  const checkpointer = {
+    beginTurn: async (input: { anchorUuid?: string | null }) => {
+      calls.push(`begin:${input.anchorUuid ?? "none"}`);
+    },
+    setAnchor: (_runtimeKey: string, anchorUuid: string) => {
+      calls.push(`anchor:${anchorUuid}`);
+    },
+    endTurn: async (_runtimeKey: string, isError: boolean) => {
+      calls.push(`end:${isError ? "error" : "ok"}`);
+    },
+    resetSession: (runtimeKey: string) => {
+      calls.push(`reset:${runtimeKey}`);
+    },
+  } as unknown as TurnCheckpointer;
+  const runtime = new PiAgentRuntime([process.execPath, scriptPath]);
+  runtime.setTurnCheckpointer(checkpointer);
+  const statuses: string[] = [];
+  runtime.setOnStatusChange((_sessionId, status) => statuses.push(status));
+  const piSessionIds: string[] = [];
+  runtime.setOnPiSessionId((_sessionId, piSessionId) => piSessionIds.push(piSessionId));
+  await runtime.startAgent({
+    id: "sess-1",
+    projectName: "proj",
+    runtimeKey: "rk-1",
+    projectPath: dir,
+  });
+  const frames: Array<Record<string, unknown>> = [];
+  const sub = runtime.stream(
+    "rk-1",
+    (line) => frames.push(JSON.parse(line) as Record<string, unknown>),
+    () => {},
+  );
+  return { runtime, dir, calls, statuses, piSessionIds, frames, sub };
+};
+
+test("checkpoint：user message_start 回查 entryId → pi_user_entry 帧 + beginTurn(锚)；settled → endTurn", async () => {
+  const { runtime, dir, calls, statuses, frames, sub } = await startCheckpointRuntime();
+  try {
+    runtime.write("rk-1", "hello");
+    expect(await waitFor(() => statuses.includes("done"))).toBe(true);
+    // 回查与 beginTurn 是异步链（fire-and-forget），等补偿帧落地。
+    expect(
+      await waitFor(() => frames.some((f) => f.type === "pi_user_entry" && f.entryId === "u1")),
+    ).toBe(true);
+    const entryFrames = frames.filter((f) => f.type === "pi_user_entry");
+    expect(entryFrames.map((f) => f.text)).toEqual(["hello"]);
+    // baseline 在 message_start 同步开（无锚），entryId 回查晚到只回填锚；endTurn 在收口后。
+    expect(calls).toContain("begin:none");
+    expect(calls).toContain("anchor:u1");
+    expect(calls).toContain("end:ok");
+    expect(calls.indexOf("begin:none")).toBeLessThan(calls.indexOf("end:ok"));
+  } finally {
+    sub.close();
+    await runtime.close("rk-1");
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("fork：换新 session、保留前缀分支、截断后缀不回放、继续 prompt 用新 entry 锚", async () => {
+  const { runtime, dir, calls, statuses, piSessionIds, frames, sub } =
+    await startCheckpointRuntime();
+  try {
+    runtime.write("rk-1", "hello");
+    expect(await waitFor(() => calls.includes("anchor:u1") && statuses.includes("done"))).toBe(
+      true,
+    );
+    runtime.write("rk-1", "second");
+    expect(
+      await waitFor(
+        () => calls.includes("anchor:u2") && statuses.filter((s) => s === "done").length >= 2,
+      ),
+    ).toBe(true);
+
+    // fork 到 u2 之前：保留 u1 前缀（非空链才有「保留/截断」鉴别力——fork 到首条
+    // 时重放本就为空，历史重建失效也会假绿，code review 测试意见）。
+    await runtime.forkConversation("rk-1", "u2");
+    expect(piSessionIds).toContain("fake-session-2");
+    expect(calls).toContain("reset:rk-1");
+
+    const mark = frames.length;
+    const sub2 = runtime.stream(
+      "rk-1",
+      (line) => frames.push(JSON.parse(line) as Record<string, unknown>),
+      () => {},
+    );
+    await sleep(50);
+    const replayEntries = frames
+      .slice(mark)
+      .filter((f) => f.type === "pi_user_entry")
+      .map((f) => f.text);
+    expect(replayEntries).toEqual(["hello"]);
+
+    runtime.write("rk-1", "after fork");
+    expect(
+      await waitFor(() =>
+        frames.some((f) => f.type === "pi_user_entry" && f.text === "after fork"),
+      ),
+    ).toBe(true);
+    expect(calls).toContain("anchor:u3");
+    sub2.close();
+  } finally {
+    sub.close();
+    await runtime.close("rk-1");
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("interrupt：abort 后兜底 endTurn（无 agent_settled 也不留 in-flight）", async () => {
+  const { runtime, dir, calls, sub } = await startCheckpointRuntime();
+  try {
+    // NO_SETTLE：模拟 abort 后 pi 不派发 agent_settled——只有 interrupt 兜底能收口。
+    runtime.write("rk-1", "NO_SETTLE first");
+    expect(await waitFor(() => calls.includes("begin:none"))).toBe(true);
+    await runtime.interrupt("rk-1");
+    expect(await waitFor(() => calls.includes("end:ok"))).toBe(true);
+  } finally {
+    sub.close();
     await runtime.close("rk-1");
     await rm(dir, { recursive: true, force: true });
   }

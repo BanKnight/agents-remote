@@ -10,6 +10,7 @@ import type {
   PiRpcSlashCommand,
 } from "@agents-remote/shared";
 import type { RuntimeStream } from "./session-registry";
+import type { TurnCheckpointer } from "./turn-checkpointer";
 import { PiSessionRelay } from "./pi-relay";
 import { getAgentProviderProfile } from "./agent-provider-profiles";
 import { buildMcpInjectorForProvider, type McpSpawnConfig } from "./mcp-injector";
@@ -28,8 +29,10 @@ import { buildMcpInjectorForProvider, type McpSpawnConfig } from "./mcp-injector
 //   全量快照：每 delta 广播整条消息是 O(T²) 线上字节 + live 缓冲内存平方增长，perf
 //   review P0）。累积在 web 侧 applyPiFrame 内做（以 raw 尾部未完 assistant 为 base，
 //   copy-on-write），raw/回放/派生全部不变；message_start/end 仍带完整 message。
-// - 历史权威源 = `get_messages`（active branch context，含 compaction 后上下文）——
-//   ensureRunning 时合成 message_start/message_end 历史行定格进 relay。
+// - 历史权威源 = `get_entries`（append-only 完整日志；按 leafId 回溯出 active branch，
+//   被 fork 弃掉的旁支自动排除）——ensureRunning 时合成 message_start/message_end 历史行
+//   定格进 relay；user 消息追加 `pi_user_entry` 补充帧带 entryId（checkpoint 锚，见
+//   docs/design/checkpoint-rollback.md §8.1）。
 // - 扩展 UI 阻塞方法（select/confirm/input/editor）需回 `{type:"extension_ui_response",
 //   id, value|confirmed|cancelled}`；notify/setStatus/setTitle/set_editor_text 为
 //   fire-and-forget。pi-kit 的 permissions 审批卡即经此到 Web。
@@ -144,6 +147,54 @@ const PI_PROMPT_SETTLE_RECHECK_MS = 120;
  *  toolResult 形状解码时崩）。 */
 const PI_RENDERABLE_ROLES = new Set(["user", "assistant", "toolResult"]);
 
+/** session entry 的最小形状（`get_entries` 返回 append-only 条目；message 条目带 message）。 */
+export type PiSessionFileEntry = {
+  id: string;
+  parentId?: string | null;
+  type?: string;
+  message?: Record<string, unknown>;
+};
+
+/**
+ * 活跃分支（leaf 沿 parentId 回溯的祖先集，按文件序过滤）：`get_entries` 是 append-only
+ * 全量日志（含被 fork/rewind 弃掉的旁支），回放只能取当前 leaf 的祖先链。leafId 缺失或
+ * 不在条目表（旧文件/异常）→ 全量兜底（宁可多放，不丢历史）。
+ */
+export function activeEntryChain<T extends PiSessionFileEntry>(
+  entries: T[],
+  leafId?: string | null,
+): T[] {
+  if (!leafId) return entries;
+  const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  const onChain = new Set<string>();
+  const seen = new Set<string>();
+  let cursor: string | null | undefined = leafId;
+  while (cursor && !seen.has(cursor)) {
+    seen.add(cursor);
+    const node = byId.get(cursor);
+    if (!node) break;
+    onChain.add(cursor);
+    cursor = node.parentId ?? null;
+  }
+  if (onChain.size === 0) return entries;
+  return entries.filter((entry) => onChain.has(entry.id));
+}
+
+/** message.content 的文本投影（string 或 [{type:"text",text}] 数组，其余块忽略）。 */
+export function messageTextOf(message: Record<string, unknown> | undefined): string {
+  const content = message?.content;
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((part) =>
+      part && typeof part === "object" && typeof (part as { text?: unknown }).text === "string"
+        ? (part as { text: string }).text
+        : "",
+    )
+    .filter(Boolean)
+    .join("\n");
+}
+
 export type PiAgentSpawnTarget = {
   sessionId: string;
   projectName: string;
@@ -201,6 +252,8 @@ type PiSessionEntry = {
   statsReqId: number;
   /** 运行中 steer/follow_up 的在途请求数（原生队列上限判定用，见 queueNative）。 */
   nativeQueueInFlight: number;
+  /** 最近一次绑定过的 user message entryId（captureUserEntry 去重：同一条消息不重复绑定）。 */
+  lastUserEntryId?: string;
 };
 
 type PiPendingMessage = {
@@ -462,6 +515,8 @@ export class PiAgentRuntime {
   ) => void;
   private onTitle?: (sessionId: string, title: string) => void;
   private onExit?: (runtimeKey: string) => void;
+  /** turn checkpoint 编排（index.ts 注入；未注入 = 只跑会话，不捕获快照）。 */
+  private turnCheckpointer?: TurnCheckpointer;
   /**
    * 测试 seam：替换 spawn 命令（fake NDJSON 脚本），缺省 = [node, <pi cli>, ...]。
    * mcpPort 未配置（0/undefined）→ 不注入 ar-hub（会话照常可跑，静默降级非错误）。
@@ -492,6 +547,11 @@ export class PiAgentRuntime {
 
   setOnActivity(callback: (sessionId: string) => void): void {
     this.onActivity = callback;
+  }
+
+  /** Turn checkpoint 编排注入（与 claude 共用同一个 TurnCheckpointer 实例）。 */
+  setTurnCheckpointer(checkpointer: TurnCheckpointer): void {
+    this.turnCheckpointer = checkpointer;
   }
 
   setOnStatusChange(
@@ -626,14 +686,11 @@ export class PiAgentRuntime {
     void this.pumpStderr(target.runtimeKey, proc.stderr);
 
     try {
-      // 历史定格：active branch context（compaction 后的上下文也忠实还原）。
-      const history = (await conn.request("get_messages")) as
-        | { messages?: Record<string, unknown>[] }
-        | undefined;
-      const historyLines = this.buildHistoryLines(entry, history?.messages ?? []);
-      entry.relay.loadHistory(historyLines);
+      // 历史定格：get_entries 的 active branch（append-only 完整日志 → 压缩前的历史
+      // 也在回放里出现，与 live 缓冲语义一致；user 消息附带 entryId 供 checkpoint 锚）。
+      const historyCount = await this.loadEntriesHistory(entry);
       entry.relay.setEpoch(entry.epoch);
-      entry.relay.setResume(historyLines.length > 0);
+      entry.relay.setResume(historyCount > 0);
 
       await this.refreshState(entry);
       await this.pushCatalogs(entry);
@@ -732,11 +789,32 @@ export class PiAgentRuntime {
     });
   }
 
-  /** get_messages 的 message 列表 → message_start/message_end 历史行（seq 0..n-1）。 */
-  private buildHistoryLines(entry: PiSessionEntry, messages: Record<string, unknown>[]): string[] {
+  /**
+   * get_entries 的活跃分支 → relay 历史行（ensureRunning / fork 后同一路径）：
+   * 每条 message 合成 message_start/message_end，user 消息再追加一条 `pi_user_entry`
+   * 补充帧（entryId 是 checkpoint 锚；RPC 事件本身不带 entryId，live 与回放同走补充帧）。
+   * 返回历史行数（session_init.resume 判据）。
+   */
+  private async loadEntriesHistory(entry: PiSessionEntry): Promise<number> {
+    const data = (await entry.conn.request("get_entries").catch(() => undefined)) as
+      | { entries?: PiSessionFileEntry[]; leafId?: string | null }
+      | undefined;
+    const chain = activeEntryChain(data?.entries ?? [], data?.leafId);
+    entry.lastUserEntryId = undefined;
+    entry.nextSeq = 0;
+    const lines = this.buildHistoryLines(entry, chain);
+    entry.relay.loadHistory(lines);
+    return lines.length;
+  }
+
+  /** 活跃分支的 message 条目 → 历史行（seq 0..n-1，user 消息带 pi_user_entry）。 */
+  private buildHistoryLines(entry: PiSessionEntry, chain: PiSessionFileEntry[]): string[] {
     const lines: string[] = [];
-    for (const message of messages) {
-      if (typeof message.role !== "string" || !PI_RENDERABLE_ROLES.has(message.role)) continue;
+    for (const node of chain) {
+      const message = node.message;
+      if (!message || typeof message.role !== "string" || !PI_RENDERABLE_ROLES.has(message.role)) {
+        continue;
+      }
       for (const eventType of ["message_start", "message_end"]) {
         lines.push(
           this.serialize(entry, {
@@ -745,6 +823,17 @@ export class PiAgentRuntime {
             event: { type: eventType, message },
           }),
         );
+      }
+      if (message.role === "user" && typeof node.id === "string") {
+        lines.push(
+          this.serialize(entry, {
+            type: "pi_user_entry",
+            seq: entry.nextSeq++,
+            entryId: node.id,
+            text: messageTextOf(message),
+          }),
+        );
+        entry.lastUserEntryId = node.id;
       }
     }
     return lines;
@@ -802,6 +891,14 @@ export class PiAgentRuntime {
     if (type === "message_start") {
       this.emitEvent(entry, event);
       this.touchWorking(entry);
+      const message = event.message as Record<string, unknown> | undefined;
+      if (message?.role === "user") {
+        // user 消息 = 一个 turn 的开始：先同步开 turn 保住文件 checkpoint（baseline 落在
+        // 真实 turn 前态），entryId 回查是异步往返、可能与极短 turn 的 settled 竞速——
+        // 拿到后只回填锚（code review C1：解耦后不会整轮 checkpoint 静默丢失）。
+        this.beginUserTurn(entry);
+        void this.captureUserEntry(entry, messageTextOf(message));
+      }
       return;
     }
 
@@ -833,8 +930,11 @@ export class PiAgentRuntime {
     }
 
     if (type === "agent_settled") {
+      // isError 必须在 setStatus 之前取（done 覆盖后无从判断；prompt 失败置 error）。
+      const isError = entry.status === "error";
       this.emitEvent(entry, event);
       this.setStatus(entry, "done");
+      void this.turnCheckpointer?.endTurn(entry.runtimeKey, isError);
       // settled = 原生队列已排空：清掉快照里的残留（queue_update 若缺席也不留幽灵队列）。
       if (entry.queueState.steering.length > 0 || entry.queueState.followUp.length > 0) {
         this.pushQueueState(entry, { steering: [], followUp: [] });
@@ -882,6 +982,66 @@ export class PiAgentRuntime {
     if (type === "agent_end" && event.willRetry === true) {
       this.touchWorking(entry);
     }
+  }
+
+  /**
+   * user 消息的 entryId 回查 → `pi_user_entry` 补充帧 + 回填 turn 锚。
+   * `get_entries` 取最后一条 user message 条目（pi 在 prompt 提交时 append，message_start
+   * 时通常已在）；落盘可见可能有微延迟 → 重试一次，文本比对防错绑上一条。拿不到 entryId
+   * 时该轮仅对话回滚不可用（文件 checkpoint 已由 message_start 同步开 turn 保住）。
+   * get_entries 是整份 append-only 日志，长会话下每次往返随条目数增长——不做超过两次
+   * 的全量重拉（perf review E1）。
+   */
+  private async captureUserEntry(entry: PiSessionEntry, text: string): Promise<void> {
+    const normalized = text.trim();
+    let fallbackId: string | undefined;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (this.sessions.get(entry.runtimeKey) !== entry) return;
+      const data = (await entry.conn.request("get_entries").catch(() => undefined)) as
+        | { entries?: PiSessionFileEntry[] }
+        | undefined;
+      const entries = data?.entries ?? [];
+      let lastUser: PiSessionFileEntry | undefined;
+      for (let i = entries.length - 1; i >= 0; i--) {
+        const node = entries[i];
+        if (node.type === "message" && node.message?.role === "user") {
+          lastUser = node;
+          break;
+        }
+      }
+      if (lastUser && lastUser.id !== entry.lastUserEntryId) {
+        const nodeText = messageTextOf(lastUser.message).trim();
+        // 与客户端 bindUserEntry 同一口径（trim 后全等）：两侧阈值不一致会出现「服务端
+        // 发了帧、客户端静默不绑」（code review C4）。
+        if (normalized.length === 0 || nodeText === normalized) {
+          this.bindUserEntry(entry, lastUser.id, text);
+          return;
+        }
+        fallbackId = lastUser.id;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    if (fallbackId) {
+      console.warn(`[pi-agent] user entry text mismatch ${entry.sessionId}; binding last entry`);
+      this.bindUserEntry(entry, fallbackId, text);
+    }
+  }
+
+  private bindUserEntry(entry: PiSessionEntry, entryId: string, text: string): void {
+    entry.lastUserEntryId = entryId;
+    this.appendFrame(entry, { type: "pi_user_entry", seq: entry.nextSeq++, entryId, text });
+    // turn 已在 message_start 时同步开启；回查晚到只回填锚（收口后 = no-op）。
+    this.turnCheckpointer?.setAnchor(entry.runtimeKey, entryId);
+  }
+
+  /** 只在该 turn 仍进行中时开 checkpoint（settled 后才开 = 永挂）。 */
+  private beginUserTurn(entry: PiSessionEntry): void {
+    if (entry.status !== "working" && entry.status !== "blocked") return;
+    void this.turnCheckpointer?.beginTurn({
+      runtimeKey: entry.runtimeKey,
+      sessionId: entry.sessionId,
+      projectPath: entry.projectPath,
+    });
   }
 
   private touchWorking(entry: PiSessionEntry): void {
@@ -952,7 +1112,9 @@ export class PiAgentRuntime {
 
   /** 扩展命令没有 agent run / agent_settled：复核 isStreaming 仍为假才把 working 落回
    *  done 并 flush 队列（否则第二条消息永远排不上）。真 run 的用例在复核期 isStreaming
-   *  已为真，直接退出不碰状态。 */
+   *  已为真，直接退出不碰状态。
+   *  已知取舍（code review C3）：两次复核间隔内 isStreaming 若短暂假阴性，会提前 endTurn
+   *  并把 endpoint 落在 turn 中段（文件 checkpoint 少录尾段）；概率低，暂不接受额外状态。 */
   private async settleIdlePrompt(entry: PiSessionEntry): Promise<void> {
     if (entry.status !== "working" || entry.pendingUi.size > 0) return;
     const isStreaming = async (): Promise<boolean | undefined> => {
@@ -970,6 +1132,8 @@ export class PiAgentRuntime {
     if ((await isStreaming()) !== false) return;
     if (entry.status !== "working" || entry.pendingUi.size > 0) return;
     this.setStatus(entry, "done");
+    // 扩展命令没有 agent_settled：turn 在这里收口（无 agent_settled 兜底 endTurn）。
+    void this.turnCheckpointer?.endTurn(entry.runtimeKey, false);
     this.flushQueue(entry);
   }
 
@@ -1024,6 +1188,8 @@ export class PiAgentRuntime {
       })
       .catch((err: unknown) => {
         this.setStatus(entry, "error");
+        // prompt 未进入 run：不会有 agent_settled，turn 在此失败收口。
+        void this.turnCheckpointer?.endTurn(entry.runtimeKey, true);
         this.appendFrame(entry, {
           type: "pi_error",
           message: err instanceof Error ? err.message : String(err),
@@ -1152,6 +1318,10 @@ export class PiAgentRuntime {
     await this.clearQueue(runtimeKey);
     try {
       await entry.conn.request("abort");
+      // abort 后 pi 正常会发 agent_settled（endTurn 幂等，重复 = no-op）；若异常收不到，
+      // in-flight 残留会让后续所有 turn 被 beginTurn 的 inFlight 守卫跳过（code review
+      // C2）——这里兜底收口。isError=false：用户打断是正常收尾（与 claude 同口径）。
+      void this.turnCheckpointer?.endTurn(entry.runtimeKey, false);
     } catch (err) {
       console.warn(`[pi-agent] abort failed ${entry.sessionId}`, err);
     }
@@ -1263,10 +1433,39 @@ export class PiAgentRuntime {
     send({ type: "pi_queue", ...entry.queueState });
   }
 
+  /**
+   * 对话回滚（fork）：`fork {entryId}` 生成**新 session 文件**（createBranchedSession，
+   * entry id 原样保留）并替换 runtime 上下文——position 默认 "before"，正好截断到该条
+   * user 消息之前（docs/design/checkpoint-rollback.md §8.2）。fork 不产生 session 帧，
+   * 新 id 靠 refreshState 主动回读（onPiSessionId 落盘）；随后以新 session 的 entries
+   * 重建 relay 历史 + 清 live + 换 epoch。调用方（回滚路由）负责事后关该会话全部
+   * pi-agent-stream socket——客户端 epoch 失配 → 全量重放截断后的历史。
+   */
+  async forkConversation(runtimeKey: string, entryId: string): Promise<void> {
+    const entry = this.sessions.get(runtimeKey);
+    if (!entry) throw new Error("pi agent session is not running");
+    if (entry.status === "working" || entry.status === "blocked") {
+      throw new Error("pi agent session is busy");
+    }
+    await entry.conn.request("fork", { entryId });
+    this.turnCheckpointer?.resetSession(runtimeKey);
+    // 回读新 sessionId/sessionFile（refreshState 的 pi_state 帧进的是旧 live buffer，
+    // 下面 resetLive 一并清掉）。
+    await this.refreshState(entry);
+    entry.relay.resetLive();
+    entry.epoch = randomUUID();
+    const historyCount = await this.loadEntriesHistory(entry);
+    entry.relay.setEpoch(entry.epoch);
+    entry.relay.setResume(historyCount > 0);
+    await this.refreshStats(entry);
+  }
+
   async close(runtimeKey: string): Promise<void> {
     const entry = this.sessions.get(runtimeKey);
     if (!entry) return;
     this.sessions.delete(runtimeKey);
+    // 进程销毁：清 turn snapshot 的 in-flight（残留会把后续 turn 误判为排队消息）。
+    this.turnCheckpointer?.resetSession(runtimeKey);
     for (const timer of entry.uiTimers.values()) clearTimeout(timer);
     entry.uiTimers.clear();
     try {
@@ -1282,6 +1481,7 @@ export class PiAgentRuntime {
     // 不能把 Map 里的新 entry 删掉（否则重连后的活会话凭空消失）。
     if (this.sessions.get(runtimeKey) !== entry) return;
     this.sessions.delete(runtimeKey);
+    this.turnCheckpointer?.resetSession(runtimeKey);
     entry.status = "error";
     this.onStatusChange?.(entry.sessionId, "error");
     for (const request of entry.pendingUi.values()) {

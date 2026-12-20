@@ -2107,6 +2107,9 @@ export type PiAgentStreamServerMessage =
       event: Record<string, unknown>;
     }
   | { type: "pi_user_echo"; seq: number; text: string; uuid: string }
+  /** 用户消息的 pi 会话 entryId 补充帧（checkpoint 锚）：pi RPC 的 message_start 不带
+   *  entryId，runtime 用 get_entries 回查后按文本挂到对应 echo/回放气泡上。 */
+  | { type: "pi_user_entry"; seq: number; entryId: string; text: string }
   | {
       type: "pi_state";
       state: Record<string, unknown>;

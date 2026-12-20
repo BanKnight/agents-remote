@@ -95,6 +95,12 @@ export class TurnCheckpointer {
     return this.inFlight.has(runtimeKey);
   }
 
+  /** 锚晚于 turn 开始才解析出（pi 的 entryId 回查）：回填。turn 已收口/不存在 → no-op。 */
+  setAnchor(runtimeKey: string, anchorUuid: string): void {
+    const state = this.inFlight.get(runtimeKey);
+    if (state && state.anchorUuid === null) state.anchorUuid = anchorUuid;
+  }
+
   /** stdout 每条带 uuid 的真实消息更新截断锚（live echo 不经此处，无 synthetic 污染）。 */
   noteOutputUuid(runtimeKey: string, uuid: string): void {
     const state = this.inFlight.get(runtimeKey);

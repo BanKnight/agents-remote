@@ -183,8 +183,13 @@ function CheckpointRollbackBody({
   // （只禁用按钮，不谎报会话在运行）。
   const running = Boolean(session) && isTurnActive(session!.status);
   const busy = !session || running;
-  // 与服务端前置闸同口径：terminal 形态（tmux 里打字）没有上行锚 uuid，对话回滚不可用。
-  const canConversationRollback = Boolean(session?.claudeSessionId) && session?.mode !== "terminal";
+  // 与服务端前置闸同口径：claude 需 claudeSessionId、pi 需 piSessionId（fork 锚 = 本轮
+  // user entryId）；terminal 形态（tmux 里打字）没有上行锚，对话回滚不可用。
+  const canConversationRollback =
+    session?.mode !== "terminal" &&
+    (session?.provider === "pi"
+      ? Boolean(session.piSessionId)
+      : session?.provider === "claude" && Boolean(session.claudeSessionId));
   // 生效值单源：请求 body 与按钮 disabled 判据用同一份——「勾着但不可用」不算有生效动作，
   // 否则能点到必得 400 的回滚。
   const conversationEffective = restoreConversation && canConversationRollback;
