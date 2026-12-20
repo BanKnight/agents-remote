@@ -216,7 +216,7 @@ export function PiChatPanel({
             ))}
             {compaction ? (
               // 压缩运行态 = 纯状态（不可中止、无动作）：走既有顶部细状态条通道，与
-              // notice/statusLine 同形态；不再在 composer 上方叠第二张浮动卡（design
+              // notice/statusLines 同形态；不再在 composer 上方叠第二张浮动卡（design
               // review P2-1）。reason 是机器枚举，不直接露给用户（P2-3）。
               <div
                 className="shrink-0 truncate border-b border-on-surface/10 px-4 py-1 text-center text-caption text-on-surface-muted"

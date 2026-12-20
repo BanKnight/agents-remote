@@ -38,6 +38,7 @@ import { MarkdownString } from "../components/markdown/MarkdownString";
 import { MarkdownText } from "../components/markdown/MarkdownText";
 import { AutoRetryBanner } from "../components/workbench/auto-retry-banner";
 import { getAgentSession, getSkillSlashCatalog } from "../api/client";
+import { customMessageText } from "./pi-frames";
 import { useT, type TranslationKey } from "../i18n";
 import { copyText } from "../lib/clipboard";
 import { formatDuration, formatTokenCount } from "../lib/utils";
@@ -1965,18 +1966,6 @@ function SystemChatBubble() {
     );
   }
 
-  // pi 扩展自定义消息（pi-code Background Bash 完成通知）：轻量 inline 行，
-  // 与 informational 同形态；前缀走 i18n，正文保持 pi 原文。
-  if (systemMessageType === "bash-background") {
-    const text = messageContentText((message as { content?: unknown }).content);
-    if (!text) return null;
-    return (
-      <MessagePrimitive.Root className="flex justify-start px-3 py-1.5 sm:px-5 group relative">
-        <BashBackgroundNoticeRow text={text} />
-      </MessagePrimitive.Root>
-    );
-  }
-
   // Hook card: hook_started + hook_response pair shown as a single
   // default-collapsed ToolHead-styled card, consistent with compact-block.
   if (systemMessageType === "hook-card") {
@@ -3562,21 +3551,6 @@ function InformationalNotice({ headIndex }: { headIndex: number }) {
   );
 }
 
-// pi custom message（bash-background 完成通知）正文在 content parts 里
-// （string 或 [{type:"text",text}] 数组），metadata.custom 只带 customType。
-function messageContentText(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .map((part) =>
-      part && typeof part === "object" && typeof (part as { text?: unknown }).text === "string"
-        ? (part as { text: string }).text
-        : "",
-    )
-    .filter(Boolean)
-    .join("\n");
-}
-
 // bash-background 完成通知行：轻量 inline 行（同 InformationalNotice 形态），
 // 前缀 i18n「后台任务」，正文是 pi-code 原文（含命令/退出码/输出路径）。
 function BashBackgroundNoticeRow({ text }: { text: string }) {
@@ -3600,7 +3574,7 @@ function BashBackgroundNoticeRow({ text }: { text: string }) {
 }
 
 function BashBackgroundNotice({ headIndex }: { headIndex: number }) {
-  const text = useAuiState((s) => messageContentText(s.thread.messages[headIndex]?.content));
+  const text = useAuiState((s) => customMessageText(s.thread.messages[headIndex]?.content));
   if (!text) return null;
   return (
     <div className="flex justify-start px-3 py-1.5 sm:px-5">

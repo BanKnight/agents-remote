@@ -80,13 +80,22 @@ export const ToolIcons: Record<string, string> = {
 
 export const DEFAULT_TOOL_ICON = "command";
 
-export function ToolIcon({ name, className }: { name: string; className?: string }) {
+export function ToolIcon({
+  name,
+  className,
+  dataStatus,
+}: {
+  name: string;
+  className?: string;
+  dataStatus?: string;
+}) {
   const d = ToolIcons[name] ?? ToolIcons[DEFAULT_TOOL_ICON];
   return (
     <svg
       className={`h-3.5 w-3.5 shrink-0 ${className ?? ""}`}
       viewBox="0 0 24 24"
       aria-hidden="true"
+      data-tool-status={dataStatus}
     >
       <g dangerouslySetInnerHTML={{ __html: d }} />
     </svg>
@@ -97,13 +106,14 @@ export function ToolIcon({ name, className }: { name: string; className?: string
 // "in progress" is unmistakable instead of relying on a subtle brightness
 // pulse. Same box as ToolIcon (h-3.5 w-3.5); color follows the caller's
 // iconClassName so it inherits each card's accent (amber for compact, etc.).
-function Spinner({ className }: { className?: string }) {
+function Spinner({ className, dataStatus }: { className?: string; dataStatus?: string }) {
   return (
     <svg
       className={`h-3.5 w-3.5 shrink-0 animate-spin ${className ?? ""}`}
       viewBox="0 0 24 24"
       fill="none"
       aria-hidden="true"
+      data-tool-status={dataStatus}
     >
       <circle cx="12" cy="12" r="8" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2.5" />
       <path d="M12 4a8 8 0 0 1 8 8" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
@@ -171,9 +181,13 @@ export function ToolHead({
   return (
     <>
       {status === "running" ? (
-        <Spinner className={iconClassName} />
+        <Spinner className={iconClassName} dataStatus={status} />
       ) : (
-        <ToolIcon name={icon} className={finalIconClassName || undefined} />
+        <ToolIcon
+          name={icon}
+          className={finalIconClassName || undefined}
+          dataStatus={status ?? undefined}
+        />
       )}
       {badge ? (
         <span

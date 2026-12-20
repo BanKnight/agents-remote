@@ -41,12 +41,19 @@ const MAX_TODO_ERROR_CHARS = 500;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const truncateText = (text: string, max: number): string =>
-  text.length > max ? `${text.slice(0, max)}…` : text;
+// 按码点截断（避免把代理对截半）。
+const truncateText = (text: string, max: number): string => {
+  if (text.length <= max) return text;
+  const chars = Array.from(text);
+  return chars.length > max ? `${chars.slice(0, max).join("")}…` : text;
+};
 
 // eslint-disable-next-line no-control-regex -- transcript 来源文本的 ANSI/控制字符剥离（与 api stripAnsi 同口径）
-const ANSI_ESCAPE = /\x1b\[[0-9;?]*[A-Za-z]|\x1b[=>]|\x1b\][^\x07]*\x07|\x07/g;
+const ANSI_ESCAPE = /\x1b\[[0-9;?]*[A-Za-z]|\x1b[=>]|\x1b\][^\x07]{0,256}\x07|\x07/g;
 const sanitizeText = (text: string): string => text.replace(ANSI_ESCAPE, "");
+// 先切片再剥离再截断：上限约束清洗成本（2× 余量避免把 ANSI 序列拦腰截断留下残码）。
+const sanitizeField = (text: string, max: number): string =>
+  truncateText(sanitizeText(text.length > max * 2 ? text.slice(0, max * 2) : text), max);
 
 const normalizeStatus = (raw: Record<string, unknown>): TodoStatus => {
   if (raw.status === "pending" || raw.status === "in_progress" || raw.status === "completed") {
@@ -67,6 +74,8 @@ export function parseTodoDetails(artifact: unknown): TodoDetails | null {
   let omittedTodos = 0;
   for (const raw of hasTodosArray ? (artifact.todos as unknown[]) : []) {
     if (!isRecord(raw) || typeof raw.text !== "string") continue;
+    const text = sanitizeField(raw.text, MAX_TODO_TEXT_CHARS);
+    if (!text) continue;
     if (todos.length >= MAX_TODO_ITEMS) {
       omittedTodos += 1;
       continue;
@@ -77,23 +86,23 @@ export function parseTodoDetails(artifact: unknown): TodoDetails | null {
         : typeof raw.id === "string"
           ? raw.id
           : "";
+    const activeForm =
+      typeof raw.activeForm === "string" && raw.activeForm.length > 0
+        ? sanitizeField(raw.activeForm, MAX_TODO_TEXT_CHARS)
+        : "";
     todos.push({
-      id: truncateText(sanitizeText(rawId), MAX_TODO_ID_CHARS),
-      text: truncateText(sanitizeText(raw.text), MAX_TODO_TEXT_CHARS),
+      id: sanitizeField(rawId, MAX_TODO_ID_CHARS),
+      text,
       status: normalizeStatus(raw),
-      ...(typeof raw.activeForm === "string" && raw.activeForm.length > 0
-        ? { activeForm: truncateText(sanitizeText(raw.activeForm), MAX_TODO_TEXT_CHARS) }
-        : {}),
+      ...(activeForm ? { activeForm } : {}),
     });
   }
   return {
     ...(typeof artifact.action === "string" && artifact.action.length > 0
-      ? { action: truncateText(sanitizeText(artifact.action), MAX_TODO_ACTION_CHARS) }
+      ? { action: sanitizeField(artifact.action, MAX_TODO_ACTION_CHARS) }
       : {}),
     todos,
-    ...(hasError
-      ? { error: truncateText(sanitizeText(artifact.error as string), MAX_TODO_ERROR_CHARS) }
-      : {}),
+    ...(hasError ? { error: sanitizeField(artifact.error as string, MAX_TODO_ERROR_CHARS) } : {}),
     ...(omittedTodos > 0 ? { omittedTodos } : {}),
   };
 }
@@ -129,7 +138,7 @@ export const TodoToolUI: ToolCallMessagePartComponent = ({
     details?.action ??
     (isRecord(args) && typeof args.action === "string" ? args.action : undefined);
   const actionLabel = action
-    ? (TODO_ACTION_KEYS[action as keyof typeof TODO_ACTION_KEYS] &&
+    ? (Object.hasOwn(TODO_ACTION_KEYS, action) &&
         t(TODO_ACTION_KEYS[action as keyof typeof TODO_ACTION_KEYS])) ||
       action
     : null;
@@ -140,7 +149,7 @@ export const TodoToolUI: ToolCallMessagePartComponent = ({
         ? `#${args.id}`
         : null;
   const detail = details
-    ? ((inProgress && (inProgress.activeForm ?? inProgress.text)) ??
+    ? ((inProgress && (inProgress.activeForm || inProgress.text)) ??
       todos[0]?.text ??
       actionLabel ??
       null)
@@ -162,8 +171,7 @@ export const TodoToolUI: ToolCallMessagePartComponent = ({
         ? "border-assistant/20"
         : "border-neutral-line/50";
 
-  const hasBody =
-    Boolean(details) || hasResult || isInterrupted || (isRunning && Boolean(actionLabel));
+  const hasBody = Boolean(details) || hasResult || isInterrupted;
   const sectionDivider = `mt-2 border-t pt-2 ${accentDivider}`;
 
   return (
@@ -181,8 +189,6 @@ export const TodoToolUI: ToolCallMessagePartComponent = ({
               <span className="truncate text-micro tabular-nums text-on-surface-muted">
                 {t("pi.todo.summary", { completed, total: todos.length })}
               </span>
-            ) : isRunning && actionLabel ? (
-              <span className="truncate text-micro text-on-surface-muted">{actionLabel}</span>
             ) : !expanded && hasResult && !details ? (
               <span className="truncate text-micro text-on-surface-muted">
                 {t("pi.codemode.chars", {
@@ -201,7 +207,7 @@ export const TodoToolUI: ToolCallMessagePartComponent = ({
         <>
           {details ? (
             todos.length > 0 ? (
-              <div className="space-y-1" data-todo-list="true">
+              <div className="max-h-64 space-y-1 overflow-y-auto" data-todo-list="true">
                 {todos.map((todo, i) => (
                   <div
                     key={`${todo.id}-${i}`}
@@ -210,11 +216,13 @@ export const TodoToolUI: ToolCallMessagePartComponent = ({
                   >
                     <span className="mt-0.5 flex size-3.5 shrink-0 items-center justify-center">
                       {todo.status === "completed" ? (
-                        <ShellIcon
-                          name="check"
-                          className="size-3 text-success-text"
+                        <span
+                          role="img"
                           aria-label={t("pi.todo.completed")}
-                        />
+                          className="flex size-3 items-center justify-center"
+                        >
+                          <ShellIcon name="check" className="size-3 text-success-text" />
+                        </span>
                       ) : todo.status === "in_progress" ? (
                         <span
                           role="img"
@@ -235,6 +243,7 @@ export const TodoToolUI: ToolCallMessagePartComponent = ({
                       </span>
                     ) : null}
                     <span
+                      data-todo-text="true"
                       className={
                         todo.status === "completed"
                           ? "min-w-0 break-words text-on-surface-muted line-through"
@@ -248,13 +257,14 @@ export const TodoToolUI: ToolCallMessagePartComponent = ({
                   </div>
                 ))}
               </div>
-            ) : (
+            ) : !details.error ? (
               <div className="text-caption text-on-surface-muted">{t("pi.todo.empty")}</div>
-            )
+            ) : null
           ) : null}
           {details?.error ? (
             <div
-              className={`text-micro whitespace-pre-wrap break-all text-error-text ${todos.length > 0 ? "mt-1.5" : ""}`}
+              data-todo-error="true"
+              className={`text-footnote whitespace-pre-wrap break-all text-error-text ${todos.length > 0 ? "mt-1.5" : ""}`}
             >
               {details.error}
             </div>
@@ -276,9 +286,6 @@ export const TodoToolUI: ToolCallMessagePartComponent = ({
                 {resultStr}
               </pre>
             </div>
-          ) : null}
-          {isRunning && actionLabel && !details ? (
-            <div className="text-micro text-on-surface-muted">{actionLabel}</div>
           ) : null}
         </>
       ) : null}

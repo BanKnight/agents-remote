@@ -244,7 +244,7 @@ function toolResultText(message: PiToolResultMessage): string {
 }
 
 /** custom message 的展示文本（content 可能是 string 或 text block 数组）。 */
-function customMessageText(content: unknown): string {
+export function customMessageText(content: unknown): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
   return content
@@ -314,6 +314,7 @@ export function piFramesToThreadMessages(raw: PiRawItem[]): ThreadMessageLike[] 
     if (m.role === "custom") {
       // 扩展注入的自定义消息（如 pi-code 后台任务完成通知）：仅 display:true 才进渲染，
       // 投影为 system 消息走通知行（MessageRouter 按 systemMessageType 路由）。
+      if (typeof m.customType !== "string" || !m.customType) continue;
       if (m.display !== true) continue;
       const text = customMessageText(m.content);
       if (!text) continue;
@@ -452,11 +453,13 @@ export function applyPiFrame(
             return [...raw.slice(0, -1), { kind: "message", message, final: true }];
           }
         }
-        // custom：start/end 携带同一条消息——end 替换尾部同 customType 条目，不占两份。
+        // custom：start/end 携带同一条消息——end 只替换尾部**未终态**的同 customType 条目，
+        // 不占两份；已 final（连续多条同类型通知 / 孤立 end）走下方追加。
         if (message.role === "custom" && raw.length > 0) {
           const tail = raw[raw.length - 1];
           if (
             tail.kind === "message" &&
+            tail.final === false &&
             tail.message.role === "custom" &&
             tail.message.customType === message.customType
           ) {

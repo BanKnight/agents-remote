@@ -556,9 +556,16 @@ const PiFindToolUI = makeToolRenderer({
 });
 
 // pi bash（pi-code 扩展）：与 Claude "Bash" 分开注册——后台命令（显式
-// run_in_background 或结果文本带后台 ID）在徽章处标「后台」。
-const PI_BACKGROUND_BADGE_RE =
-  /Command running in background with ID:|moved to the background \(ID:/;
+// run_in_background 或 pi-code 的后台提示文案）在徽章处标「后台」。
+// 文案锚定行首（避免前台命令输出里出现同句被误标）；超时转后台文案只在尾部
+// 扫描末 4KB，避开大输出整串扫描。
+const PI_BACKGROUND_START_RE = /^Command running in background with ID:/;
+const PI_MOVED_TO_BACKGROUND_RE =
+  /(?:^|\n)Command did not complete within [^\n]* and was moved to the background \(ID:/;
+const PI_BACKGROUND_SCAN_CHARS = 4096;
+const isPiBackgroundResult = (result: string): boolean =>
+  PI_BACKGROUND_START_RE.test(result.trimStart()) ||
+  PI_MOVED_TO_BACKGROUND_RE.test(result.slice(-PI_BACKGROUND_SCAN_CHARS));
 
 const PiBashToolUI = makeToolRenderer({
   icon: "terminal",
@@ -570,7 +577,7 @@ const PiBashToolUI = makeToolRenderer({
     return cmd ? `$ ${cmd.slice(0, 80)}` : null;
   },
   badge: (args, _toolName, result, t) =>
-    args.run_in_background === true || PI_BACKGROUND_BADGE_RE.test(result)
+    args.run_in_background === true || isPiBackgroundResult(result)
       ? t("pi.bash.background")
       : null,
 });
@@ -579,7 +586,12 @@ const TaskStopToolUI = makeToolRenderer({
   icon: "terminal",
   typeLabel: "pi.tool.taskStop",
   detail: (args) => {
-    const taskId = typeof args.task_id === "string" ? args.task_id : "";
+    const taskId =
+      typeof args.task_id === "string"
+        ? args.task_id
+        : typeof args.shell_id === "string"
+          ? args.shell_id
+          : "";
     return taskId || null;
   },
 });
@@ -664,9 +676,10 @@ toolRegistry.set("NotebookEdit", NotebookEditToolUI);
 toolRegistry.set("EnterPlanMode", EnterPlanModeToolUI);
 toolRegistry.set("slash-command", CommandOutputUI);
 // Codex equivalents (lowercase)
-toolRegistry.set("bash", PiBashToolUI);
 toolRegistry.set("agent", AgentToolUI);
-// pi built-in tools (lowercase, args differ from claude: read/ls use `path`)
+// pi tools (lowercase；bash 为 pi-code 的 bash override，与 Claude/Codex 大写 "Bash"
+// 分开注册；read/ls 参数名是 `path`)
+toolRegistry.set("bash", PiBashToolUI);
 toolRegistry.set("read", PiReadToolUI);
 toolRegistry.set("ls", PiLsToolUI);
 toolRegistry.set("grep", PiGrepToolUI);

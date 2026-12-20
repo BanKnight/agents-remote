@@ -78,4 +78,40 @@ describe("parseTodoDetails", () => {
     expect(parsed?.error?.length).toBe(501);
     expect(parsed?.error?.startsWith("e")).toBe(true);
   });
+
+  test("仅含 ANSI 控制序列的 text 剥离后为空 → 跳过该条（不渲染空行）", () => {
+    const parsed = parseTodoDetails({
+      todos: [
+        { id: 1, text: "\u001b[31m\u001b[0m", status: "pending" },
+        { id: 2, text: "有效项", status: "pending" },
+      ],
+    });
+    expect(parsed?.todos).toEqual([{ id: "2", text: "有效项", status: "pending" }]);
+  });
+
+  test("仅含 ANSI 控制序列的 activeForm 剥离后为空 → 不写入该字段", () => {
+    const parsed = parseTodoDetails({
+      todos: [{ id: 1, text: "任务", status: "in_progress", activeForm: "\u001b[1m\u001b[0m" }],
+    });
+    expect(parsed?.todos[0]).toEqual({ id: "1", text: "任务", status: "in_progress" });
+  });
+
+  test("非法项不计入 omittedTodos（只有上限后的有效项才计入）", () => {
+    const valid = Array.from({ length: 102 }, (_, i) => ({
+      id: i + 1,
+      text: `t${i}`,
+      status: "pending",
+    }));
+    const parsed = parseTodoDetails({
+      todos: [
+        ...valid.slice(0, 50),
+        null,
+        { id: 999 },
+        { id: 998, text: "\u001b[31m\u001b[0m" },
+        ...valid.slice(50),
+      ],
+    });
+    expect(parsed?.todos.length).toBe(100);
+    expect(parsed?.omittedTodos).toBe(2);
+  });
 });

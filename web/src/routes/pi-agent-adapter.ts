@@ -49,9 +49,10 @@ export type PiAgentNotice = { message: string; notifyType?: string; seq: number 
 /** 多扩展状态行（按 statusKey 存储；background-bash 的 background-shells 与
  *  pi-keeper/plan 的 pi-keeper-mode 等可并存，互不覆盖）。 */
 export type PiAgentStatusLines = Record<string, string>;
-export const EMPTY_PI_STATUS_LINES: PiAgentStatusLines = {};
+export const EMPTY_PI_STATUS_LINES: PiAgentStatusLines = Object.freeze({});
 
-/** 剥离 ANSI SGR/CSI 转义（pi-code 用 theme.fg 给 status 上色，web 状态行走 token 配色）。 */
+/** 剥离 ANSI SGR/CSI 转义（pi-code 用 theme.fg 给 status 上色，web 状态行走 token 配色；
+ *  服务端 pi_status 已先 stripAnsi，这里兜底防旧帧/局部帧）。 */
 // eslint-disable-next-line no-control-regex -- 状态行来自 pi-code 的 theme.fg 上色，需剥离 ESC 序列
 const ANSI_ESCAPE_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
 
@@ -98,13 +99,13 @@ export function applyPiStatus(
     return Object.keys(current).length === 0 ? current : EMPTY_PI_STATUS_LINES;
   }
   if (statusText === undefined) {
-    if (!(statusKey in current)) return current;
+    if (!Object.hasOwn(current, statusKey)) return current;
     const next = { ...current };
     delete next[statusKey];
     return next;
   }
   const text = statusText.replace(ANSI_ESCAPE_RE, "");
-  if (current[statusKey] === text) return current;
+  if (Object.hasOwn(current, statusKey) && current[statusKey] === text) return current;
   return { ...current, [statusKey]: text };
 }
 

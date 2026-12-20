@@ -369,10 +369,10 @@ try {
     expectClasses: [
       "text-success-text",
       "text-error-text",
+      "text-footnote",
       "text-caption",
       "rounded-input",
-      "line-through",
-      "animate-spin",
+      "text-on-surface-muted",
     ],
   });
   if (!css.pass) {
@@ -436,7 +436,7 @@ try {
     "start 卡展开后 aria-expanded=true",
     (await startCard.getAttribute("aria-expanded")) === "true",
   );
-  const startRoot = startCard.locator("xpath=..");
+  const startRoot = page.locator(`[id="${await startCard.getAttribute("aria-controls")}"]`);
   const startRootText = await startRoot.innerText();
   check(
     "展开体：in_progress 行 + pending 行 + 状态标记 data-todo-status",
@@ -446,17 +446,21 @@ try {
       startRootText.includes("跑测试"),
     startRootText,
   );
-  const spinClass =
-    (await startRoot.locator('[data-todo-status="in_progress"] span.animate-spin').count()) === 1;
-  const spinMetrics = await startRoot
-    .locator('[data-todo-status="in_progress"] span.animate-spin')
-    .evaluate((el) => {
-      const rect = el.getBoundingClientRect();
-      return { width: rect.width, height: rect.height };
-    });
+  const spinner = startRoot.locator('[data-todo-status="in_progress"] [role="img"][aria-label]');
+  const spinMetrics = await spinner.evaluate((el) => ({
+    // 旋转中 getBoundingClientRect 是旋转后的外接框（~12√2），量盒用 offsetWidth/Height。
+    width: el.offsetWidth,
+    height: el.offsetHeight,
+    animationName: getComputedStyle(el).animationName,
+    label: el.getAttribute("aria-label"),
+  }));
   check(
-    "in_progress 旋转指示器：正圆（12×12）+ animate-spin（几何断言防盒模型污染）",
-    spinClass && spinMetrics.width === 12 && spinMetrics.height === 12,
+    "in_progress 旋转指示器：正圆（12×12）+ 旋转动画生效 + 可访问名（几何断言防盒模型污染）",
+    (await spinner.count()) === 1 &&
+      spinMetrics.width === 12 &&
+      spinMetrics.height === 12 &&
+      spinMetrics.animationName !== "none" &&
+      Boolean(spinMetrics.label),
     JSON.stringify(spinMetrics),
   );
 
@@ -465,59 +469,98 @@ try {
   check("complete 卡折叠头：trailing「1/2 完成」", completeText.includes("1/2 完成"), completeText);
   await completeCard.click();
   await page.waitForTimeout(200);
-  const completeRoot = completeCard.locator("xpath=..");
+  const completeRoot = page.locator(`[id="${await completeCard.getAttribute("aria-controls")}"]`);
   const completedRow = completeRoot.locator('[data-todo-status="completed"]').first();
-  const strikeClass = (await completedRow.locator("span.line-through").count()) === 1;
-  const completedColor = await completedRow.locator("span.line-through").evaluate((el) => {
+  const completedProbe = await completedRow.locator("[data-todo-text]").evaluate((el) => {
     const probe = document.createElement("span");
     probe.className = "text-on-surface-muted";
     document.body.appendChild(probe);
     const expected = getComputedStyle(probe).color;
     probe.remove();
-    return { actual: getComputedStyle(el).color, expected };
+    return {
+      decoration: getComputedStyle(el).textDecorationLine,
+      actual: getComputedStyle(el).color,
+      expected,
+    };
   });
   check(
     "completed 行：删除线 + 弱化语义色（text-on-surface-muted 物化值）",
-    strikeClass && completedColor.actual === completedColor.expected,
-    JSON.stringify(completedColor),
+    completedProbe.decoration.includes("line-through") &&
+      completedProbe.actual === completedProbe.expected,
+    JSON.stringify(completedProbe),
   );
-  const checkIcon = await completedRow.locator("[data-shell-icon]").count();
-  check("completed 行带勾选图标（ShellIcon check）", checkIcon === 1, `count=${checkIcon}`);
+  const completedIcon = completedRow.locator('[role="img"][aria-label]');
+  const completedA11y = await completedIcon.evaluate((el) => ({
+    label: el.getAttribute("aria-label"),
+    iconCount: el.querySelectorAll("[data-shell-icon]").length,
+  }));
+  check(
+    "completed 行状态图标：可访问名 + 勾选图标（ShellIcon check）",
+    (await completedIcon.count()) === 1 &&
+      Boolean(completedA11y.label) &&
+      completedA11y.iconCount === 1,
+    JSON.stringify(completedA11y),
+  );
 
   const errTodoCard = todoCards.filter({ hasText: "开始" }).first();
-  const errIconClass = (await errTodoCard.locator("svg").first().getAttribute("class")) ?? "";
-  check(
-    "todo 错误卡头部图标错误态（opacity-50 + text-error）",
-    errIconClass.includes("opacity-50") && errIconClass.includes("text-error"),
-    errIconClass,
-  );
-  await errTodoCard.click();
-  await page.waitForTimeout(200);
-  const errTodoRoot = errTodoCard.locator("xpath=..");
-  const errTodoText = await errTodoRoot.innerText();
-  const todoErrColor = await errTodoRoot
-    .locator("div.text-error-text")
+  const errIconProbe = await errTodoCard
+    .locator('[data-tool-status="error"]')
     .first()
     .evaluate((el) => {
       const probe = document.createElement("span");
-      probe.className = "text-error-text";
+      probe.className = "text-error";
       document.body.appendChild(probe);
       const expected = getComputedStyle(probe).color;
       probe.remove();
-      return { actual: getComputedStyle(el).color, expected };
+      return {
+        opacity: getComputedStyle(el).opacity,
+        actual: getComputedStyle(el).color,
+        expected,
+      };
     });
   check(
-    "todo 错误卡展开：错误行文本 + error-text 语义色",
+    "todo 错误卡头部图标错误态（data-tool-status=error → 半透明 + error 色）",
+    (await errTodoCard.locator('[data-tool-status="error"]').count()) === 1 &&
+      errIconProbe.opacity === "0.5" &&
+      errIconProbe.actual === errIconProbe.expected,
+    JSON.stringify(errIconProbe),
+  );
+  await errTodoCard.click();
+  await page.waitForTimeout(200);
+  const errTodoRoot = page.locator(`[id="${await errTodoCard.getAttribute("aria-controls")}"]`);
+  const errTodoText = await errTodoRoot.innerText();
+  const todoErrProbe = await errTodoRoot
+    .locator("[data-todo-error]")
+    .first()
+    .evaluate((el) => {
+      const probe = document.createElement("span");
+      probe.className = "text-error-text text-footnote";
+      document.body.appendChild(probe);
+      const expected = getComputedStyle(probe);
+      const out = {
+        actual: getComputedStyle(el).color,
+        expected: expected.color,
+        actualSize: getComputedStyle(el).fontSize,
+        expectedSize: expected.fontSize,
+      };
+      probe.remove();
+      return out;
+    });
+  check(
+    "todo 错误卡展开：错误行文本 + error-text 语义色 + footnote 字号；error-only 不渲染空态",
     errTodoText.includes("Todo 99 not found") &&
-      todoErrColor.actual === todoErrColor.expected &&
+      !errTodoText.includes("暂无待办") &&
+      todoErrProbe.actual === todoErrProbe.expected &&
+      todoErrProbe.actualSize === todoErrProbe.expectedSize &&
       (await errTodoRoot.locator("[data-todo-list]").count()) === 0,
-    JSON.stringify(todoErrColor),
+    JSON.stringify(todoErrProbe),
   );
 
   const clearCard = todoCards.filter({ hasText: "清空" }).first();
   await clearCard.click();
   await page.waitForTimeout(200);
-  const clearText = await clearCard.locator("xpath=..").innerText();
+  const clearRoot = page.locator(`[id="${await clearCard.getAttribute("aria-controls")}"]`);
+  const clearText = await clearRoot.innerText();
   check("clear 卡展开：空态行「暂无待办」", clearText.includes("暂无待办"), clearText);
 
   const listCard = todoCards.filter({ hasText: "查看列表" }).first();
@@ -528,12 +571,13 @@ try {
   );
   await listCard.click();
   await page.waitForTimeout(200);
-  const listText = await listCard.locator("xpath=..").innerText();
+  const listRoot = page.locator(`[id="${await listCard.getAttribute("aria-controls")}"]`);
+  const listText = await listRoot.innerText();
   check(
     "无 details 降级展开：结果文本可见且无任务清单",
     listText.includes("Todos:") &&
       listText.includes("[pending] 写测试") &&
-      (await listCard.locator("xpath=..").locator("[data-todo-list]").count()) === 0,
+      (await listRoot.locator("[data-todo-list]").count()) === 0,
     "",
   );
 

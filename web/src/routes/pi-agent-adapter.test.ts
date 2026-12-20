@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { applyPiStatus, piStatsToContextUsage } from "./pi-agent-adapter";
+import { applyPiStatus, EMPTY_PI_STATUS_LINES, piStatsToContextUsage } from "./pi-agent-adapter";
 
 describe("applyPiStatus（多 key 状态行）", () => {
   test("有文本：设置/覆盖对应 key 的状态行", () => {
@@ -39,6 +39,17 @@ describe("applyPiStatus（多 key 状态行）", () => {
     expect(applyPiStatus({}, "background-shells", "\x1b[38;5;33m1 shell running\x1b[39m")).toEqual({
       "background-shells": "1 shell running",
     });
+  });
+
+  test("原型链属性名（toString / constructor）按自身键处理，不误判为已有", () => {
+    expect(applyPiStatus(EMPTY_PI_STATUS_LINES, "toString")).toBe(EMPTY_PI_STATUS_LINES);
+    expect(applyPiStatus(EMPTY_PI_STATUS_LINES, "constructor")).toBe(EMPTY_PI_STATUS_LINES);
+    expect(applyPiStatus(EMPTY_PI_STATUS_LINES, "toString", "x")).toEqual({ toString: "x" });
+    expect(applyPiStatus({ toString: "x" }, "toString")).toEqual({});
+  });
+
+  test("EMPTY_PI_STATUS_LINES 冻结（共享空态不可原地篡改）", () => {
+    expect(Object.isFrozen(EMPTY_PI_STATUS_LINES)).toBe(true);
   });
 });
 

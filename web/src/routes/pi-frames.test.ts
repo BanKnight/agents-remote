@@ -551,4 +551,58 @@ describe("custom message（bash-background 完成通知）", () => {
     ]);
     expect(piFramesToThreadMessages(raw).filter((m) => m.role === "user")).toHaveLength(1);
   });
+
+  test("details 透传到投影 metadata.custom.details", () => {
+    const raw = reduce([
+      piEvent({
+        type: "message_end",
+        message: { ...customMsg("bash-background", "done", true), details: { exitCode: 0 } },
+      }),
+    ]);
+    expect(piFramesToThreadMessages(raw)[0]?.metadata).toMatchObject({
+      custom: { systemMessageType: "bash-background", details: { exitCode: 0 } },
+    });
+  });
+
+  test("空文本（content 无可用 text）→ 不入渲染投影", () => {
+    const raw = reduce([
+      piEvent({ type: "message_end", message: customMsg("bash-background", [], true) }),
+      piEvent({ type: "message_end", message: customMsg("bash-background", "", true) }),
+    ]);
+    expect(raw).toHaveLength(2);
+    expect(piFramesToThreadMessages(raw)).toHaveLength(0);
+  });
+
+  test("连续两条同类型已 final 通知 / 孤立 end：各自成条，不互相覆盖", () => {
+    const raw = reduce([
+      piEvent({ type: "message_end", message: customMsg("bash-background", "first", true) }),
+      piEvent({ type: "message_end", message: customMsg("bash-background", "second", true) }),
+    ]);
+    expect(raw).toHaveLength(2);
+    expect(piFramesToThreadMessages(raw).map((m) => m.content)).toEqual([
+      [{ type: "text", text: "first" }],
+      [{ type: "text", text: "second" }],
+    ]);
+  });
+
+  test("start/end 连续两条同类型：第一条 final 后，第二条 start/end 仍各自配对（共 2 条）", () => {
+    let raw = applyPiFrame(
+      [],
+      piEvent({ type: "message_start", message: customMsg("bash-background", "a", true) }),
+    );
+    raw = applyPiFrame(
+      raw,
+      piEvent({ type: "message_end", message: customMsg("bash-background", "a", true) }),
+    );
+    raw = applyPiFrame(
+      raw,
+      piEvent({ type: "message_start", message: customMsg("bash-background", "b", true) }),
+    );
+    raw = applyPiFrame(
+      raw,
+      piEvent({ type: "message_end", message: customMsg("bash-background", "b", true) }),
+    );
+    expect(raw).toHaveLength(2);
+    expect(raw.every((it) => it.kind === "message" && it.final === true)).toBe(true);
+  });
 });
