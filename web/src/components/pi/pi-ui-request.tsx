@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button, Dialog as GlisseDialog, Input as GlisseInput, Modal as GlisseModal } from "glisse";
 import type { PiAgentUiRequest } from "@agents-remote/shared";
 
+import { splitUiRequestTitle } from "@/lib/pi-ui-title";
 import { useIsMobile } from "@/lib/use-is-mobile";
 
 import { useT } from "../../i18n";
@@ -91,7 +92,16 @@ function SelectDialog({
   onRespond: (response: PiUiResponse) => void;
 }) {
   const isMobile = useIsMobile();
-  const { t, dialogRef, cancel, title } = useRequestShell(open, request, onRespond);
+  const { t, dialogRef, cancel } = useRequestShell(open, request, onRespond);
+  // pi-keeper 的权限卡 / 模式选择把「标题 + 命令预览 + 提示」塞进多行 title：
+  // 第一行作弹窗标题，余下按原格式（缩进/换行有意义）落正文 pre 块（HTML 普通节点折叠换行）。
+  const { title: titleLine, detail } = splitUiRequestTitle(request.title);
+  const title = titleLine || t("pi.uiRequestPending");
+  const detailBlock = detail ? (
+    <pre className="mb-2 max-h-52 overflow-y-auto rounded-input bg-on-surface/5 px-2.5 py-2 text-footnote whitespace-pre-wrap break-words text-on-surface-soft leading-relaxed">
+      {detail}
+    </pre>
+  ) : null;
   // 选项行 = 原生 button 列表（逐项 Tab / Enter 可达；触屏 44 高 + 按压反馈）。
   const options = (
     <div className="flex flex-col gap-1" data-pi-ui-options="true">
@@ -115,6 +125,7 @@ function SelectDialog({
       return (
         <MobileSheet onOpenChange={(next) => !next && cancel()} open={open} title={title}>
           <div className="pb-2">
+            {detailBlock}
             {options}
             <div className="kbtns">
               <button className="c cursor-pointer" onClick={cancel} type="button">
@@ -133,6 +144,7 @@ function SelectDialog({
         open={open}
         title={title}
       >
+        {detailBlock}
         {options}
       </GlisseModal>
     );
@@ -145,7 +157,10 @@ function SelectDialog({
       ref={dialogRef}
       title={title}
     >
-      <div className={glisseDialogBodyClassName}>{options}</div>
+      <div className={glisseDialogBodyClassName}>
+        {detailBlock}
+        {options}
+      </div>
     </GlisseDialog>
   );
 }

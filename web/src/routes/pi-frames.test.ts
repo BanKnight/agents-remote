@@ -308,4 +308,86 @@ describe("piFramesToThreadMessages", () => {
     expect(messages.map((m) => m.role)).toEqual(["user", "assistant", "user", "assistant"]);
     expect((messages[0] as { content: string }).content).toBe("first question");
   });
+
+  // 回归：pi 上下文含 role:"system" 消息（pi-keeper 注入的隐藏纠正等），其 content 是
+  // 字符串——曾落进 toolResult 分支 `content.filter(...)` 崩整页（e.content.filter is
+  // not a function）。system 只进 state、不进渲染投影。
+  test("system 消息：进 raw 日志但不产气泡，后续消息正常渲染（不崩）", () => {
+    const raw = reduce([
+      piEvent({ type: "message_end", message: userMsg("hi") }),
+      piEvent({
+        type: "message_end",
+        message: { role: "system", content: "hidden correction" },
+      }),
+      piEvent({
+        type: "message_end",
+        message: assistantMsg([{ type: "text", text: "ok" }]),
+      }),
+    ]);
+    expect(raw).toHaveLength(3); // state 保留全部原始消息
+    const messages = piFramesToThreadMessages(raw);
+    expect(messages.map((m) => m.role)).toEqual(["user", "assistant"]);
+  });
+
+  test("toolResult content 为字符串（非 block 数组）→ result 正常回填", () => {
+    const raw = reduce([
+      piEvent({
+        type: "message_end",
+        message: assistantMsg([toolCall("t1", "bash")]),
+      }),
+      piEvent({
+        type: "message_end",
+        message: {
+          role: "toolResult",
+          toolCallId: "t1",
+          toolName: "bash",
+          content: "plain output",
+          isError: false,
+          timestamp: 3,
+        },
+      }),
+    ]);
+    const parts = piFramesToThreadMessages(raw)[0].content as Record<string, unknown>[];
+    expect(parts.find((p) => p.toolCallId === "t1")).toMatchObject({ result: "plain output" });
+  });
+
+  test("assistant content 非数组（协议异常）→ 空 parts 渲染，不崩", () => {
+    const raw = reduce([
+      piEvent({
+        type: "message_end",
+        message: { role: "assistant", content: "oops", timestamp: 2 },
+      }),
+    ]);
+    expect(piFramesToThreadMessages(raw)[0].content).toEqual([]);
+  });
+
+  // 回归（pi-keeper 实抓帧序）：echo 之后、user 消息之前会插入 system 消息，
+  // 使 message_end{user} 的「尾部是 echo」幂等判定失效 → 双 user 气泡。回看要跨过 system。
+  test("echo → system 帧 → user 消息帧序：user 气泡恰好一个", () => {
+    const raw = reduce([
+      echo("跑一下", "u1"),
+      piEvent({
+        type: "message_start",
+        message: { role: "system", content: "hidden correction" },
+      }),
+      piEvent({
+        type: "message_end",
+        message: { role: "system", content: "hidden correction" },
+      }),
+      piEvent({
+        type: "message_start",
+        message: { role: "user", content: [{ type: "text", text: "跑一下" }] },
+      }),
+      piEvent({
+        type: "message_end",
+        message: { role: "user", content: [{ type: "text", text: "跑一下" }] },
+      }),
+    ]);
+    const messages = piFramesToThreadMessages(raw);
+    expect(messages.filter((m) => m.role === "user")).toHaveLength(1);
+    // system 只占 state 一条（start/end 同内容合并），不产气泡。
+    expect(raw.filter((it) => it.kind === "message" && it.message.role === "system")).toHaveLength(
+      1,
+    );
+  });
 });

@@ -207,6 +207,14 @@ type PiPendingMessage = {
 
 export type PiUiResponse = { value?: string; confirmed?: boolean; cancelled?: boolean };
 
+/** ANSI 转义序列（SGR/OSC/光标控制）：pi 扩展的 setStatus 常用 `ui.theme.fg()` 上色，
+ *  而 Web 是纯文本渲染面——不剥离就会把转义码原样显示（pi-keeper 的模式行即此形态）。
+ *  只用于**展示用**字段（notify / status / 标题 / placeholder）；select option 等
+ *  回传值不剥离——响应按字符串原样匹配回扩展的 options。 */
+// eslint-disable-next-line no-control-regex -- ANSI 剥离必需含控制字符 \x1b/\x07（tmux-runtime.ts 同款）
+const ANSI_ESCAPE = /\x1b\[[0-9;?]*[A-Za-z]|\x1b[=>]|\x1b\][^\x07]*\x07|\x07/g;
+const stripAnsi = (text: string): string => text.replace(ANSI_ESCAPE, "");
+
 /** extension_ui_request 的白名单投影结果（阻塞四方法 → 请求，其余 → 帧/title/忽略）。 */
 export type PiExtensionUiRoute =
   | { kind: "frame"; frame: Record<string, unknown> }
@@ -230,7 +238,7 @@ export function routeExtensionUiFrame(frame: Record<string, unknown>): PiExtensi
         kind: "frame",
         frame: {
           type: "pi_notify",
-          message: String(frame.message ?? ""),
+          message: stripAnsi(String(frame.message ?? "")),
           ...(stringField("notifyType") ? { notifyType: stringField("notifyType") } : {}),
         },
       };
@@ -241,24 +249,27 @@ export function routeExtensionUiFrame(frame: Record<string, unknown>): PiExtensi
           type: "pi_status",
           statusKey: String(frame.statusKey ?? ""),
           ...(stringField("statusText") !== undefined
-            ? { statusText: stringField("statusText") }
+            ? { statusText: stripAnsi(stringField("statusText") as string) }
             : {}),
         },
       };
     case "setTitle": {
       const title = String(frame.title ?? "");
-      return title ? { kind: "title", title } : { kind: "ignore" };
+      return title ? { kind: "title", title: stripAnsi(title) } : { kind: "ignore" };
     }
     case "set_editor_text":
+      // editor text 是回填到输入框、随用户消息回传的**内容**，不剥离（只去展示面的色码
+      // 会改变发送内容）。
       return { kind: "frame", frame: { type: "pi_editor_text", text: String(frame.text ?? "") } };
     case "select":
+      // options 是应答回传值（扩展按字符串原样匹配），不剥离；只清标题的展示色码。
       return {
         kind: "blocking",
         request: {
           type: "pi_ui_request",
           id,
           method: "select",
-          title: String(frame.title ?? ""),
+          title: stripAnsi(String(frame.title ?? "")),
           options: Array.isArray(frame.options) ? frame.options.map(String) : [],
         },
       };
@@ -269,8 +280,10 @@ export function routeExtensionUiFrame(frame: Record<string, unknown>): PiExtensi
           type: "pi_ui_request",
           id,
           method: "confirm",
-          title: String(frame.title ?? ""),
-          ...(stringField("message") !== undefined ? { message: stringField("message") } : {}),
+          title: stripAnsi(String(frame.title ?? "")),
+          ...(stringField("message") !== undefined
+            ? { message: stripAnsi(stringField("message") as string) }
+            : {}),
         },
       };
     case "input":
@@ -280,20 +293,21 @@ export function routeExtensionUiFrame(frame: Record<string, unknown>): PiExtensi
           type: "pi_ui_request",
           id,
           method: "input",
-          title: String(frame.title ?? ""),
+          title: stripAnsi(String(frame.title ?? "")),
           ...(stringField("placeholder") !== undefined
-            ? { placeholder: stringField("placeholder") }
+            ? { placeholder: stripAnsi(stringField("placeholder") as string) }
             : {}),
         },
       };
     case "editor":
+      // prefill 与 set_editor_text 同理是内容（编辑后回传），只剥离标题色码。
       return {
         kind: "blocking",
         request: {
           type: "pi_ui_request",
           id,
           method: "editor",
-          title: String(frame.title ?? ""),
+          title: stripAnsi(String(frame.title ?? "")),
           ...(stringField("prefill") !== undefined ? { prefill: stringField("prefill") } : {}),
         },
       };

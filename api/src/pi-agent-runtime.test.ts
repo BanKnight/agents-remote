@@ -84,6 +84,42 @@ test("routeExtensionUiFrame: setStatus 缺 statusText 不输出该字段", () =>
   ).toEqual({ kind: "frame", frame: { type: "pi_status", statusKey: "k", statusText: "运行中" } });
 });
 
+test("routeExtensionUiFrame: 展示字段剥离 ANSI 色码，回传值（options）原样保留", () => {
+  // pi-keeper 的模式行用 ui.theme.fg() 上色（setStatus），Web 是纯文本渲染面。
+  expect(
+    routeExtensionUiFrame({
+      id: "s1",
+      method: "setStatus",
+      statusKey: "pi-keeper-mode",
+      statusText: "\x1b[32m◆ plan\x1b[0m",
+    }),
+  ).toEqual({
+    kind: "frame",
+    frame: { type: "pi_status", statusKey: "pi-keeper-mode", statusText: "◆ plan" },
+  });
+  expect(
+    routeExtensionUiFrame({ id: "s2", method: "notify", message: "\x1b[31mblocked\x1b[0m" }),
+  ).toEqual({ kind: "frame", frame: { type: "pi_notify", message: "blocked" } });
+  // options 是应答回传值：扩展按字符串原样匹配，不能剥离（否则选中结果对不上）。
+  expect(
+    routeExtensionUiFrame({
+      id: "s3",
+      method: "select",
+      title: "\x1b[1mAllow?\x1b[0m",
+      options: ["\x1b[32mYes\x1b[0m", "No"],
+    }),
+  ).toEqual({
+    kind: "blocking",
+    request: {
+      type: "pi_ui_request",
+      id: "s3",
+      method: "select",
+      title: "Allow?",
+      options: ["\x1b[32mYes\x1b[0m", "No"],
+    },
+  });
+});
+
 test("routeExtensionUiFrame: setTitle 空串忽略、非空走 title 支路", () => {
   expect(routeExtensionUiFrame({ id: "u3", method: "setTitle", title: "" })).toEqual({
     kind: "ignore",

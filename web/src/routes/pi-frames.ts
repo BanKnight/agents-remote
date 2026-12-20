@@ -37,12 +37,21 @@ export type PiToolResultMessage = {
   role: "toolResult";
   toolCallId: string;
   toolName: string;
-  content: (PiTextContent | PiImageContent)[];
+  // pi 1.10 标准路径是 content block 数组；defensive 兼容字符串（子集解码不设全信）。
+  content: string | (PiTextContent | PiImageContent)[];
   isError: boolean;
   timestamp: number;
 };
 
-export type PiMessage = PiUserMessage | PiAssistantMessage | PiToolResultMessage;
+// pi 上下文里还有 role:"system" 消息（含 pi-keeper 注入的隐藏纠正等）——不进渲染
+// 投影（Pass 2 跳过），但会作为 message_start/end 帧到达，必须能安全进 raw 日志。
+export type PiSystemMessage = {
+  role: "system";
+  content: string;
+  timestamp?: number;
+};
+
+export type PiMessage = PiUserMessage | PiAssistantMessage | PiToolResultMessage | PiSystemMessage;
 
 type PiEvent = { type: string } & Record<string, unknown>;
 
@@ -193,7 +202,19 @@ function reconcileUserStart(raw: PiRawItem[], message: PiUserMessage): PiRawItem
 
 export function userMessageText(message: PiUserMessage): string {
   if (typeof message.content === "string") return message.content;
+  if (!Array.isArray(message.content)) return "";
   return message.content
+    .filter((c) => c.type === "text")
+    .map((c) => c.text)
+    .join("\n");
+}
+
+/** toolResult 的展示文本：兼容 block 数组与裸字符串（子集解码不保证形状）。 */
+function toolResultText(message: PiToolResultMessage): string {
+  const { content } = message;
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
     .filter((c) => c.type === "text")
     .map((c) => c.text)
     .join("\n");
@@ -225,7 +246,8 @@ export function piFramesToThreadMessages(raw: PiRawItem[]): ThreadMessageLike[] 
     }
     if (m.role === "assistant") {
       const parts: unknown[] = [];
-      for (const c of m.content) {
+      const blocks = Array.isArray(m.content) ? m.content : [];
+      for (const c of blocks) {
         if (c.type === "text") {
           parts.push({ type: "text", text: c.text });
         } else if (c.type === "thinking") {
@@ -246,11 +268,10 @@ export function piFramesToThreadMessages(raw: PiRawItem[]): ThreadMessageLike[] 
       });
       continue;
     }
+    // 其余 role（system 等）不进渲染投影（state 仍保留，UI = f(state) 的子集投影）。
+    if (m.role !== "toolResult") continue;
     // toolResult：回填前文 tool-call part。
-    const resultText = m.content
-      .filter((c) => c.type === "text")
-      .map((c) => c.text)
-      .join("\n");
+    const resultText = toolResultText(m);
     for (let i = messages.length - 1; i >= 0; i--) {
       const bubble = messages[i];
       if (bubble.role !== "assistant" || !Array.isArray(bubble.content)) continue;
@@ -308,13 +329,29 @@ export function applyPiFrame(raw: PiRawItem[], msg: PiStreamServerMessage): PiRa
         if (typeof message !== "object" || message === null) return raw;
         // user 消息：start 即终态（echo 文本对齐确认 或 message 条目 final:true）。
         // end 只是流式终态标记——echo + message_start + message_end 三帧都代表同一条
-        // user 消息，若尾部已有其表示则幂等保持，否则追加（无 echo 的 server 侧消息）。
+        // user 消息，若已有其表示则幂等保持，否则追加（无 echo 的 server 侧消息）。
         // 之前无条件追加导致 message_end{user} 在已确认的 echo 之后又插一条 → 双气泡。
+        // ⚠ 回看要跨过夹在中间的 system 消息（pi-keeper 等扩展会注入），不能只看尾部——
+        // 否则尾部是 system 时 end 又追加一条 user 消息 → 双气泡回归。
         if (message.role === "user") {
+          const text = userMessageText(message);
+          for (let i = raw.length - 1; i >= 0; i--) {
+            const item = raw[i];
+            if (item.kind === "echo") {
+              if (item.text === text) return raw;
+              break;
+            }
+            if (item.message.role === "system") continue;
+            if (item.message.role === "user" && userMessageText(item.message) === text) return raw;
+            break;
+          }
+        }
+        // system：start/end 携带同一条消息——end 替换尾部同内容条目，raw 日志不占两份。
+        if (message.role === "system" && raw.length > 0) {
           const tail = raw[raw.length - 1];
-          const tailIsUser =
-            tail?.kind === "echo" || (tail?.kind === "message" && tail.message.role === "user");
-          if (tailIsUser) return raw;
+          if (tail.kind === "message" && tail.message.role === "system") {
+            return [...raw.slice(0, -1), { kind: "message", message, final: true }];
+          }
         }
         // toolResult：start/end 两帧携带**同一条**消息（同 toolCallId）——end 时替换尾部
         // 同 id 条目（否则一条工具结果在 raw 日志里占两份，回放/内存双倍，code review P2）。
