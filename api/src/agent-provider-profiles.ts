@@ -170,7 +170,9 @@ const profiles: Record<AgentProvider, AgentProviderProfile> = {
     capabilities: {
       // 历史 = `~/.pi/agent/sessions/--<cwd>--/` 扫描 + `--session-id`/`--session` 恢复。
       history: "native",
-      mcpInject: "unsupported", // RPC CLI 无 MCP 注入通道（pi 有自己的扩展体系）。
+      // `--extension <ar-hub-mcp.mjs>` + env 传 per-session hub URL，扩展内
+      // `pi.registerMcpServer`（pi 自带 MCP 支持；不写全局 mcp.json、不授项目信任）。
+      mcpInject: "native",
       // 双模式（M4）：terminal = tmux 里 `pi --session <file>|--session-id <id>` 交互
       // TUI（同一 session 精确恢复，模型/thinking/历史随 session）；chat = RPC 子进程。
       modes: { dualMode: "native", terminalResumeId: "piSessionId" },

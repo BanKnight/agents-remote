@@ -65,4 +65,21 @@ describe("pi tool renderer registry", () => {
     const generic2 = getToolRenderer("generic_tool");
     expect(generic).toBe(generic2);
   });
+
+  test("pi 归一化的 MCP server 名（ar_hub）命中 hub 专属卡片", () => {
+    // pi 把 `ar-hub` 归一成 `ar_hub`（非 [A-Za-z0-9_] → `_`），注册表按原名登记。
+    expect(getToolRenderer("mcp__ar_hub__wiki_read")).toBe(
+      getToolRenderer("mcp__ar-hub__wiki_read"),
+    );
+    expect(getToolRenderer("mcp__ar_hub__git_status")).toBe(
+      getToolRenderer("mcp__ar-hub__git_status"),
+    );
+    // 未注册的 hub 工具仍走通用 MCP 卡（不是 GenericToolUI）。
+    expect(getToolRenderer("mcp__ar_hub__nonexistent")).toBe(
+      getToolRenderer("mcp__ar-hub__nonexistent"),
+    );
+    expect(getToolRenderer("mcp__ar_hub__nonexistent")).not.toBe(
+      getToolRenderer("definitely_not_a_tool"),
+    );
+  });
 });

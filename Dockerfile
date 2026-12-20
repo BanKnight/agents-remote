@@ -73,6 +73,9 @@ COPY --from=builder /runtime/claude-code-linux-x64 /runtime/claude-code-linux-x6
 RUN ln -s /runtime/claude-code-linux-x64/claude /runtime/claude
 COPY --from=builder /runtime/api/node_modules /app/api/node_modules
 COPY --from=builder /app/api/dist ./api/dist
+# pi 的 ar-hub 注入扩展（spawn 时 `--extension` 加载；mcp-injector.ts 按
+# `api/dist/../pi-extensions` 解析，dev 形态同理落在 `api/pi-extensions`）。
+COPY --from=builder /app/api/pi-extensions ./api/pi-extensions
 COPY --from=builder /app/web/dist ./web/dist
 COPY package.json bun.lock ./
 COPY api/package.json api/

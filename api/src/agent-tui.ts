@@ -419,10 +419,13 @@ export class AgentTuiController {
       // piSessionId 是 chat 面板的准入判据(gate 已保证非空);缺失 = 半启动会话,
       // 防御性 throw 走回滚——tmux 里缺省会新建一个空 session,不是用户要的恢复目标。
       if (!metadata.piSessionId) throw new Error("pi session id missing");
+      // ar-hub 注入与 RPC 形态同源（命令行扩展 + per-session URL）；terminal 形态
+      // 用户亲手操作 TUI，项目本地信任仍交 CLI 交互面（见 buildPiTerminalArgs 注释）。
+      const mcp = piRuntime.mcpSpawnConfig(metadata.projectName, metadata.id);
       await tmuxRuntime.startCommand(
         metadata,
-        buildPiTerminalArgs(metadata).map(shellQuote).join(" "),
-        { env: piTerminalEnv() },
+        buildPiTerminalArgs(metadata, undefined, mcp.args).map(shellQuote).join(" "),
+        { env: piTerminalEnv(mcp.env) },
       );
     } catch (error) {
       // 起 pane 失败(tmux server 不可达等):形态退回 chat + 重拉 RPC 子进程——不留

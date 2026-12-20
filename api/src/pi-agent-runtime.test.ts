@@ -4,10 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   PiAgentRuntime,
+  buildPiTerminalArgs,
   buildUiResponsePayload,
   piSpawnEnv,
+  piTerminalEnv,
   routeExtensionUiFrame,
 } from "./pi-agent-runtime";
+import { PI_HUB_EXTENSION_PATH } from "./mcp-injector";
 
 // pi 子进程 env 白名单（security review P0）：API 进程的密钥/内部配置不得经环境
 // 泄漏给 agent 执行面（其 shell 工具继承 env，transcript 会回传浏览器）。
@@ -60,6 +63,39 @@ test("piSpawnEnv 用 AGENTS_REMOTE_PI_AGENT_DIR 覆盖 PI_CODING_AGENT_DIR（测
   // 未设覆盖时沿用父进程的共享目录。
   setEnv("AGENTS_REMOTE_PI_AGENT_DIR", undefined);
   expect(piSpawnEnv().PI_CODING_AGENT_DIR).toBe("/shared/pi-agent");
+});
+
+// ── ar-hub MCP 注入（批次3）：命令行扩展 + per-session URL ──
+
+test("mcpSpawnConfig: 未配置 mcpPort → 空注入（会话照常可跑，静默降级）", () => {
+  expect(new PiAgentRuntime(undefined).mcpSpawnConfig("proj", "sess-1")).toEqual({ args: [] });
+});
+
+test("mcpSpawnConfig: --extension 加载 ar-hub 扩展，env 传带 origin 的 per-session URL", () => {
+  const mcp = new PiAgentRuntime(undefined, 43013).mcpSpawnConfig("my proj", "sess-1");
+  expect(mcp.args).toEqual(["--extension", PI_HUB_EXTENSION_PATH]);
+  expect(mcp.env).toEqual({
+    AGENTS_REMOTE_MCP_HUB_URL: "http://127.0.0.1:43013/mcp/my%20proj?origin=sess-1",
+  });
+});
+
+test("buildPiTerminalArgs: mcp args 拼在 command 之后，session 参数仍完整", () => {
+  expect(
+    buildPiTerminalArgs(
+      { piSessionId: "pi-1" },
+      ["node", "cli.js"],
+      ["--extension", "/x/ar-hub-mcp.mjs"],
+    ),
+  ).toEqual(["node", "cli.js", "--extension", "/x/ar-hub-mcp.mjs", "--session-id", "pi-1"]);
+});
+
+test("piTerminalEnv: 合并 mcp env；无 agent 目录且无 extra → undefined（不写空 -e）", () => {
+  pin("AGENTS_REMOTE_PI_AGENT_DIR", undefined);
+  pin("PI_CODING_AGENT_DIR", undefined);
+  expect(piTerminalEnv()).toBeUndefined();
+  expect(piTerminalEnv({ AGENTS_REMOTE_MCP_HUB_URL: "http://127.0.0.1:1/mcp/p" })).toEqual({
+    AGENTS_REMOTE_MCP_HUB_URL: "http://127.0.0.1:1/mcp/p",
+  });
 });
 
 // ── 扩展 UI 帧投影（M3）：白名单、未知 method 忽略、应答载荷组装 ──

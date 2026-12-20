@@ -2556,7 +2556,7 @@ export const startApi = async () => {
   // pi provider 运行时（RPC 子进程）：每会话一个 `node <pi-cli> --mode rpc`，JSONL over
   // stdio（协议见 pi-agent-runtime.ts 头注释）。扩展目录共享用户 `~/.pi/agent`——登录/
   // 扩展/skills/历史与终端 pi 一致；测试用 AGENTS_REMOTE_PI_AGENT_DIR 隔离。
-  const piAgentRuntime = new PiAgentRuntime();
+  const piAgentRuntime = new PiAgentRuntime(undefined, config.mcpPort);
   const projectWikiService = new ProjectWikiService(config.projectsRoot);
   // 能力域开关的 ar-hub 内部状态（渐进式披露批）：hub 注册面、ui:// 与 app-tools HTTP
   // 门控、gen-ui 服务、项目删除级联共用同一实例。

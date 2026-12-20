@@ -1,5 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import { ClaudeMcpInjector, CodexMcpInjector, buildMcpInjectorForProvider } from "./mcp-injector";
+import {
+  ClaudeMcpInjector,
+  CodexMcpInjector,
+  PI_HUB_EXTENSION_PATH,
+  PiMcpInjector,
+  buildMcpInjectorForProvider,
+} from "./mcp-injector";
 import { getAgentProviderProfile } from "./agent-provider-profiles";
 
 describe("ClaudeMcpInjector", () => {
@@ -83,6 +89,32 @@ describe("CodexMcpInjector", () => {
   });
 });
 
+describe("PiMcpInjector", () => {
+  const injector = new PiMcpInjector();
+
+  it("loads the bundled extension and passes the per-session hub url via env", () => {
+    const config = injector.buildMcpConfig({ project: "demo", mcpPort: 43013 });
+    expect(config).toEqual({
+      args: ["--extension", PI_HUB_EXTENSION_PATH],
+      env: { AGENTS_REMOTE_MCP_HUB_URL: "http://127.0.0.1:43013/mcp/demo" },
+    });
+    expect(PI_HUB_EXTENSION_PATH.endsWith("/pi-extensions/ar-hub-mcp.mjs")).toBe(true);
+  });
+
+  it("encodes project name and appends ?origin only when sessionId is provided", () => {
+    const withOrigin = injector.buildMcpConfig({
+      project: "my proj",
+      mcpPort: 43013,
+      sessionId: "agent_x1",
+    });
+    expect(withOrigin!.env?.AGENTS_REMOTE_MCP_HUB_URL).toBe(
+      "http://127.0.0.1:43013/mcp/my%20proj?origin=agent_x1",
+    );
+    const withoutOrigin = injector.buildMcpConfig({ project: "demo", mcpPort: 43013 });
+    expect(withoutOrigin!.env?.AGENTS_REMOTE_MCP_HUB_URL).toBe("http://127.0.0.1:43013/mcp/demo");
+  });
+});
+
 describe("buildMcpInjectorForProvider", () => {
   it("returns ClaudeMcpInjector for claude", () => {
     const injector = buildMcpInjectorForProvider(getAgentProviderProfile("claude")!);
@@ -92,6 +124,11 @@ describe("buildMcpInjectorForProvider", () => {
   it("returns CodexMcpInjector for codex", () => {
     const injector = buildMcpInjectorForProvider(getAgentProviderProfile("codex")!);
     expect(injector).toBeInstanceOf(CodexMcpInjector);
+  });
+
+  it("returns PiMcpInjector for pi", () => {
+    const injector = buildMcpInjectorForProvider(getAgentProviderProfile("pi")!);
+    expect(injector).toBeInstanceOf(PiMcpInjector);
   });
 
   it("returns null for omp (ACP transport has no spawn argv injection channel)", () => {

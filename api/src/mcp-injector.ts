@@ -1,3 +1,5 @@
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { AgentProviderTransport } from "@agents-remote/shared";
 import type { AgentProviderProfile } from "./agent-provider-profiles.js";
 
@@ -12,7 +14,12 @@ import type { AgentProviderProfile } from "./agent-provider-profiles.js";
  * hub 与 agent 现有 MCP 配置并存,工具列表是合集。strict 留待后续按需再开。
  */
 
-/** 注入器构造的 spawn 输入(args 追加进 argv,env 合并进 spawn env)。 */
+/**
+ * 注入器构造的 spawn 输入(args 追加进 argv,env 合并进 spawn env)。
+ * `env` 在 spawn 时**绕过 `PI_ENV_KEYS` 白名单直接合并**，且 terminal 形态经 tmux `-e`
+ * 会短暂出现在 client argv（ps 可见）——只允许放非机密的 per-session 配置
+ * （如 loopback hub URL）。任何 token / 密钥都必须走既有进程环境，不得进这里。
+ */
 export type McpSpawnConfig = {
   args: string[];
   env?: Record<string, string>;
@@ -101,11 +108,42 @@ export class CodexMcpInjector implements McpInjector {
   }
 }
 
+/**
+ * 随 api 发布的 ar-hub 注入扩展（`api/pi-extensions/ar-hub-mcp.mjs`）。路径基于本模块
+ * 位置：dev/测试 = `api/src` → `api/pi-extensions`；生产 bundle = `api/dist/index.js` →
+ * `api/pi-extensions`（Dockerfile 显式 COPY）。
+ */
+export const PI_HUB_EXTENSION_PATH = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "pi-extensions",
+  "ar-hub-mcp.mjs",
+);
+
+/**
+ * pi 注入器：显式 `--extension`（命令行扩展不受 `--no-approve` 项目信任闸影响）+ env 传
+ * per-session hub URL，扩展内 `pi.registerMcpServer("ar-hub", …)`。不写全局 mcp.json
+ * （并发会话会互相覆盖）也不依赖项目 `.pi/mcp.json`（授信任 = 加载仓库内可执行扩展）。
+ * chat（RPC）与 terminal（tmux TUI）两形态共用同一组 args/env。
+ */
+export class PiMcpInjector implements McpInjector {
+  buildMcpConfig({ project, mcpPort, sessionId }: BuildMcpConfigOptions): McpSpawnConfig {
+    const url = `http://127.0.0.1:${mcpPort}/mcp/${encodeURIComponent(project)}${
+      sessionId ? `?origin=${encodeURIComponent(sessionId)}` : ""
+    }`;
+    return {
+      args: ["--extension", PI_HUB_EXTENSION_PATH],
+      env: { AGENTS_REMOTE_MCP_HUB_URL: url },
+    };
+  }
+}
+
 // 注入机制按协议家族（transport）注册：同一 transport 的 provider 共用同一种 spawn 拼法。
 // 「有没有注入」不看这里，看 profile.capabilities.mcpInject（声明单源，能力表驱动）。
 const injectors: Partial<Record<AgentProviderTransport, McpInjector>> = {
   claude: new ClaudeMcpInjector(),
   codex: new CodexMcpInjector(),
+  pi: new PiMcpInjector(),
 };
 
 /** 按能力声明取注入器：mcpInject != native 或该 transport 无适配器 → null（不注入）。 */

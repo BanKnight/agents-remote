@@ -745,6 +745,13 @@ async function seedPi(extra: { piSessionFile?: string; model?: string } = {}) {
     async ensureRunning(args: Record<string, unknown>) {
       ensureCalls.push(args);
     },
+    // terminal 形态与 RPC 同源注入 ar-hub（批次3）：fake 固定返回可断言的形状。
+    mcpSpawnConfig() {
+      return {
+        args: ["--extension", "/x/ar-hub-mcp.mjs"],
+        env: { AGENTS_REMOTE_MCP_HUB_URL: "http://127.0.0.1:43013/mcp/proj?origin=sess-1" },
+      };
+    },
   } as unknown as PiAgentRuntime;
   const tmuxRuntime = {
     async startCommand(
@@ -790,6 +797,11 @@ test("pi switchToTerminal：mode 落盘 → 关 RPC 子进程 → tmux 起 `pi -
   // 交互 TUI = 不带 --mode（rpc 是显式 opt-in）；终端形态信任项目本地资源由 CLI 交互确认。
   expect(command).not.toContain("--mode");
   expect(command).not.toContain("--no-approve");
+  // ar-hub 注入与 RPC 同源：扩展路径进 argv、per-session URL 进 env（tmux -e）。
+  expect(command).toContain("'--extension' '/x/ar-hub-mcp.mjs'");
+  expect(h.tmuxStartCalls[0]?.env).toMatchObject({
+    AGENTS_REMOTE_MCP_HUB_URL: "http://127.0.0.1:43013/mcp/proj?origin=sess-1",
+  });
   expect((await registry.getAgentSession(project.name, h.sessionId))?.mode).toBe("terminal");
   expect(h.modeSwitched).toEqual([h.runtimeKey]);
   // pi 无 hooks 文件面：不写 settings/状态文件（teardownTerminal 无对应物）。
@@ -826,9 +838,12 @@ test("pi switchToTerminal：AGENTS_REMOTE_PI_AGENT_DIR 经 tmux -e 透传（测�
   try {
     const h = await seedPi();
     await h.controller.switchMode(h.metadata, "terminal");
-    expect(h.tmuxStartCalls[0]?.env).toEqual({
-      PI_CODING_AGENT_DIR: "/tmp/isolated-pi-agent",
-    });
+    // 精确键集：env 值会短暂出现在 tmux client argv（ps 可见），多出的键 = 泄漏面。
+    // 新增合法键时必须显式改这条断言（reviewer F3：toMatchObject 会放过多余键）。
+    const env = h.tmuxStartCalls[0]?.env ?? {};
+    expect(Object.keys(env).sort()).toEqual(["AGENTS_REMOTE_MCP_HUB_URL", "PI_CODING_AGENT_DIR"]);
+    expect(env.PI_CODING_AGENT_DIR).toBe("/tmp/isolated-pi-agent");
+    expect(env.AGENTS_REMOTE_MCP_HUB_URL).toBe("http://127.0.0.1:43013/mcp/proj?origin=sess-1");
   } finally {
     if (saved === undefined) delete process.env.AGENTS_REMOTE_PI_AGENT_DIR;
     else process.env.AGENTS_REMOTE_PI_AGENT_DIR = saved;
@@ -851,6 +866,9 @@ test("pi switchToTerminal 起 pane 失败：mode 退回 chat + 重拉 RPC（不�
       async close() {},
       async ensureRunning(args: Record<string, unknown>) {
         h.ensureCalls.push(args);
+      },
+      mcpSpawnConfig() {
+        return { args: [] };
       },
     } as unknown as PiAgentRuntime,
   });

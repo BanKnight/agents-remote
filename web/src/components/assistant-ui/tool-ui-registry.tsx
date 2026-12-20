@@ -552,7 +552,10 @@ export const MCPToolRenderer = makeToolRenderer({
   icon: "mcp",
   typeLabel: "claude.tool.mcp",
   detail: (_args, toolName) => {
-    const cleaned = toolName.replace(/^mcp__/, "").replace(/__/g, "/");
+    // 先还原本注册名（pi 归一化 `ar-hub`→`ar_hub`），副标题才显示真实的 server 名。
+    const cleaned = resolveMcpToolAlias(toolName)
+      .replace(/^mcp__/, "")
+      .replace(/__/g, "/");
     return cleaned;
   },
 });
@@ -906,8 +909,37 @@ for (const tool of CANVAS_FACE_TOOLS) {
   );
 }
 
+// pi（RPC 运行时）把 MCP server 名里的非 [A-Za-z0-9_] 字符归一为 `_`
+// （`ar-hub` → `ar_hub`，docs/mcp.md「Tools are named mcp__<server>__<tool>」），
+// 与 Claude/Codex 侧原样名字不一致。查表前按注册表里已知 server 的归一形式还原，
+// 让 hub 专属卡片（wiki / git / canvas…）在 pi 会话同样命中；未命中仍走通用 MCP 卡。
+let mcpServerAliases: Array<[normalized: string, original: string]> | null = null;
+
+function resolveMcpToolAlias(toolName: string): string {
+  if (!toolName.startsWith("mcp__")) return toolName;
+  mcpServerAliases ??= (() => {
+    const aliases: Array<[string, string]> = [];
+    const seen = new Set<string>();
+    for (const key of toolRegistry.keys()) {
+      const match = /^mcp__(.+?)__/.exec(key);
+      if (!match) continue;
+      const original = match[1];
+      const normalized = original.replace(/[^A-Za-z0-9_]/g, "_");
+      if (normalized === original || seen.has(normalized)) continue;
+      seen.add(normalized);
+      aliases.push([normalized, original]);
+    }
+    return aliases;
+  })();
+  for (const [normalized, original] of mcpServerAliases) {
+    const prefix = `mcp__${normalized}__`;
+    if (toolName.startsWith(prefix)) return `mcp__${original}__${toolName.slice(prefix.length)}`;
+  }
+  return toolName;
+}
+
 export function getToolRenderer(toolName: string): ToolRenderer {
-  const exact = toolRegistry.get(toolName);
+  const exact = toolRegistry.get(toolName) ?? toolRegistry.get(resolveMcpToolAlias(toolName));
   if (exact) return exact;
   if (toolName.startsWith("mcp__")) return MCPToolRenderer;
   return GenericToolUI;

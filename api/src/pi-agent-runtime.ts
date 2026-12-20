@@ -11,6 +11,8 @@ import type {
 } from "@agents-remote/shared";
 import type { RuntimeStream } from "./session-registry";
 import { PiSessionRelay } from "./pi-relay";
+import { getAgentProviderProfile } from "./agent-provider-profiles";
+import { buildMcpInjectorForProvider, type McpSpawnConfig } from "./mcp-injector";
 
 // ── PiAgentRuntime（项目级 pi provider，RPC 子进程）─────────────────────────────────
 //
@@ -95,8 +97,9 @@ export function piSpawnEnv(): Record<string, string> {
 export function buildPiTerminalArgs(
   target: { piSessionId?: string; piSessionFile?: string },
   command: string[] = [resolveNodeBin(), resolvePiCliPath()],
+  mcpArgs: string[] = [],
 ): string[] {
-  const args = [...command];
+  const args = [...command, ...mcpArgs];
   // `--session` 只认真实存在的文件：pi 的 get_state 在首条消息前就报告 sessionFile
   // （计划路径，磁盘上还没有文件，实测 0.84.2）——拿不存在的路径喂 `--session` 时 pi
   // 会**静默生成一个全新随机 session id**（实测），会话身份漂移。文件不存在 → 回落
@@ -113,9 +116,10 @@ export function buildPiTerminalArgs(
  * terminal 形态的 tmux -e 覆盖：只放测试隔离 seam 覆盖的 agent 目录；其余基础 env
  * （PATH/HOME/代理）由 tmux server 继承，重放既无意义又会把键值摊进 tmux client argv。
  */
-export function piTerminalEnv(): Record<string, string> | undefined {
+export function piTerminalEnv(extra?: Record<string, string>): Record<string, string> | undefined {
   const agentDir = piSpawnEnv().PI_CODING_AGENT_DIR;
-  return agentDir ? { PI_CODING_AGENT_DIR: agentDir } : undefined;
+  const env = { ...(agentDir ? { PI_CODING_AGENT_DIR: agentDir } : {}), ...extra };
+  return Object.keys(env).length > 0 ? env : undefined;
 }
 
 /** RPC 请求超时（prompt 响应在 preflight 成功即回，不等整轮；compact 是完整压缩）。 */
@@ -458,8 +462,27 @@ export class PiAgentRuntime {
   ) => void;
   private onTitle?: (sessionId: string, title: string) => void;
   private onExit?: (runtimeKey: string) => void;
-  /** 测试 seam：替换 spawn 命令（fake NDJSON 脚本），缺省 = [node, <pi cli>, ...]。 */
-  constructor(private readonly command?: string[]) {}
+  /**
+   * 测试 seam：替换 spawn 命令（fake NDJSON 脚本），缺省 = [node, <pi cli>, ...]。
+   * mcpPort 未配置（0/undefined）→ 不注入 ar-hub（会话照常可跑，静默降级非错误）。
+   */
+  constructor(
+    private readonly command?: string[],
+    private readonly mcpPort?: number,
+  ) {}
+
+  /** ar-hub MCP 注入片段（能力门禁走 injector 注册表；不可用 → 空，不阻塞 spawn）。 */
+  mcpSpawnConfig(projectName: string, sessionId?: string): McpSpawnConfig {
+    if (!this.mcpPort || projectName.length === 0) return { args: [] };
+    const profile = getAgentProviderProfile("pi");
+    const injector = profile ? buildMcpInjectorForProvider(profile) : null;
+    if (!injector) return { args: [] };
+    return (
+      injector.buildMcpConfig({ project: projectName, mcpPort: this.mcpPort, sessionId }) ?? {
+        args: [],
+      }
+    );
+  }
 
   setOnPiSessionId(
     callback: (sessionId: string, piSessionId: string, piSessionFile?: string) => void,
@@ -538,7 +561,13 @@ export class PiAgentRuntime {
   private async doEnsureRunning(target: PiAgentSpawnTarget): Promise<void> {
     if (this.sessions.has(target.runtimeKey)) return;
 
-    const args = [...(this.command ?? [resolveNodeBin(), resolvePiCliPath()]), "--mode", "rpc"];
+    const mcp = this.mcpSpawnConfig(target.projectName, target.sessionId);
+    const args = [
+      ...(this.command ?? [resolveNodeBin(), resolvePiCliPath()]),
+      "--mode",
+      "rpc",
+      ...mcp.args,
+    ];
     // `--session` 只认真实存在的文件（同 buildPiTerminalArgs 注释：不存在的路径会让 pi
     // 静默换新 id）；否则回落 `--session-id` 保住会话身份。
     if (target.piSessionFile && existsSync(target.piSessionFile)) {
@@ -554,7 +583,7 @@ export class PiAgentRuntime {
 
     const proc = Bun.spawn(args, {
       cwd: target.projectPath,
-      env: piSpawnEnv(),
+      env: { ...piSpawnEnv(), ...mcp.env },
       stdin: "pipe",
       stdout: "pipe",
       stderr: "pipe",
