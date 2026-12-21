@@ -856,15 +856,14 @@ export class PiAgentRuntime {
    * 项目信任预检（批次 8，spawn 前调用）：无 `trust.json` 决定时经 `ask` 向用户确认，
    * 确认 → 写 true 并让已以未信任形态跑着的进程重启（否则项目配置不会加载）；取消/
    * 超时（`ask` 返回 false）→ 什么都不写，随后的 ensureRunning 以 `--no-approve` 拉起。
-   * 单飞：同 runtimeKey 并发 open 共享同一次询问。
+   * 已有决定时无需询问，但若当前进程形态与决定不一致（同项目另一会话刚确认、或外部
+   * 撤销了信任），同样重启使项目配置立即生效/失效。
+   * 单飞：同 runtimeKey 并发 open 共享同一次询问/同步。
    */
   async ensureProjectTrust(
     target: PiAgentSpawnTarget,
     ask: (request: { projectPath: string; projectName: string }) => Promise<boolean>,
   ): Promise<PiProjectTrustOutcome> {
-    const decided = readPiProjectTrust(target.projectPath);
-    if (decided !== null)
-      return { asked: false, approved: decided, persisted: true, restarted: false };
     const inFlight = this.trustAsks.get(target.runtimeKey);
     if (inFlight) return inFlight;
     const promise = this.doEnsureProjectTrust(target, ask).finally(() => {
@@ -878,6 +877,11 @@ export class PiAgentRuntime {
     target: PiAgentSpawnTarget,
     ask: (request: { projectPath: string; projectName: string }) => Promise<boolean>,
   ): Promise<PiProjectTrustOutcome> {
+    const decided = readPiProjectTrust(target.projectPath);
+    if (decided !== null) {
+      const restarted = await this.restartForTrustChange(target.runtimeKey, decided);
+      return { asked: false, approved: decided, persisted: true, restarted };
+    }
     const approved = await ask({
       projectPath: target.projectPath,
       projectName: target.projectName,
@@ -885,19 +889,26 @@ export class PiAgentRuntime {
     if (!approved) return { asked: true, approved: false, persisted: false, restarted: false };
     const persisted = writePiProjectTrust(target.projectPath, true);
     if (!persisted) return { asked: true, approved: true, persisted: false, restarted: false };
-    const entry = this.sessions.get(target.runtimeKey);
-    if (!entry || entry.projectTrusted) {
-      return { asked: true, approved: true, persisted: true, restarted: false };
-    }
-    // 回合在飞时不重启：kill 会丢掉未落盘的 turn 输出。信任已落盘，当前进程保持
-    // 未信任形态继续跑，下次进程启动（关会话 / 空闲回收 / API 重启）自然加载项目配置。
+    const restarted = await this.restartForTrustChange(target.runtimeKey, true);
+    return { asked: true, approved: true, persisted: true, restarted };
+  }
+
+  /**
+   * 让运行中的进程与期望信任态一致：形态已一致则不动；回合在飞时不重启（kill 会
+   * 丢未落盘的 turn 输出，决定已落盘，下次进程启动自然生效）；否则 kill → 等退出 →
+   * 若 handleExit 尚未跑（stdout 尾部未读完）手动补一次同一清理路径（身份守卫幂等），
+   * 保证随后的 ensureRunning 不会因表里残留旧 entry 而直接返回。
+   */
+  private async restartForTrustChange(
+    runtimeKey: string,
+    desiredTrusted: boolean,
+  ): Promise<boolean> {
+    const entry = this.sessions.get(runtimeKey);
+    if (!entry || entry.projectTrusted === desiredTrusted) return false;
     if (entry.status === "working" || entry.status === "blocked") {
-      console.warn(`[pi-agent] trust approved while busy; restart deferred ${target.runtimeKey}`);
-      return { asked: true, approved: true, persisted: true, restarted: false };
+      console.warn(`[pi-agent] trust changed while busy; restart deferred ${runtimeKey}`);
+      return false;
     }
-    // 进程已按「未信任」拉起：杀掉重拉才能加载项目配置。等待退出后若 handleExit
-    // 尚未跑（stdout 尾部未读完），手动补一次同一清理路径（身份守卫幂等），保证
-    // 随后的 ensureRunning 不会因表里残留旧 entry 而直接返回。
     try {
       entry.proc.kill();
     } catch {
@@ -908,10 +919,10 @@ export class PiAgentRuntime {
     } catch {
       /* ignore */
     }
-    if (this.sessions.get(target.runtimeKey) === entry) {
-      this.handleExit(target.runtimeKey, entry);
+    if (this.sessions.get(runtimeKey) === entry) {
+      this.handleExit(runtimeKey, entry);
     }
-    return { asked: true, approved: true, persisted: true, restarted: true };
+    return true;
   }
 
   /** get_state → entry.state + piSessionId/sessionFile 回写 + pi_state 帧。 */

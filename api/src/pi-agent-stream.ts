@@ -79,7 +79,13 @@ export class PiAgentStreamController {
     private readonly piRuntime: PiAgentRuntime,
     /** registry：open 守卫读 metadata.mode（terminal 形态拒绝）。 */
     private readonly registry: SessionRegistry,
-  ) {}
+    /** 测试注入：覆盖信任确认的等待上限（默认 PI_TRUST_PROMPT_TIMEOUT_MS）。 */
+    options: { trustPromptTimeoutMs?: number } = {},
+  ) {
+    this.trustPromptTimeoutMs = options.trustPromptTimeoutMs ?? PI_TRUST_PROMPT_TIMEOUT_MS;
+  }
+
+  private readonly trustPromptTimeoutMs: number;
 
   async open(socket: StreamSocket): Promise<void> {
     const data = sessionData(socket);
@@ -205,7 +211,7 @@ export class PiAgentStreamController {
         }
         resolve(approved);
       };
-      const timer = setTimeout(() => finish(false, true), PI_TRUST_PROMPT_TIMEOUT_MS);
+      const timer = setTimeout(() => finish(false, true), this.trustPromptTimeoutMs);
       this.trustRequests.set(id, { socket, finish });
       let ids = this.trustBySocket.get(socket);
       if (!ids) {

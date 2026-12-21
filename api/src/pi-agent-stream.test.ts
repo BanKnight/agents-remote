@@ -153,3 +153,67 @@ test("close：socket 在确认期间关闭 → 按取消结算，不写 trust.js
     await rm(agentDir, { recursive: true, force: true });
   }
 });
+
+test("open：确认超时 → 补发 pi_ui_resolved、不写 trust.json、仍以未信任形态拉起", async () => {
+  const agentDir = await mkdtemp(join(tmpdir(), "pi-trust-stream-"));
+  setAgentDir(agentDir);
+  try {
+    const projectPath = join(agentDir, "proj");
+    const frames: Frame[] = [];
+    const socket = makeSocket(projectPath, frames);
+    const runtime = new TestPiRuntime(undefined);
+    const controller = new PiAgentStreamController(runtime, registry, {
+      trustPromptTimeoutMs: 10,
+    });
+
+    await controller.open(socket);
+    const request = frames.find((f) => f.type === "pi_ui_request");
+    expect(request).toBeDefined();
+    // 超时也要发 resolved，否则确认卡永久留在界面上（code review P1 回归锁）。
+    expect(frames.some((f) => f.type === "pi_ui_resolved" && f.id === request?.id)).toBe(true);
+    expect(readPiProjectTrust(projectPath, agentDir)).toBeNull();
+    expect(runtime.spawned).toHaveLength(1);
+  } finally {
+    await rm(agentDir, { recursive: true, force: true });
+  }
+});
+
+class PersistFailPiRuntime extends TestPiRuntime {
+  override async ensureProjectTrust(
+    _target: Parameters<PiAgentRuntime["ensureProjectTrust"]>[0],
+    ask: Parameters<PiAgentRuntime["ensureProjectTrust"]>[1],
+  ) {
+    await ask({ projectPath: "", projectName: "" });
+    return { asked: true, approved: true, persisted: false, restarted: false };
+  }
+}
+
+test("open：确认了但写盘失败 → 发 SESSION_TRUST_PERSIST_FAILED，会话仍拉起", async () => {
+  const agentDir = await mkdtemp(join(tmpdir(), "pi-trust-stream-"));
+  setAgentDir(agentDir);
+  try {
+    const projectPath = join(agentDir, "proj");
+    const frames: Frame[] = [];
+    const socket = makeSocket(projectPath, frames);
+    const runtime = new PersistFailPiRuntime(undefined);
+    const controller = new PiAgentStreamController(runtime, registry);
+
+    const opened = controller.open(socket);
+    const request = await waitForFrame(
+      frames,
+      (f) => f.type === "pi_ui_request" && f.method === "confirm",
+    );
+    await controller.message(
+      socket,
+      JSON.stringify({ type: "respond_ui", id: request?.id, confirmed: true }),
+    );
+    await opened;
+
+    expect(
+      frames.some((f) => f.type === "error" && f.code === "SESSION_TRUST_PERSIST_FAILED"),
+    ).toBe(true);
+    expect(runtime.spawned).toHaveLength(1);
+  } finally {
+    await rm(agentDir, { recursive: true, force: true });
+  }
+});

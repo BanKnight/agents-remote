@@ -885,3 +885,56 @@ test("ensureProjectTrust：确认后重启未信任进程，再次 ensureRunning
     await rm(agentDir, { recursive: true, force: true });
   }
 });
+
+test("ensureProjectTrust：外部已有决定 → 不询问，且按决定重启形态不一致的进程", async () => {
+  const agentDir = await mkdtemp(join(tmpdir(), "pi-trust-agent-"));
+  pin("AGENTS_REMOTE_PI_AGENT_DIR", agentDir);
+  const dir = await mkdtemp(join(tmpdir(), "pi-agent-trust-"));
+  const pidFile = join(dir, "pids.txt");
+  const scriptPath = join(dir, "fake-pi.mjs");
+  await writeFile(
+    scriptPath,
+    `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(pidFile)}, process.pid + "\\n");\n${FAKE_PI_RPC_SCRIPT}`,
+  );
+  const runtime = new PiAgentRuntime([process.execPath, scriptPath]);
+  const target = {
+    id: "sess-1",
+    projectName: "proj",
+    runtimeKey: "rk-1",
+    projectPath: dir,
+  };
+  const pids = () => readFileSync(pidFile, "utf8").trim().split("\n").filter(Boolean);
+  let asked = 0;
+  const ask = async () => {
+    asked += 1;
+    return true;
+  };
+  try {
+    // 未信任形态拉起（1 个进程）。
+    await runtime.startAgent(target);
+    expect(pids()).toHaveLength(1);
+
+    // 同项目别的会话/终端确认了信任 → 本进程形态落后，重启加载项目配置。
+    expect(writePiProjectTrust(dir, true, agentDir)).toBe(true);
+    const approved = await runtime.ensureProjectTrust(target, ask);
+    expect(approved).toEqual({ asked: false, approved: true, persisted: true, restarted: true });
+    await runtime.ensureRunning(target);
+    const afterApprove = pids();
+    expect(afterApprove).toHaveLength(2);
+    expect(new Set(afterApprove).size).toBe(2);
+
+    // 外部撤销信任 → 信任形态的进程同样重启为未信任形态。
+    expect(writePiProjectTrust(dir, false, agentDir)).toBe(true);
+    const revoked = await runtime.ensureProjectTrust(target, ask);
+    expect(revoked).toEqual({ asked: false, approved: false, persisted: true, restarted: true });
+    await runtime.ensureRunning(target);
+    const afterRevoke = pids();
+    expect(afterRevoke).toHaveLength(3);
+    expect(new Set(afterRevoke).size).toBe(3);
+    expect(asked).toBe(0);
+  } finally {
+    await runtime.close("rk-1");
+    await rm(dir, { recursive: true, force: true });
+    await rm(agentDir, { recursive: true, force: true });
+  }
+});

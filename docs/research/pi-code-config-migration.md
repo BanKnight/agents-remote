@@ -14,7 +14,7 @@ pi 会话（web 端 RPC 形态）要获得与 Claude Code 会话一致的项目�
 
 落地 = ① 启用 pi-code@1.10.3 的对应扩展（本机 `~/.pi/agent/settings.json` 黑名单裁剪，不入库）；② 在 **api spawn 前**完成项目信任决定并写入 pi 的 `~/.pi/agent/trust.json`（rpc 下 pi-code 自带 confirm 必然死锁，见 §3）。
 
-**验证**：api 单测 40 项（runtime 37 + stream 3）+ 真实 pi 冒烟 20/20（信任 true / false 两条分支，见 §6）。
+**验证**：api 单测 43 项（runtime 38 + stream 5）+ 真实 pi 冒烟：批次 8 基础 20/20 + 新建临时项目 fixture 28/28（真实 hooks 全链 / PreCompact / `.mcp.json`，见 §6）。
 
 ## 2. 启用集合
 
@@ -65,9 +65,9 @@ pi-code 的 `project-approval.isProjectApproved` 在 `session_start` 期间、�
 - 结算路径完整：确认 / 取消 / **60s 超时 / 发起 socket 关闭**都会结算；超时也补发 `pi_ui_resolved`（否则确认卡永久留在界面上）。只认**发起询问的那个 socket** 的回答，多端并发时别的 tab 不能代答。
 - 无决定时**无条件询问**（不按 `hasClaudeShapedConfig` 精确判定）：避免 pi-code 升级新增配置类型漏判时再次死锁；代价 = 每项目首次打开多一次确认。
 - 结构性兜底：`doEnsureRunning` 里 `projectTrusted = readPiProjectTrust(...) === true`，`noApprove = !projectTrusted`——**任何非 true 都强制 `--no-approve`**，即使 `ensureProjectTrust` 因异常没跑成，也不会走启动期 confirm 死锁路径。
-- 已以未信任形态跑起来的进程：确认并写盘后 kill → `await proc.exited` → 若 entry 仍在 `sessions` 表则手动 `handleExit`（身份守卫幂等）→ 调用方随后的 `ensureRunning` 重拉（此时 trust 已 true）。**回合在飞（`status` 为 `working` / `blocked`）时不重启**：kill 会丢未落盘的 turn 输出；信任已落盘，当前进程保持未信任形态跑完，下次进程启动自然加载项目配置。
+- 未信任进程按决定切换：`restartForTrustChange(runtimeKey, desiredTrusted)` 是唯一入口——运行中 entry 的 `projectTrusted` 与目标决定不一致时 kill → `await proc.exited` → 若 entry 仍在 `sessions` 表则手动 `handleExit`（身份守卫幂等）→ 调用方随后的 `ensureRunning` 重拉。**确认 TRUE** 与 **已有决定但进程形态不一致**（同项目另一会话确认 / 外部撤销）两条路径都走它，即双向同步：外部把 trust 改成 false、下次 `open()` 也会把仍以已信任形态运行的进程重启为未信任。**回合在飞（`status` 为 `working` / `blocked`）时不重启**：kill 会丢未落盘的 turn 输出；决定已落盘，当前进程保持原形态跑完，下次进程启动自然按新决定加载。
 - 写盘失败不静默：`ensureProjectTrust` 返回 `{asked, approved, persisted, restarted}`；`persisted=false` 时流控制器发 `SESSION_TRUST_PERSIST_FAILED` 错误帧，明确「本次仍以未信任形态运行」，不让确认卡消失被误解为配置已加载。
-- 多端并发：`ensureProjectTrust` 按 `runtimeKey` 单飞（`trustAsks` map），同一会话两个 tab 不会弹两张卡（另一个 tab 的 `open` 复用同一次询问结果）。
+- 多端并发：`ensureProjectTrust` 入口即按 `runtimeKey` 单飞（`trustAsks` map，覆盖询问 + 落盘 + 重启整段），同一会话两个 tab 不会弹两张卡（另一个 tab 的 `open` 复用同一次询问结果）。
 
 ### 3.3 与 pi-code 终端语义的刻意差异
 
@@ -92,10 +92,10 @@ pi 文档明确：`AGENTS.md` / `CLAUDE.md` 等上下文文件**不受项目信�
 
 | 文件 | 改动 |
 | --- | --- |
-| `api/src/pi-agent-runtime.ts` | 新增 `piAgentDir()` / `readPiProjectTrust()` / `writePiProjectTrust()`（`ProjectTrustStore` 薄封装）；`buildPiRpcSpawnArgs` 增加 `{ noApprove?: boolean }`（追加 `--no-approve`）；`PiSessionEntry.projectTrusted`；`doEnsureRunning` 按 trust 决定 noApprove；新增 `ensureProjectTrust` / `doEnsureProjectTrust`（返回 `{asked, approved, persisted, restarted}`；确认 → 写 true → 重启未信任进程，在飞回合延后，单飞） |
-| `api/src/pi-agent-stream.ts` | `open()` spawn 前 `ensureProjectTrust`（复用 socket 弹 confirm）+ `closedSockets` 多次守卫 + 询问后复查会话是否仍存在；写盘失败发 `SESSION_TRUST_PERSIST_FAILED`；`askProjectTrust`（60s 超时补发 `pi_ui_resolved`、socket 关闭按取消结算、send 失败即取消）；`respond_ui` 先结算信任请求（校验发起 socket）并回 `pi_ui_resolved` |
-| `api/src/pi-agent-runtime.test.ts` | args 断言（默认不含 `--no-approve`；`noApprove` 追加）；`trust.json` 读写与父目录继承；`piAgentDir` 环境变量优先级；确认后重启未信任进程（fake pi 记录 pid，验证新旧进程不同） |
-| `api/src/pi-agent-stream.test.ts`（新） | 无决定 → 弹卡 → 确认写 true 且继续拉起；取消不落盘；确认期间 socket 关闭 → 按取消结算且不拉起 |
+| `api/src/pi-agent-runtime.ts` | 新增 `piAgentDir()` / `readPiProjectTrust()` / `writePiProjectTrust()`（`ProjectTrustStore` 薄封装）；`buildPiRpcSpawnArgs` 增加 `{ noApprove?: boolean }`（追加 `--no-approve`）；`PiSessionEntry.projectTrusted`；`doEnsureRunning` 按 trust 决定 noApprove；新增 `ensureProjectTrust` / `doEnsureProjectTrust`（返回 `{asked, approved, persisted, restarted}`；**入口单飞**；确认 → 写 true → `restartForTrustChange`；已有决定但运行进程形态不一致同样走 `restartForTrustChange`，双向；在飞回合延后） |
+| `api/src/pi-agent-stream.ts` | `open()` spawn 前 `ensureProjectTrust`（复用 socket 弹 confirm）+ `closedSockets` 多次守卫 + 询问后复查会话是否仍存在；写盘失败发 `SESSION_TRUST_PERSIST_FAILED`；`askProjectTrust`（60s 超时补发 `pi_ui_resolved`、socket 关闭按取消结算、send 失败即取消）；`respond_ui` 先结算信任请求（校验发起 socket）并回 `pi_ui_resolved`；构造函数第 3 参 `{ trustPromptTimeoutMs?: number }`（测试注入超时） |
+| `api/src/pi-agent-runtime.test.ts` | args 断言（默认不含 `--no-approve`；`noApprove` 追加）；`trust.json` 读写与父目录继承；`piAgentDir` 环境变量优先级；确认后重启未信任进程（fake pi 记录 pid，验证新旧进程不同）；**外部决定同步**（无决定 spawn → 外部写 trust=true → `ensureProjectTrust` 返回 `restarted:true` 且不再询问、新 pid；再外部写 false → 同样重启、仍不询问） |
+| `api/src/pi-agent-stream.test.ts`（新，5 用例） | 无决定 → 弹卡 → 确认写 true 且继续拉起；取消不落盘仍拉起；确认期间 socket 关闭 → 按取消结算且不拉起；**确认超时 → 补发 `pi_ui_resolved`、不落盘、仍以未信任拉起**；**确认但写盘失败 → 发 `SESSION_TRUST_PERSIST_FAILED`、会话仍拉起** |
 | `~/.pi/agent/settings.json`（本机配置，不入库） | 黑名单移除启用项；备份 `.bak-batch8` |
 
 不改：pi-code 源码、pi-keeper / codemode、批次 1–7 的 UI/帧逻辑、`buildPiTerminalArgs`（终端形态信任交互交 CLI，仍不带 `--no-approve`）。
@@ -110,10 +110,16 @@ pi 文档明确：`AGENTS.md` / `CLAUDE.md` 等上下文文件**不受项目信�
 
 ## 6. 验证证据
 
-- `api/src/pi-agent-runtime.ts` / `pi-agent-stream.ts` 单测：40 pass（含信任读写、父目录继承、确认/取消/socket 关闭三分支、确认后重启未信任进程）。
+- `api/src/pi-agent-runtime.ts` / `pi-agent-stream.ts` 单测：**43 pass**（runtime 38 + stream 5；含信任读写、父目录继承、确认/取消/socket 关闭/超时/写盘失败、确认后重启未信任进程、外部决定双向同步重启）。
 - 真实 pi + pi-code@1.10.3 冒烟（一次性诊断脚本，临时项目 + mock OpenAI provider；`~/.pi/agent` 三文件逐字节还原）：
   - **A（trust=true，12 项）**：无启动期 `extension_ui_request`；`get_commands` 含 `.claude/skills` 的 smoke-skill 与 `.claude/commands` 的 smoke-cmd；provider 请求含 SessionStart hook stdout（`SMOKE-ONBOARDING`）、`@import`（`SMOKE-IMPORT-MARKER`）、`.claude/rules`（`SMOKE-RULE-MARKER`）、`CLAUDE.local.md`（`SMOKE-LOCAL-MARKER`）、`.claude/CLAUDE.md`（`SMOKE-DOTCLAUDE-MARKER`）；pi 进程 env 不含用户 Claude `settings.env` 键；无 `extension_error`。
   - **B（trust=false，8 项）**：同样无启动期 confirm；`get_commands` 不含 smoke-skill / smoke-cmd；hooks / rules / `CLAUDE.local.md` / `.claude/CLAUDE.md` 全部不加载；无 `extension_error`；`CLAUDE.md` 与其 import 按 pi 原生语义仍在（见 §3.4）。
+- 真实 hooks + MCP fixture（A3/A4，一次性诊断脚本；**全新临时项目 + 隔离 `PI_CODING_AGENT_DIR`**，不触碰任何已有项目或 `~/.pi/agent`；**28/28**）：
+  - 预置 trust=true 时无启动期 confirm；PreToolUse `ask` 运行期弹 `pi-code` 确认卡（title `Allow write?`、message 为 hook 的 reason），payload `tool_name=Write`、`file_path` 为绝对路径、`CLAUDE_PROJECT_DIR` 指向 fixture；pi-keeper 默认模式权限门（`extension_ui_request method:"select"`，title 前缀 `Permission required`）与 pi-code confirm 两条 UI 通道分别应答，放行后 PreToolUse 才继续执行。
+  - PostToolUse 对 `.ts` 运行真实 `.claude/hooks/posttooluse-format.sh`，fixture `node_modules/.bin/oxfmt`（symlink 本仓真实二进制）把写入内容格式化为 `export const x = { a: 1, b: 2 };\n`；拒绝分支确认卡弹出且目标文件未创建。
+  - UserPromptSubmit `additionalContext` 经 `claude-hook-context` 注入并出现在 provider 请求；CLAUDE.md 与 marker 同样在场；全程无 `extension_error`。
+  - PreCompact `precompact.sh` 被触发并输出 `<precompact-handoff>`；**但 pi-code `session_before_compact` 只用 PreCompact hooks 做 block 判定/通知，stdout 不注入压缩摘要**；压缩完成后 `SessionStart(source=compact)` 使真实 `session-start.sh` 重跑（`<onboarding>` 计数 +1），其 stdout 随 `claude-hook-context` 注入压缩后的 provider 请求（`FIXTURE-HANDOFF-MARKER` 复现）。fixture 隔离 agentDir `settings.json` 设 `compaction.keepRecentTokens: 1` 让小会话满足压缩准入。
+  - MCP：已信任项目 `.mcp.json`（`alwaysLoad:true`）加载出 `mcp__fixmcp__echo`；未信任（`--no-approve`）时不加载任何 `mcp__fixmcp__*`；显式 `--extension ar-hub-mcp.mjs` 注册的 `mcp__ar_hub__ping` 在两种形态均在场（不受信任闸影响）。
 
 ## 7. 已知边界 / 后续
 
@@ -123,6 +129,7 @@ pi 文档明确：`AGENTS.md` / `CLAUDE.md` 等上下文文件**不受项目信�
 - **信任文件与 agent 同用户可写**：`trust.json` 对 pi 进程自身可写（agent 的 shell 工具同用户），理论上被 prompt injection 操控的 agent 可把别的项目写成已信任。这是 pi 与 pi-code 共用的原生模型（终端 pi 同样如此），本批未加写保护；高敏感部署可把 `~/.pi/agent` 置于独立用户/只读挂载。
 - **canonical 路径的目录重建继承**：信任键是 realpath——先删除目录再重建同名目录，新目录仍继承旧 approve 决定。与 pi `ProjectTrustStore` 原生语义一致，未加 inode 校验。
 - **审批发生在飞回合时延后重启**：见 §3.2——当前进程以未信任形态跑完，项目配置在下次进程启动才生效（用户可能在同会话内感觉「批准了但 hooks 还没生效」）。
-- **单飞按 `runtimeKey`**：两个 tab 同时对同一会话发起询问会共享一次结果；不同 session 各自询问（预期行为）。
+- **单飞按 `runtimeKey`，跨会话通过 `trust.json` 同步**：同一会话多 tab 共享一次询问/落盘/重启。不同会话共享同一份 `trust.json`——已有决定但运行进程形态不一致（同项目另一会话确认 / 外部撤销）时 `restartForTrustChange` 按决定重启空闲进程；**无决定时**并发首次打开仍可能各自弹一张卡（尚无决定可读），任一落盘后其余会话的后续 `open()` 读到决定即按决定同步、不再询问。
+- **PreCompact hook 的 stdout 不注入压缩上下文**：pi-code 的 `session_before_compact` 只执行 PreCompact hooks 用于 block 判定与通知；压缩后的上下文注入依赖 `SessionStart(source=compact)` 的 stdout（与 Claude Code 一致）。依赖 PreCompact stdout 向压缩摘要传话的脚本在 pi 下不会生效。
 - **`env-settings` 未启用**：pi 会话看不到 `~/.claude/settings.json` 的 env（provider token 由本项目自己的 credential 层注入）。
 - **状态行 `status-line.ts` 未启用**：pi 会话没有用户 statusLine 内容。
