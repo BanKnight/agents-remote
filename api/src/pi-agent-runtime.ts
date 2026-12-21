@@ -9,6 +9,7 @@ import type {
   PiRpcModelInfo,
   PiRpcSlashCommand,
 } from "@agents-remote/shared";
+import { getAgentDir, ProjectTrustStore } from "@earendil-works/pi-coding-agent";
 import type { RuntimeStream } from "./session-registry";
 import type { TurnCheckpointer } from "./turn-checkpointer";
 import { PiSessionRelay } from "./pi-relay";
@@ -90,6 +91,53 @@ export function piSpawnEnv(): Record<string, string> {
   return env;
 }
 
+// ── 项目信任（批次 8）───────────────────────────────────────────────────────────
+//
+// pi rpc 启动时序（1.10 实测）：`runRpcMode` 先 `await rebindSession()`（串行执行所有
+// 扩展的 session_start），**之后**才 attach stdin 行读取器。扩展在 session_start 期间
+// 发起的 confirm 应答行没人读 → promise 永不 resolve → 进程空转退出。因此 pi-code 的
+// 「Trust this project?」弹窗在 rpc 下**必然死锁**，信任决定只能在 spawn 前落定。
+// 落点 = pi 自己的 `~/.pi/agent/trust.json`（与终端 pi / pi-code 共用同一份）：
+//   - 有 true 决定 → 正常 spawn（pi-code 读到 savedDecision=true 不再确认）；
+//   - 有 false 决定 → 正常 spawn（pi 视为未信任，pi-code 不加载、不弹窗）；
+//   - 无决定 → 前端先确认；取消/超时则本次 spawn 带 `--no-approve`（不加载、无弹窗、
+//     不写文件，下次打开再问）。
+
+/** 子进程实际使用的 pi agent 目录（与 piSpawnEnv 的 PI_CODING_AGENT_DIR 同口径）。 */
+export function piAgentDir(): string {
+  return process.env.AGENTS_REMOTE_PI_AGENT_DIR ?? getAgentDir();
+}
+
+/** 项目信任决定（父目录继承与 pi ProjectTrustStore 同源）；读失败按「无决定」。 */
+export function readPiProjectTrust(projectPath: string, agentDir = piAgentDir()): boolean | null {
+  try {
+    return new ProjectTrustStore(agentDir).get(projectPath);
+  } catch (error) {
+    console.warn(`[pi-agent] read project trust failed ${projectPath}`, error);
+    return null;
+  }
+}
+
+/**
+ * 写项目信任决定（helper 支持 true/false，与 pi `ProjectTrustStore` 同源）；失败返回 false。
+ * 当前 API 只在用户确认时写 true——取消/超时**不落盘**，下次打开再问（见 pi-agent-stream
+ * `askProjectTrust`），与 pi-code 终端「取消写 false」刻意不同：web 用户取消可能只是没空看，
+ * 不应被永久记住为拒绝。
+ */
+export function writePiProjectTrust(
+  projectPath: string,
+  decision: boolean,
+  agentDir = piAgentDir(),
+): boolean {
+  try {
+    new ProjectTrustStore(agentDir).set(projectPath, decision);
+    return true;
+  } catch (error) {
+    console.warn(`[pi-agent] write project trust failed ${projectPath}`, error);
+    return false;
+  }
+}
+
 /**
  * codemode 启用参数：`+codemode` 是 `--tools` modifier，只追加默认工具选择（保留
  * read/bash/edit/write，不覆盖用户 settings 的 defaultTools），RPC 与 terminal TUI
@@ -104,11 +152,41 @@ export function buildPiRpcArgs(command: string[], mcpArgs: string[] = []): strin
 }
 
 /**
+ * RPC 形态完整 argv（doEnsureRunning 实际 spawn 的）：前缀 + session/model/thinking。
+ * 项目信任（批次 8）：`noApprove` 为真时追加 `--no-approve`——用于「`trust.json` 无
+ * 肯定决定」的场景，强制 pi 按未信任处理，pi-code 因而既不加载项目 `.claude` 资源、
+ * 也不会在 session_start 发起必然死锁的 confirm（见上方「项目信任」段）。
+ */
+export function buildPiRpcSpawnArgs(
+  target: { piSessionId?: string; piSessionFile?: string; model?: string; thinkingLevel?: string },
+  command: string[] = [resolveNodeBin(), resolvePiCliPath()],
+  mcpArgs: string[] = [],
+  options: { noApprove?: boolean } = {},
+): string[] {
+  const args = buildPiRpcArgs(command, mcpArgs);
+  if (options.noApprove) args.push("--no-approve");
+  // `--session` 只认真实存在的文件（同 buildPiTerminalArgs 注释：不存在的路径会让 pi
+  // 静默换新 id）；否则回落 `--session-id` 保住会话身份。
+  if (target.piSessionFile && existsSync(target.piSessionFile)) {
+    args.push("--session", target.piSessionFile);
+  } else if (target.piSessionId) {
+    args.push("--session-id", target.piSessionId);
+  }
+  if (target.model) args.push("--model", target.model);
+  if (target.thinkingLevel) args.push("--thinking", target.thinkingLevel);
+  return args;
+}
+
+/**
  * terminal 形态 argv（agent-tui 的 switchPiToTerminal 用）：`node <cli> --session <file>`
  * 或 `--session-id <id>`（creating it if missing）——**不带 `--mode rpc`**，CLI 缺省即交互
  * TUI；模型/thinking/历史由 session 自身恢复（我们不重复持久化进 metadata）。
- * 不带 `--no-approve`：终端是用户亲手操作的 TUI，项目本地 `.pi` 资源的信任交给 CLI 的
- * 交互确认面（与 RPC 形态「不信任项目资源」有意不同，形态不同语义也不同）。
+ * 不带 `--no-approve`：终端是用户亲手操作的 TUI，项目信任交给 CLI 自己的交互确认面。
+ * RPC 形态不适用这条路——pi rpc 先串行执行扩展 `session_start`、之后才 attach stdin
+ * 读取器，任何启动期 UI 确认（pi 内置提示 / pi-code 的 `ctx.ui.confirm`）都收不到应答，
+ * 必然死锁（pi-code-config-migration.md §3.1）。因此 RPC 由 api 在 spawn 前决定信任：
+ * `readPiProjectTrust` 为 true 才不加 `--no-approve`，其余（含无决定且用户取消/超时）
+ * 一律追加，确认卡在 spawn 前经 `pi_ui_request` 通道弹给 web。
  */
 export function buildPiTerminalArgs(
   target: { piSessionId?: string; piSessionFile?: string },
@@ -272,6 +350,17 @@ export type PiAgentSpawnTarget = {
   thinkingLevel?: string;
 };
 
+/** 项目信任预检结果（批次 8）：让 open 能区分「确认了但没存下来」并提示用户。 */
+export type PiProjectTrustOutcome = {
+  /** 本次是否发起了询问（已有 trust.json 决定时为 false）。 */
+  asked: boolean;
+  approved: boolean;
+  /** 确认是否成功写入 trust.json（false = 本次仍以未信任形态运行）。 */
+  persisted: boolean;
+  /** 是否因此重启了已运行的未信任进程。 */
+  restarted: boolean;
+};
+
 type PiSessionEntry = {
   sessionId: string;
   projectName: string;
@@ -282,6 +371,8 @@ type PiSessionEntry = {
   relay: PiSessionRelay;
   /** runtime 纪元（每次启动新值）：seq 从 0 重排，跨进程的旧锚靠它失效。 */
   epoch: string;
+  /** 本次进程是否以已信任项目拉起（信任后置变更需重启才能加载项目配置）。 */
+  projectTrusted: boolean;
   /** 下一条 relay 行的顶层 seq（历史与 live 共用同一单调计数——增量回放锚）。 */
   nextSeq: number;
   status: "working" | "blocked" | "done" | "error" | "closed";
@@ -682,19 +773,15 @@ export class PiAgentRuntime {
     if (this.sessions.has(target.runtimeKey)) return;
 
     const mcp = this.mcpSpawnConfig(target.projectName, target.sessionId);
-    const args = buildPiRpcArgs(this.command ?? [resolveNodeBin(), resolvePiCliPath()], mcp.args);
-    // `--session` 只认真实存在的文件（同 buildPiTerminalArgs 注释：不存在的路径会让 pi
-    // 静默换新 id）；否则回落 `--session-id` 保住会话身份。
-    if (target.piSessionFile && existsSync(target.piSessionFile)) {
-      args.push("--session", target.piSessionFile);
-    } else if (target.piSessionId) {
-      args.push("--session-id", target.piSessionId);
-    }
-    if (target.model) args.push("--model", target.model);
-    if (target.thinkingLevel) args.push("--thinking", target.thinkingLevel);
-    // 不信任项目本地 `.pi` 资源（用户级 ~/.pi/agent 的扩展/skills 照常加载）——与计划一致，
-    // 项目本地扩展的信任开关留待后续显式确认面。
-    args.push("--no-approve");
+    // 无肯定信任决定 → 强制未信任（见「项目信任」段）：不加载项目配置，也不让
+    // pi-code 在 session_start 发起必然死锁的 confirm。
+    const projectTrusted = readPiProjectTrust(target.projectPath) === true;
+    const args = buildPiRpcSpawnArgs(
+      target,
+      this.command ?? [resolveNodeBin(), resolvePiCliPath()],
+      mcp.args,
+      { noApprove: !projectTrusted },
+    );
 
     const proc = Bun.spawn(args, {
       cwd: target.projectPath,
@@ -713,6 +800,7 @@ export class PiAgentRuntime {
       conn: null as unknown as PiRpcConn,
       relay: new PiSessionRelay(),
       epoch: randomUUID(),
+      projectTrusted,
       nextSeq: 0,
       status: "done",
       statusBeforeBlocked: "done",
@@ -760,6 +848,70 @@ export class PiAgentRuntime {
       entry.relay.destroy();
       throw error;
     }
+  }
+
+  private readonly trustAsks = new Map<string, Promise<PiProjectTrustOutcome>>();
+
+  /**
+   * 项目信任预检（批次 8，spawn 前调用）：无 `trust.json` 决定时经 `ask` 向用户确认，
+   * 确认 → 写 true 并让已以未信任形态跑着的进程重启（否则项目配置不会加载）；取消/
+   * 超时（`ask` 返回 false）→ 什么都不写，随后的 ensureRunning 以 `--no-approve` 拉起。
+   * 单飞：同 runtimeKey 并发 open 共享同一次询问。
+   */
+  async ensureProjectTrust(
+    target: PiAgentSpawnTarget,
+    ask: (request: { projectPath: string; projectName: string }) => Promise<boolean>,
+  ): Promise<PiProjectTrustOutcome> {
+    const decided = readPiProjectTrust(target.projectPath);
+    if (decided !== null)
+      return { asked: false, approved: decided, persisted: true, restarted: false };
+    const inFlight = this.trustAsks.get(target.runtimeKey);
+    if (inFlight) return inFlight;
+    const promise = this.doEnsureProjectTrust(target, ask).finally(() => {
+      this.trustAsks.delete(target.runtimeKey);
+    });
+    this.trustAsks.set(target.runtimeKey, promise);
+    return promise;
+  }
+
+  private async doEnsureProjectTrust(
+    target: PiAgentSpawnTarget,
+    ask: (request: { projectPath: string; projectName: string }) => Promise<boolean>,
+  ): Promise<PiProjectTrustOutcome> {
+    const approved = await ask({
+      projectPath: target.projectPath,
+      projectName: target.projectName,
+    });
+    if (!approved) return { asked: true, approved: false, persisted: false, restarted: false };
+    const persisted = writePiProjectTrust(target.projectPath, true);
+    if (!persisted) return { asked: true, approved: true, persisted: false, restarted: false };
+    const entry = this.sessions.get(target.runtimeKey);
+    if (!entry || entry.projectTrusted) {
+      return { asked: true, approved: true, persisted: true, restarted: false };
+    }
+    // 回合在飞时不重启：kill 会丢掉未落盘的 turn 输出。信任已落盘，当前进程保持
+    // 未信任形态继续跑，下次进程启动（关会话 / 空闲回收 / API 重启）自然加载项目配置。
+    if (entry.status === "working" || entry.status === "blocked") {
+      console.warn(`[pi-agent] trust approved while busy; restart deferred ${target.runtimeKey}`);
+      return { asked: true, approved: true, persisted: true, restarted: false };
+    }
+    // 进程已按「未信任」拉起：杀掉重拉才能加载项目配置。等待退出后若 handleExit
+    // 尚未跑（stdout 尾部未读完），手动补一次同一清理路径（身份守卫幂等），保证
+    // 随后的 ensureRunning 不会因表里残留旧 entry 而直接返回。
+    try {
+      entry.proc.kill();
+    } catch {
+      /* ignore */
+    }
+    try {
+      await entry.proc.exited;
+    } catch {
+      /* ignore */
+    }
+    if (this.sessions.get(target.runtimeKey) === entry) {
+      this.handleExit(target.runtimeKey, entry);
+    }
+    return { asked: true, approved: true, persisted: true, restarted: true };
   }
 
   /** get_state → entry.state + piSessionId/sessionFile 回写 + pi_state 帧。 */

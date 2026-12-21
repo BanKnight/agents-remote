@@ -1,10 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   PI_CODEMODE_TOOL_ARGS,
   buildPiRpcArgs,
+  buildPiRpcSpawnArgs,
   PiAgentRuntime,
   activeEntryChain,
   buildPiTerminalArgs,
@@ -12,9 +14,12 @@ import {
   customMessageFromEntry,
   historyMessagesFromChain,
   messageTextOf,
+  piAgentDir,
   piSpawnEnv,
   piTerminalEnv,
+  readPiProjectTrust,
   routeExtensionUiFrame,
+  writePiProjectTrust,
 } from "./pi-agent-runtime";
 import { PI_HUB_EXTENSION_PATH } from "./mcp-injector";
 import type { TurnCheckpointer } from "./turn-checkpointer";
@@ -120,6 +125,68 @@ test("buildPiRpcArgs: mode + mcp args + codemode 启用参数（web 会话实际
     "--tools",
     "+codemode",
   ]);
+});
+
+// 批次 8：信任决定已落定时 spawn 不带 `--no-approve`（pi-code 的项目级 hooks/rules/
+// skills 才能加载）；无肯定决定时由调用方传 noApprove（强制未信任，避免 pi-code 在
+// session_start 发起必然死锁的 confirm）。会话/model/thinking 参数顺序照旧。
+test("buildPiRpcSpawnArgs: session/model/thinking 完整且默认不含 --no-approve", () => {
+  const args = buildPiRpcSpawnArgs(
+    { piSessionId: "pi-1", model: "m", thinkingLevel: "high" },
+    ["node", "cli.js"],
+    ["--extension", "/x/ar-hub-mcp.mjs"],
+  );
+  expect(args).toEqual([
+    "node",
+    "cli.js",
+    "--mode",
+    "rpc",
+    "--extension",
+    "/x/ar-hub-mcp.mjs",
+    "--tools",
+    "+codemode",
+    "--session-id",
+    "pi-1",
+    "--model",
+    "m",
+    "--thinking",
+    "high",
+  ]);
+  expect(args).not.toContain("--no-approve");
+});
+
+test("buildPiRpcSpawnArgs: noApprove → 追加 --no-approve（无信任决定的会话）", () => {
+  const args = buildPiRpcSpawnArgs({ piSessionId: "pi-1" }, ["node", "cli.js"], [], {
+    noApprove: true,
+  });
+  expect(args).toContain("--no-approve");
+});
+
+// ── 项目信任（批次 8）：trust.json 读写与父目录继承（与 pi ProjectTrustStore 同源）──
+
+test("项目信任：trust.json 读写与父目录继承", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pi-trust-"));
+  try {
+    const project = join(dir, "repo", "pkg");
+    await mkdir(project, { recursive: true });
+    expect(readPiProjectTrust(project, dir)).toBeNull();
+    expect(writePiProjectTrust(project, true, dir)).toBe(true);
+    expect(readPiProjectTrust(project, dir)).toBe(true);
+    // 子目录继承最近祖先决定（pi findNearestTrustEntry 语义）。
+    expect(readPiProjectTrust(join(project, "sub"), dir)).toBe(true);
+    expect(writePiProjectTrust(project, false, dir)).toBe(true);
+    expect(readPiProjectTrust(project, dir)).toBe(false);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("piAgentDir: AGENTS_REMOTE_PI_AGENT_DIR 优先于 PI_CODING_AGENT_DIR", () => {
+  pin("PI_CODING_AGENT_DIR", "/shared/pi-agent");
+  pin("AGENTS_REMOTE_PI_AGENT_DIR", "/tmp/isolated-pi-agent");
+  expect(piAgentDir()).toBe("/tmp/isolated-pi-agent");
+  setEnv("AGENTS_REMOTE_PI_AGENT_DIR", undefined);
+  expect(piAgentDir()).toBe("/shared/pi-agent");
 });
 
 test("piTerminalEnv: 合并 mcp env；无 agent 目录且无 extra → undefined（不写空 -e）", () => {
@@ -771,5 +838,50 @@ test("interrupt：abort 后兜底 endTurn（无 agent_settled 也不留 in-fligh
     sub.close();
     await runtime.close("rk-1");
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// ── 项目信任预检：确认后重启「已以未信任形态跑着」的进程 ────────────────────────
+// 创建入口（REST）会先以 --no-approve 拉起，用户经 WS 确认后才写 trust.json；此时旧进程
+// 必须被杀掉重拉，否则项目 .claude 配置不会加载。这里用 fake pi 记录每个进程的 pid 验证。
+
+test("ensureProjectTrust：确认后重启未信任进程，再次 ensureRunning 用新进程", async () => {
+  const agentDir = await mkdtemp(join(tmpdir(), "pi-trust-agent-"));
+  pin("AGENTS_REMOTE_PI_AGENT_DIR", agentDir);
+  const dir = await mkdtemp(join(tmpdir(), "pi-agent-trust-"));
+  const pidFile = join(dir, "pids.txt");
+  const scriptPath = join(dir, "fake-pi.mjs");
+  // 每个进程启动时把自己的 pid 追加到文件——重启判定不依赖内部结构。
+  await writeFile(
+    scriptPath,
+    `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(pidFile)}, process.pid + "\\n");\n${FAKE_PI_RPC_SCRIPT}`,
+  );
+  const runtime = new PiAgentRuntime([process.execPath, scriptPath]);
+  const target = {
+    id: "sess-1",
+    projectName: "proj",
+    runtimeKey: "rk-1",
+    projectPath: dir,
+  };
+  const pids = () => readFileSync(pidFile, "utf8").trim().split("\n").filter(Boolean);
+  try {
+    // 无 trust 决定 → 未信任形态拉起（1 个进程）。
+    await runtime.startAgent(target);
+    expect(pids()).toHaveLength(1);
+    expect(readPiProjectTrust(dir, agentDir)).toBeNull();
+
+    const outcome = await runtime.ensureProjectTrust(target, async () => true);
+    expect(outcome).toEqual({ asked: true, approved: true, persisted: true, restarted: true });
+    expect(readPiProjectTrust(dir, agentDir)).toBe(true);
+
+    // 调用方随后的 ensureRunning 必须拉起新进程（旧 entry 已被清掉）。
+    await runtime.ensureRunning(target);
+    const after = pids();
+    expect(after).toHaveLength(2);
+    expect(new Set(after).size).toBe(2);
+  } finally {
+    await runtime.close("rk-1");
+    await rm(dir, { recursive: true, force: true });
+    await rm(agentDir, { recursive: true, force: true });
   }
 });

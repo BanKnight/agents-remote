@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { PiAgentStreamClientMessage, PiAgentStreamServerMessage } from "@agents-remote/shared";
 import type { SessionMetadata, SessionRegistry } from "./session-registry";
 import { createBatchEmitter, type BatchEmit } from "./claude-stream";
@@ -49,10 +50,30 @@ type StreamSocket = {
   close(code?: number, reason?: string): void;
 };
 
+/** 项目信任确认的等待上限：超时按「取消」处理（本次未信任拉起，不写 trust.json）。 */
+const PI_TRUST_PROMPT_TIMEOUT_MS = 60_000;
+
+/**
+ * 项目信任确认卡的文案（与 pi-code 终端弹窗同标题）。只列真正由信任闸管控的资源：
+ * 项目 `CLAUDE.md` 及其 `@import` 由 pi 原生加载、不受信任闸约束（见
+ * `docs/research/pi-code-config-migration.md` §3.4），文案不把它算进「确认后才生效」。
+ */
+const PI_TRUST_PROMPT_MESSAGE = (projectPath: string): string =>
+  `${projectPath}\n\nTrusting lets this project's Claude Code configuration run: hooks in .claude/settings*.json, .claude/rules, .claude/skills, .claude/commands, CLAUDE.local.md and .claude/CLAUDE.md. The decision is saved to ~/.pi/agent/trust.json and applies to future sessions and the pi terminal.`;
+
 export class PiAgentStreamController {
   private readonly streams = new WeakMap<StreamSocket, { close(): Promise<void> | void }>();
   /** 多端跟随索引（runtimeKey → sockets）：模式切换后统一关闭。 */
   private readonly socketsByRuntimeKey = new Map<string, Set<StreamSocket>>();
+  /** 项目信任确认（spawn 前）：请求 id → 发起 socket + 结算函数（confirm/cancel/超时）。 */
+  private readonly trustRequests = new Map<
+    string,
+    { socket: StreamSocket; finish: (approved: boolean) => void }
+  >();
+  /** 每 socket 的待结算信任请求（socket 关闭时全部按取消结算）。 */
+  private readonly trustBySocket = new WeakMap<StreamSocket, Set<string>>();
+  /** open 期间已关闭的 socket：信任确认可能等数十秒，唤醒后不再拉起/挂流。 */
+  private readonly closedSockets = new WeakSet<StreamSocket>();
 
   constructor(
     private readonly piRuntime: PiAgentRuntime,
@@ -82,17 +103,47 @@ export class PiAgentStreamController {
       return;
     }
 
+    const target = {
+      sessionId: data.sessionId,
+      projectName: data.projectName,
+      runtimeKey: data.runtimeKey,
+      projectPath: data.projectPath,
+      piSessionId: data.piSessionId,
+      piSessionFile: data.piSessionFile,
+      model: data.model,
+      thinkingLevel: data.thinkingLevel,
+    };
+
+    // 项目信任预检必须在 spawn 前：pi-code 的信任 confirm 发生在 session_start，
+    // 而 pi rpc 此时尚未 attach stdin 读取器 → 该 confirm 永远收不到应答（必死锁）。
+    // 无 trust.json 决定时先经本 socket 弹一次确认（批次 8）。
     try {
-      await this.piRuntime.ensureRunning({
-        sessionId: data.sessionId,
-        projectName: data.projectName,
-        runtimeKey: data.runtimeKey,
-        projectPath: data.projectPath,
-        piSessionId: data.piSessionId,
-        piSessionFile: data.piSessionFile,
-        model: data.model,
-        thinkingLevel: data.thinkingLevel,
-      });
+      const outcome = await this.piRuntime.ensureProjectTrust(target, () =>
+        this.askProjectTrust(socket, data),
+      );
+      // 用户确认了但没存下来（磁盘/权限）：明确告知「本次仍以未信任形态运行」，
+      // 不让确认卡消失被误解为配置已加载。
+      if (outcome.asked && outcome.approved && !outcome.persisted) {
+        send(socket, {
+          type: "error",
+          code: "SESSION_TRUST_PERSIST_FAILED",
+          message:
+            "Project trust could not be saved; this session runs without project configuration",
+        });
+      }
+    } catch (error) {
+      console.error(`[pi-agent-stream] ensureProjectTrust error ${data.sessionId}`, error);
+    }
+    if (this.closedSockets.has(socket)) return;
+
+    // 询问可能等数十秒：期间会话可能已被关闭/删除，不能为它复活进程。
+    const stillExists = await this.registry
+      .getAgentMetadata(data.projectName, data.sessionId)
+      .catch(() => undefined);
+    if (!stillExists || this.closedSockets.has(socket)) return;
+
+    try {
+      await this.piRuntime.ensureRunning(target);
     } catch (error) {
       console.error(`[pi-agent-stream] ensureRunning error ${data.sessionId}`, error);
       const code =
@@ -110,6 +161,10 @@ export class PiAgentStreamController {
       return;
     }
 
+    // ensureRunning 期间 socket 可能被关闭（此时它尚未注册进 streams/索引，close()
+    // 只能把它记进 closedSockets）——再查一次，避免向已关闭 socket 起订阅。
+    if (this.closedSockets.has(socket)) return;
+
     try {
       this.startStream(socket, data);
     } catch (error) {
@@ -120,6 +175,57 @@ export class PiAgentStreamController {
         message: "Failed to start pi stream",
       });
     }
+  }
+
+  /**
+   * 向打开该会话的客户端发一次 confirm（复用 `pi_ui_request`/`respond_ui` 通道，
+   * 前端零新 UI）。用户确认 → true；取消 / 超时 / socket 关闭 → false（不写 trust.json，
+   * 本次以未信任拉起，下次打开再问）。
+   */
+  private askProjectTrust(socket: StreamSocket, data: PiAgentWebSocketData): Promise<boolean> {
+    const id = `pi-trust-${randomUUID()}`;
+    return new Promise<boolean>((resolve) => {
+      let settled = false;
+      /**
+       * 结算并（可选）向客户端补发 `pi_ui_resolved`：确认卡只靠该帧移除，超时也要发，
+       * 否则卡片会永久留在界面上。socket 已关闭时不发（发送必抛）。
+       */
+      const finish = (approved: boolean, notifyClient = false) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        this.trustRequests.delete(id);
+        this.trustBySocket.get(socket)?.delete(id);
+        if (notifyClient && !this.closedSockets.has(socket)) {
+          try {
+            send(socket, { type: "pi_ui_resolved", id });
+          } catch {
+            /* socket 已断：卡片随页面消失，无需补发 */
+          }
+        }
+        resolve(approved);
+      };
+      const timer = setTimeout(() => finish(false, true), PI_TRUST_PROMPT_TIMEOUT_MS);
+      this.trustRequests.set(id, { socket, finish });
+      let ids = this.trustBySocket.get(socket);
+      if (!ids) {
+        ids = new Set();
+        this.trustBySocket.set(socket, ids);
+      }
+      ids.add(id);
+      try {
+        send(socket, {
+          type: "pi_ui_request",
+          id,
+          method: "confirm",
+          title: "Trust this project?",
+          message: PI_TRUST_PROMPT_MESSAGE(data.projectPath),
+        });
+      } catch {
+        // 卡片没发出去 = 用户永远不会回答，按取消结算（不写 trust.json）。
+        finish(false);
+      }
+    });
   }
 
   async message(socket: StreamSocket, raw: string | Buffer): Promise<void> {
@@ -230,6 +336,15 @@ export class PiAgentStreamController {
       }
       if (parsed.type === "respond_ui") {
         if (typeof parsed.id !== "string" || parsed.id.length === 0) return;
+        // 项目信任确认（open 阶段、spawn 前）先结算——请求 id 不在 runtime 的 pendingUi 里。
+        // 只认发起询问的那个 socket 的回答：多端并发时别的 tab 不应能替它作答。
+        const pendingTrust = this.trustRequests.get(parsed.id);
+        if (pendingTrust) {
+          if (pendingTrust.socket !== socket) return;
+          pendingTrust.finish(parsed.cancelled !== true && parsed.confirmed === true);
+          send(socket, { type: "pi_ui_resolved", id: parsed.id });
+          return;
+        }
         const response: PiUiResponse = parsed.cancelled
           ? { cancelled: true }
           : parsed.confirmed !== undefined
@@ -249,6 +364,11 @@ export class PiAgentStreamController {
   }
 
   close(socket: StreamSocket): void {
+    this.closedSockets.add(socket);
+    // 未结算的信任确认按取消处理（打开的 socket 都关了，没人能回答）。
+    for (const id of this.trustBySocket.get(socket) ?? []) {
+      this.trustRequests.get(id)?.finish(false);
+    }
     // 只断流订阅，不杀 RPC 进程（活会话保留供 reconnect；关闭走 RuntimeResources.close）。
     const stream = this.streams.get(socket);
     if (stream) {
