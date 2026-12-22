@@ -29,7 +29,7 @@
 | `pi-background` | 0.4.19 / MIT / 2026-12-17 | 11.8k | `bg_run`/`bg_status`/`bg_kill`；2 分钟自动转后台、ctrl+b、存活 `/reload`；`pi -p`/`--mode json` 退出前等 jobs；**`--mode rpc` 宿主设 `PI_BACKGROUND_SETTLE_WAIT=1` 也等待** | 65.9KB 0 deps；对 rpc 语义有明确开关 | 社区规模小；UI 行显示只在 TUI |
 | `pi-patty-bg-tasks` | 1.1.6 / MIT / 2026-07-08 | 792 | Claude Code parity：bash override、`bash_bg`、`jobs`（list/output/kill/attach/search/cleanup/stats）、`job_decide`、`agent_bg`（detached `pi -p`）、`monitor`；16 job 上限；直接 Node `child_process.spawn` + fd 捕获到 `/tmp/pi-bg/<id>.log`；session restore 只恢复当前进程 job | 功能全；要求 Pi v0.37+ | 月下载不足 1k，最后发布 2026-07 |
 
-### 2.3 子 agent（本轮只比较，暂缓实现）
+### 2.3 子 agent（批次 7 只比较；批次 9 已落定 pi-subagents@0.90.0，见 [pi-subagent-monitor.md](./pi-subagent-monitor.md)）
 
 | 候选 | 版本 / 许可 | 月下载 / ★ | 运行模型 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -67,7 +67,7 @@
 
 - **Todo**：`pi-code` 的 `todo`（用户初选，待权威性结论确认后落定）。
 - **后台任务**：`pi-code` 的 Background Bash（用户初选）。
-- **子 agent**：`pi-subagents` / `badlogic/pi-subagent` / `@tintinweb/pi-subagents` 三者均保留比较，本轮不实现。
+- **子 agent**：`pi-subagents` / `badlogic/pi-subagent` / `@tintinweb/pi-subagents` 三者比较后，批次 9 已落定 **pi-subagents@0.90.0**（pi-code 自带 subagent 因与 pi-keeper 权限门不兼容而否证），见 [pi-subagent-monitor.md](./pi-subagent-monitor.md)。
 - 待进 plan mode 时确认：是否同时启用 pi-code 的 `monitor`；pi-code 装全局还是会话/项目级；只启用 todo + background-bash 的资源裁剪方式；web 工具卡形态（todo 列表卡 / 后台任务卡 / 完成通知消息）；是否顺带评估 `rpiv-todo` 作为 todo 的备选（若 pi-code 全家桶信任面过大）。
 
 ### 6.1 落地结果（2026-12-21，批次 7 已拍板）
