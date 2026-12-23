@@ -13,11 +13,15 @@ import {
   buildUiResponsePayload,
   customMessageFromEntry,
   historyMessagesFromChain,
+  isPlanApprovalRequest,
   messageTextOf,
+  parsePlanFilePathFromEntries,
+  PI_PLAN_FILE_MAX_BYTES,
   piAgentDir,
   piSpawnEnv,
   piTerminalEnv,
   readPiProjectTrust,
+  readPiPlanFile,
   routeExtensionUiFrame,
   writePiProjectTrust,
 } from "./pi-agent-runtime";
@@ -936,5 +940,112 @@ test("ensureProjectTrust：外部已有决定 → 不询问，且按决定重启
     await runtime.close("rk-1");
     await rm(dir, { recursive: true, force: true });
     await rm(agentDir, { recursive: true, force: true });
+  }
+});
+
+// plan 批准正文补挂的门控：只有 select + 标题首行 "Plan ready"（keeper 常量）才补读。
+test("isPlanApprovalRequest: 只认 select 且首行 Plan ready（keeper 标题契约）", () => {
+  expect(isPlanApprovalRequest({ method: "select", title: "Plan ready\nStart working?" })).toBe(
+    true,
+  );
+  expect(isPlanApprovalRequest({ method: "select", title: "  Plan ready  \nmore" })).toBe(true);
+  expect(isPlanApprovalRequest({ method: "select", title: "Permission required" })).toBe(false);
+  expect(isPlanApprovalRequest({ method: "confirm", title: "Plan ready" })).toBe(false);
+});
+
+// plan 批准正文补挂：从会话条目里取 pi-keeper 状态记录的 planFilePath（keeper
+// 恢复语义同口径——只认最后一条，没有路径就是「计划已清」）。
+test("parsePlanFilePathFromEntries: 取最后一条 pi-keeper entry 的 planFilePath", () => {
+  const entries = [
+    { id: "a", type: "message" },
+    {
+      id: "b",
+      type: "custom",
+      customType: "pi-keeper",
+      data: { mode: "plan", planFilePath: "/p/old.md" },
+    },
+    {
+      id: "c",
+      type: "custom_message",
+      customType: "pi-keeper",
+      data: { planFilePath: "/p/ignored.md" },
+    },
+    {
+      id: "d",
+      type: "custom",
+      customType: "pi-keeper",
+      data: { mode: "plan", planFilePath: "/p/new.md" },
+    },
+  ];
+  expect(parsePlanFilePathFromEntries(entries)).toBe("/p/new.md");
+});
+
+test("parsePlanFilePathFromEntries: 最后一条无路径 = 计划已清（不回退到旧计划）", () => {
+  const entries = [
+    {
+      id: "a",
+      type: "custom",
+      customType: "pi-keeper",
+      data: { mode: "plan", planFilePath: "/p/old.md" },
+    },
+    { id: "b", type: "custom", customType: "pi-keeper", data: { mode: "default" } },
+  ];
+  expect(parsePlanFilePathFromEntries(entries)).toBeUndefined();
+});
+
+test("parsePlanFilePathFromEntries: 无 keeper entry / 路径非字符串 → undefined", () => {
+  expect(parsePlanFilePathFromEntries([])).toBeUndefined();
+  expect(
+    parsePlanFilePathFromEntries([
+      { id: "a", type: "custom", customType: "other", data: { planFilePath: "/p/x.md" } },
+      { id: "b", type: "custom", customType: "pi-keeper", data: { planFilePath: 42 } },
+    ]),
+  ).toBeUndefined();
+});
+
+// 计划正文读取：realpath 必须落在 <agentDir>/plans 内（路径逃逸一律拒绝），超限截断。
+test("readPiPlanFile: 读 plans 目录内的计划文件，越界/不存在一律 undefined", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pi-plan-read-"));
+  const agentDir = join(dir, "agent");
+  const plansDir = join(agentDir, "plans");
+  await mkdir(plansDir, { recursive: true });
+  await writeFile(join(plansDir, "demo.md"), "# Plan: demo\n");
+  const outside = join(dir, "outside.md");
+  await writeFile(outside, "secret\n");
+  const saved = process.env.AGENTS_REMOTE_PI_AGENT_DIR;
+  process.env.AGENTS_REMOTE_PI_AGENT_DIR = agentDir;
+  try {
+    expect(await readPiPlanFile(join(plansDir, "demo.md"))).toEqual({
+      path: join(plansDir, "demo.md"),
+      content: "# Plan: demo\n",
+      truncated: false,
+    });
+    expect(await readPiPlanFile(outside)).toBeUndefined();
+    expect(await readPiPlanFile(join(plansDir, "missing.md"))).toBeUndefined();
+    // 目录（非普通文件）也拒绝：有界读取只对 isFile 生效。
+    expect(await readPiPlanFile(plansDir)).toBeUndefined();
+  } finally {
+    if (saved === undefined) delete process.env.AGENTS_REMOTE_PI_AGENT_DIR;
+    else process.env.AGENTS_REMOTE_PI_AGENT_DIR = saved;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("readPiPlanFile: 超过 64 KiB 截断并置 truncated", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pi-plan-big-"));
+  const agentDir = join(dir, "agent");
+  const plansDir = join(agentDir, "plans");
+  await mkdir(plansDir, { recursive: true });
+  await writeFile(join(plansDir, "big.md"), "x".repeat(PI_PLAN_FILE_MAX_BYTES + 10));
+  const saved = process.env.AGENTS_REMOTE_PI_AGENT_DIR;
+  process.env.AGENTS_REMOTE_PI_AGENT_DIR = agentDir;
+  try {
+    const plan = await readPiPlanFile(join(plansDir, "big.md"));
+    expect(plan?.truncated).toBe(true);
+    expect(plan?.content.length).toBe(PI_PLAN_FILE_MAX_BYTES);
+  } finally {
+    if (saved === undefined) delete process.env.AGENTS_REMOTE_PI_AGENT_DIR;
+    else process.env.AGENTS_REMOTE_PI_AGENT_DIR = saved;
+    await rm(dir, { recursive: true, force: true });
   }
 });

@@ -2093,10 +2093,28 @@ export type UpdatePiPackageResourceRequest = {
 
 export type UpdatePiPackageResourceResponse = { packages: PiPackageInfo[] };
 
+/** plan 批准请求附带的计划正文（pi-keeper `exit_plan_mode` → select；服务端按会话
+ *  entry 的 `planFilePath` 读取，读取失败只降级去掉该字段、不阻塞审批）。 */
+export type PiAgentUiPlan = {
+  /** 计划文件的绝对路径（仅展示）。 */
+  path: string;
+  /** 计划正文（Markdown 原文，最多 64 KiB）。 */
+  content: string;
+  /** 超过上限被截断。 */
+  truncated: boolean;
+};
+
 /** 扩展 UI 请求（RPC extension_ui_request 的白名单投影；select/confirm/input/editor 阻塞
  *  需应答，其余 fire-and-forget 由运行时映射到独立帧）。 */
 export type PiAgentUiRequest =
-  | { type: "pi_ui_request"; id: string; method: "select"; title: string; options: string[] }
+  | {
+      type: "pi_ui_request";
+      id: string;
+      method: "select";
+      title: string;
+      options: string[];
+      plan?: PiAgentUiPlan;
+    }
   | { type: "pi_ui_request"; id: string; method: "confirm"; title: string; message?: string }
   | {
       type: "pi_ui_request";

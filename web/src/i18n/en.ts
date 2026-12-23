@@ -1420,6 +1420,7 @@ export const en = {
   "pi.uiRequestCancel": "Cancel",
   "pi.uiRequestConfirm": "Confirm",
   "pi.uiRequestSubmit": "Submit",
+  "pi.uiRequestPlanTruncated": "Long plan: showing the first 64 KiB only.",
   "pi.noticeDismissAria": "Dismiss notice",
   "pi.attach": "Attach image",
   "pi.attachAria": "Attach image",

@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { constants as fsConstants, existsSync } from "node:fs";
+import { open, realpath, type FileHandle } from "node:fs/promises";
+import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
   PiAgentSessionStats,
   PiAgentStreamServerMessage,
+  PiAgentUiPlan,
   PiAgentUiRequest,
   PiRpcModelInfo,
   PiRpcSlashCommand,
@@ -249,8 +251,86 @@ export type PiSessionFileEntry = {
   content?: unknown;
   display?: boolean;
   details?: unknown;
+  /** `custom` 条目的载荷（`appendCustomEntry(customType, data)` 的 data 字段；
+   *  pi-keeper 的 `{ mode, planFilePath }` 走这里）。 */
+  data?: unknown;
   timestamp?: string | number;
 };
+
+/** plan 批准请求的标题首行（pi-keeper `plan-approval.ts` 的 `selectPlanActionPlain`）。 */
+const PI_PLAN_READY_TITLE = "Plan ready";
+
+/** 计划正文随 select 帧下发，读取上限 64 KiB（超出截断，不拒答）。 */
+export const PI_PLAN_FILE_MAX_BYTES = 64 * 1024;
+
+/** plan 正文补挂的 `get_entries` 短超时：它先于审批登记执行，读慢了会拖住审批卡
+ *  （常规 rpc 请求 60s 超时不适合这里）。超时/失败 = 无正文降级。 */
+const PI_PLAN_ENTRIES_TIMEOUT_MS = 3_000;
+
+/** 是否为 plan 批准请求（keeper `exit_plan_mode` → rpc `ctx.ui.select`，标题首行固定）。 */
+export function isPlanApprovalRequest(
+  request: Pick<PiAgentUiRequest, "method" | "title">,
+): boolean {
+  return (
+    request.method === "select" && request.title.split("\n")[0]?.trim() === PI_PLAN_READY_TITLE
+  );
+}
+
+/**
+ * 会话条目里最后一条 pi-keeper 状态记录的 planFilePath（keeper 恢复语义同口径：
+ * 只认最后一条，它没有路径就是「当前不在 plan 模式/计划已清」）。
+ */
+export function parsePlanFilePathFromEntries(
+  entries: readonly PiSessionFileEntry[],
+): string | undefined {
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    const node = entries[i];
+    if (node?.type !== "custom" || node.customType !== "pi-keeper") continue;
+    const data = node.data as { planFilePath?: unknown } | undefined;
+    return typeof data?.planFilePath === "string" && data.planFilePath
+      ? data.planFilePath
+      : undefined;
+  }
+  return undefined;
+}
+
+/** 读计划文件：realpath 必须落在 `<agentDir>/plans` 内（防逃逸），超限截断。
+ *  一次打开、按 fd 有界读取——`plans/` 内容由模型可写，整读会让超大文件/FIFO 吃住
+ *  控制平面进程；`O_NOFOLLOW` 拒绝叶子符号链接（realpath 与 open 之间换靶的 TOCTOU）。
+ *  目录/文件不存在或不可读 → undefined（读不到只是没有正文，不阻塞审批）。 */
+export async function readPiPlanFile(planFilePath: string): Promise<PiAgentUiPlan | undefined> {
+  let handle: FileHandle | undefined;
+  try {
+    const plansDir = await realpath(join(piAgentDir(), "plans"));
+    const resolved = await realpath(planFilePath);
+    if (resolved !== plansDir && !resolved.startsWith(`${plansDir}${sep}`)) return undefined;
+    handle = await open(resolved, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+    if (!(await handle.stat()).isFile()) return undefined;
+    // 有界循环读（POSIX 不保证一次读满）；读满上限后探 1 字节定 truncated——不信
+    // stat.size（stat 与 read 之间文件可能增长）。UTF-8 在边界切断可能出现一个替换符。
+    const chunks: Buffer[] = [];
+    let total = 0;
+    while (total < PI_PLAN_FILE_MAX_BYTES) {
+      const chunk = Buffer.alloc(Math.min(64 * 1024, PI_PLAN_FILE_MAX_BYTES - total));
+      const { bytesRead } = await handle.read(chunk, 0, chunk.length, total);
+      if (bytesRead === 0) break;
+      chunks.push(chunk.subarray(0, bytesRead));
+      total += bytesRead;
+    }
+    const probe = Buffer.alloc(1);
+    const truncated =
+      total >= PI_PLAN_FILE_MAX_BYTES && (await handle.read(probe, 0, 1, total)).bytesRead > 0;
+    return {
+      path: resolved,
+      content: Buffer.concat(chunks).toString("utf8"),
+      truncated,
+    };
+  } catch {
+    return undefined;
+  } finally {
+    await handle?.close().catch(() => undefined);
+  }
+}
 
 /** custom_message 条目 → role:"custom" 消息（与 live `sendCustomMessage` 帧同形：
  *  timestamp 归一为 ms；缺失/非法时间戳省略该字段）。 */
@@ -1079,7 +1159,7 @@ export class PiAgentRuntime {
   private handleFrame(entry: PiSessionEntry, frame: Record<string, unknown>): void {
     const type = frame.type;
     if (type === "extension_ui_request") {
-      this.handleUiRequest(entry, frame);
+      void this.handleUiRequest(entry, frame);
       return;
     }
     if (type === "extension_error") {
@@ -1276,8 +1356,12 @@ export class PiAgentRuntime {
     this.appendFrame(entry, { type: "pi_state", state: entry.state, status });
   }
 
-  /** 扩展 UI 请求分流：纯映射（routeExtensionUiFrame）+ 阻塞登记/超时/状态迁移。 */
-  private handleUiRequest(entry: PiSessionEntry, frame: Record<string, unknown>): void {
+  /** 扩展 UI 请求分流：纯映射（routeExtensionUiFrame）+ 阻塞登记/超时/状态迁移。
+   *  plan 批准请求在登记前补读计划正文（异步，见 attachPlan）——正文读取失败只降级。 */
+  private async handleUiRequest(
+    entry: PiSessionEntry,
+    frame: Record<string, unknown>,
+  ): Promise<void> {
     const route = routeExtensionUiFrame(frame);
     if (route.kind === "ignore") return;
     if (route.kind === "frame") {
@@ -1292,12 +1376,13 @@ export class PiAgentRuntime {
     }
 
     const request = route.request;
+    await this.attachPlan(entry, request);
     const id = request.id;
     if (entry.status !== "blocked")
       entry.statusBeforeBlocked = entry.status === "working" ? "working" : "done";
     entry.pendingUi.set(id, request);
-    this.appendFrame(entry, request);
-    this.setStatus(entry, "blocked");
+    // 定时器先于后续可能抛错的广播/状态回调登记：任何一环抛错时，5 分钟兜底仍能
+    // 清掉 pendingUi（否则 pendingUi 非空会永久卡住队列 flush）。
     const timer = setTimeout(() => {
       if (!entry.pendingUi.has(id)) return;
       console.warn(`[pi-agent] extension ui request timed out ${entry.sessionId} ${id}`);
@@ -1309,6 +1394,36 @@ export class PiAgentRuntime {
     }, PI_UI_RESPONSE_TIMEOUT_MS);
     timer.unref?.();
     entry.uiTimers.set(id, timer);
+    this.appendFrame(entry, request);
+    this.setStatus(entry, "blocked");
+  }
+
+  /** plan 批准请求补挂计划正文：keeper 要求模型把计划写进 plan 文件后直接调
+   *  `exit_plan_mode`（不写文字总结），而 `tool_execution_update` 的 details 快照被
+   *  丢弃 → rpc 形态下 select 帧只有选项，用户盲批。这里按会话 entry 的 planFilePath
+   *  读正文挂到 request 上（`pendingUi` 与重连补发同源）。任何失败只 warn + 降级；
+   *  `get_entries` 用短超时——它跑在登记 pending 之前，读慢了会把审批卡一起拖住。 */
+  private async attachPlan(entry: PiSessionEntry, request: PiAgentUiRequest): Promise<void> {
+    if (request.method !== "select" || !isPlanApprovalRequest(request)) return;
+    const warn = (reason: string) =>
+      console.warn(`[pi-agent] plan attachment skipped ${entry.sessionId}: ${reason}`);
+    try {
+      const data = (await entry.conn
+        .request("get_entries", {}, PI_PLAN_ENTRIES_TIMEOUT_MS)
+        .catch(() => undefined)) as
+        | { entries?: PiSessionFileEntry[]; leafId?: string | null }
+        | undefined;
+      if (!data) return warn("get_entries failed or timed out");
+      const planFilePath = parsePlanFilePathFromEntries(
+        activeEntryChain(data.entries ?? [], data.leafId),
+      );
+      if (!planFilePath) return warn("no planFilePath in active branch");
+      const plan = await readPiPlanFile(planFilePath);
+      if (!plan) return warn(`plan file not readable: ${planFilePath}`);
+      request.plan = plan;
+    } catch (error) {
+      warn(error instanceof Error ? error.message : String(error));
+    }
   }
 
   /** respond_ui（客户端应答）→ extension_ui_response + pi_ui_resolved + 状态回落。 */

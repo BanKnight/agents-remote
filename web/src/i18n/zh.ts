@@ -1369,6 +1369,7 @@ export const zh: Record<TranslationKey, string> = {
   "pi.uiRequestCancel": "取消",
   "pi.uiRequestConfirm": "确认",
   "pi.uiRequestSubmit": "提交",
+  "pi.uiRequestPlanTruncated": "计划较长，仅显示前 64 KiB。",
   "pi.noticeDismissAria": "关闭提示",
   "pi.attach": "添加图片",
   "pi.attachAria": "添加图片",

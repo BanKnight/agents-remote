@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { Button, Dialog as GlisseDialog, Input as GlisseInput, Modal as GlisseModal } from "glisse";
-import type { PiAgentUiRequest } from "@agents-remote/shared";
+import type { PiAgentUiPlan, PiAgentUiRequest } from "@agents-remote/shared";
 
 import { splitUiRequestTitle } from "@/lib/pi-ui-title";
 import { useIsMobile } from "@/lib/use-is-mobile";
 
 import { useT } from "../../i18n";
+import { MarkdownString } from "../markdown/MarkdownString";
 import { ConfirmDialog as SharedConfirmDialog } from "../shell/confirm-dialog";
 import { useMobileDialogFocus } from "../shell/dialog-focus";
 import { MobileSheet } from "../shell/mobile-sheet";
@@ -97,10 +98,21 @@ function SelectDialog({
   // 第一行作弹窗标题，余下按原格式（缩进/换行有意义）落正文 pre 块（HTML 普通节点折叠换行）。
   const { title: titleLine, detail } = splitUiRequestTitle(request.title);
   const title = titleLine || t("pi.uiRequestPending");
+  // 容器按内容复杂度分流（design review P2，批次 10 扩为「带计划正文也算复杂内容」）：
+  // ≤3 个短选项 = 一问一答 Alert；更长列表（pi-kit 审批/选择器）或 plan 审批（长 Markdown
+  // 正文，Alert 恒 300px 装不下）走 Modal（桌面）/ Sheet（移动），操作行固定不随滚。
+  const wide = Boolean(request.plan) || request.options.length > 3;
   const detailBlock = detail ? (
     <pre className="mb-2 max-h-52 overflow-y-auto rounded-input bg-on-surface/5 px-2.5 py-2 text-footnote whitespace-pre-wrap break-words text-on-surface-soft leading-relaxed">
       {detail}
     </pre>
+  ) : null;
+  // plan 批准（pi-keeper exit_plan_mode）：正文在计划文件里、服务端随请求补读（api
+  // attachPlan），不补则用户只能看见选项 = 盲批。MarkdownString 与 Claude 计划卡同源。
+  // 带 plan 的请求恒走宽容器（见上 `wide`）→ 正文随容器整体滚动，不套内层 max-height
+  // （frontend-notes §48：Sheet body 自带 overflow，双层滚动互卡）。
+  const planBlock = request.plan ? (
+    <PlanBlock plan={request.plan} truncatedLabel={t("pi.uiRequestPlanTruncated")} />
   ) : null;
   // 选项行 = 原生 button 列表（逐项 Tab / Enter 可达；触屏 44 高 + 按压反馈）。
   const options = (
@@ -117,15 +129,14 @@ function SelectDialog({
       ))}
     </div>
   );
-  // 容器按内容复杂度分流（design review P2）：≤3 个短选项 = 一问一答 Alert；
-  // 更长列表（pi-kit 审批/选择器）走 Modal（桌面）/ Sheet（移动），操作行固定不随滚。
-  if (request.options.length > 3) {
+  if (wide) {
     const footer = <Button onClick={cancel}>{t("pi.uiRequestCancel")}</Button>;
     if (isMobile) {
       return (
         <MobileSheet onOpenChange={(next) => !next && cancel()} open={open} title={title}>
           <div className="pb-2">
             {detailBlock}
+            {planBlock}
             {options}
             <div className="kbtns">
               <button className="c cursor-pointer" onClick={cancel} type="button">
@@ -145,6 +156,7 @@ function SelectDialog({
         title={title}
       >
         {detailBlock}
+        {planBlock}
         {options}
       </GlisseModal>
     );
@@ -162,6 +174,22 @@ function SelectDialog({
         {options}
       </div>
     </GlisseDialog>
+  );
+}
+
+/** 计划正文区：路径 caption + Markdown 正文 + 截断提示（只出现在宽容器里，
+ *  滚动由 Sheet/Modal 容器承担，见 SelectDialog 的 `wide`）。 */
+function PlanBlock({ plan, truncatedLabel }: { plan: PiAgentUiPlan; truncatedLabel: string }) {
+  return (
+    <div className="mb-2" data-pi-ui-plan="true">
+      <div className="mb-1 text-caption break-all text-on-surface-muted">{plan.path}</div>
+      <div className="rounded-input bg-on-surface/5 px-2.5 py-2">
+        <MarkdownString text={plan.content} />
+      </div>
+      {plan.truncated ? (
+        <div className="mt-1 text-caption text-on-surface-muted">{truncatedLabel}</div>
+      ) : null}
+    </div>
   );
 }
 
