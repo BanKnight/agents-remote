@@ -11,7 +11,12 @@ import { JSDOM } from "jsdom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ApprovalSummary, ApprovalsStreamServerMessage } from "@agents-remote/shared";
 
-import { isHotTool, useApprovals } from "./use-approvals";
+import {
+  approvalSessionKey,
+  countApprovalsBySession,
+  isHotTool,
+  useApprovals,
+} from "./use-approvals";
 
 const makeSummary = (overrides: Partial<ApprovalSummary> = {}): ApprovalSummary => ({
   controlRequestId: "cr-1",
@@ -40,6 +45,40 @@ describe("isHotTool", () => {
   });
   test("其他工具不 hot", () => {
     expect(isHotTool(makeSummary({ toolName: "WebFetch" }))).toBe(false);
+  });
+  test("pi 小写工具名同判（bash/write/edit/powershell）", () => {
+    expect(isHotTool(makeSummary({ toolName: "bash", inputSummary: "rm -rf build" }))).toBe(true);
+    expect(isHotTool(makeSummary({ toolName: "bash", inputSummary: "git push origin main" }))).toBe(
+      true,
+    );
+    expect(isHotTool(makeSummary({ toolName: "bash", inputSummary: "ls -la" }))).toBe(false);
+    expect(isHotTool(makeSummary({ toolName: "powershell", inputSummary: "rm x" }))).toBe(true);
+    expect(isHotTool(makeSummary({ toolName: "write", inputSummary: "write /tmp/a.txt" }))).toBe(
+      true,
+    );
+    expect(isHotTool(makeSummary({ toolName: "edit", inputSummary: "edit /tmp/a.txt" }))).toBe(
+      true,
+    );
+    expect(
+      isHotTool(makeSummary({ toolName: "project_delete", inputSummary: "project_delete x" })),
+    ).toBe(true);
+  });
+});
+
+// ── 列表行审批徽章聚合（批次 12.2）────────────────────────────────────
+
+describe("countApprovalsBySession", () => {
+  test("按 项目:会话id 聚合，跨项目同会话 id 隔离", () => {
+    const counts = countApprovalsBySession([
+      makeSummary({ controlRequestId: "cr-1", projectName: "demo", sessionId: "s-1" }),
+      makeSummary({ controlRequestId: "cr-2", projectName: "demo", sessionId: "s-1" }),
+      makeSummary({ controlRequestId: "cr-3", projectName: "other", sessionId: "s-1" }),
+      makeSummary({ controlRequestId: "cr-4", projectName: "demo", sessionId: "s-2" }),
+    ]);
+    expect(counts.get(approvalSessionKey("demo", "s-1"))).toBe(2);
+    expect(counts.get(approvalSessionKey("other", "s-1"))).toBe(1);
+    expect(counts.get(approvalSessionKey("demo", "s-2"))).toBe(1);
+    expect(counts.get(approvalSessionKey("demo", "missing"))).toBeUndefined();
   });
 });
 

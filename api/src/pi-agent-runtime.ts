@@ -276,6 +276,78 @@ export function isPlanApprovalRequest(
   );
 }
 
+/** pi-keeper 权限审批弹窗的标题首行（ask.ts dialogTitle / remote-asks.ts prefixTitle）：
+ *  `Permission required (<mode> mode)`、`Permission required (subagent, <mode> mode)`；
+ *  后台子 agent 的请求首行带 `Background subagent <label>: ` 前缀。 */
+const PI_KEEPER_PERMISSION_TITLE_RE =
+  /^(?:Background subagent .+: )?Permission required \((?:subagent, )?[a-z][a-z-]* mode\)$/;
+
+/** pi-keeper 权限弹窗的两个必选二值（extensions/options.ts ALLOW_ONCE / REJECT）：
+ *  primary 恒含精确 Yes + No（More… 次级列表不含），应答按精确值匹配。 */
+const PI_KEEPER_PERMISSION_ALLOW = "Yes";
+const PI_KEEPER_PERMISSION_REJECT = "No";
+
+/** 是否为 pi-keeper 权限审批请求（登记 ApprovalCenter 的判据）。
+ *  select + options 同时含精确 Yes/No + 标题首行形如 Permission required——已逐一核对
+ *  keeper / pi-code 其它 select 调用点（plan 批准、/mode、/permissions、keeper 命令、
+ *  ladder、scope、rulebook / project review 等）不会同时命中。 */
+export function isKeeperPermissionRequest(
+  request: Pick<PiAgentUiRequest, "method" | "title"> & { options?: readonly string[] },
+): boolean {
+  if (request.method !== "select") return false;
+  const options = request.options ?? [];
+  if (
+    !options.includes(PI_KEEPER_PERMISSION_ALLOW) ||
+    !options.includes(PI_KEEPER_PERMISSION_REJECT)
+  ) {
+    return false;
+  }
+  const firstLine = request.title.split("\n")[0]?.trim() ?? "";
+  return PI_KEEPER_PERMISSION_TITLE_RE.test(firstLine);
+}
+
+/** 从 keeper 权限标题解析审批卡字段：首行为 `Permission required (...)`，其后是
+ *  描述块 + hints + 非 TUI 预览（多行命令续行 / `(full command shown below)` 占位符
+ *  对应的完整命令 / write+edit diff；keeper dialog.ts 拼进 RPC select title）。
+ *  toolName 取首个描述行标签；inputSummary **完整保留其余所有行**（安全边界：审批人看到
+ *  的必须与实际执行内容一致——续行 / 预览尾部不得被首行摘要吞掉，危险续行统一进卡片
+ *  文本供 hot 标记与阅读）。 */
+export function parseKeeperPermissionSummary(request: Pick<PiAgentUiRequest, "title">): {
+  toolName: string;
+  inputSummary: string;
+} {
+  const bodyLines = request.title.split("\n").slice(1);
+  const firstIdx = bodyLines.findIndex((line) => line.trim().length > 0);
+  if (firstIdx === -1) return { toolName: "permission", inputSummary: "permission" };
+  const descriptionLine = bodyLines[firstIdx]?.trim() ?? "";
+  const subagentMatch = /^([^\s(]+) \([^)]*\):\s*(.*)$/.exec(descriptionLine);
+  const colonMatch = subagentMatch ? null : /^([^\s:]+):\s*(.*)$/.exec(descriptionLine);
+  const spaceMatch =
+    subagentMatch || colonMatch ? null : /^([^\s:]+)\s+(.*)$/.exec(descriptionLine);
+  let toolName = "permission";
+  let main = "";
+  if (subagentMatch) {
+    toolName = "subagent_launch";
+    main = subagentMatch[2] ?? "";
+  } else if (colonMatch) {
+    toolName = colonMatch[1] ?? "permission";
+    main = colonMatch[2] ?? "";
+  } else if (spaceMatch) {
+    toolName = spaceMatch[1] ?? "permission";
+    main = spaceMatch[2] ?? "";
+  } else if (descriptionLine.length > 0) {
+    toolName = descriptionLine;
+  }
+  const firstSummary = (main === "" ? toolName : `${toolName}: ${main}`)
+    .replace(/\s+/g, " ")
+    .trim();
+  const rest = bodyLines.slice(firstIdx + 1).map((line) => line.replace(/\s+$/g, ""));
+  // 只去尾部空行，保留描述行后的空行 / 缩进（预览块与 diff 依赖原有排版）。
+  while (rest.length > 0 && rest[rest.length - 1]?.trim() === "") rest.pop();
+  const inputSummary = rest.length > 0 ? `${firstSummary}\n${rest.join("\n")}` : firstSummary;
+  return { toolName, inputSummary };
+}
+
 /**
  * 会话条目里最后一条 pi-keeper 状态记录的 planFilePath（keeper 恢复语义同口径：
  * 只认最后一条，它没有路径就是「当前不在 plan 模式/计划已清」）。
@@ -736,6 +808,17 @@ class PiRpcConn {
   }
 }
 
+/** keeper 权限审批登记信息（index.ts 接 setOnApprovalRequest → ApprovalCenter）。 */
+export type PiApprovalRequestInfo = {
+  runtimeKey: string;
+  projectName: string;
+  sessionId: string;
+  /** 扩展 UI 请求 id（控制面 controlRequestId = `pi:<requestId>`，index.ts 组装）。 */
+  requestId: string;
+  toolName: string;
+  inputSummary: string;
+};
+
 export class PiAgentRuntime {
   private readonly sessions = new Map<string, PiSessionEntry>();
   private onPiSessionId?: (sessionId: string, piSessionId: string, piSessionFile?: string) => void;
@@ -746,6 +829,11 @@ export class PiAgentRuntime {
   ) => void;
   private onTitle?: (sessionId: string, title: string) => void;
   private onExit?: (runtimeKey: string) => void;
+  private onApprovalRequest?: (info: PiApprovalRequestInfo) => void;
+  private onApprovalResponded?: (runtimeKey: string, requestId: string) => void;
+  /** 会话终态（close / 进程退出）→ 清审批中心该 runtime 残留卡（index.ts 注入
+   *  approvalCenter.clearRuntime；镜像 codex 的 approvalRuntimeSettled）。 */
+  approvalRuntimeSettled?: (runtimeKey: string) => void;
   /** turn checkpoint 编排（index.ts 注入；未注入 = 只跑会话，不捕获快照）。 */
   private turnCheckpointer?: TurnCheckpointer;
   /**
@@ -803,6 +891,16 @@ export class PiAgentRuntime {
    *  ensureRunning 重新拉起进程恢复会话）。 */
   setOnExit(callback: (runtimeKey: string) => void): void {
     this.onExit = callback;
+  }
+
+  /** keeper 权限请求登记审批中心（index.ts 注入 registerFromTransport）。 */
+  setOnApprovalRequest(callback: (info: PiApprovalRequestInfo) => void): void {
+    this.onApprovalRequest = callback;
+  }
+
+  /** 任意路径应答（会话内 UI / 审批中心 / 超时取消）→ 清中心转发卡。 */
+  setOnApprovalResponded(callback: (runtimeKey: string, requestId: string) => void): void {
+    this.onApprovalResponded = callback;
   }
 
   exists(runtimeKey: string): boolean {
@@ -1381,8 +1479,8 @@ export class PiAgentRuntime {
     if (entry.status !== "blocked")
       entry.statusBeforeBlocked = entry.status === "working" ? "working" : "done";
     entry.pendingUi.set(id, request);
-    // 定时器先于后续可能抛错的广播/状态回调登记：任何一环抛错时，5 分钟兜底仍能
-    // 清掉 pendingUi（否则 pendingUi 非空会永久卡住队列 flush）。
+    // 定时器先于回调/广播登记：任何一环抛错时，5 分钟兜底仍能清掉 pendingUi
+    // （否则 pendingUi 非空会永久卡住队列 flush）。
     const timer = setTimeout(() => {
       if (!entry.pendingUi.has(id)) return;
       console.warn(`[pi-agent] extension ui request timed out ${entry.sessionId} ${id}`);
@@ -1394,6 +1492,28 @@ export class PiAgentRuntime {
     }, PI_UI_RESPONSE_TIMEOUT_MS);
     timer.unref?.();
     entry.uiTimers.set(id, timer);
+    // 审批中心登记：仅 keeper 权限请求（plan 批准等其它 select 走会话内专用 UI）。
+    // 登记先于 appendFrame/setStatus——卡片在用户看到审批条前就在中心快照里。
+    // 外部回调 try/catch：审批中心异常不得拖垮扩展 UI 主链路（pending 已登记 + 定时器已挂）。
+    if (this.onApprovalRequest && isKeeperPermissionRequest(request)) {
+      try {
+        const { toolName, inputSummary } = parseKeeperPermissionSummary(request);
+        this.onApprovalRequest({
+          runtimeKey: entry.runtimeKey,
+          projectName: entry.projectName,
+          sessionId: entry.sessionId,
+          requestId: id,
+          toolName,
+          inputSummary,
+        });
+      } catch (error) {
+        console.warn(
+          `[pi-agent] onApprovalRequest failed ${entry.sessionId} ${id}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
     this.appendFrame(entry, request);
     this.setStatus(entry, "blocked");
   }
@@ -1426,15 +1546,27 @@ export class PiAgentRuntime {
     }
   }
 
-  /** respond_ui（客户端应答）→ extension_ui_response + pi_ui_resolved + 状态回落。 */
-  respondUi(runtimeKey: string, id: string, response: PiUiResponse): void {
+  /** respond_ui（客户端应答）→ extension_ui_response + pi_ui_resolved + 状态回落。
+   *  返回是否消费了 pending（false = 会话不在/请求已应答——调用方不得当成功）。 */
+  respondUi(runtimeKey: string, id: string, response: PiUiResponse): boolean {
     const entry = this.sessions.get(runtimeKey);
-    if (!entry || !entry.pendingUi.has(id)) return;
+    if (!entry || !entry.pendingUi.has(id)) return false;
     entry.pendingUi.delete(id);
     clearTimeout(entry.uiTimers.get(id));
     entry.uiTimers.delete(id);
     entry.conn.write(buildUiResponsePayload(id, response));
     this.appendFrame(entry, { type: "pi_ui_resolved", id });
+    // 任何应答路径（会话内 UI / 审批中心 / 超时自动取消）都清审批中心转发卡（幂等）。
+    // 回调放 write/append 之后并 try/catch：外部通知失败不得中断状态回落与队列 flush。
+    try {
+      this.onApprovalResponded?.(runtimeKey, id);
+    } catch (error) {
+      console.warn(
+        `[pi-agent] onApprovalResponded failed ${entry.sessionId} ${id}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
     if (entry.pendingUi.size === 0) {
       this.setStatus(entry, entry.statusBeforeBlocked);
       // 阻塞期间入队的消息在状态回落后才有跑的机会（blocked 前的状态可能已是 done，
@@ -1443,6 +1575,7 @@ export class PiAgentRuntime {
       // 扩展命令（如 `/plan`）的 UI 应答后没有 agent_settled：确认没有 run 在飞则落回 done。
       void this.settleIdlePrompt(entry);
     }
+    return true;
   }
 
   /** 扩展命令没有 agent run / agent_settled：复核 isStreaming 仍为假才把 working 落回
@@ -1809,6 +1942,7 @@ export class PiAgentRuntime {
       /* ignore */
     }
     entry.relay.destroy();
+    this.approvalRuntimeSettled?.(runtimeKey);
   }
 
   private handleExit(runtimeKey: string, entry: PiSessionEntry): void {
@@ -1833,6 +1967,7 @@ export class PiAgentRuntime {
     this.broadcastFrame(entry, { type: "ended" });
     entry.relay.reportError(new Error("pi rpc process exited"));
     entry.relay.destroy();
+    this.approvalRuntimeSettled?.(runtimeKey);
     this.onExit?.(runtimeKey);
   }
 

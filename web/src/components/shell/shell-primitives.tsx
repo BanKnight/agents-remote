@@ -418,6 +418,8 @@ export const instanceDot2 = (status: AgentSession["status"] | TerminalSession["s
  */
 export function InstanceRowTrail({
   pinned = false,
+  pendingCount = 0,
+  pendingLabel,
   dotClassName,
   time,
   className,
@@ -425,6 +427,10 @@ export function InstanceRowTrail({
 }: {
   /** 置顶行：紫色 pin 图标（取代紫底「置顶」文字徽章）。 */
   pinned?: boolean;
+  /** 待审批数（>0 渲染橙色计数徽章；列表行审批徽章单源）。 */
+  pendingCount?: number;
+  /** 徽章可访问文案 / tooltip（如「3 待审批」）。 */
+  pendingLabel?: string;
   /** 状态圆点 class（含 dot 尺寸原语）；不传不渲染圆点。 */
   dotClassName?: string;
   /** relativeTime 文案；空串不渲染时间槽。 */
@@ -434,6 +440,12 @@ export function InstanceRowTrail({
 }) {
   return (
     <span className={cn("flex shrink-0 items-center gap-1.5", className)}>
+      {pendingCount > 0 ? (
+        <span className="cnt row" title={pendingLabel}>
+          <span aria-hidden="true">{pendingCount}</span>
+          {pendingLabel ? <span className="sr-only">{pendingLabel}</span> : null}
+        </span>
+      ) : null}
       {pinned ? <ShellIcon className="size-3 text-pin" name="pin" /> : null}
       {dotClassName ? <span aria-hidden="true" className={dotClassName} /> : null}
       {time ? <span className={timeClassName}>{time}</span> : null}

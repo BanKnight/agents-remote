@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { applyPiStatus, EMPTY_PI_STATUS_LINES, piStatsToContextUsage } from "./pi-agent-adapter";
+import {
+  applyPiStatus,
+  EMPTY_PI_STATUS_LINES,
+  lastPiUserPromptText,
+  piStatsToContextUsage,
+} from "./pi-agent-adapter";
 
 describe("applyPiStatus（多 key 状态行）", () => {
   test("有文本：设置/覆盖对应 key 的状态行", () => {
@@ -50,6 +55,34 @@ describe("applyPiStatus（多 key 状态行）", () => {
 
   test("EMPTY_PI_STATUS_LINES 冻结（共享空态不可原地篡改）", () => {
     expect(Object.isFrozen(EMPTY_PI_STATUS_LINES)).toBe(true);
+  });
+});
+
+describe("lastPiUserPromptText", () => {
+  test("从 raw 尾部取最后一条用户 prompt（echo 优先于更早的 user 消息）", () => {
+    const raw = [
+      {
+        kind: "message" as const,
+        message: { role: "user" as const, content: "first", timestamp: 1 },
+        final: true,
+      },
+      {
+        kind: "message" as const,
+        message: {
+          role: "user" as const,
+          content: [{ type: "text" as const, text: "second" }],
+          timestamp: 2,
+        },
+        final: true,
+      },
+      { kind: "echo" as const, text: "third", uuid: "u3", confirmed: false },
+    ];
+    expect(lastPiUserPromptText(raw)).toBe("third");
+    expect(lastPiUserPromptText(raw.slice(0, 2))).toBe("second");
+    expect(lastPiUserPromptText([])).toBeNull();
+    expect(
+      lastPiUserPromptText([{ kind: "echo", text: "  ", uuid: "u", confirmed: false }]),
+    ).toBeNull();
   });
 });
 

@@ -8,13 +8,16 @@ import {
   buildPiRpcArgs,
   buildPiRpcSpawnArgs,
   PiAgentRuntime,
+  type PiApprovalRequestInfo,
   activeEntryChain,
   buildPiTerminalArgs,
   buildUiResponsePayload,
   customMessageFromEntry,
   historyMessagesFromChain,
   isPlanApprovalRequest,
+  isKeeperPermissionRequest,
   messageTextOf,
+  parseKeeperPermissionSummary,
   parsePlanFilePathFromEntries,
   PI_PLAN_FILE_MAX_BYTES,
   piAgentDir,
@@ -410,6 +413,18 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     return respond(msg, { steering: [], followUp: [] });
   }
   if (msg.type === "prompt") {
+    if (msg.message === "/ask-permission") {
+      // 模拟 keeper 权限弹窗：select 精确 Yes/No + Permission required 标题。
+      respond(msg, {});
+      send({
+        type: "extension_ui_request",
+        id: "ui-1",
+        method: "select",
+        title: "Permission required (default mode)\\n\\n  bash: rm -rf build\\n\\n  outside the project",
+        options: ["Yes", "No", "Yes, and allow all edits this session", "More…"],
+      });
+      return;
+    }
     if (msg.message === "/fail-clear") {
       failClear = true;
       return respond(msg, {});
@@ -426,6 +441,17 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     } else {
       finishAfter(20);
     }
+    return;
+  }
+  if (msg.type === "extension_ui_response") {
+    // 把应答值作为 notify 帧回传：测试断言 respondUi 送达的精确选项值。
+    send({
+      type: "extension_ui_request",
+      id: "ack-1",
+      method: "notify",
+      message: String(msg.value ?? msg.confirmed ?? msg.cancelled),
+    });
+    finishAfter(20);
     return;
   }
   if (msg.id !== undefined) respond(msg, {});
@@ -951,6 +977,162 @@ test("isPlanApprovalRequest: 只认 select 且首行 Plan ready（keeper 标题�
   expect(isPlanApprovalRequest({ method: "select", title: "  Plan ready  \nmore" })).toBe(true);
   expect(isPlanApprovalRequest({ method: "select", title: "Permission required" })).toBe(false);
   expect(isPlanApprovalRequest({ method: "confirm", title: "Plan ready" })).toBe(false);
+});
+
+// 审批中心 pi 登记判据：select + options 同时含精确 Yes/No + 标题首行 Permission required。
+test("isKeeperPermissionRequest: 只认 keeper 权限弹窗（select + 精确 Yes/No + 标题首行）", () => {
+  const options = ["Yes", "No", "Yes, and allow all edits this session", "More…"];
+  expect(
+    isKeeperPermissionRequest({
+      method: "select",
+      title: "Permission required (default mode)\n\n  bash: ls",
+      options,
+    }),
+  ).toBe(true);
+  expect(
+    isKeeperPermissionRequest({
+      method: "select",
+      title: "Permission required (subagent, plan mode)\n\n  write /tmp/a.txt",
+      options: ["Yes", "No"],
+    }),
+  ).toBe(true);
+  expect(
+    isKeeperPermissionRequest({
+      method: "select",
+      title: "Background subagent explore-1: Permission required (default mode)\n\n  bash: ls",
+      options,
+    }),
+  ).toBe(true);
+  // plan 批准 / More 列表（无精确 Yes/No）/ 其它 select 标题 / confirm 均不命中。
+  expect(
+    isKeeperPermissionRequest({
+      method: "select",
+      title: "Plan ready\nStart working?",
+      options: ["Yes, in auto mode", "No, keep planning"],
+    }),
+  ).toBe(false);
+  expect(
+    isKeeperPermissionRequest({
+      method: "select",
+      title: "Permission required (default mode)",
+      options: ["Yes, and always allow bash in this project", "No, and tell pi what to do instead"],
+    }),
+  ).toBe(false);
+  expect(
+    isKeeperPermissionRequest({
+      method: "select",
+      title: "Which commands should be allowed?",
+      options: ["Yes", "No"],
+    }),
+  ).toBe(false);
+  expect(
+    isKeeperPermissionRequest({
+      method: "confirm",
+      title: "Permission required (default mode)",
+      options,
+    }),
+  ).toBe(false);
+});
+
+test("parseKeeperPermissionSummary: 首个描述行 → toolName，其余内容完整保留（多行/预览不截断）", () => {
+  // 安全边界：首行描述之后的续行 / hints / 预览全部进 inputSummary——危险内容不得被首行摘要吞掉。
+  expect(
+    parseKeeperPermissionSummary({
+      title: "Permission required (default mode)\n\n  bash: rm -rf build\n\n  outside the project",
+    }),
+  ).toEqual({
+    toolName: "bash",
+    inputSummary: "bash: rm -rf build\n\n  outside the project",
+  });
+  expect(
+    parseKeeperPermissionSummary({
+      title: "Permission required (default mode)\n\n  write /tmp/a.txt",
+    }),
+  ).toEqual({ toolName: "write", inputSummary: "write: /tmp/a.txt" });
+  expect(
+    parseKeeperPermissionSummary({
+      title:
+        "Background subagent explore-1: Permission required (subagent, default mode)\n\n  kid (explore): read files\n",
+    }),
+  ).toEqual({ toolName: "subagent_launch", inputSummary: "subagent_launch: read files" });
+  // 多行 bash：首行无害、续行带 rm -rf — 续行必须保留（hot 判定与审批人阅读都靠它）。
+  expect(
+    parseKeeperPermissionSummary({
+      title:
+        "Permission required (default mode)\n\n  bash: echo hello\necho world\nrm -rf build\n\ni  Enter to select",
+    }),
+  ).toEqual({
+    toolName: "bash",
+    inputSummary: "bash: echo hello\necho world\nrm -rf build\n\ni  Enter to select",
+  });
+  // 长命令：首行占位符 + 下方完整命令预览文本（preview.ts kind:"text"）全量保留、不截断。
+  const longCommand = "echo " + "a".repeat(400);
+  expect(
+    parseKeeperPermissionSummary({
+      title: `Permission required (default mode)\n\n  bash: (full command shown below)\n\n${longCommand}\n\ni  Enter to select`,
+    }),
+  ).toEqual({
+    toolName: "bash",
+    inputSummary: `bash: (full command shown below)\n\n${longCommand}\n\ni  Enter to select`,
+  });
+  // write/edit：diff 预览（summary + diff 正文）保留。
+  const diffPreview = "--- a/foo.ts\n+++ b/foo.ts\n@@ -1 +1 @@\n-old\n+new";
+  expect(
+    parseKeeperPermissionSummary({
+      title: `Permission required (default mode)\n\n  write /tmp/foo.ts\n\nwrite /tmp/foo.ts\n${diffPreview}`,
+    }),
+  ).toEqual({
+    toolName: "write",
+    inputSummary: `write: /tmp/foo.ts\n\nwrite /tmp/foo.ts\n${diffPreview}`,
+  });
+  expect(parseKeeperPermissionSummary({ title: "Permission required (default mode)" })).toEqual({
+    toolName: "permission",
+    inputSummary: "permission",
+  });
+});
+
+// keeper 权限请求经 runtime 钩子登记/应答/关闭清理（ApprovalCenter 接线契约）：
+// 假脚本 /ask-permission 发 select 权限帧 → onApprovalRequest 登记 → respondUi 应答
+// → onApprovalResponded 通知 → close 触达 approvalRuntimeSettled（clearRuntime）。
+test("keeper 权限请求：登记 → respondUi 应答 → close 清理钩子全覆盖", async () => {
+  const { runtime, dir, statuses } = await startFakePiRuntime();
+  const approvals: PiApprovalRequestInfo[] = [];
+  const responded: string[] = [];
+  const settled: string[] = [];
+  runtime.setOnApprovalRequest((info) => approvals.push(info));
+  runtime.setOnApprovalResponded((runtimeKey, id) => responded.push(`${runtimeKey}:${id}`));
+  runtime.approvalRuntimeSettled = (runtimeKey) => settled.push(runtimeKey);
+  try {
+    const notices: string[] = [];
+    const sub = runtime.stream(
+      "rk-1",
+      (line) => {
+        const frame = JSON.parse(line) as { type: string; message?: string };
+        if (frame.type === "pi_notify" && frame.message) notices.push(frame.message);
+      },
+      () => {},
+    );
+    runtime.write("rk-1", "/ask-permission");
+    expect(await waitFor(() => approvals.length === 1)).toBe(true);
+    expect(approvals[0]).toEqual({
+      runtimeKey: "rk-1",
+      projectName: "proj",
+      sessionId: "sess-1",
+      requestId: "ui-1",
+      toolName: "bash",
+      inputSummary: "bash: rm -rf build\n\n  outside the project",
+    });
+    runtime.respondUi("rk-1", "ui-1", { value: "Yes" });
+    expect(responded).toEqual(["rk-1:ui-1"]);
+    expect(await waitFor(() => notices.includes("Yes"))).toBe(true);
+    expect(await waitFor(() => statuses.at(-1) === "done")).toBe(true);
+    await runtime.close("rk-1");
+    expect(settled).toEqual(["rk-1"]);
+    sub.close();
+  } finally {
+    await runtime.close("rk-1");
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 // plan 批准正文补挂：从会话条目里取 pi-keeper 状态记录的 planFilePath（keeper

@@ -20,7 +20,12 @@ import {
 import { ApprovalAllowAll } from "./approval-popover";
 import { useConfirm } from "../shell/confirm-dialog";
 import { usePromptDialog } from "../shell/prompt-dialog";
-import { isHotTool, useApprovalCenter } from "../../hooks/use-approvals";
+import {
+  approvalSessionKey,
+  isHotTool,
+  useApprovalCenter,
+  useApprovalCounts,
+} from "../../hooks/use-approvals";
 import { useT } from "../../i18n";
 import { MobileSheet } from "../shell/mobile-sheet";
 import { ShellIcon } from "../shell/icons";
@@ -69,6 +74,7 @@ export function MobileProjectSwitchSheet({
   const { t } = useT();
   const [query, setQuery] = useState("");
   const { candidates, projectNames } = useGlobalInstanceCandidates({ kind: "global" });
+  const approvalCounts = useApprovalCounts(open);
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
     return projectNames
@@ -123,26 +129,32 @@ export function MobileProjectSwitchSheet({
           {!projectOnly && group.sessions.length === 0 ? (
             <p className="gempty">{t("workbench.switchEmptyGroup")}</p>
           ) : !projectOnly ? (
-            group.sessions.map((candidate) => (
-              <button
-                className={`sess w-full cursor-pointer text-left${
-                  candidate.ref.sessionId === currentSessionId ? " on" : ""
-                }${countsAsRunning(candidate.type, candidate.status) || candidate.status === "error" ? "" : " off"}`}
-                key={candidate.ref.sessionId}
-                onClick={() => {
-                  onOpenChange(false);
-                  onSwitchSession?.(group.name, candidate.ref.sessionId);
-                }}
-                type="button"
-              >
-                {sessionMarker(candidate.type, "xs", candidate.provider)}
-                <span className="min-w-0 flex-1 truncate">{candidate.displayName}</span>
-                <InstanceRowTrail
-                  dotClassName={statusToV2DotClass(candidate.status)}
-                  time={relativeTime(candidate.updatedAt ?? candidate.createdAt ?? "", t)}
-                />
-              </button>
-            ))
+            group.sessions.map((candidate) => {
+              const pendingCount =
+                approvalCounts.get(approvalSessionKey(group.name, candidate.ref.sessionId)) ?? 0;
+              return (
+                <button
+                  className={`sess w-full cursor-pointer text-left${
+                    candidate.ref.sessionId === currentSessionId ? " on" : ""
+                  }${countsAsRunning(candidate.type, candidate.status) || candidate.status === "error" ? "" : " off"}`}
+                  key={candidate.ref.sessionId}
+                  onClick={() => {
+                    onOpenChange(false);
+                    onSwitchSession?.(group.name, candidate.ref.sessionId);
+                  }}
+                  type="button"
+                >
+                  {sessionMarker(candidate.type, "xs", candidate.provider)}
+                  <span className="min-w-0 flex-1 truncate">{candidate.displayName}</span>
+                  <InstanceRowTrail
+                    dotClassName={statusToV2DotClass(candidate.status)}
+                    pendingCount={pendingCount}
+                    pendingLabel={t("approvals.nPending", { count: pendingCount })}
+                    time={relativeTime(candidate.updatedAt ?? candidate.createdAt ?? "", t)}
+                  />
+                </button>
+              );
+            })
           ) : null}
         </div>
       ))}
@@ -336,6 +348,7 @@ export function MobileSessionHistorySheet({
     setSearch,
   } = useHistoryQuery({ projectName, enabled: open, recentCount: RECENT_GROUP_SIZE });
   const { resume } = useResumeAgentSession(projectName);
+  const approvalCounts = useApprovalCounts(open);
   // 活跃会话真实状态（overview = 元信息唯一权威，只读缓存不发请求）：历史条目只有
   // hasActiveSession 布尔，直接画 working 会让「活跃但 idle」显示成运行中绿点（与左栏/
   // ▾ 菜单五态矛盾，用户 2026-11-05 反馈）。
@@ -474,13 +487,27 @@ export function MobileSessionHistorySheet({
                         : undefined) ?? (running ? "working" : "closed");
                     const time = relativeTime(entry.lastActivityAt ?? entry.startedAt ?? "", t);
                     const key = entryKey(entry);
+                    const pendingCount =
+                      running && entry.activeSessionId
+                        ? (approvalCounts.get(
+                            approvalSessionKey(
+                              entry.projectName ?? projectName,
+                              entry.activeSessionId,
+                            ),
+                          ) ?? 0)
+                        : 0;
                     const r1 = (
                       <span className="r1">
                         {/* §4.8 统一行形：品牌件 + 名 + 行尾簇（状态点 + 时间）——「运行中 /
                             已结束 · N 分钟前」状态文字退出列表行（closed = 灰点 idle）。 */}
                         {sessionMarker("agent", "xs", entryProvider(entry))}
                         <span className="min-w-0 flex-1 truncate">{displayTitleOf(entry)}</span>
-                        <InstanceRowTrail dotClassName={statusToV2DotClass(status)} time={time} />
+                        <InstanceRowTrail
+                          dotClassName={statusToV2DotClass(status)}
+                          pendingCount={pendingCount}
+                          pendingLabel={t("approvals.nPending", { count: pendingCount })}
+                          time={time}
+                        />
                       </span>
                     );
                     return running ? (

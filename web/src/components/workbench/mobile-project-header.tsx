@@ -8,6 +8,7 @@ import { PhosphorIcon } from "../shell/phosphor-icon";
 import { ShellIcon } from "../shell/icons";
 import { ProviderIcon } from "../shell/icons/provider-icon";
 import { isSettledView, statusToV2DotClass, InstanceRowTrail } from "../shell/shell-primitives";
+import { approvalSessionKey, useApprovalCounts } from "../../hooks/use-approvals";
 import { MobileNavBar, NavActionGroup, NavActionButton } from "../shell/mobile-nav-bar";
 import { relativeTime } from "./history-list";
 import {
@@ -177,6 +178,8 @@ type SwitchMenuRow = {
   /** 已了结行（底部折叠组）：降饱和 + 无状态点，行尾时间 = 「N 天前了结」。 */
   settled?: boolean;
   settledAt?: string;
+  /** 待审批数（列表行徽章，批次 12.2）。 */
+  pendingCount?: number;
   onSelect: () => void;
 };
 
@@ -231,6 +234,10 @@ function InstanceSwitchMenu({
   onOpenHistory,
 }: InstanceSwitchMenuProps) {
   const { t } = useT();
+  // 行尾待审批徽章（批次 12.2）：全项目候选按 项目:会话id 聚合。
+  const approvalCounts = useApprovalCounts();
+  const pendingCountOf = (candidate: GlobalInstanceCandidate) =>
+    approvalCounts.get(approvalSessionKey(candidate.ref.projectName, candidate.ref.sessionId)) ?? 0;
   // 标题圆点跟聚焦对象类型走（2026-10-19 用户拍板）：聚焦会话 = 会话本身的状态点
   // （与 ▾ 浮层行同款 statusToV2DotClass，消「浮层黄点/标题恒绿」的观感冲突）；
   // 非会话聚焦（skill/空态）维持 runct 项目 running 指示。
@@ -290,6 +297,7 @@ function InstanceSwitchMenu({
       provider: candidate.provider,
       updatedAt: candidate.updatedAt,
       createdAt: candidate.createdAt,
+      pendingCount: pendingCountOf(candidate),
       onSelect: () => onSelectInstance(candidate.ref.projectName, candidate.ref.sessionId),
     }));
   // 空态 = 无活跃候选且无已了结候选（只有已了结时仍渲染折叠组供恢复关注）。
@@ -327,6 +335,7 @@ function InstanceSwitchMenu({
                   provider: candidate.provider,
                   updatedAt: candidate.updatedAt,
                   createdAt: candidate.createdAt,
+                  pendingCount: pendingCountOf(candidate),
                   onSelect: () => onSelectInstance(projectName, candidate.ref.sessionId),
                 }),
               ),
@@ -345,6 +354,7 @@ function InstanceSwitchMenu({
             provider: candidate.provider,
             updatedAt: candidate.updatedAt,
             createdAt: candidate.createdAt,
+            pendingCount: pendingCountOf(candidate),
             onSelect: () => onSelectInstance(foreignProject, candidate.ref.sessionId),
           }),
         ),
@@ -366,6 +376,7 @@ function InstanceSwitchMenu({
                   provider: candidate.provider,
                   settled: true,
                   settledAt: candidate.settledAt,
+                  pendingCount: pendingCountOf(candidate),
                   onSelect: () =>
                     onSelectInstance(candidate.ref.projectName, candidate.ref.sessionId),
                 }),
@@ -467,6 +478,7 @@ function InstanceSwitchMenu({
                   key={row.key}
                   name={row.name}
                   onSelect={row.onSelect}
+                  pendingCount={row.pendingCount}
                   provider={row.provider}
                   settled={row.settled}
                   settledAt={row.settledAt}
@@ -556,6 +568,8 @@ type InstanceSwitchRowProps = {
   /** 已了结行（底部折叠组）：降饱和 + 无状态点，行尾时间 = 「N 天前了结」。 */
   settled?: boolean;
   settledAt?: string;
+  /** 待审批数（列表行徽章，批次 12.2）。 */
+  pendingCount?: number;
   onSelect: () => void;
 };
 
@@ -577,6 +591,7 @@ function InstanceSwitchRow({
   createdAt,
   settled = false,
   settledAt,
+  pendingCount = 0,
   onSelect,
 }: InstanceSwitchRowProps) {
   const { t } = useT();
@@ -599,6 +614,8 @@ function InstanceSwitchRow({
       <InstanceRowTrail
         className="ml-auto"
         dotClassName={settled ? undefined : statusToV2DotClass(status)}
+        pendingCount={settled ? 0 : pendingCount}
+        pendingLabel={t("approvals.nPending", { count: settled ? 0 : pendingCount })}
         time={
           settled
             ? t("workbench.settledAgo", { time: relativeTime(settledAt ?? "", t) })

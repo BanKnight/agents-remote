@@ -2981,6 +2981,47 @@ export const startApi = async () => {
   piAgentRuntime.setOnExit((runtimeKey) => {
     piAgentStreamController.closeSessionSockets(runtimeKey);
   });
+  // 审批中心 pi transport（镜像 codex 范式）：keeper 权限请求走 extension_ui_request
+  // (select) → 登记全局中心（controlRequestId = `pi:<requestId>`，provider "pi"）；
+  // 应答 allow/deny → select 精确值 "Yes"/"No"；会话关闭 / 进程退出清残留卡。
+  const PI_APPROVAL_PREFIX = "pi:";
+  piAgentRuntime.setOnApprovalRequest((info) => {
+    approvalCenter.registerFromTransport({
+      runtimeKey: info.runtimeKey,
+      projectName: info.projectName,
+      sessionId: info.sessionId,
+      controlRequestId: `${PI_APPROVAL_PREFIX}${info.requestId}`,
+      toolName: info.toolName,
+      input: {},
+      inputSummary: info.inputSummary,
+      createdAt: new Date().toISOString(),
+      provider: "pi",
+    });
+  });
+  piAgentRuntime.approvalRuntimeSettled = (runtimeKey) => approvalCenter.clearRuntime(runtimeKey);
+  piAgentRuntime.setOnApprovalResponded((runtimeKey, requestId) => {
+    approvalCenter.unregisterForwarded(runtimeKey, `${PI_APPROVAL_PREFIX}${requestId}`);
+  });
+  approvalCenter.registerTransport("pi", {
+    listAliveRuntimeKeys: async () => new Set(piAgentRuntime.listAliveRuntimeKeys()),
+    deliverResponse: async (record, decision) => {
+      const requestId = record.controlRequestId.startsWith(PI_APPROVAL_PREFIX)
+        ? record.controlRequestId.slice(PI_APPROVAL_PREFIX.length)
+        : "";
+      if (requestId === "") {
+        throw new Error(`invalid pi controlRequestId: ${record.controlRequestId}`);
+      }
+      if (
+        !piAgentRuntime.respondUi(record.runtimeKey, requestId, {
+          value: decision === "allow" ? "Yes" : "No",
+        })
+      ) {
+        // 请求已应答/会话已不在：抛错让 ApprovalCenter 走失败分支（不把并发重复应答
+        // 当成功返回）。
+        throw new Error(`pi ui request not pending: ${requestId}`);
+      }
+    },
+  });
   // 自动重试注入配置源：调度时刻从 metadata fresh 读 config（缺省/enabled:false=不调度）。
   // 两 provider 共用同一份 metadata 配置（provider 无关），信号源各自不同（claude =
   // result is_error / codex = turn/completed failed）。

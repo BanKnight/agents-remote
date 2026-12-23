@@ -594,6 +594,18 @@
     line-height: var(--line-height-ui);
     cursor: pointer;
     flex: none;
+    /* 按压/禁用态单源（design review P1-3）：scale 是独立属性（frontend-notes §19），
+       transition 列 scale 不列 transform；:disabled 需可感（opacity 0.5）。 */
+    transition:
+      scale 150ms ease,
+      opacity 150ms ease;
+  }
+  .btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .btn:active:not(:disabled) {
+    scale: 0.97;
   }
   .btn.ghost {
     border: 1px solid var(--ink-2);
@@ -2462,6 +2474,13 @@
     border-radius: var(--radius-pill);
     padding: 3px 10px;
   }
+  /* 行尾徽章紧凑档：列表行 InstanceRowTrail 内（与状态点/时间同簇），小 padding 不撑行高；
+     micro 字阶 11/13（@theme inline 内联值，无运行时变量，写定值）。 */
+  .cnt.row {
+    padding: 1px 6px;
+    font-size: 11px;
+    line-height: 13px;
+  }
   .all {
     margin-left: auto;
     font-size: 13px;
@@ -2505,9 +2524,12 @@
     /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
     line-height: var(--line-height-ui);
     color: var(--term-ink);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    /* 多行完整内容（安全边界）：keeper 多行命令续行 / 长命令预览 / diff 预览必须完整
+       可见——pre-wrap + 长词断行 + 限高内滚，不撑爆审批卡。 */
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 96px;
+    overflow-y: auto;
   }
   .acard .cmd.hot {
     color: var(--c-danger);

@@ -28,6 +28,7 @@ import {
 } from "../components/ui/composer-attach";
 import { piStatsToContextUsage, usePiAgentSession } from "./pi-agent-adapter";
 import type { PiQueueState } from "./pi-agent-adapter";
+import { classifyPiError, PI_ERROR_COPY } from "./pi-error";
 import { VirtualizedThreadContent } from "./ClaudeSessionDetailRoute";
 import { ClaudeBridgeContext } from "./claude-adapter";
 import { ComposerCard, shellSurfaceClasses } from "../components/shell/shell-primitives";
@@ -52,6 +53,90 @@ import { useSessionCheckpoints } from "../hooks/session-checkpoints";
 const SLASH_ENTER_COMMIT_MS = 400;
 /** pi notify（fire-and-forget 通知，如 `/llama` 的 RPC 不可用提示）的横幅驻留时长。 */
 const NOTICE_VISIBLE_MS = 8_000;
+
+/** 会话错误条（批次 12.3）：分类标题 + 原始错误 + 处置建议 + 动作。上下文类只给
+ *  「压缩上下文」（主操作），其余给「重试」（主操作，重发最后一条用户 prompt）。
+ *  窄屏动作列落到正文下方（外层 flex-col sm:flex-row）；role="alert" 只包文本块。 */
+function PiErrorBanner({
+  message,
+  canRetry,
+  compactionRunning,
+  onRetry,
+  onCompact,
+}: {
+  message: string;
+  canRetry: boolean;
+  compactionRunning: boolean;
+  onRetry: () => void;
+  onCompact: () => void;
+}) {
+  const { t } = useT();
+  const kind = useMemo(() => classifyPiError(message), [message]);
+  const copy = PI_ERROR_COPY[kind];
+  const showRetry = canRetry && !compactionRunning && kind !== "context";
+  return (
+    <div className="shrink-0 border-b border-error/20 bg-error/5 px-4 py-2" data-pi-error={kind}>
+      <div className="mx-auto flex w-full max-w-2xl flex-col gap-1.5 sm:flex-row sm:items-start sm:gap-2">
+        <div className="flex min-w-0 flex-1 items-start gap-2 text-footnote" role="alert">
+          <ShellIcon className="mt-0.5 size-4 shrink-0 text-error-text" name="warning-triangle" />
+          <div className="min-w-0 flex-1">
+            <div className="font-semibold text-error-text">{t(copy.title)}</div>
+            <div className="max-h-24 break-words overflow-y-auto text-on-surface-soft">
+              {message}
+            </div>
+            <div className="mt-0.5 text-on-surface-soft">{t(copy.hint)}</div>
+          </div>
+        </div>
+        {kind === "context" || showRetry ? (
+          <div className="flex shrink-0 items-center gap-1.5 sm:pt-0.5">
+            {kind === "context" ? (
+              <button
+                className="btn blue touch:min-h-11"
+                disabled={compactionRunning}
+                onClick={onCompact}
+                type="button"
+              >
+                {t("pi.error.compact")}
+              </button>
+            ) : null}
+            {showRetry ? (
+              <button className="btn blue touch:min-h-11" onClick={onRetry} type="button">
+                {t("pi.error.retry")}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** 压缩成功恢复条：上下文超限错误被「压缩上下文」修复后，错误条转为中性提示条并保留
+ *  重试入口（直接清错会丢重试按钮）。 */
+function PiCompactedBanner({ canRetry, onRetry }: { canRetry: boolean; onRetry: () => void }) {
+  const { t } = useT();
+  return (
+    <div
+      className="shrink-0 border-b border-on-surface/10 bg-surface-raised/70 px-4 py-2"
+      data-pi-compacted="true"
+    >
+      <div className="mx-auto flex w-full max-w-2xl flex-col gap-1.5 sm:flex-row sm:items-center">
+        <div className="flex min-w-0 flex-1 items-start gap-2 text-footnote" role="status">
+          <ShellIcon className="mt-0.5 size-4 shrink-0 text-success-text" name="check" />
+          <div className="min-w-0 flex-1">
+            <div className="font-semibold text-on-surface">{t("pi.error.compacted.title")}</div>
+            <div className="text-on-surface-soft">{t("pi.error.compacted.hint")}</div>
+          </div>
+        </div>
+        {canRetry ? (
+          <button className="btn blue touch:min-h-11" onClick={onRetry} type="button">
+            {t("pi.error.retry")}
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
 
 /**
  * Pi 会话 detail 主体（RPC 直连，workbench 面板 embedded 形态）。数据源
@@ -80,6 +165,7 @@ export function PiChatPanel({
     connected,
     loading,
     streamError,
+    compactionRecovered,
     state,
     models,
     thinkingLevels,
@@ -100,6 +186,8 @@ export function PiChatPanel({
     clearQueue,
     abortRetry,
     compact,
+    manualRetry,
+    canRetry,
     setModel,
     setThinking,
   } = usePiAgentSession(projectName, sessionId, {
@@ -179,14 +267,18 @@ export function PiChatPanel({
             className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${shellSurfaceClasses.runtimeBody}`}
           >
             {streamError ? (
-              // 流错误条（code review P1③）：错误帧此前只进 adapter state 零消费，失败静默。
-              // 非终态（重连 session_init 会清）→ 细横幅不挡操作；message 为第一手错误信息。
-              <div
-                className="shrink-0 border-b border-error/20 bg-error/10 px-4 py-1.5 text-center text-caption text-error"
-                role="alert"
-              >
-                {streamError}
-              </div>
+              // 会话错误条（批次 12.3 错误分类）：按错误文本分流标题/建议 + 处置动作
+              // （上下文超限 → 压缩；有上一条 prompt 且空闲 → 手动重试）。原始 message
+              // 保留（第一手错误信息），非终态（重连 session_init / 新 prompt 会清）。
+              <PiErrorBanner
+                canRetry={canRetry}
+                compactionRunning={compaction !== null}
+                message={streamError}
+                onCompact={compact}
+                onRetry={manualRetry}
+              />
+            ) : compactionRecovered ? (
+              <PiCompactedBanner canRetry={canRetry} onRetry={manualRetry} />
             ) : null}
             {notice && hiddenNoticeSeq !== notice.seq ? (
               // pi notify 横幅（design review P1）：extension 命令在 RPC 下可能只发 notice

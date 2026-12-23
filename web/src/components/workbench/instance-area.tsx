@@ -82,6 +82,7 @@ import { useConfirm } from "../shell/confirm-dialog";
 import { GlassEdgeMaterial } from "../shell/glass-edge";
 import { useInstanceInfoSheet, type InfoField } from "../shell/info-sheet";
 import { usePinnedSessions } from "../../hooks/pinned-sessions";
+import { approvalSessionKey, useApprovalCounts } from "../../hooks/use-approvals";
 import { useT } from "../../i18n";
 import {
   RETRY_DELAY_STEPS_MS,
@@ -699,6 +700,15 @@ export function AllSessionsGroupedList({
     `srow2 inst w-full cursor-pointer text-left ${c.ref.sessionId === focusId ? "selrow" : ""} ${
       rowCtx.pointFor(c.ref.sessionId) ? PROJECT_ROW_TRIGGER_RING : ""
     } ${dimmed ? "text-ink-3" : c.status === "working" ? "font-semibold" : "text-ink-2"}`;
+  // 行尾待审批徽章（批次 12.2）：全项目候选按 项目:会话id 聚合。
+  const approvalCounts = useApprovalCounts();
+  const pendingCountOf = (c: GlobalInstanceCandidate) =>
+    approvalCounts.get(approvalSessionKey(c.ref.projectName, c.ref.sessionId)) ?? 0;
+  // 徽章两项收敛：一次查询同时给 count + label；已了结行恒 0（与无状态点同口径）。
+  const pendingTrailProps = (c: GlobalInstanceCandidate, settled = false) => {
+    const count = settled ? 0 : pendingCountOf(c);
+    return { pendingCount: count, pendingLabel: t("approvals.nPending", { count }) };
+  };
   return (
     <div className="pb-2">
       {pinnedCandidates.length > 0 ? (
@@ -721,6 +731,7 @@ export function AllSessionsGroupedList({
               <span className="min-w-0 flex-1 truncate">{c.displayName}</span>
               <InstanceRowTrail
                 dotClassName={`dot2 ${instanceDot2(c.status)}`}
+                {...pendingTrailProps(c)}
                 time={relativeTime(c.updatedAt ?? c.createdAt ?? "", t)}
                 timeClassName="text-micro text-ink-2"
               />
@@ -767,6 +778,7 @@ export function AllSessionsGroupedList({
                       <span className="min-w-0 flex-1 truncate">{c.displayName}</span>
                       <InstanceRowTrail
                         dotClassName={`dot2 ${instanceDot2(c.status)}`}
+                        {...pendingTrailProps(c)}
                         time={relativeTime(c.updatedAt ?? c.createdAt ?? "", t)}
                         timeClassName="text-micro text-ink-2"
                       />
@@ -800,6 +812,7 @@ export function AllSessionsGroupedList({
               <InstanceTile density="panel" provider={c.provider} type={c.type} />
               <span className="min-w-0 flex-1 truncate">{c.displayName}</span>
               <InstanceRowTrail
+                {...pendingTrailProps(c, true)}
                 time={t("workbench.settledAgo", {
                   time: relativeTime(c.settledAt ?? "", t),
                 })}

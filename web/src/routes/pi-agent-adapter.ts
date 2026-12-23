@@ -15,8 +15,9 @@ import type { PendingAttachments } from "../components/ui/composer-attach";
 import { piAgentStreamUrl } from "../api/client";
 import { isConnectionFresh } from "./console-model";
 import { HEARTBEAT_INTERVAL_MS, PONG_TIMEOUT_MS } from "../lib/ws-heartbeat";
-import { applyPiFrame, piFramesToThreadMessages } from "./pi-frames";
+import { applyPiFrame, piFramesToThreadMessages, userMessageText } from "./pi-frames";
 import type { PiRawItem } from "./pi-frames";
+import { assistantErrorMessage, classifyPiError } from "./pi-error";
 import {
   PI_AGENT_REPLAY_CACHE_MAX_LINES,
   loadPiAgentReplayCache,
@@ -68,6 +69,26 @@ export type PiRetryState = {
 };
 /** 压缩进行中（compaction_start → end 之间）。 */
 export type PiCompactionState = { reason: string };
+
+/** 手动重试携带的最后一条用户 prompt（本轮 onNew 的记忆；重连后只剩文本）。 */
+type PiRetryPrompt = { text: string; images?: { data: string; mimeType: string }[] };
+
+/** 从 raw 日志尾部取最后一条用户 prompt 文本（echo 或 user 消息；重连后手动重试
+ *  的文本来源，不依赖内存 ref）。 */
+export function lastPiUserPromptText(raw: readonly PiRawItem[]): string | null {
+  for (let i = raw.length - 1; i >= 0; i--) {
+    const item = raw[i];
+    if (item.kind === "echo") {
+      if (item.text.trim()) return item.text;
+      continue;
+    }
+    if (item.message.role === "user") {
+      const text = userMessageText(item.message);
+      if (text.trim()) return text;
+    }
+  }
+  return null;
+}
 
 /** `get_session_stats` → 共享上下文占用指示的数据形状（Pi 无分类明细，走 usage 四行）。 */
 export function piStatsToContextUsage(
@@ -160,6 +181,7 @@ export function usePiAgentSession(
   const onModeConflictRef = useRef(options?.onModeConflict);
   onModeConflictRef.current = options?.onModeConflict;
   const modeConflictRef = useRef(false);
+  const lastPromptRef = useRef<PiRetryPrompt | null>(null);
 
   const [rawMessages, setRawMessages] = useState<PiRawItem[]>([]);
   // ── 标量帧（latest-wins，不进 raw 日志）──
@@ -190,7 +212,19 @@ export function usePiAgentSession(
   const [connected, setConnected] = useState(false);
   const [loading, setLoading] = useState(true);
   const [streamError, setStreamError] = useState<string | null>(null);
+  // 压缩成功（上下文超限错误被压缩修复）后的恢复态：横幅转为「已压缩，可重试」，
+  // Retry 入口保留——直接清错会丢掉重试按钮，用户只能手打 prompt。
+  const [compactionRecovered, setCompactionRecovered] = useState(false);
   const socketRef = useRef<WebSocket | null>(null);
+  // streamError 的 ref 镜像：handleScalars 在 setState 外需要读当前错误判定
+  // compaction_end 成功时是否该清「上下文超限」错误。
+  const streamErrorRef = useRef<string | null>(null);
+  const updateStreamError = useCallback((value: string | null) => {
+    streamErrorRef.current = value;
+    setStreamError(value);
+    // 新错误顶掉旧恢复态（避免错误条与「已压缩」条纹并存）。
+    if (value !== null) setCompactionRecovered(false);
+  }, []);
   const lastPongRef = useRef(0);
   const [connectionVersion, setConnectionVersion] = useState(0);
   const connectionVersionRef = useRef(0);
@@ -326,8 +360,11 @@ export function usePiAgentSession(
     setCompaction(null);
     setUiRequests([]);
     setEditorText(null);
+    updateStreamError(null);
+    setCompactionRecovered(false);
+    lastPromptRef.current = null;
     setIsRunning(false);
-  }, []);
+  }, [updateStreamError]);
 
   // Pass 1 标量 dispatch：连接态 / 会话配置 / 扩展 UI 就地 set。消息帧也在这里推进
   // 回放锚与 running 判定，但不碰 raw 日志（单帧路径见 handleFrame，批路径见 processBatch）。
@@ -345,7 +382,8 @@ export function usePiAgentSession(
         }
         // 纪元以服务端为准（delta 时是同一 runtime；全量时是新 runtime → 旧缓存锚作废）。
         epochRef.current = typeof msg.epoch === "string" && msg.epoch.length > 0 ? msg.epoch : null;
-        setStreamError(null);
+        updateStreamError(null);
+        setCompactionRecovered(false);
         return;
       }
       if (msg.type === "history_start" || msg.type === "history_end") return;
@@ -369,7 +407,7 @@ export function usePiAgentSession(
           socketRef.current?.close();
           return;
         }
-        setStreamError(msg.message);
+        updateStreamError(msg.message);
         setIsRunning(false);
         return;
       }
@@ -438,7 +476,7 @@ export function usePiAgentSession(
         return;
       }
       if (msg.type === "pi_error") {
-        setStreamError(msg.message);
+        updateStreamError(msg.message);
         return;
       }
       if (msg.type === "pi_event" || msg.type === "pi_user_echo" || msg.type === "pi_user_entry") {
@@ -447,7 +485,23 @@ export function usePiAgentSession(
           const running = eventAffectsRunning(msg.event);
           if (running !== null) setIsRunning(running);
           const event = msg.event;
+          // assistant 错误消息（retry 禁用的终态，或 retry 耗尽前的原始信号）：先于
+          // auto_retry_start 到达时会被其清掉（重试条自带 errorMessage），否则留在横幅。
+          // 成功的 assistant message_end 同时清旧错误（历史回放里旧错→后续成功消息、
+          // 或超时恢复后继续对话，横幅不得常驻）。
+          if (event.type === "message_end") {
+            const assistantError = assistantErrorMessage(event);
+            const role = (event.message as { role?: unknown } | undefined)?.role;
+            if (assistantError !== null) {
+              updateStreamError(assistantError);
+            } else if (role === "assistant") {
+              updateStreamError(null);
+              setCompactionRecovered(false);
+            }
+          }
           if (event.type === "auto_retry_start") {
+            updateStreamError(null);
+            setCompactionRecovered(false);
             setRetry({
               attempt: typeof event.attempt === "number" ? event.attempt : 0,
               maxAttempts: typeof event.maxAttempts === "number" ? event.maxAttempts : 0,
@@ -461,13 +515,28 @@ export function usePiAgentSession(
             setRetry(null);
             // 重试耗尽：pi 把最终错误放在 finalError 里，丢了就只剩一个静默的空转回
             // （code review P2）——转进既有的顶部错误条通道。
-            if (event.success === false && typeof event.finalError === "string") {
-              setStreamError(event.finalError);
+            if (
+              event.success === false &&
+              typeof event.finalError === "string" &&
+              event.finalError !== "Retry cancelled"
+            ) {
+              updateStreamError(event.finalError);
             }
           } else if (event.type === "compaction_start") {
             setCompaction({ reason: typeof event.reason === "string" ? event.reason : "manual" });
           } else if (event.type === "compaction_end") {
             setCompaction(null);
+            if (typeof event.errorMessage === "string" && event.errorMessage.trim()) {
+              updateStreamError(event.errorMessage);
+            } else if (
+              event.aborted !== true &&
+              streamErrorRef.current !== null &&
+              classifyPiError(streamErrorRef.current) === "context"
+            ) {
+              // 压缩成功且原错误是上下文超限：清错误条、转恢复态（保留重试入口）。
+              updateStreamError(null);
+              setCompactionRecovered(true);
+            }
           } else if (event.type === "agent_settled") {
             setRetry(null);
             setCompaction(null);
@@ -477,7 +546,7 @@ export function usePiAgentSession(
         }
       }
     },
-    [resetScalars],
+    [resetScalars, updateStreamError],
   );
 
   // Pass 1 dispatch：标量（见 handleScalars）+ 消息帧折进 raw 日志。
@@ -773,6 +842,12 @@ export function usePiAgentSession(
         .filter(Boolean)
         .join("\n");
       if (!text && images.length === 0) return;
+      updateStreamError(null);
+      setCompactionRecovered(false);
+      lastPromptRef.current = {
+        text,
+        ...(images.length > 0 ? { images } : {}),
+      };
       setIsRunning(true);
       // 运行中的输入走 pi 原生 follow_up 队列（与 Claude Code「排队」同语义：
       // 等当前工具调用结束、没有更多转向消息后投递），不再落到服务端本地队列。
@@ -784,7 +859,7 @@ export function usePiAgentSession(
       });
       pendingAttachmentsRef.current?.clearPendingAttachments?.();
     },
-    [sendToSocket, isRunning],
+    [sendToSocket, isRunning, updateStreamError],
   );
 
   const onCancel = useCallback(async () => {
@@ -799,6 +874,39 @@ export function usePiAgentSession(
   const compact = useCallback(() => {
     sendToSocket({ type: "compact" });
   }, [sendToSocket]);
+  // 手动重试（批次 12.3）：pi RPC 无「重试上一轮」命令，等价语义 = 重发最后一条
+  // 用户 prompt（末尾 onNew 的文本+图片记忆优先，重连后回落到 raw 日志里的文本）。
+  // 仅在错误在场且空闲时扫 raw（O(n) 扫描不进正常流式热路径）；memo 按 raw 身份缓存，
+  // 空闲态标量帧引起的重渲染不重复倒扫。
+  const lastUserPromptText = useMemo(
+    () =>
+      (streamError !== null || compactionRecovered) && !isRunning
+        ? lastPiUserPromptText(rawMessages)
+        : null,
+    [streamError, compactionRecovered, isRunning, rawMessages],
+  );
+  const canRetry =
+    (streamError !== null || compactionRecovered) &&
+    !isRunning &&
+    retry === null &&
+    compaction === null &&
+    lastUserPromptText !== null;
+  const manualRetry = useCallback(() => {
+    if (!canRetry) return;
+    const text = lastUserPromptText;
+    if (!text) return;
+    const last = lastPromptRef.current;
+    const images = last && last.text === text ? last.images : undefined;
+    updateStreamError(null);
+    setCompactionRecovered(false);
+    setIsRunning(true);
+    sendToSocket({
+      type: "user",
+      text,
+      uuid: crypto.randomUUID(),
+      ...(images?.length ? { images } : {}),
+    });
+  }, [canRetry, lastUserPromptText, sendToSocket, updateStreamError]);
 
   // 配置热切换（M2）：pi 的 set_model / set_thinking_level 即时生效（app-server 不同，
   // 无需「下轮生效」cue）；服务端收到 response 后 refreshState → pi_state 帧回读当前值。
@@ -846,6 +954,7 @@ export function usePiAgentSession(
     connected,
     loading,
     streamError,
+    compactionRecovered,
     state,
     status,
     models,
@@ -867,6 +976,8 @@ export function usePiAgentSession(
     clearQueue,
     abortRetry,
     compact,
+    manualRetry,
+    canRetry,
     setModel,
     setThinking,
   };

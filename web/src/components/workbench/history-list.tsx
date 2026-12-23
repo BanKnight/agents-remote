@@ -31,6 +31,7 @@ import {
 } from "../ui/action-menu";
 import { AppSearchField } from "../shell/app-search-field";
 import { ShellIcon } from "../shell/icons";
+import { approvalSessionKey, useApprovalCounts } from "../../hooks/use-approvals";
 import { useHistoryQuery } from "./use-history-query";
 
 /** 历史 session 加载骨架行数（与左栏 CardGridSkeleton 同款 UI 常量档：骨架行 3 / 卡片网格 6）。 */
@@ -223,6 +224,8 @@ export function HistoryList({ focusId, projectName }: HistoryListProps) {
   const ctx = useRowContextMenu();
   const lp = useLongPressActions(ctx.openAt);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  // 行尾待审批徽章（批次 12.2）：按 项目:活跃会话id 聚合；早退（纯净空态）前调用守 hooks 规则。
+  const approvalCounts = useApprovalCounts();
 
   // 聚焦活跃实例（中栏开窗格，设计 §4：history 点会话切 overview）。
   const focus = (projectKey: string, sessionId: string) => {
@@ -411,12 +414,14 @@ export function HistoryList({ focusId, projectName }: HistoryListProps) {
                     <HistorySessionNode
                       active={entry.hasActiveSession && entry.activeSessionId === focusId}
                       activeStatusById={activeStatusById}
+                      approvalCounts={approvalCounts}
                       entry={entry}
                       isResuming={isResuming}
                       key={rowKey(entry)}
                       longPress={lp.bind(rowKey(entry))}
                       onActivate={() => handleRowClick(entry)}
                       onContextMenu={(event) => ctx.openAt(rowKey(entry), event)}
+                      scopeProjectName={projectName}
                     />
                   ))}
                 </ListGroup>
@@ -450,27 +455,38 @@ type HistorySessionNodeProps = {
   active: boolean;
   /** 活跃会话 id → overview 真实状态（缺省退 hasActiveSession 布尔语义）。 */
   activeStatusById: Map<string, OverviewCandidate["status"]>;
+  /** 项目:活跃会话id → 待审批数（列表行徽章）。 */
+  approvalCounts: Map<string, number>;
   entry: AgentHistoryEntry;
   isResuming: boolean;
   longPress: HistoryLongPressBindings;
   onActivate: () => void;
   onContextMenu: (event: MouseEvent) => void;
+  /** 列表作用域项目名（项目作用域响应 entry 无 projectName，徽章键回退用）。 */
+  scopeProjectName: string | null;
 };
 
 function HistorySessionNode({
   active,
   activeStatusById,
+  approvalCounts,
   entry,
   isResuming,
   longPress,
   onActivate,
   onContextMenu,
+  scopeProjectName,
 }: HistorySessionNodeProps) {
   const { t } = useT();
   const time = relativeTime(entry.lastActivityAt ?? entry.startedAt ?? "", t);
   const status =
     (entry.activeSessionId ? activeStatusById.get(entry.activeSessionId) : undefined) ??
     (entry.hasActiveSession ? "working" : "closed");
+  const entryProject = entry.projectName ?? scopeProjectName ?? "";
+  const pendingCount =
+    entry.hasActiveSession && entry.activeSessionId
+      ? (approvalCounts.get(approvalSessionKey(entryProject, entry.activeSessionId)) ?? 0)
+      : 0;
   // 全局作用域行带项目限定符（04g pin②「全部 = 跨项目列表，行带项目限定符」）：
   // subtitle 前缀归属项目；项目作用域响应无 projectName 字段，自然退化为原形态。
   // v1.7 §4.8：时间从 subtitle 退出，移到行尾 trail。
@@ -485,6 +501,8 @@ function HistorySessionNode({
       meta={
         <InstanceRowTrail
           dotClassName={`dot2 ${instanceDot2(status)}`}
+          pendingCount={pendingCount}
+          pendingLabel={t("approvals.nPending", { count: pendingCount })}
           time={time}
           timeClassName="text-micro text-ink-2"
         />

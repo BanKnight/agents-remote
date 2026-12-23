@@ -173,4 +173,158 @@ describe("usePiAgentSession 批次1 标量/瞬态帧", () => {
     act(() => result.current.compact());
     expect(lastSent(socket)).toEqual({ type: "compact" });
   });
+
+  test("错误信号：message_end error / auto_retry 终态 / compaction / pi_error", async () => {
+    const { result } = renderHook(() => usePiAgentSession("demo", "s1"));
+    await waitFor(() => expect(MockSocket.instances).toHaveLength(1));
+    const socket = MockSocket.instances[0];
+    act(() => socket.open());
+
+    // 禁用重试时唯一终态信号 = assistant message_end stopReason=error。
+    act(() =>
+      socket.emit(
+        event(1, {
+          type: "message_end",
+          message: { role: "assistant", stopReason: "error", errorMessage: "401 Unauthorized" },
+        }),
+      ),
+    );
+    expect(result.current.streamError).toBe("401 Unauthorized");
+
+    // auto_retry_start 接管错误展示（顶部重试条自带 errorMessage）→ 清横幅。
+    act(() =>
+      socket.emit(
+        event(2, {
+          type: "auto_retry_start",
+          attempt: 1,
+          maxAttempts: 3,
+          delayMs: 1000,
+          errorMessage: "529 overloaded",
+        }),
+      ),
+    );
+    expect(result.current.streamError).toBeNull();
+    // 用户停止重试：finalError="Retry cancelled" 不落错误横幅。
+    act(() =>
+      socket.emit(
+        event(3, { type: "auto_retry_end", success: false, finalError: "Retry cancelled" }),
+      ),
+    );
+    expect(result.current.streamError).toBeNull();
+    // 重试耗尽：finalError 落横幅。
+    act(() =>
+      socket.emit(
+        event(4, { type: "auto_retry_end", success: false, finalError: "529 overloaded" }),
+      ),
+    );
+    expect(result.current.streamError).toBe("529 overloaded");
+
+    // compaction_end 带 errorMessage → 记录失败。
+    act(() => socket.emit(event(5, { type: "compaction_start", reason: "overflow" })));
+    act(() =>
+      socket.emit(
+        event(6, { type: "compaction_end", reason: "overflow", errorMessage: "Compaction failed" }),
+      ),
+    );
+    expect(result.current.compaction).toBeNull();
+    expect(result.current.streamError).toBe("Compaction failed");
+
+    act(() => socket.emit({ type: "pi_error", message: "extension error: boom" }));
+    expect(result.current.streamError).toBe("extension error: boom");
+
+    // 重连全量 session_init 清错误（非终态）。
+    act(() => socket.emit({ type: "session_init", replay: "full" }));
+    expect(result.current.streamError).toBeNull();
+  });
+
+  test("手动重试：重发最后一条用户 prompt（raw 回落文本），运行中禁重试", async () => {
+    const { result } = renderHook(() => usePiAgentSession("demo", "s1"));
+    await waitFor(() => expect(MockSocket.instances).toHaveLength(1));
+    const socket = MockSocket.instances[0];
+    act(() => socket.open());
+
+    // 无 prompt 时不可重试。
+    expect(result.current.canRetry).toBe(false);
+
+    act(() => socket.emit({ type: "pi_user_echo", seq: 1, text: "please fix tests", uuid: "u1" }));
+    act(() => socket.emit(event(2, { type: "agent_settled", messages: [], aborted: false })));
+    // 无错误时不出重试入口（canRetry 只在错误横幅在场时有意义）。
+    expect(result.current.canRetry).toBe(false);
+
+    act(() => socket.emit({ type: "pi_error", message: "503 Service Unavailable" }));
+    expect(result.current.streamError).toBe("503 Service Unavailable");
+    expect(result.current.canRetry).toBe(true);
+
+    act(() => result.current.manualRetry());
+    expect(lastSent(socket)).toMatchObject({ type: "user", text: "please fix tests" });
+    expect(result.current.streamError).toBeNull();
+    expect(result.current.isRunning).toBe(true);
+    expect(result.current.canRetry).toBe(false);
+
+    // 运行中再调 manualRetry 无操作（不重复发送）。
+    const sentCount = socket.sent.length;
+    act(() => result.current.manualRetry());
+    expect(socket.sent.length).toBe(sentCount);
+  });
+
+  test("错误恢复：成功 assistant message_end 清旧错；上下文超限压缩成功后转恢复态可重试", async () => {
+    const { result } = renderHook(() => usePiAgentSession("demo", "s1"));
+    await waitFor(() => expect(MockSocket.instances).toHaveLength(1));
+    const socket = MockSocket.instances[0];
+    act(() => socket.open());
+
+    act(() => socket.emit({ type: "pi_user_echo", seq: 1, text: "long prompt", uuid: "u1" }));
+    act(() => socket.emit(event(2, { type: "agent_settled", messages: [], aborted: false })));
+
+    // context 错误 → 压缩成功：清错误条、compactionRecovered=true、canRetry 仍成立。
+    act(() =>
+      socket.emit(
+        event(3, {
+          type: "message_end",
+          message: {
+            role: "assistant",
+            stopReason: "error",
+            errorMessage: "context length exceeded",
+          },
+        }),
+      ),
+    );
+    expect(result.current.streamError).toBe("context length exceeded");
+    act(() => socket.emit(event(4, { type: "compaction_start", reason: "overflow" })));
+    act(() => socket.emit(event(5, { type: "compaction_end", reason: "overflow" })));
+    expect(result.current.streamError).toBeNull();
+    expect(result.current.compactionRecovered).toBe(true);
+    expect(result.current.canRetry).toBe(true);
+
+    act(() => result.current.manualRetry());
+    expect(lastSent(socket)).toMatchObject({ type: "user", text: "long prompt" });
+    expect(result.current.compactionRecovered).toBe(false);
+    expect(result.current.canRetry).toBe(false);
+
+    // 成功 assistant message_end 清旧错误（历史回放旧错→后续成功消息，横幅不常驻）。
+    act(() =>
+      socket.emit(
+        event(6, {
+          type: "message_end",
+          message: { role: "assistant", stopReason: "error", errorMessage: "500 boom" },
+        }),
+      ),
+    );
+    expect(result.current.streamError).toBe("500 boom");
+    act(() =>
+      socket.emit(
+        event(7, { type: "message_end", message: { role: "assistant", stopReason: "stop" } }),
+      ),
+    );
+    expect(result.current.streamError).toBeNull();
+
+    // 非 assistant 的 message_end 不清错误（toolResult/user role）。
+    act(() => socket.emit({ type: "pi_error", message: "500 boom" }));
+    act(() =>
+      socket.emit(
+        event(8, { type: "message_end", message: { role: "toolResult", stopReason: "stop" } }),
+      ),
+    );
+    expect(result.current.streamError).toBe("500 boom");
+  });
 });

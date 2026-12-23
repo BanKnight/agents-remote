@@ -181,16 +181,21 @@ export class ApprovalCenter {
       return { delivered: false, reason: "runtime_dead" };
     }
 
-    this.registry.unregister(record.runtimeKey, record.controlRequestId);
-    this.notifySettledIfEmpty(record.runtimeKey);
+    // 只有本次调用真正注销到记录才通知 settled（pi transport 的 deliverResponse 在
+    // respondUi 内已经 onApprovalResponded 注销过一次，这里返回 false 不重复通知）。
+    if (this.registry.unregister(record.runtimeKey, record.controlRequestId)) {
+      this.notifySettledIfEmpty(record.runtimeKey);
+    }
     void this.sessionRegistry.recordActivity(record.sessionId);
     return { delivered: true };
   }
 
-  /** 会话内托盘应答路径的注销（index.ts 接控制器转发钩子）。 */
+  /** 会话内托盘应答路径的注销（index.ts 接控制器转发钩子）。非审批类 UI 应答
+   *  （plan / 问题选择等）未登记过 → unregister 返回 false，不触发 settled 通知。 */
   unregisterForwarded(runtimeKey: string, controlRequestId: string): void {
-    this.registry.unregister(runtimeKey, controlRequestId);
-    this.notifySettledIfEmpty(runtimeKey);
+    if (this.registry.unregister(runtimeKey, controlRequestId)) {
+      this.notifySettledIfEmpty(runtimeKey);
+    }
   }
 
   clearRuntime(runtimeKey: string): void {

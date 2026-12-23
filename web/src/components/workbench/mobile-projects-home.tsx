@@ -39,7 +39,11 @@ import {
   type ProjectOverviewRow,
 } from "./instance-area";
 import { usePinnedSessions } from "../../hooks/pinned-sessions";
-import { useApprovals } from "../../hooks/use-approvals";
+import {
+  approvalSessionKey,
+  countApprovalsBySession,
+  useApprovals,
+} from "../../hooks/use-approvals";
 import { MobileApprovalSheet } from "./mobile-sheets";
 import {
   projectsHomeActivityExpandedAtom,
@@ -140,6 +144,8 @@ export function MobileProjectsHome() {
   // M5-b 审批中心：ap-row 入口（原型 02 .ap-row，pending=0 隐藏）+ 11 sheet。?approvals=1
   //（tray 标题入口②）→ 挂载即开；关闭时清参避免返回键死循环。
   const { approvals } = useApprovals(true);
+  // 行尾待审批徽章（批次 12.2）：已有快照按 项目:会话id 聚合，零额外订阅。
+  const approvalCounts = useMemo(() => countApprovalsBySession(approvals), [approvals]);
   const search = useSearch({ strict: false });
   const [approvalsOpen, setApprovalsOpen] = useState(false);
   useEffect(() => {
@@ -245,63 +251,72 @@ export function MobileProjectsHome() {
   const searching = query.trim() !== "";
   const activityExpanded = showAllActivity || searching || activityRows.length === 0;
   const projectsExpanded = showAllProjects || searching || projectRows.length === 0;
-  const renderActivityRow = (row: ActivityRow, index: number) => (
-    <div key={row.candidate.ref.sessionId}>
-      {/* 分隔线不覆盖行首图标列（iOS grouped list 惯例，2026-12-04 全站统一）：从文字列
+  const renderActivityRow = (row: ActivityRow, index: number) => {
+    const pendingCount = row.settled
+      ? 0
+      : (approvalCounts.get(
+          approvalSessionKey(row.candidate.ref.projectName, row.candidate.ref.sessionId),
+        ) ?? 0);
+    return (
+      <div key={row.candidate.ref.sessionId}>
+        {/* 分隔线不覆盖行首图标列（iOS grouped list 惯例，2026-12-04 全站统一）：从文字列
           起（`.sicon` 29 + gap 12 = 41），右端止于内容尾缘（不贴卡缘，2026-12-05）。 */}
-      {index > 0 ? <div className="ml-[41px] border-t border-sep-row" /> : null}
-      <button
-        // 按压统一（移动端动效批）：行档 0.98（§19 scale 独立属性，transition 显式列出）。
-        className="flex w-full cursor-pointer items-center gap-3 py-2.5 text-left transition-[scale,background-color] duration-[var(--duration-fast)] active:scale-[0.98]"
-        onClick={() => focusInstance(row.candidate)}
-        type="button"
-      >
-        {activityRowIcon(row.candidate)}
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-2">
-            {/* 行形 = §4.8 统一槽位：图标列（设置同规格）+ 名 + 行尾簇（置顶 pin + 状态
+        {index > 0 ? <div className="ml-[41px] border-t border-sep-row" /> : null}
+        <button
+          // 按压统一（移动端动效批）：行档 0.98（§19 scale 独立属性，transition 显式列出）。
+          className="flex w-full cursor-pointer items-center gap-3 py-2.5 text-left transition-[scale,background-color] duration-[var(--duration-fast)] active:scale-[0.98]"
+          onClick={() => focusInstance(row.candidate)}
+          type="button"
+        >
+          {activityRowIcon(row.candidate)}
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center gap-2">
+              {/* 行形 = §4.8 统一槽位：图标列（设置同规格）+ 名 + 行尾簇（置顶 pin + 状态
                 圆点 + 时间）——行首裸状态点退役，紫底「置顶」文字徽章退役（pin
                 图标单源 InstanceRowTrail）。 */}
-            <span
-              className={`min-w-0 flex-1 truncate text-subhead font-semibold ${
-                row.settled ? "text-ink-3" : "text-ink-1"
-              }`}
-            >
-              {row.candidate.displayName}
-            </span>
-            {/* 已了结命中：行形态同构降饱和 + 无状态点，行尾「N 天前了结」弱标
-                （与桌面已了结折叠组同一单源形态，session-attention.md §3.3）。 */}
-            <InstanceRowTrail
-              dotClassName={row.settled ? undefined : statusToV2DotClass(row.candidate.status)}
-              pinned={row.pinned}
-              time={
-                row.settled
-                  ? t("workbench.settledAgo", {
-                      time: relativeTime(row.candidate.settledAt ?? "", t),
-                    })
-                  : relativeTime(row.candidate.updatedAt ?? row.candidate.createdAt ?? "", t)
-              }
-              timeClassName={`flex-none text-caption ${row.settled ? "text-ink-3" : "text-ink-2"}`}
-            />
-          </span>
-          {/* 副行（D14：subtitle=lastCommand/lastAssistantMessage + 项目 chip）——
-              图标列独立后不再需要 24px 缩进对齐。 */}
-          {row.candidate.subtitle ? (
-            <span
-              className={`mt-0.5 flex items-center gap-1.5 pr-1 text-caption ${
-                row.settled ? "text-ink-3" : "text-ink-2"
-              }`}
-            >
-              <span className="min-w-0 flex-1 truncate">{row.candidate.subtitle}</span>
-              <span className="flex-none rounded-pill bg-elevated2 px-2 py-0.5 text-micro font-semibold text-ink-2">
-                {row.candidate.ref.projectName}
+              <span
+                className={`min-w-0 flex-1 truncate text-subhead font-semibold ${
+                  row.settled ? "text-ink-3" : "text-ink-1"
+                }`}
+              >
+                {row.candidate.displayName}
               </span>
+              {/* 已了结命中：行形态同构降饱和 + 无状态点，行尾「N 天前了结」弱标
+                （与桌面已了结折叠组同一单源形态，session-attention.md §3.3）。 */}
+              <InstanceRowTrail
+                dotClassName={row.settled ? undefined : statusToV2DotClass(row.candidate.status)}
+                pendingCount={pendingCount}
+                pendingLabel={t("approvals.nPending", { count: pendingCount })}
+                pinned={row.pinned}
+                time={
+                  row.settled
+                    ? t("workbench.settledAgo", {
+                        time: relativeTime(row.candidate.settledAt ?? "", t),
+                      })
+                    : relativeTime(row.candidate.updatedAt ?? row.candidate.createdAt ?? "", t)
+                }
+                timeClassName={`flex-none text-caption ${row.settled ? "text-ink-3" : "text-ink-2"}`}
+              />
             </span>
-          ) : null}
-        </span>
-      </button>
-    </div>
-  );
+            {/* 副行（D14：subtitle=lastCommand/lastAssistantMessage + 项目 chip）——
+              图标列独立后不再需要 24px 缩进对齐。 */}
+            {row.candidate.subtitle ? (
+              <span
+                className={`mt-0.5 flex items-center gap-1.5 pr-1 text-caption ${
+                  row.settled ? "text-ink-3" : "text-ink-2"
+                }`}
+              >
+                <span className="min-w-0 flex-1 truncate">{row.candidate.subtitle}</span>
+                <span className="flex-none rounded-pill bg-elevated2 px-2 py-0.5 text-micro font-semibold text-ink-2">
+                  {row.candidate.ref.projectName}
+                </span>
+              </span>
+            ) : null}
+          </span>
+        </button>
+      </div>
+    );
+  };
 
   const renderProjectRow = (row: ProjectOverviewRow, index: number) => (
     <div key={row.name}>
