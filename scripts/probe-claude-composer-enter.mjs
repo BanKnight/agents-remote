@@ -327,8 +327,24 @@ async function probe(browser, label, contextOptions, isMac) {
     console.log(
       `N1 桌面窄窗口 plain Enter 不换行(=发送): ${n1 ? "PASS" : "FAIL"} (shortEdge=${desktopNarrow.screenShortEdge}, value=${JSON.stringify(desktopNarrow.plainEnter.value)})`,
     );
+    // K1: Mac plain Enter 不换行（=发送）——与 Windows/Linux 桌面同等体验。
+    const k1 = !desktopMac.plainEnter.value.includes("\n");
+    console.log(
+      `K1 Mac plain Enter 不换行(=发送): ${k1 ? "PASS" : "FAIL"} (value=${JSON.stringify(desktopMac.plainEnter.value)})`,
+    );
+    // K2: Mac Shift+Enter 换行。
+    const k2 = desktopMac.shiftEnter.value.includes("\n");
+    console.log(
+      `K2 Mac Shift+Enter 换行: ${k2 ? "PASS" : "FAIL"} (value=${JSON.stringify(desktopMac.shiftEnter.value)})`,
+    );
+    // K3: Mac Ctrl+Enter 换行（Ctrl 换行修饰键所有设备生效）。
+    const k3 = desktopMac.ctrlEnter.value.includes("\n");
+    console.log(
+      `K3 Mac Ctrl+Enter 换行: ${k3 ? "PASS" : "FAIL"} (value=${JSON.stringify(desktopMac.ctrlEnter.value)})`,
+    );
 
-    const allPass = d1 && d2 && d3 && d4 && d5 && d6 && m1 && m2 && m3 && c1 && c2 && t1 && n1;
+    const allPass =
+      d1 && d2 && d3 && d4 && d5 && d6 && m1 && m2 && m3 && c1 && c2 && t1 && n1 && k1 && k2 && k3;
     console.log(`\n总计: ${allPass ? "ALL PASS" : "有 FAIL"}`);
     process.exit(allPass ? 0 : 1);
   } finally {
