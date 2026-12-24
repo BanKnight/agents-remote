@@ -19,6 +19,13 @@ import {
 } from "react";
 import TextareaAutosize from "react-textarea-autosize";
 import { composerImeHandlers } from "../lib/composer-ime-watch";
+import {
+  decideDesktopEnterAction,
+  handleMobileEnter,
+  insertNewlineAtCursor,
+  traceComposerEnterKeydown,
+  useComposerEnterPolicy,
+} from "../lib/composer-enter";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import { WebglAddon } from "@xterm/addon-webgl";
@@ -120,16 +127,6 @@ export function SessionDetail({ projectName, sessionId, sessionType }: SessionDe
   const [inputDrawerCollapsed, setInputDrawerCollapsed] = useAtom(
     inputDrawerCollapsedAtom(sessionType),
   );
-  const [isDesktop, setIsDesktop] = useState(
-    () => window.matchMedia?.("(min-width: 640px)").matches ?? true,
-  );
-  useEffect(() => {
-    const media = window.matchMedia?.("(min-width: 640px)");
-    if (!media) return;
-    const handler = () => setIsDesktop(media.matches);
-    media.addEventListener("change", handler);
-    return () => media.removeEventListener("change", handler);
-  }, []);
 
   const queryClient = useQueryClient();
   const detail = useQuery<SessionDetailResponse>({
@@ -536,7 +533,6 @@ export function SessionDetail({ projectName, sessionId, sessionType }: SessionDe
         collapsed={inputDrawerCollapsed}
         connectionStatus={connectionStatus}
         input={input}
-        isDesktop={isDesktop}
         quickKeys={quickKeys}
         quickKeysCustomize={quickKeysCustomize}
         sessionType={sessionType}
@@ -1237,7 +1233,6 @@ type SessionInputDrawerProps = {
   collapsed: boolean;
   connectionStatus: StreamConnectionStatus;
   input: string;
-  isDesktop: boolean;
   quickKeys: SessionQuickKey[];
   /** 控制行左端入口 slot（键位自定义 ⚙）。两消费者全 TUI 形态，调用方恒传（2026-11-03
    * 起 agent+TUI 同渲染，原「agent undefined」gate 随双模式盲区放开而退役）。 */
@@ -1260,7 +1255,6 @@ function SessionInputDrawer({
   collapsed,
   connectionStatus,
   input,
-  isDesktop,
   quickKeys,
   quickKeysCustomize,
   sessionType,
@@ -1270,14 +1264,41 @@ function SessionInputDrawer({
   onSubmit,
 }: SessionInputDrawerProps) {
   const { t } = useT();
+  const { isMac, isMobileComposer } = useComposerEnterPolicy();
 
+  // Enter 键分族与四个 agent composer 同源（composer-enter.ts 单源）：手机形态 Enter 换行、
+  // Ctrl/Shift+Enter 换行、⌘+Enter 发送；平板实体键盘与桌面 Enter 发送、Shift/Ctrl（Mac
+  // 另加 Cmd）+Enter 换行（显式插入不依赖原生默认——平板 WebKit 原生 Shift+Enter 会被吞）。
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (!isDesktop) return;
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      const form = e.currentTarget.form;
-      if (form) form.requestSubmit();
+    traceComposerEnterKeydown(e, {
+      mobile: isMobileComposer,
+      isMac,
+      slash: false,
+      disabled: !canSend,
+    });
+    if (e.key !== "Enter") return;
+    if (e.nativeEvent.isComposing) return;
+    if (!canSend) return;
+    const form = e.currentTarget.form;
+    const submit = () => form?.requestSubmit();
+    if (isMobileComposer) {
+      handleMobileEnter(e, submit, (text) => onInputChange(text));
+      return;
     }
+    if (
+      decideDesktopEnterAction({
+        shiftKey: e.shiftKey,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        isMac,
+      }) === "newline"
+    ) {
+      e.preventDefault();
+      insertNewlineAtCursor(e.currentTarget, (text) => onInputChange(text));
+      return;
+    }
+    e.preventDefault();
+    submit();
   };
 
   return (
