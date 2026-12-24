@@ -628,8 +628,12 @@ function ComposerWithInterruptPi({
             return;
           }
           if (
-            decideDesktopEnterAction({ shiftKey: e.shiftKey, metaKey: e.metaKey, isMac }) ===
-            "newline"
+            decideDesktopEnterAction({
+              shiftKey: e.shiftKey,
+              ctrlKey: e.ctrlKey,
+              metaKey: e.metaKey,
+              isMac,
+            }) === "newline"
           ) {
             e.preventDefault();
             insertNewlineAtCursor(e.currentTarget, (text) => composer.setText(text));

@@ -1,7 +1,8 @@
 // 探针：验证 claude composer 桌面 Enter 键行为 + 移动端回归保护。
 //
-// 桌面目标：plain Enter 发送（textarea 不换行）/ Shift+Enter 换行 / Mac Cmd+Enter 换行。
-// 移动目标：plain Enter 换行 + 卡片内显式 Send 才发送（不应被本修复破坏）。
+// 桌面目标：plain Enter 发送（textarea 不换行）/ Shift+Enter / Ctrl+Enter / Mac Cmd+Enter 换行
+// + 光标在最后一行换行后自动滚到底。
+// 移动（窄屏）目标：plain Enter 换行 + Ctrl+Enter 换行 + 卡片内显式 Send 才发送（回归保护）。
 //
 // 核心断言不依赖 send 是否成功——preventDefault 已阻止换行，与 send 路径无关。
 // 密码由脚本自读（env → config.yaml → api 进程 environ），不进 agent 上下文、不打印值。
@@ -155,6 +156,36 @@ async function probe(browser, label, contextOptions, isMac) {
     );
   }
 
+  // Ctrl+Enter（所有设备）：应换行。
+  await textarea.focus();
+  await textarea.fill("hi");
+  results.ctrlEnter = await pressAndRead(page, "Control+Enter");
+  console.log(
+    `[${label}] Ctrl+Enter: value=${JSON.stringify(results.ctrlEnter.value)} 含\\n=${results.ctrlEnter.value.includes("\n")}`,
+  );
+
+  // 自动滚动：长内容滚到底、光标在最后一行 → Ctrl+Enter 插入换行后视图仍贴底。
+  await textarea.focus();
+  await textarea.fill(Array.from({ length: 20 }, (_, i) => `line ${i}`).join("\n"));
+  await page.evaluate(() => {
+    const ta = document.querySelector("[data-composer-float] textarea");
+    ta.selectionStart = ta.selectionEnd = ta.value.length;
+    ta.scrollTop = ta.scrollHeight;
+  });
+  await page.keyboard.press("Control+Enter");
+  await page.waitForTimeout(120);
+  results.scrollFollow = await page.evaluate(() => {
+    const ta = document.querySelector("[data-composer-float] textarea");
+    return {
+      value: ta.value,
+      scrollTop: ta.scrollTop,
+      maxScrollTop: ta.scrollHeight - ta.clientHeight,
+    };
+  });
+  console.log(
+    `[${label}] 换行自动滚动: 含\\n=${results.scrollFollow.value.includes("\n")} scrollTop=${results.scrollFollow.scrollTop} maxScrollTop=${results.scrollFollow.maxScrollTop}`,
+  );
+
   // Send 按钮存在性（移动端回归保护：有输入时应存在 Send）。
   const sendBtn = page.locator(
     '[data-composer-float] button[aria-label="Send"], [data-composer-float] button[aria-label="发送"]',
@@ -210,6 +241,19 @@ async function probe(browser, label, contextOptions, isMac) {
     console.log(
       `D4 桌面有输入时 Send 在（按钮两端统一）: ${d4 ? "PASS" : "FAIL"} (sendCount=${desktop.sendCount})`,
     );
+    // D5: 桌面 Ctrl+Enter 换行。
+    const d5 = desktop.ctrlEnter.value.includes("\n");
+    console.log(
+      `D5 桌面 Ctrl+Enter 换行: ${d5 ? "PASS" : "FAIL"} (value=${JSON.stringify(desktop.ctrlEnter.value)})`,
+    );
+    // D6: 光标在最后一行换行后自动滚到底（换行插入 + 贴底）。
+    const d6 =
+      desktop.scrollFollow.value.includes("\n") &&
+      desktop.scrollFollow.maxScrollTop > 0 &&
+      desktop.scrollFollow.scrollTop >= desktop.scrollFollow.maxScrollTop - 1;
+    console.log(
+      `D6 换行后自动滚到底: ${d6 ? "PASS" : "FAIL"} (scrollTop=${desktop.scrollFollow.scrollTop}, max=${desktop.scrollFollow.maxScrollTop})`,
+    );
 
     // M1: 移动 plain Enter 换行（回归保护）。
     const m1 = mobile.plainEnter.value.includes("\n");
@@ -220,6 +264,11 @@ async function probe(browser, label, contextOptions, isMac) {
     const m2 = mobile.sendCount === 1;
     console.log(
       `M2 移动 Send 按钮存在(回归保护): ${m2 ? "PASS" : "FAIL"} (sendCount=${mobile.sendCount})`,
+    );
+    // M3: 移动 Ctrl+Enter 也换行（Ctrl 换行修饰键所有设备生效）。
+    const m3 = mobile.ctrlEnter.value.includes("\n");
+    console.log(
+      `M3 移动 Ctrl+Enter 换行: ${m3 ? "PASS" : "FAIL"} (value=${JSON.stringify(mobile.ctrlEnter.value)})`,
     );
 
     // C1: 误报触屏的宽屏台式机（用户环境）plain Enter 不换行（=发送）——核心修复。
@@ -233,7 +282,7 @@ async function probe(browser, label, contextOptions, isMac) {
       `C2 误报触屏宽屏台式机 Send 在（按钮两端统一）: ${c2 ? "PASS" : "FAIL"} (coarse=${coarseDesktop.coarse}, sendCount=${coarseDesktop.sendCount})`,
     );
 
-    const allPass = d1 && d2 && d3 && d4 && m1 && m2 && c1 && c2;
+    const allPass = d1 && d2 && d3 && d4 && d5 && d6 && m1 && m2 && m3 && c1 && c2;
     console.log(`\n总计: ${allPass ? "ALL PASS" : "有 FAIL"}`);
     process.exit(allPass ? 0 : 1);
   } finally {

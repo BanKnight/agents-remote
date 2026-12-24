@@ -334,14 +334,19 @@ function ComposerWithInterruptCodex({
           if (e.nativeEvent.isComposing) return;
           if (slashOpenRef.current) return; // slash 菜单打开 → popover 提交高亮项
           if (inputDisabled) return;
-          // 触屏（含平板接硬件键盘）：Enter 换行、⌘/Ctrl+Enter 发送。
+          // 窄屏 composer 模式：Enter 换行、Ctrl/Shift+Enter 换行、⌘+Enter 发送；宽屏走
+          // 下方桌面语义（Enter 发送）。
           if (isMobileComposer) {
             handleTouchEnter(e, sendComposer, (text) => composer.setText(text));
             return;
           }
           if (
-            decideDesktopEnterAction({ shiftKey: e.shiftKey, metaKey: e.metaKey, isMac }) ===
-            "newline"
+            decideDesktopEnterAction({
+              shiftKey: e.shiftKey,
+              ctrlKey: e.ctrlKey,
+              metaKey: e.metaKey,
+              isMac,
+            }) === "newline"
           ) {
             // Shift+Enter / Mac Cmd+Enter：显式插入换行（不依赖原生默认——平板接硬件键盘
             // 时用户实测默认路径被吞，显式插入两端一致）。

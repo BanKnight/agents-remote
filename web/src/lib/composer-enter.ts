@@ -1,66 +1,76 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { KeyboardEvent } from "react";
 
-// 是否走「移动 composer 模式」（Enter 换行；发送按钮显隐已两端统一，不再由本判定驱动）。
-// 判定 = 触屏设备，**与宽度无关**：平板横屏（宽屏）接硬件键盘后曾落到桌面语义
-//（Enter 发送），用户无法换行——触屏平板无论宽窄统一按移动语义（Enter 换行，发送走
-// 卡片内 Send 按钮 / ⌘·Ctrl+Enter）。不裸用 `pointer: coarse`：远程桌面等环境有误报
-// coarse 的先例（见 2026-10-14 判定），以 `maxTouchPoints > 0` 作第二条件排除误报桌面；
-// `any-pointer: coarse` 覆盖接触控板后 `pointer` 可能翻成 fine 的平板。
-export function isMobileComposerMode(opts: {
-  coarse: boolean;
-  anyCoarse: boolean;
-  maxTouchPoints: number;
-}): boolean {
-  return opts.maxTouchPoints > 0 && (opts.coarse || opts.anyCoarse);
+// 「移动 composer 模式」的宽窄分界（px），与项目桌面断点（lg = 1024）对齐。
+export const COMPOSER_DESKTOP_MIN_WIDTH_PX = 1024;
+
+// 是否走「移动 composer 模式」（窄屏：Enter 换行；发送走卡片内 Send 按钮 / ⌘+Enter）。
+// 判定 = 视口是否窄屏（< COMPOSER_DESKTOP_MIN_WIDTH_PX），**不看触屏能力**：Enter 发送、
+// Shift/Ctrl/⌘+Enter 换行都是键盘快捷键语义，按布局宽度（可用空间）分档，不按设备——
+// 平板宽屏态与桌面宽屏统一桌面语义。宽度维度曾因「平板接硬件键盘不能换行」被删
+// （2026-12-16），但删后宽屏触屏的 Enter 发送也一并消失——换行现已改为显式插入（不依赖
+// 原生默认路径），宽度分档不再有副作用。
+export function isMobileComposerMode(opts: { wide: boolean }): boolean {
+  return !opts.wide;
 }
 
-// 触屏 composer 的 Enter 决策：⌘/Ctrl+Enter 发送（硬件键盘可用），其余（含 Shift+Enter）
-// 一律换行——触屏设备上「Enter = 换行」是既有移动语义，接键盘后不得被桌面语义顶掉。
+// 窄屏 composer 的 Enter 决策：Enter / Shift+Enter / Ctrl+Enter 换行（Ctrl 作为换行
+// 修饰键所有设备生效）；⌘(Meta)+Enter 发送（硬件键盘可用）。
 export function decideTouchEnterAction(opts: {
   metaKey: boolean;
   ctrlKey: boolean;
 }): "send" | "newline" {
-  return opts.metaKey || opts.ctrlKey ? "send" : "newline";
+  if (opts.ctrlKey) return "newline";
+  return opts.metaKey ? "send" : "newline";
 }
 
-// 桌面端（非触屏）Enter 键的换行/发送决策。触屏路径由 assistant-ui 的
-// unstable_insertNewlineOnTouchEnter 处理，不经过这里。
-// 规则：Shift+Enter 换行（通用）；Mac 上 Cmd+Enter 也换行；其余 Enter 发送。
+// 桌面语义（非触屏 / 宽屏触屏）Enter 键的换行/发送决策。
+// 规则：Shift+Enter / Ctrl+Enter（所有设备）换行；Mac 上 Cmd+Enter 也换行；其余 Enter 发送。
 export type DesktopEnterAction = "send" | "newline";
 
 export function decideDesktopEnterAction(opts: {
   shiftKey: boolean;
+  ctrlKey: boolean;
   metaKey: boolean;
   isMac: boolean;
 }): DesktopEnterAction {
-  if (opts.shiftKey) return "newline";
+  if (opts.shiftKey || opts.ctrlKey) return "newline";
   if (opts.isMac && opts.metaKey) return "newline";
   return "send";
 }
 
-// 在 textarea 光标处插入换行（桌面 Cmd+Enter 换行用）。execCommand insertText 触发原生
-// input 事件 → 库 onChange → setText，浏览器自动维护光标与撤销栈（受控组件下手动 setText
-// 复位光标不可靠）。composer.setText 仅作 execCommand 不可用时的回退。
+// 在 textarea 光标处插入换行（桌面 / 宽屏触屏的 Shift·Ctrl·Cmd+Enter 换行用）。execCommand
+// insertText 触发原生 input 事件 → 库 onChange → setText，浏览器自动维护光标与撤销栈（受控
+// 组件下手动 setText 复位光标不可靠）。composer.setText 仅作 execCommand 不可用时的回退。
+// 自动滚动：execCommand 插入换行不像原生 Enter 那样把光标滚进视口（Chromium 实测
+// scrollTop 不动）——原本视图贴底或光标在最后一行时手动滚到底，保持「行尾回车看到新行」。
 export function insertNewlineAtCursor(
   ta: HTMLTextAreaElement,
   setText: (text: string) => void,
 ): void {
   ta.focus();
-  if (document.execCommand("insertText", false, "\n")) return;
   const start = ta.selectionStart ?? ta.value.length;
   const end = ta.selectionEnd ?? start;
+  const wasAtBottom = ta.scrollTop + ta.clientHeight >= ta.scrollHeight - 1;
+  const caretOnLastLine = !ta.value.includes("\n", end);
+  const scrollToBottom = wasAtBottom || caretOnLastLine;
+  if (document.execCommand("insertText", false, "\n")) {
+    if (scrollToBottom) ta.scrollTop = ta.scrollHeight;
+    return;
+  }
   setText(`${ta.value.slice(0, start)}\n${ta.value.slice(end)}`);
   requestAnimationFrame(() => {
     ta.selectionStart = ta.selectionEnd = start + 1;
+    if (scrollToBottom) ta.scrollTop = ta.scrollHeight;
   });
 }
 
-// 触屏 composer 的 Enter 动作（四个 route 的 onKeyDown 共用）：⌘/Ctrl+Enter 发送，其余插入
-// 换行。必须显式插入并 preventDefault——硬件键盘/触控板接入时 assistant-ui 的
-// touch-primary 判定（`(pointer: coarse) and (not (any-pointer: fine))`）可能翻为 false，
-// 库会把裸 Enter 当提交，unstable_insertNewlineOnTouchEnter 不再兜底。
-// preventDefault 也让库的 handleKeyPress 被 composeEventHandlers 跳过（不重复发送）。
+// 窄屏 composer 的 Enter 动作（四个 route 的 onKeyDown 共用）：Ctrl/Shift+Enter 换行，
+// 其余按 decideTouchEnterAction（⌘+Enter 发送 / Enter 换行）。必须显式插入并 preventDefault
+// ——硬件键盘/触控板接入时 assistant-ui 的 touch-primary 判定（`(pointer: coarse) and (not
+// (any-pointer: fine))`）可能翻为 false，库会把裸 Enter 当提交，
+// unstable_insertNewlineOnTouchEnter 不再兜底。preventDefault 也让库的 handleKeyPress 被
+// composeEventHandlers 跳过（不重复发送）。
 export function handleTouchEnter(
   event: KeyboardEvent<HTMLTextAreaElement>,
   send: () => void,
@@ -74,22 +84,34 @@ export function handleTouchEnter(
   insertNewlineAtCursor(event.currentTarget, setText);
 }
 
+const COMPOSER_POLICY_MEDIA_QUERY = `(min-width: ${COMPOSER_DESKTOP_MIN_WIDTH_PX}px)`;
+
+function readIsMobileComposer(): boolean {
+  if (typeof window === "undefined" || !window.matchMedia) return false;
+  return isMobileComposerMode({ wide: window.matchMedia(COMPOSER_POLICY_MEDIA_QUERY).matches });
+}
+
 /**
- * 移动 composer 模式 + 平台判定的 mount 时一次性快照（三 adapter composer 单源，此前
+ * 移动 composer 模式 + 平台判定（三 adapter composer 单源，此前
  * ClaudeSessionDetailRoute/ChatSessionDetailRoute(Pi)/AcpSessionDetailRoute 各自 useState
- * 四连逐字重复）。isMobileComposer 仅驱动 Enter 键行为分族（触屏 Enter 换行 / 桌面
- * Enter 发送）；发送按钮显隐已两端统一（hasInput && !inputDisabled），不再由它驱动。
+ * 四连逐字重复）。isMobileComposer 仅驱动 Enter 键行为分族（窄屏 Enter 换行 / 宽屏 Enter
+ * 发送）；发送按钮显隐已两端统一（hasInput && !inputDisabled），不再由它驱动。
  * isMac 供桌面 Enter 键分支（Cmd+Enter 换行）。
+ * isMobileComposer 响应式：宽度随旋转/窗口缩放变化——订阅 media query change 重算
+ * （此前 mount 快照会让 iPad 竖屏→横屏后 Enter 语义滞后）。
  */
 export function useComposerEnterPolicy(): { isMac: boolean; isMobileComposer: boolean } {
-  const [isMobileComposer] = useState(() => {
-    if (typeof window === "undefined" || !window.matchMedia) return false;
-    return isMobileComposerMode({
-      coarse: window.matchMedia("(pointer: coarse)").matches,
-      anyCoarse: window.matchMedia("(any-pointer: coarse)").matches,
-      maxTouchPoints: window.navigator.maxTouchPoints ?? 0,
-    });
-  });
+  const [isMobileComposer, setIsMobileComposer] = useState(readIsMobileComposer);
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mql = window.matchMedia(COMPOSER_POLICY_MEDIA_QUERY);
+    const update = () => setIsMobileComposer(readIsMobileComposer());
+    mql.addEventListener?.("change", update);
+    update();
+    return () => {
+      mql.removeEventListener?.("change", update);
+    };
+  }, []);
   // 平台判定（桌面 Enter 键分支用）：Mac 上 Cmd+Enter 换行、其余平台无此修饰键语义。mount 时一次性判定。
   const [isMac] = useState(
     () =>
