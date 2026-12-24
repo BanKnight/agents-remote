@@ -44,6 +44,8 @@ export function decideDesktopEnterAction(opts: {
 // execCommand insertText 触发原生 input 事件 → 库 onChange → setText，浏览器自动维护光标
 // 与撤销栈（受控组件下手动 setText 复位光标不可靠）。composer.setText 仅作 execCommand
 // 不可用时的回退。
+// execCommand 返回值不可尽信：某些环境（iOS / iPadOS WebKit）可能返回 true 却未实际改动
+// 值——必须对照 ta.value 是否变化，没变就走 setText 回退，否则换行静默丢失。
 // 自动滚动：execCommand 插入换行不像原生 Enter 那样把光标滚进视口（Chromium 实测
 // scrollTop 不动）——原本视图贴底或光标在最后一行时手动滚到底，保持「行尾回车看到新行」。
 export function insertNewlineAtCursor(
@@ -56,7 +58,8 @@ export function insertNewlineAtCursor(
   const wasAtBottom = ta.scrollTop + ta.clientHeight >= ta.scrollHeight - 1;
   const caretOnLastLine = !ta.value.includes("\n", end);
   const scrollToBottom = wasAtBottom || caretOnLastLine;
-  if (document.execCommand("insertText", false, "\n")) {
+  const valueBefore = ta.value;
+  if (document.execCommand("insertText", false, "\n") && ta.value !== valueBefore) {
     if (scrollToBottom) ta.scrollTop = ta.scrollHeight;
     return;
   }

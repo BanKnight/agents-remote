@@ -209,13 +209,30 @@ test("insertNewlineAtCursor scrolls to bottom when view is at bottom (fallback p
 });
 
 test("insertNewlineAtCursor scrolls to bottom when caret is on the last line (execCommand path)", () => {
-  (dom.window.document as unknown as { execCommand: () => boolean }).execCommand = () => true;
   const ta = makeTextarea("line1\nline2", 11); // 光标在最后一行
+  (dom.window.document as unknown as { execCommand: () => boolean }).execCommand = () => {
+    ta.value += "\n";
+    return true;
+  };
   setScrollMetrics(ta, 400, 100, 150); // 视图并未贴底，但光标在最后一行
   const setText = mock((_text: string) => {});
   insertNewlineAtCursor(ta, setText);
   expect(setText).not.toHaveBeenCalled();
+  expect(ta.value).toBe("line1\nline2\n");
   expect(ta.scrollTop).toBe(400);
+});
+
+test("insertNewlineAtCursor falls back to setText when execCommand returns true but value unchanged", () => {
+  const ta = makeTextarea("hello", 5);
+  // iOS / iPadOS WebKit 可能返回 true 却未改动值——必须视为失败并回退。
+  (dom.window.document as unknown as { execCommand: () => boolean }).execCommand = () => true;
+  const setText = mock((text: string) => {
+    ta.value = text;
+  });
+  insertNewlineAtCursor(ta, setText);
+  expect(setText).toHaveBeenCalledWith("hello\n");
+  for (const cb of rafCallbacks) cb(0);
+  expect(ta.selectionStart).toBe(6);
 });
 
 test("insertNewlineAtCursor does not scroll when caret is in the middle and view is not at bottom", () => {
