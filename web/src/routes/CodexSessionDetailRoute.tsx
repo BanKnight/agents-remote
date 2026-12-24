@@ -31,7 +31,7 @@ import { useComposerKeyboardAvoidance } from "../lib/use-composer-keyboard-avoid
 import { useComposerDraft } from "../lib/composer-draft";
 import {
   decideDesktopEnterAction,
-  handleTouchEnter,
+  handleMobileEnter,
   insertNewlineAtCursor,
   useComposerEnterPolicy,
 } from "../lib/composer-enter";
@@ -334,10 +334,10 @@ function ComposerWithInterruptCodex({
           if (e.nativeEvent.isComposing) return;
           if (slashOpenRef.current) return; // slash 菜单打开 → popover 提交高亮项
           if (inputDisabled) return;
-          // 窄屏 composer 模式：Enter 换行、Ctrl/Shift+Enter 换行、⌘+Enter 发送；宽屏走
-          // 下方桌面语义（Enter 发送）。
+          // 手机形态 composer 模式（软键盘 + 输入法换行）：Enter 换行、Ctrl/Shift+Enter
+          // 换行、⌘+Enter 发送；桌面 / 平板实体键盘走下方桌面语义（Enter 发送）。
           if (isMobileComposer) {
-            handleTouchEnter(e, sendComposer, (text) => composer.setText(text));
+            handleMobileEnter(e, sendComposer, (text) => composer.setText(text));
             return;
           }
           if (

@@ -145,7 +145,7 @@
      发送·停止同位互斥 .send2/.send2.stopstate；几何与色语义 = design components.css
      单源 1:1。显隐切换 = CSS 容器查询：composer 卡（.composer-card）宽 < 断点显 .iicn、
      ≥ 断点显 .ipill——2026-11-01 从视口 @media ≥1024 改定（分屏压窄面板自动收起，零 JS）；
-     COMPOSER_DESKTOP_MIN_WIDTH_PX 只管 Enter 键分族（composer-enter.ts），与本切换无关） ---- */
+     Enter 键分族按手机形态（screen 短边，composer-enter.ts），与本切换无关） ---- */
   .iicn {
     flex: none;
     display: flex;

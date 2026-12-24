@@ -56,7 +56,7 @@ import { ComposerStopSend } from "../components/ui/composer-actions";
 import { useComposerKeyboardAvoidance } from "../lib/use-composer-keyboard-avoidance";
 import {
   decideDesktopEnterAction,
-  handleTouchEnter,
+  handleMobileEnter,
   insertNewlineAtCursor,
   useComposerEnterPolicy,
 } from "../lib/composer-enter";
@@ -4195,7 +4195,7 @@ function ComposerWithInterrupt({
   const isRunning = useAuiState((s) => s.thread.isRunning);
   // composer.isEmpty 驱动卡片内 Send/Stop 互斥（hasInput = !isEmpty）。
   const isEmpty = useAuiState((s) => s.composer.isEmpty);
-  // 「移动 composer 模式」判定 = 窄屏（useComposerEnterPolicy 单源，响应式）。
+  // 「移动 composer 模式」判定 = 手机形态（screen 短边 < 600px；桌面 / 平板实体键盘走桌面语义）。
   const { isMac, isMobileComposer } = useComposerEnterPolicy();
 
   // 草稿持久化（2026-10-02 用户需求）：未发送 / 未主动删除的输入一直保留——刷新、PWA 重开、
@@ -4404,15 +4404,16 @@ function ComposerWithInterrupt({
             if (e.nativeEvent.isComposing) return; // IME 组字中 → 默认换行/确认
             if (slashOpenRef.current) return; // slash 菜单打开 → popover 提交高亮项
             if (inputDisabled) return; // 等待用户动作 / 断开 → 已 disabled
-            // 窄屏 composer 模式：Enter 换行、Ctrl/Shift+Enter 换行、⌘+Enter 发送
-            //（handleTouchEnter 显式插入换行并 preventDefault——硬件键盘接入时库的
-            // touch-primary 判定可能失效）。宽屏走下方桌面语义（Enter 发送）。
+            // 手机形态 composer 模式（软键盘 + 输入法换行）：Enter 换行、Ctrl/Shift+Enter
+            // 换行、⌘+Enter 发送（handleMobileEnter 显式插入换行并 preventDefault——输入法
+            // 换行键与实体 Enter 同一 keydown，不能把无修饰 Enter 当发送）。桌面 / 平板实体
+            // 键盘走下方桌面语义（Enter 发送）。
             if (isMobileComposer) {
-              handleTouchEnter(e, sendComposer, (text) => composer.setText(text));
+              handleMobileEnter(e, sendComposer, (text) => composer.setText(text));
               return;
             }
-            // 宽屏：显式决策。Shift+Enter / Ctrl+Enter（通用）/ Cmd+Enter（Mac）换行，
-            // 其余 Enter 发送。
+            // 桌面语义（桌面 / 平板实体键盘）：显式决策。Shift+Enter / Ctrl+Enter（通用）/
+            // Cmd+Enter（Mac）换行，其余 Enter 发送。
             if (
               decideDesktopEnterAction({
                 shiftKey: e.shiftKey,

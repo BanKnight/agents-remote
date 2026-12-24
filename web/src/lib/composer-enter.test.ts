@@ -2,25 +2,29 @@ import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import {
   decideDesktopEnterAction,
-  decideTouchEnterAction,
-  handleTouchEnter,
+  decideMobileEnterAction,
+  handleMobileEnter,
   insertNewlineAtCursor,
   isMobileComposerMode,
 } from "./composer-enter";
 
-test("mobile composer mode = narrow viewport (no touch-device condition)", () => {
-  // 窄屏（手机 / iPad 竖屏 / 窄桌面窗口）→ 移动模式（Enter 换行 + Send）。
-  expect(isMobileComposerMode({ wide: false })).toBe(true);
-  // 宽屏（桌面宽屏 / 平板横屏）→ 桌面语义（Enter 发送 + Shift/Ctrl/⌘+Enter 换行）。
-  expect(isMobileComposerMode({ wide: true })).toBe(false);
+test("mobile composer mode = phone form factor (screen short edge < 600px)", () => {
+  // 手机（短边 360–440）→ 移动语义（Enter 换行 + 输入法换行键原样）。
+  expect(isMobileComposerMode({ screenShortEdge: 390 })).toBe(true);
+  expect(isMobileComposerMode({ screenShortEdge: 430 })).toBe(true);
+  expect(isMobileComposerMode({ screenShortEdge: 599 })).toBe(true);
+  // 平板（iPad mini 短边 744 起）/ 桌面（含窄窗口，screen 短边 ≥ 600）→ 桌面语义。
+  expect(isMobileComposerMode({ screenShortEdge: 600 })).toBe(false);
+  expect(isMobileComposerMode({ screenShortEdge: 744 })).toBe(false);
+  expect(isMobileComposerMode({ screenShortEdge: 1440 })).toBe(false);
 });
 
-test("narrow composer: Cmd+Enter sends; Enter/Shift/Ctrl+Enter newline", () => {
-  expect(decideTouchEnterAction({ metaKey: true, ctrlKey: false })).toBe("send");
+test("mobile composer: Cmd+Enter sends; Enter/Shift/Ctrl+Enter newline", () => {
+  expect(decideMobileEnterAction({ metaKey: true, ctrlKey: false })).toBe("send");
   // Ctrl 作为换行修饰键：所有设备生效（覆盖 ⌘）。
-  expect(decideTouchEnterAction({ metaKey: false, ctrlKey: true })).toBe("newline");
-  expect(decideTouchEnterAction({ metaKey: true, ctrlKey: true })).toBe("newline");
-  expect(decideTouchEnterAction({ metaKey: false, ctrlKey: false })).toBe("newline");
+  expect(decideMobileEnterAction({ metaKey: false, ctrlKey: true })).toBe("newline");
+  expect(decideMobileEnterAction({ metaKey: true, ctrlKey: true })).toBe("newline");
+  expect(decideMobileEnterAction({ metaKey: false, ctrlKey: false })).toBe("newline");
 });
 
 test("plain Enter sends on all desktop platforms", () => {
@@ -64,7 +68,7 @@ test("Cmd+Enter inserts a newline only on Mac", () => {
   ).toBe("send");
 });
 
-// handleTouchEnter：窄屏 Enter 显式插入换行（不依赖库的 touch-primary 判定），Ctrl/Shift+Enter
+// handleMobileEnter：手机形态 Enter 显式插入换行（不依赖库的 touch-primary 判定），Ctrl/Shift+Enter
 // 换行、⌘+Enter 才发送。JSDOM 无 execCommand → 走 setText 回退（断言回退路径被走到，与真机
 // 行为一致）。
 let dom: JSDOM;
@@ -124,19 +128,19 @@ function setScrollMetrics(
   });
 }
 
-test("narrow Enter inserts a newline and does not send", () => {
+test("phone Enter inserts a newline and does not send", () => {
   const ta = makeTextarea("hello", 5);
   const send = mock(() => {});
   const setText = mock((_text: string) => {});
   const preventDefault = mock(() => {});
-  handleTouchEnter(
+  handleMobileEnter(
     {
       preventDefault,
       metaKey: false,
       ctrlKey: false,
       shiftKey: true,
       currentTarget: ta,
-    } as unknown as Parameters<typeof handleTouchEnter>[0],
+    } as unknown as Parameters<typeof handleMobileEnter>[0],
     send,
     setText,
   );
@@ -145,19 +149,19 @@ test("narrow Enter inserts a newline and does not send", () => {
   expect(setText).toHaveBeenCalledWith("hello\n");
 });
 
-test("narrow Ctrl+Enter inserts a newline and does not send", () => {
+test("phone Ctrl+Enter inserts a newline and does not send", () => {
   const ta = makeTextarea("hello", 5);
   const send = mock(() => {});
   const setText = mock((_text: string) => {});
   const preventDefault = mock(() => {});
-  handleTouchEnter(
+  handleMobileEnter(
     {
       preventDefault,
       metaKey: false,
       ctrlKey: true,
       shiftKey: false,
       currentTarget: ta,
-    } as unknown as Parameters<typeof handleTouchEnter>[0],
+    } as unknown as Parameters<typeof handleMobileEnter>[0],
     send,
     setText,
   );
@@ -166,19 +170,19 @@ test("narrow Ctrl+Enter inserts a newline and does not send", () => {
   expect(setText).toHaveBeenCalledWith("hello\n");
 });
 
-test("narrow Cmd+Enter sends without inserting a newline", () => {
+test("phone Cmd+Enter sends without inserting a newline", () => {
   const ta = makeTextarea("hello", 5);
   const send = mock(() => {});
   const setText = mock((_text: string) => {});
   const preventDefault = mock(() => {});
-  handleTouchEnter(
+  handleMobileEnter(
     {
       preventDefault,
       metaKey: true,
       ctrlKey: false,
       shiftKey: false,
       currentTarget: ta,
-    } as unknown as Parameters<typeof handleTouchEnter>[0],
+    } as unknown as Parameters<typeof handleMobileEnter>[0],
     send,
     setText,
   );

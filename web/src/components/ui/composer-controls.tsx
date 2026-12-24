@@ -25,15 +25,15 @@ import { OptionMenu, type OptionMenuAccent } from "./option-menu";
 /**
  * composer 控制行三选择器（权限/模型/推理深度；v1.4 03a 单源，自 ClaudeSessionDetailRoute
  * 迁入）。trigger = 双形态：窄端彩色图标 .iicn（紫盾/蓝星/橙脑，03a 语义色）/ 宽端文字
- * pill .ipill，由 CSS @media 1024 切换显隐（与 COMPOSER_DESKTOP_MIN_WIDTH_PX 同口径，
- * 零 JS）；菜单 = glisse 卡片原位上方长出（2026-12-14 起全站菜单单源，两端同形，不落
+ * pill .ipill，由 CSS @media 1024 切换显隐（纯布局，零 JS）；菜单 = glisse 卡片原位上方
+ * 长出（2026-12-14 起全站菜单单源，两端同形，不落
  * 底部 sheet）。选项数据与 switch 管道自原 selector 原样承接（ModelSelector/
  * PermissionModeSelector/EffortSelector 的 switching spinner 语义保留）。
  */
 
 /** 双形态触发钮：.iicn（窄）/.ipill（宽）由 CSS 容器查询互斥显隐（composer 卡宽 ≥ 断点
- * 显 .ipill，< 断点显 .iicn——分屏压窄面板自动收起；COMPOSER_DESKTOP_MIN_WIDTH_PX 只管
- * Enter 键分族，与本切换无关），任一时刻仅一个可见，
+ * 显 .ipill，< 断点显 .iicn——分屏压窄面板自动收起；Enter 键分族按手机形态（screen
+ * 短边，composer-enter.ts），与本切换无关），任一时刻仅一个可见，
  * button 本身做 inline-flex 正常盒（几何 = 唯一可见子）。**不能用 display:contents**——
  * 无盒元素 getBoundingClientRect() 为全零，Radix popper anchor 塌到 (0,0)，菜单被
  * collision 翻转推到视口顶（探针 anchored 断言实锤）。**forwardRef + {...rest} 透传是

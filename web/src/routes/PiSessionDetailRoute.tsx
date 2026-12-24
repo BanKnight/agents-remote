@@ -15,7 +15,7 @@ import { useComposerKeyboardAvoidance } from "../lib/use-composer-keyboard-avoid
 import { useComposerDraft } from "../lib/composer-draft";
 import {
   decideDesktopEnterAction,
-  handleTouchEnter,
+  handleMobileEnter,
   insertNewlineAtCursor,
   useComposerEnterPolicy,
 } from "../lib/composer-enter";
@@ -624,7 +624,7 @@ function ComposerWithInterruptPi({
           }
           if (inputDisabled) return;
           if (isMobileComposer) {
-            handleTouchEnter(e, sendComposer, (text) => composer.setText(text));
+            handleMobileEnter(e, sendComposer, (text) => composer.setText(text));
             return;
           }
           if (

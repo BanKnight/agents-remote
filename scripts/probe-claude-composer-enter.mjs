@@ -1,12 +1,13 @@
-// 探针：验证 claude composer 桌面 Enter 键行为 + 移动端回归保护。
+// 探针：验证 claude composer 的 Enter 键行为（按形态分族：手机 vs 平板/桌面）。
 //
-// 桌面目标：plain Enter 发送（textarea 不换行）/ Shift+Enter / Ctrl+Enter / Mac Cmd+Enter 换行
-// + 光标在最后一行换行后自动滚到底。
-// 移动（窄屏）目标：plain Enter 换行 + Ctrl+Enter 换行 + 卡片内显式 Send 才发送（回归保护）。
+// 桌面 / 平板（实体键盘，任意屏幕方向与窗口宽度）目标：plain Enter 发送（textarea 不换行）
+// / Shift+Enter / Ctrl+Enter / Mac Cmd+Enter 换行 + 光标在最后一行换行后自动滚到底。
+// 手机（screen 短边 < 600px，软键盘 + 输入法换行）目标：plain Enter 换行 + Ctrl+Enter 换行
+// + 卡片内显式 Send 才发送（回归保护）。
 //
 // 核心断言不依赖 send 是否成功——preventDefault 已阻止换行，与 send 路径无关。
 // 密码由脚本自读（env → config.yaml → api 进程 environ），不进 agent 上下文、不打印值。
-// 用法：node scripts/probe-claude-composer-enter.mjs
+// 用法：bun scripts/probe-claude-composer-enter.mjs
 import { chromium } from "@playwright/test";
 import { readAppPassword, readAppPasswordSource } from "./lib/deploy-config.mjs";
 
@@ -126,7 +127,12 @@ async function probe(browser, label, contextOptions, isMac) {
 
   const coarse = await page.evaluate(() => window.matchMedia("(pointer: coarse)").matches);
   const platform = await page.evaluate(() => navigator.platform);
-  console.log(`[${label}] (pointer:coarse)=${coarse}  platform=${platform}  (密码源: ${pw})`);
+  const screenShortEdge = await page.evaluate(() =>
+    Math.min(window.screen.width, window.screen.height),
+  );
+  console.log(
+    `[${label}] (pointer:coarse)=${coarse}  platform=${platform}  screenShortEdge=${screenShortEdge}  (密码源: ${pw})`,
+  );
 
   const results = {};
 
@@ -197,7 +203,7 @@ async function probe(browser, label, contextOptions, isMac) {
   console.log(`[${label}] 输入"hi"后 Send 按钮数=${results.sendCount}`);
 
   await ctx.close();
-  return { label, coarse, ...results };
+  return { label, coarse, screenShortEdge, ...results };
 }
 
 (async () => {
@@ -205,18 +211,48 @@ async function probe(browser, label, contextOptions, isMac) {
   try {
     const desktop = await probe(browser, "desktop", {}, false);
     const desktopMac = await probe(browser, "desktop-mac", {}, true);
-    // 决定性 case：复现用户环境——误报触屏（hasTouch → coarse=true）的宽屏台式机（1440≥1024）。
-    // 期望：判为桌面 composer → plain Enter 发送（不换行）、无 ↑ Send 按钮。
+    // 误报触屏（hasTouch → coarse=true）的台式机：不受触屏条件影响 → 仍桌面语义。
     const coarseDesktop = await probe(
       browser,
       "coarse-desktop",
-      { hasTouch: true, viewport: { width: 1440, height: 900 } },
+      {
+        hasTouch: true,
+        viewport: { width: 1440, height: 900 },
+        screen: { width: 1440, height: 900 },
+      },
       false,
     );
+    // 手机（screen 短边 390 < 600）→ 移动语义回归保护。
     const mobile = await probe(
       browser,
       "mobile",
-      { isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } },
+      {
+        isMobile: true,
+        hasTouch: true,
+        viewport: { width: 390, height: 844 },
+        screen: { width: 390, height: 844 },
+      },
+      false,
+    );
+    // 触屏平板竖屏（iPad 820×1180，短边 820 ≥ 600）：用户接实体键盘要求 Enter 发送。
+    const tabletPortrait = await probe(
+      browser,
+      "tablet-portrait",
+      {
+        hasTouch: true,
+        viewport: { width: 820, height: 1180 },
+        screen: { width: 820, height: 1180 },
+      },
+      false,
+    );
+    // 桌面窄窗口（窗口 700×800，但屏幕 1440×900）：窗口宽度不影响分族 → Enter 发送。
+    const desktopNarrow = await probe(
+      browser,
+      "desktop-narrow",
+      {
+        viewport: { width: 700, height: 800 },
+        screen: { width: 1440, height: 900 },
+      },
       false,
     );
 
@@ -271,18 +307,28 @@ async function probe(browser, label, contextOptions, isMac) {
       `M3 移动 Ctrl+Enter 换行: ${m3 ? "PASS" : "FAIL"} (value=${JSON.stringify(mobile.ctrlEnter.value)})`,
     );
 
-    // C1: 误报触屏的宽屏台式机（用户环境）plain Enter 不换行（=发送）——核心修复。
+    // C1: 误报触屏的台式机 plain Enter 不换行（=发送）——分族不看触屏条件。
     const c1 = !coarseDesktop.plainEnter.value.includes("\n");
     console.log(
-      `C1 误报触屏宽屏台式机 plain Enter 不换行(=发送): ${c1 ? "PASS" : "FAIL"} (coarse=${coarseDesktop.coarse}, value=${JSON.stringify(coarseDesktop.plainEnter.value)}, formSubmit=${coarseDesktop.plainEnter.formSubmitFired})`,
+      `C1 误报触屏台式机 plain Enter 不换行(=发送): ${c1 ? "PASS" : "FAIL"} (coarse=${coarseDesktop.coarse}, value=${JSON.stringify(coarseDesktop.plainEnter.value)}, formSubmit=${coarseDesktop.plainEnter.formSubmitFired})`,
     );
-    // C2: 该环境同样显示 Send（按钮两端统一后按宽度不再区分，仅 Enter 行为仍分族）。
+    // C2: 该环境同样显示 Send（按钮两端统一，仅 Enter 行为分族）。
     const c2 = coarseDesktop.sendCount === 1;
     console.log(
-      `C2 误报触屏宽屏台式机 Send 在（按钮两端统一）: ${c2 ? "PASS" : "FAIL"} (coarse=${coarseDesktop.coarse}, sendCount=${coarseDesktop.sendCount})`,
+      `C2 误报触屏台式机 Send 在（按钮两端统一）: ${c2 ? "PASS" : "FAIL"} (coarse=${coarseDesktop.coarse}, sendCount=${coarseDesktop.sendCount})`,
+    );
+    // T1: 触屏平板竖屏（iPad 820×1180）plain Enter 发送（用户实体键盘需求）。
+    const t1 = !tabletPortrait.plainEnter.value.includes("\n");
+    console.log(
+      `T1 平板竖屏 plain Enter 不换行(=发送): ${t1 ? "PASS" : "FAIL"} (shortEdge=${tabletPortrait.screenShortEdge}, value=${JSON.stringify(tabletPortrait.plainEnter.value)})`,
+    );
+    // N1: 桌面窄窗口（700 宽，屏幕 1440×900）plain Enter 发送——不看窗口宽度。
+    const n1 = !desktopNarrow.plainEnter.value.includes("\n");
+    console.log(
+      `N1 桌面窄窗口 plain Enter 不换行(=发送): ${n1 ? "PASS" : "FAIL"} (shortEdge=${desktopNarrow.screenShortEdge}, value=${JSON.stringify(desktopNarrow.plainEnter.value)})`,
     );
 
-    const allPass = d1 && d2 && d3 && d4 && d5 && d6 && m1 && m2 && m3 && c1 && c2;
+    const allPass = d1 && d2 && d3 && d4 && d5 && d6 && m1 && m2 && m3 && c1 && c2 && t1 && n1;
     console.log(`\n总计: ${allPass ? "ALL PASS" : "有 FAIL"}`);
     process.exit(allPass ? 0 : 1);
   } finally {
