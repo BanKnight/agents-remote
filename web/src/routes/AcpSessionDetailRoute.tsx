@@ -12,6 +12,7 @@ import {
   decideDesktopEnterAction,
   handleMobileEnter,
   insertNewlineAtCursor,
+  traceComposerEnterKeydown,
   useComposerEnterPolicy,
 } from "../lib/composer-enter";
 import { composerImeHandlers } from "../lib/composer-ime-watch";
@@ -127,6 +128,12 @@ function ComposerWithInterruptAcp({
         className="block min-h-[2.5rem] max-h-32 sm:min-h-[4.5rem] w-full resize-none bg-transparent px-3.5 pt-2.5 pb-1 text-sm text-on-surface placeholder:text-on-surface-muted outline-none"
         rows={1}
         onKeyDown={(e) => {
+          traceComposerEnterKeydown(e, {
+            mobile: isMobileComposer,
+            isMac,
+            slash: false,
+            disabled: inputDisabled,
+          });
           if (e.key !== "Enter") return;
           if (e.nativeEvent.isComposing) return;
           if (inputDisabled) return;

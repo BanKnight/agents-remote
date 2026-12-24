@@ -58,6 +58,7 @@ import {
   decideDesktopEnterAction,
   handleMobileEnter,
   insertNewlineAtCursor,
+  traceComposerEnterKeydown,
   useComposerEnterPolicy,
 } from "../lib/composer-enter";
 import { composerImeHandlers } from "../lib/composer-ime-watch";
@@ -4399,6 +4400,12 @@ function ComposerWithInterrupt({
           onKeyDown={(e) => {
             // Record key for slash command's Enter-submit (see Action.onExecute).
             lastKeyRef.current = e.key;
+            traceComposerEnterKeydown(e, {
+              mobile: isMobileComposer,
+              isMac,
+              slash: slashOpenRef.current,
+              disabled: inputDisabled,
+            });
             if (e.key !== "Enter") return;
             // 先把 Enter 让给这些路径（换行/自行处理）：
             if (e.nativeEvent.isComposing) return; // IME 组字中 → 默认换行/确认

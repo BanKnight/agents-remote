@@ -33,6 +33,7 @@ import {
   decideDesktopEnterAction,
   handleMobileEnter,
   insertNewlineAtCursor,
+  traceComposerEnterKeydown,
   useComposerEnterPolicy,
 } from "../lib/composer-enter";
 import { composerImeHandlers } from "../lib/composer-ime-watch";
@@ -330,6 +331,12 @@ function ComposerWithInterruptCodex({
         onKeyDown={(e) => {
           // Record key for slash popover's Enter-submit (see Action.onExecute).
           lastKeyRef.current = e.key;
+          traceComposerEnterKeydown(e, {
+            mobile: isMobileComposer,
+            isMac,
+            slash: slashOpenRef.current,
+            disabled: inputDisabled,
+          });
           if (e.key !== "Enter") return;
           if (e.nativeEvent.isComposing) return;
           if (slashOpenRef.current) return; // slash 菜单打开 → popover 提交高亮项

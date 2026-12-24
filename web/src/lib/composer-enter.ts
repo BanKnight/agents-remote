@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { KeyboardEvent } from "react";
+import { isDiagEnabled, recordDiag } from "./diag-log";
 
 // 手机屏短边上限（px）：手机短边 ≤ ~440（iPhone Pro Max 430、Android 常见 360–412）；
 // iPad mini 竖屏短边 744 起、桌面显示器短边通常 ≥ 768（上网本 1024×600 恰在界外）。用
@@ -59,15 +60,50 @@ export function insertNewlineAtCursor(
   const caretOnLastLine = !ta.value.includes("\n", end);
   const scrollToBottom = wasAtBottom || caretOnLastLine;
   const valueBefore = ta.value;
-  if (document.execCommand("insertText", false, "\n") && ta.value !== valueBefore) {
+  let execRet: boolean | null = null;
+  try {
+    execRet = document.execCommand("insertText", false, "\n");
+  } catch {
+    execRet = null;
+  }
+  const execChanged = ta.value !== valueBefore;
+  if (execRet === true && execChanged) {
+    if (isDiagEnabled()) {
+      recordDiag(
+        "composer",
+        `nl path=exec exec=1 chg=1 len=${valueBefore.length}->${ta.value.length} scroll=${+scrollToBottom}`,
+      );
+    }
     if (scrollToBottom) ta.scrollTop = ta.scrollHeight;
     return;
   }
   setText(`${ta.value.slice(0, start)}\n${ta.value.slice(end)}`);
+  if (isDiagEnabled()) {
+    recordDiag(
+      "composer",
+      `nl path=fallback exec=${execRet === null ? "throw" : +execRet} chg=${+execChanged} len=${valueBefore.length}->${ta.value.length} scroll=${+scrollToBottom}`,
+    );
+  }
   requestAnimationFrame(() => {
     ta.selectionStart = ta.selectionEnd = start + 1;
     if (scrollToBottom) ta.scrollTop = ta.scrollHeight;
   });
+}
+
+// 诊断（临时取证）：Enter 键 keydown 的原始字段 + 分族状态，经 DiagFab 查看/上传
+//（iPadOS WebKit 修饰键行为 Chromium 复现不了，§22 证据纪律：先取真机第一手数据）。
+// 开关关闭时零开销；只记 Enter 或带 Ctrl/Alt 的组合，避免普通键入刷掉 24 行缓冲。
+export function traceComposerEnterKeydown(
+  event: KeyboardEvent<HTMLTextAreaElement>,
+  state: { mobile: boolean; isMac: boolean; slash: boolean; disabled: boolean },
+): void {
+  if (!isDiagEnabled()) return;
+  if (event.key !== "Enter" && event.key !== "Return" && !event.ctrlKey && !event.altKey) return;
+  const native = event.nativeEvent;
+  recordDiag(
+    "composer",
+    `kd key=${event.key} code=${event.code} sk=${+event.shiftKey} ck=${+event.ctrlKey} mk=${+event.metaKey} ak=${+event.altKey} ic=${+native.isComposing} kc=${native.keyCode} morph=${state.mobile ? "phone" : "desk"} mac=${+state.isMac} slash=${+state.slash} dis=${+state.disabled}`,
+  );
 }
 
 // 手机形态 composer 的 Enter 动作（四个 route 的 onKeyDown 共用）：Ctrl/Shift+Enter 换行，
