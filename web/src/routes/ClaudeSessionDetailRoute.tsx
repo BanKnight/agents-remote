@@ -11,6 +11,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type MouseEvent as ReactMouseEvent,
   type MutableRefObject,
 } from "react";
@@ -114,12 +115,14 @@ import {
 } from "../components/ui/composer-attach";
 import {
   buildToolCardToolProps,
+  describeToolCall,
   getToolDisplayMeta,
   getToolRenderer,
   isMcpAppTool,
+  isToolCardRunning,
 } from "../components/assistant-ui/tool-ui-registry";
 import { GenUiWidgetMessage } from "../components/assistant-ui/gen-ui-widget-card";
-import { ToolHead } from "../components/assistant-ui/tool-head";
+import { Spinner, ToolHead, ToolIcon } from "../components/assistant-ui/tool-head";
 import { AttachmentBubble, ATTACHMENT_CONFIG } from "../components/assistant-ui/attachment-bubble";
 import { CompactBlock } from "../components/assistant-ui/compact-block";
 import type { CodexNotice } from "./codex-adapter";
@@ -1475,28 +1478,35 @@ function AssistantChatBubble() {
   );
 }
 
+// 活动组展开态里的思考成员复用原 AssistantChatBubble 路径；上下文让内嵌
+// ReasoningGroup 默认展开（保留长按选区/复制/全屏等原气泡交互）。
+const ActivityMemberExpandedContext = createContext(false);
+
 function ReasoningGroup({ running, children }: { running: boolean; children: React.ReactNode }) {
   const { t } = useT();
   const message = useAuiState((s) => s.message);
   const custom = message.metadata?.custom as Record<string, unknown> | undefined;
   const estimatedTokens =
     typeof custom?.estimatedTokens === "number" ? custom.estimatedTokens : null;
+  const expandedByDefault = useContext(ActivityMemberExpandedContext);
 
   return (
     <CollapsibleSection
-      className="my-1 text-assistant/90"
-      dividerClassName="border-assistant-deep/20"
+      defaultExpanded={expandedByDefault}
+      className="my-1 text-ink-1"
+      dividerClassName="border-sep"
       header={
         <ToolHead
           icon="thinking"
+          iconClassName="text-pin"
           badge={t("claude.thinking.title")}
-          badgeClassName="bg-assistant/10 text-assistant"
+          badgeClassName="bg-tint-purple text-ink-1"
           detail={estimatedTokens != null ? `${formatTokenCount(estimatedTokens)} tokens` : null}
           status={running ? "running" : null}
         />
       }
     >
-      <div className="text-caption text-assistant/70 whitespace-pre-wrap leading-relaxed">
+      <div className="whitespace-pre-wrap text-caption text-ink-1 [overflow-wrap:anywhere]">
         {children}
       </div>
     </CollapsibleSection>
@@ -1880,62 +1890,194 @@ function ToolCardInner({
   );
 }
 
-// ── 工具调用聚合折叠（§6.68）────────────────────────────────────────
-// 连续 ≥2 个 groupable tool-card 折叠为一条摘要行（zcode 风格），默认折叠；
-// 展开后逐卡复用同一 ToolUI（embedded 形态）。单卡/待审批/错误等保持原形。
+// ── 工具/思考活动聚合折叠（§6.68 + §6.69）────────────────────────────
+// 连续 ≥2 个 groupable 活动（tool-card 或 reasoning-only 消息）折叠为一条摘要行，
+// 默认折叠；折叠态内容超出视口时单行横向滚动（广告屏式）。展开后逐成员复用原卡。
 function GroupedToolCardMessage() {
   const custom = useAuiState(
     (s) => s.message.metadata?.custom as Record<string, unknown> | undefined,
   );
   const toolName = (custom?.toolName as string) ?? "?";
   return (
-    <div className="relative">
+    <div data-activity-member="tool" className="relative">
       <ToolCardInner custom={custom} toolName={toolName} embedded />
       <RawDebugTooltip custom={custom} className="absolute -top-1 right-0.5" />
     </div>
   );
 }
 
-// 展开组内用：成员只可能是 tool-card system 消息。
-const GROUPED_TOOL_MESSAGE_COMPONENTS = {
-  UserMessage: GroupedToolCardMessage,
-  AssistantMessage: GroupedToolCardMessage,
+// 展开组内的 reasoning-only 成员：复用原 AssistantChatBubble（保留长按选区/复制/
+// 全屏等原气泡交互），上下文让内嵌 ReasoningGroup 默认展开。
+function GroupedReasoningMember() {
+  return (
+    <div data-activity-member="reasoning" className="min-w-0">
+      <ActivityMemberExpandedContext.Provider value={true}>
+        <AssistantChatBubble />
+      </ActivityMemberExpandedContext.Provider>
+    </div>
+  );
+}
+
+function EmptyActivityMember() {
+  return null;
+}
+
+// 展开组内成员只可能是 reasoning-only assistant 或 tool-card system。
+const ACTIVITY_MEMBER_COMPONENTS = {
+  UserMessage: EmptyActivityMember,
+  AssistantMessage: GroupedReasoningMember,
   SystemMessage: GroupedToolCardMessage,
 } as const;
 
-function ToolCallGroup({ indices }: { indices: number[] }) {
+const ACTIVITY_TICKER_PX_PER_SECOND = 40;
+const ACTIVITY_TICKER_MIN_DURATION_SECONDS = 6;
+const ACTIVITY_TICKER_OVERFLOW_TOLERANCE_PX = 1;
+
+type ActivityTickerRow = {
+  kind: "reasoning" | "tool";
+  icon: string;
+  labelKey: string | null;
+  fallback: string;
+  detail: string | null;
+  running: boolean;
+};
+
+type ActivitySummaryTuple = [
+  ActivityTickerRow["kind"],
+  string,
+  string | null,
+  string,
+  string | null,
+  number,
+];
+
+function ActivityGroup({ indices }: { indices: number[] }) {
   const { t } = useT();
   const [expanded, setExpanded] = useState(false);
   const contentId = useId();
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const copyRef = useRef<HTMLDivElement>(null);
+  const [ticker, setTicker] = useState({ overflow: false, durationSeconds: 0 });
   // selector 只产出 primitive JSON 字符串（useAuiState 需引用稳定，§useaui-state-selector-stability）。
   const summaryJson = useAuiState((s) =>
     JSON.stringify(
-      indices.map((i) => {
+      indices.map((i): ActivitySummaryTuple => {
         const m = s.thread.messages[i];
         const custom = (m?.metadata?.custom ?? {}) as Record<string, unknown>;
+        if (m && isReasoningOnlyAssistantMessage(m)) {
+          const running = (m as { status?: { type?: string } }).status?.type === "running";
+          const estimatedTokens =
+            typeof custom.estimatedTokens === "number" ? custom.estimatedTokens : null;
+          return [
+            "reasoning",
+            "thinking",
+            "claude.thinking.title",
+            "",
+            estimatedTokens != null ? `${formatTokenCount(estimatedTokens)} tokens` : null,
+            running ? 1 : 0,
+          ];
+        }
         const toolName = (custom.toolName as string) ?? "?";
         const meta = getToolDisplayMeta(toolName);
-        const running = custom.result == null && custom.isError !== true;
-        return [toolName, meta.icon, meta.typeLabel ?? null, running ? 1 : 0];
+        const running = isToolCardRunning(custom);
+        return [
+          "tool",
+          meta.icon,
+          meta.typeLabel ?? null,
+          toolName,
+          describeToolCall(custom, toolName),
+          running ? 1 : 0,
+        ];
       }),
     ),
   );
   const summary = useMemo(
-    () => JSON.parse(summaryJson) as Array<[string, string, string | null, number]>,
+    () =>
+      (JSON.parse(summaryJson) as ActivitySummaryTuple[]).map(
+        (row): ActivityTickerRow => ({
+          kind: row[0],
+          icon: row[1],
+          labelKey: row[2],
+          fallback: row[3],
+          detail: row[4],
+          running: row[5] === 1,
+        }),
+      ),
     [summaryJson],
   );
-  const running = summary.some((row) => row[3] === 1);
-  const icon = summary[0]?.[1] ?? "command";
-  const labelCounts = new Map<string, { label: string; count: number }>();
-  for (const row of summary) {
-    const label = row[2] ? t(row[2] as TranslationKey) : row[0];
-    const existing = labelCounts.get(label);
-    if (existing) existing.count += 1;
-    else labelCounts.set(label, { label, count: 1 });
-  }
-  const detail = Array.from(labelCounts.values())
-    .map(({ label, count }) => (count > 1 ? `${label} ×${count}` : label))
-    .join(" · ");
+  const running = summary.some((row) => row.running);
+  const leadingIcon = summary[0]?.icon ?? "command";
+  const hasReasoning = summary.some((row) => row.kind === "reasoning");
+  const countLabel = t(hasReasoning ? "claude.activityGroup.count" : "claude.toolGroup.count", {
+    count: indices.length,
+  });
+  const accessibleLabels = Array.from(
+    new Set(
+      summary.map((row) => (row.labelKey ? t(row.labelKey as TranslationKey) : row.fallback)),
+    ),
+  ).join(" · ");
+  const accessibleSummary = accessibleLabels ? `${countLabel} · ${accessibleLabels}` : countLabel;
+  const accessibleAction = t(
+    expanded ? "claude.activityGroup.collapse" : "claude.activityGroup.expand",
+  );
+  const accessibleName = running
+    ? t("claude.activityGroup.ariaRunning", {
+        state: t("claude.activityGroup.running"),
+        summary: accessibleSummary,
+        action: accessibleAction,
+      })
+    : t("claude.activityGroup.ariaLabel", {
+        summary: accessibleSummary,
+        action: accessibleAction,
+      });
+  const shouldScroll = !expanded && ticker.overflow;
+
+  // 折叠态量视口/首份内容宽度：溢出才滚动（不溢出不产生重复 DOM 与动画）。
+  useLayoutEffect(() => {
+    if (expanded) return;
+    const viewport = viewportRef.current;
+    const copy = copyRef.current;
+    if (!viewport || !copy) return;
+    const measure = () => {
+      const copyWidth = copy.scrollWidth;
+      const overflow = copyWidth > viewport.clientWidth + ACTIVITY_TICKER_OVERFLOW_TOLERANCE_PX;
+      const durationSeconds = overflow
+        ? Math.max(ACTIVITY_TICKER_MIN_DURATION_SECONDS, copyWidth / ACTIVITY_TICKER_PX_PER_SECOND)
+        : 0;
+      setTicker((prev) =>
+        prev.overflow === overflow && Math.abs(prev.durationSeconds - durationSeconds) < 0.05
+          ? prev
+          : { overflow, durationSeconds },
+      );
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(viewport);
+    observer.observe(copy);
+    return () => observer.disconnect();
+  }, [expanded, summaryJson]);
+
+  const renderEntries = (withTrailingSeparator: boolean) =>
+    summary.map((row, idx) => {
+      const label = row.labelKey ? t(row.labelKey as TranslationKey) : row.fallback;
+      return (
+        <Fragment key={idx}>
+          <span
+            data-ticker-entry={row.kind}
+            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap"
+          >
+            <span className="text-caption font-semibold text-ink-1">{label}</span>
+            {row.detail ? <span className="text-caption text-ink-1">{row.detail}</span> : null}
+          </span>
+          {idx < summary.length - 1 || withTrailingSeparator ? (
+            <span aria-hidden="true" className="mx-2 shrink-0 text-micro text-on-surface-muted">
+              ·
+            </span>
+          ) : null}
+        </Fragment>
+      );
+    });
 
   // 展开态摘要行自成一张卡、下方直接排成员卡（不再套外框）：外框 + 内嵌卡同为
   // rounded-input 会平行圆角且双框（§7.8 同心规则）。
@@ -1943,27 +2085,50 @@ function ToolCallGroup({ indices }: { indices: number[] }) {
   const summaryButtonClass =
     "flex w-full cursor-pointer items-center gap-1.5 rounded-input px-3 py-2 text-left transition-[background-color,opacity] hover:bg-surface-raised/50 active:opacity-80 sm:px-2.5 sm:py-1.5 touch:min-h-11";
   return (
-    <div data-tool-group className="py-1.5">
+    <div data-activity-group className="py-1.5">
       <div className={expanded ? "flex flex-col gap-1.5" : `${frameClass} overflow-hidden`}>
         <button
           type="button"
+          aria-label={accessibleName}
           aria-expanded={expanded}
           aria-controls={expanded ? contentId : undefined}
           onClick={() => setExpanded((v) => !v)}
-          className={`${summaryButtonClass} ${expanded ? frameClass : ""}`}
+          className={`activity-ticker-host ${summaryButtonClass} ${expanded ? frameClass : ""}`}
         >
-          <ToolHead
-            icon={icon}
-            badge={t("claude.toolGroup.count", { count: indices.length })}
-            badgeClassName="bg-on-surface/5 text-on-surface-soft"
-            detail={detail}
-            status={running ? "running" : null}
-            trailing={
-              <ShellIcon
-                name={expanded ? "chevron-down" : "chevron-right"}
-                className="h-4 w-4 text-on-surface-muted"
-              />
-            }
+          {running ? (
+            <Spinner className="text-on-surface-muted" dataStatus="running" />
+          ) : (
+            <ToolIcon name={leadingIcon} className="text-on-surface-muted" />
+          )}
+          <span className="shrink-0 rounded-pill bg-on-surface/5 px-1.5 py-0.5 text-micro font-semibold tracking-wide text-ink-1">
+            {countLabel}
+          </span>
+          <span ref={viewportRef} className="relative min-w-0 flex-1 overflow-hidden">
+            <div
+              data-ticker-track
+              data-ticker-scrolling={shouldScroll ? "true" : "false"}
+              className="activity-ticker-track flex w-max items-center"
+              style={
+                shouldScroll
+                  ? ({
+                      "--activity-ticker-duration": `${ticker.durationSeconds}s`,
+                    } as CSSProperties)
+                  : undefined
+              }
+            >
+              <div ref={copyRef} className="flex shrink-0 items-center">
+                {renderEntries(shouldScroll)}
+              </div>
+              {shouldScroll ? (
+                <div aria-hidden="true" className="flex shrink-0 items-center">
+                  {renderEntries(true)}
+                </div>
+              ) : null}
+            </div>
+          </span>
+          <ShellIcon
+            name={expanded ? "chevron-down" : "chevron-right"}
+            className="h-4 w-4 shrink-0 text-on-surface-muted"
           />
         </button>
         {expanded ? (
@@ -1972,7 +2137,7 @@ function ToolCallGroup({ indices }: { indices: number[] }) {
               <ThreadPrimitive.MessageByIndex
                 key={i}
                 index={i}
-                components={GROUPED_TOOL_MESSAGE_COMPONENTS}
+                components={ACTIVITY_MEMBER_COMPONENTS}
               />
             ))}
           </div>
@@ -2283,7 +2448,11 @@ const NON_GROUPABLE_TOOL_NAMES = new Set([
   "task_stop",
 ]);
 
-function isGroupableToolMessage(m: { metadata?: { custom?: Record<string, unknown> } }): boolean {
+function isGroupableToolMessage(m: {
+  role?: string;
+  metadata?: { custom?: Record<string, unknown> };
+}): boolean {
+  if (m.role !== "system") return false;
   const custom = m.metadata?.custom;
   if (!custom || custom.systemMessageType !== "tool-card") return false;
   if (custom.absorbed === true) return false;
@@ -2311,7 +2480,39 @@ function isGroupableToolMessage(m: { metadata?: { custom?: Record<string, unknow
   return true;
 }
 
-type TurnUnit = { kind: "message"; index: number } | { kind: "tool-group"; indices: number[] };
+// 纯思考 assistant 气泡（adapter 在 tool_use 前 flush reasoning 块产生）可进活动组；
+// 带正文/错误/统计/合成体/子 agent 的画面是重要内容，保持原气泡并打断分组。
+function isReasoningOnlyAssistantMessage(m: {
+  role?: string;
+  content?: unknown;
+  metadata?: { custom?: Record<string, unknown> };
+}): boolean {
+  if (m.role !== "assistant") return false;
+  // provider 中性：Codex/ACP/pi 的 assistant 没有 metadata.custom，仍须参与活动聚合。
+  const custom = (m.metadata?.custom ?? {}) as Record<string, unknown>;
+  if (custom.absorbed === true) return false;
+  if (custom.systemMessageType != null) return false;
+  if (typeof custom.syntheticBody === "string" && custom.syntheticBody.length > 0) return false;
+  if (Array.isArray(custom.apiErrors) && custom.apiErrors.length > 0) return false;
+  if (custom.turnStats != null) return false;
+  const content = m.content;
+  if (!Array.isArray(content) || content.length === 0) return false;
+  return content.every((part) => {
+    if (!part || typeof part !== "object") return false;
+    const p = part as { type?: unknown; text?: unknown };
+    return p.type === "reasoning" && typeof p.text === "string" && p.text.trim().length > 0;
+  });
+}
+
+function isGroupableActivityMessage(m: {
+  role?: string;
+  content?: unknown;
+  metadata?: { custom?: Record<string, unknown> };
+}): boolean {
+  return isGroupableToolMessage(m) || isReasoningOnlyAssistantMessage(m);
+}
+
+type TurnUnit = { kind: "message"; index: number } | { kind: "activity-group"; indices: number[] };
 type ToolGroupPos = "solo" | "first" | "middle" | "last";
 type Turn = {
   startIndex: number;
@@ -2320,7 +2521,7 @@ type Turn = {
   units: TurnUnit[];
   // 按渲染后可见 units 重算的独立工具卡位置（code-reviewer #2）：聚合组的
   // 分隔会切断邻接，adapter 预计算的 toolGroupPosition 会残留 first/middle/last
-  // → 缺圆角/断边。tool-group unit 视为分隔符；仅相邻独立 tool-card unit 且
+  // → 缺圆角/断边。activity-group unit 视为分隔符；仅相邻独立 tool-card unit 且
   // toolMessageId 相同才连成 first/middle/last，其余 solo。
   toolPositions: Record<number, ToolGroupPos>;
 };
@@ -2345,7 +2546,7 @@ function parseSignature(signature: string): SignatureRow[] {
   }
 }
 
-// 连续 ≥2 个 groupable 消息 → 一个 tool-group unit；单个 groupable 仍是普通消息。
+// 连续 ≥2 个 groupable 活动 → 一个 activity-group unit；单个活动仍是普通消息。
 function buildTurnUnits(startIndex: number, endIndex: number, groupable: boolean[]): TurnUnit[] {
   const units: TurnUnit[] = [];
   let i = startIndex;
@@ -2356,7 +2557,7 @@ function buildTurnUnits(startIndex: number, endIndex: number, groupable: boolean
       if (j - i >= 2) {
         const indices: number[] = [];
         for (let k = i; k < j; k += 1) indices.push(k);
-        units.push({ kind: "tool-group", indices });
+        units.push({ kind: "activity-group", indices });
       } else {
         units.push({ kind: "message", index: i });
       }
@@ -4111,7 +4312,7 @@ export function VirtualizedThreadContent({
             custom.systemMessageType === "tool-card" && typeof custom.toolMessageId === "string"
               ? custom.toolMessageId
               : null;
-          return [role, m.id, isGroupableToolMessage(m), toolMessageId];
+          return [role, m.id, isGroupableActivityMessage(m), toolMessageId];
         }),
       );
     return isPerfTraceEnabled()
@@ -4350,8 +4551,8 @@ export function VirtualizedThreadContent({
                   }}
                 >
                   {turn.units.map((unit) =>
-                    unit.kind === "tool-group" ? (
-                      <ToolCallGroup key={`group-${unit.indices[0]}`} indices={unit.indices} />
+                    unit.kind === "activity-group" ? (
+                      <ActivityGroup key={`group-${unit.indices[0]}`} indices={unit.indices} />
                     ) : (
                       <ToolGroupPositionContext.Provider
                         key={unit.index}

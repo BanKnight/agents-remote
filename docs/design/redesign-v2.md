@@ -3745,3 +3745,95 @@ DOM 几何；`scripts/probe-chat-ui-polish.mjs` 80 断言（subagent 头行 padd
 组折叠/展开/排除项/混合链 solo 圆角；气泡 width/full + 无 max-h；字阶/水平单源；pre code
 12/1.6）；`node scripts/ar-verify-css.mjs` + `bun scripts/ar-verify-tokens.mjs` strict；
 相关既有探针裁剪回归；真机清单最后统一。
+
+### §6.69 聊天流活动组：折叠态单行横向滚动摘要（2026-12-26，用户「zcode 广告屏」反馈）
+
+**现象与根因**：真机截图里聊天流中部交替出现「思考中 N tokens」气泡、终端/写入工具卡，
+仍然大段占据篇幅。根因在 adapter 的拆块投影：含 `tool_use` 的 assistant item 按块顺序
+`flushText()`——每个 tool_use 前把累积的 reasoning 块发射成**只有 reasoning 内容的
+assistant 气泡**，tool_use 各自成为 system `tool-card`；§6.68 的聚合准入只认
+`tool-card`，于是 reasoning-only 气泡既不能进组、又打断工具连续段，最终每步
+「思考气泡 + 工具卡」两两交替单列（各自带气泡/卡片内距，视觉占比翻倍）。
+
+**目标**（用户原话）：不关心的内容收起/不起眼；折叠态以**固定位置的单行滚动摘要**
+（广告屏式 marquee）展示；用户可展开看全部成员。据此把「思考中」与可聚合工具调用统一
+为**活动（activity）**，连续 ≥2 个活动合并为一个 `activity-group`。
+
+- **活动准入**：
+  - 工具：沿用 §6.68 `isGroupableToolMessage` 全部准入/排除规则（待审批/未解决
+    controlRequest、错误/中断、permissionDenied 对象、MCP App、后台任务/进度/结果图、
+    专用交互工具名单）；显式要求 `role === "system"`。
+  - 思考：`isReasoningOnlyAssistantMessage`——`role === "assistant"`、非 absorbed、无
+    `systemMessageType`、无 `syntheticBody`、无 `apiErrors` 非空、无 `turnStats`、
+    `content` 非空且**每块 type 均为 `reasoning`**。**provider 中性**：不要求
+    `metadata.custom` 存在（Codex/ACP/pi 的 assistant 没有该字段，缺省按 `{}` 处理）。
+    带文本的 assistant 气泡是重要内容，不是活动（天然打断分组）；空 content 的 live
+    思考占位（`AuiIf` 里的 token 计数）也不入组。
+    `isGroupableActivityMessage = tool || reasoningOnly`。
+- **分组**：`messageSignature` 的 groupable 列改用 `isGroupableActivityMessage`；
+  `TurnUnit` 的 `tool-group` 更名为 `activity-group`（DOM 契约 `data-activity-group`）；
+  `buildTurnUnits` 连续 ≥2 个 groupable 合并（单个活动仍走原单卡/原思考气泡，不改变
+  既有单条呈现）；`computeToolPositions` 逻辑不变——activity-group 视为分隔符，仅相邻
+  独立 `tool-card` 且同 `toolMessageId` 连 first/middle/last。重要文本、待审批、错误、
+  MCP App 等非活动消息都会切断活动组。
+- **折叠态 = 单行横向滚动摘要（`ActivityGroup`，默认折叠）**：
+  - 外框沿用 §6.68 轻量卡 `rounded-input border border-neutral-line/60
+    bg-surface-raised/30`，高度单行（移动 `touch:min-h-11`、桌面 `sm:py-1.5`，与旧摘要行
+    一致）；`aria-expanded` / `aria-controls`，点击切换；折叠态不挂载体卡。
+  - 头行固定三段：`[运行态 Spinner | 首条目图标][数量 badge][横向视口 →][chevron]`。
+    badge `rounded-pill`，含任何思考条目用 `claude.activityGroup.count`（「N 项」/「N
+    items」），纯工具组保留 `claude.toolGroup.count`（「N 个工具」/「N tools」）。按钮带
+    完整 `aria-label`（数量 + 去重标签摘要 + 运行中 + 展开/收起动作，i18n
+    `claude.activityGroup.ariaLabel/ariaRunning/expand/collapse/running`），避免把子节点
+    文本粘连成难读的 accessible name。键盘焦点环 `2px solid var(--c-primary)`、
+    `outline-offset: -2px`（外层 `overflow-hidden` 不裁环；同项目 `.setrow` 范式）。
+  - 视口内条目 = `[label][detail]`，条目间 `·` 分隔：思考 =「思考中」+ `N tokens`（无
+    estimatedTokens 时只显示 label）；工具 = `typeLabel ?? toolName` + 工具卡同源
+    detail。label（600）与 detail 均为 `text-ink-1`（AA 4.5:1，浅色 `--ink-2` 仅 3.02:1
+    不可用于正文）；`text-caption` 固定 16px 行高。工具 detail 由 registry 元数据单源提供：
+    `ToolDisplayMeta` 增加 `detail` 函数（`makeToolRenderer` 登记），新导出
+    `describeToolCall(custom, toolName)` 与工具卡同口径**只解析 `argsText`**，并做单行化/
+    空白折叠/96 字符截断（`TOOL_DETAIL_MAX_CHARS`）——工具卡与 ticker 永不出现两套摘要
+    文案。工具运行态同源于导出 `isToolCardRunning(custom)`（`buildToolCardToolProps` 与
+    摘要行共用；ACP `completed` 但空结果时写 `result: ""`，避免永久 Spinner）。
+  - **溢出才滚动**：折叠态用 `useLayoutEffect` 量视口 `clientWidth` 与首份内容
+    `scrollWidth`（加 `ResizeObserver` 重测，含字体加载/容器重排）：内容宽 > 视口 + 1px
+    容差（`ACTIVITY_TICKER_OVERFLOW_TOLERANCE_PX`）时 `data-ticker-scrolling="true"`，
+    渲染轨道 **两份等宽内容**（第二份 `aria-hidden`），CSS 动画 `translateX(0→-50%)`
+    无缝循环，时长 = 内容宽 / `ACTIVITY_TICKER_PX_PER_SECOND`（常量，单源 route）通过
+    CSS 自定义属性 `--activity-ticker-duration` 注入；两份首尾都带分隔符，避免循环接缝
+    粘连。不溢出 / 已展开时只渲染单份、无动画、无重复 DOM（`data-ticker-scrolling="false"`）。
+  - 动画纯 CSS（`index.css` `@keyframes activity-ticker` + `@layer utilities`
+    `.activity-ticker-track[data-ticker-scrolling="true"]`）；桌面 `(hover: hover) and
+    (pointer: fine)` 悬停或键盘 focus 暂停（`.activity-ticker-host`）；站点级
+    `prefers-reduced-motion: reduce` 显式 `animation: none`（静态停在起点；完整内容经
+    展开读取）。不引入 JS 动效库/新依赖。
+- **展开态 = 摘要行自成卡 + 成员列表**：摘要行加 `frameClass`（与外框不双框，沿用
+  §6.68 同心规则），下方 `gap-1.5` 逐成员 `ThreadPrimitive.MessageByIndex`：
+  - 工具成员 = 原 `GroupedToolCardMessage`（`embedded` ToolUI，沿用 §6.68）；
+  - 思考成员 = `GroupedReasoningMember` 复用原 `AssistantChatBubble` 路径（不另造卡片）：
+    上下文 `ActivityMemberExpandedContext` 让内嵌 `ReasoningGroup` 默认展开——保留原气泡的
+    `data-chat-bubble="assistant"`、长按选区/复制/全屏/`RawDebugTooltip` 交互，消除重复
+    实现与 tooltip 被 `overflow-hidden` 裁切问题；`ReasoningGroup` 样式统一到 v2 token
+    （`text-ink-1`、`border-sep`、`bg-tint-purple text-ink-1` badge、`text-pin` 图标，
+    `text-caption` 固定 16px 行高、`[overflow-wrap:anywhere]` 防长 token 溢出）。
+  - 成员根带 `data-activity-member="tool" | "reasoning"` 供探针/诊断；ticker 条目带
+    `data-ticker-entry="tool" | "reasoning"`（目录可辨识/可计数）；展开态为组件
+    本地 state（virtualizer 滚出窗口卸载后回默认折叠，同 §6.68 边界）。
+- **边界（明确不做/已知）**：① 单条活动（运行长度 1）保持 §6.68 原单卡 / 原
+  `AssistantChatBubble` + `ReasoningGroup`（不强行把单条思考改卡）；② 只有 reasoning +
+  text 的混合气泡不可聚合，文本仍完整显示；③ 折叠态只横向自动滚动，不做手势拖拽/暂停
+  开关/速度设置；④ 展开态成员卡片各自保留原有交互（工具卡 CollapsibleSection、长按
+  选区等）；⑤ 虚拟化回收会重置展开态（沿用既有边界）；⑥ 未新增/修改 adapter 投影
+  语义——纯 UI/turn 层聚合。
+- **验证**：`scripts/probe-chat-ui-polish.mjs` 扩展——`data-tool-group` 改
+  `data-activity-group`，新增活动会话 fixture（thinking 块 + `system` `thinking_tokens`
+  的 reasoning-only + tool-card 交替）：短组无溢出（单份、`scrolling=false`、无动画）、
+  长组溢出（双份 + `aria-hidden`、`animation-name=activity-ticker`、折叠高度与短组一致）、
+  展开显示全部 reasoning/tool 成员且停止滚动、收起恢复、工具 detail 单源可见（精确 96
+  字符 + `…`）、ticker label/detail 对比度 token（`--ink-1`）、数量 badge `rounded-pill`、
+  aria-label（含数量/运行中/展开收起）、focus-visible outline、ResizeObserver 窄→宽→
+  溢出翻转、展开思考成员带 `data-chat-bubble="assistant"` 与原交互绑定、重要文本气泡仍在；
+  既有 4 连/2 连/单卡/排除项/气泡/字阶断言保留（旧 `[data-tool-group]` 反向锁 0）。
+  `ar-verify-css` + `ar-verify-tokens` strict 硬闸；必要时重跑相关既有探针；真机
+  （WebKit + 触屏）手感/动画/滚动观感仍交用户统一验收。

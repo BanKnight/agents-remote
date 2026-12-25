@@ -106,7 +106,7 @@ export function ToolIcon({
 // "in progress" is unmistakable instead of relying on a subtle brightness
 // pulse. Same box as ToolIcon (h-3.5 w-3.5); color follows the caller's
 // iconClassName so it inherits each card's accent (amber for compact, etc.).
-function Spinner({ className, dataStatus }: { className?: string; dataStatus?: string }) {
+export function Spinner({ className, dataStatus }: { className?: string; dataStatus?: string }) {
   return (
     <svg
       className={`h-3.5 w-3.5 shrink-0 animate-spin ${className ?? ""}`}
@@ -191,7 +191,7 @@ export function ToolHead({
       )}
       {badge ? (
         <span
-          className={`shrink-0 rounded px-1.5 py-0.5 text-micro font-semibold tracking-wide ${badgeClassName}`}
+          className={`shrink-0 rounded-pill px-1.5 py-0.5 text-micro font-semibold tracking-wide ${badgeClassName}`}
         >
           {badge}
         </span>
@@ -199,7 +199,7 @@ export function ToolHead({
       {detail ? (
         <span
           className={cn(
-            "min-w-0 truncate text-caption font-medium text-on-surface-soft",
+            "min-w-0 truncate text-caption font-normal text-on-surface-soft",
             detailClassName,
           )}
         >

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { getToolRenderer, lineDiff } from "./tool-ui-registry";
+import { describeToolCall, getToolRenderer, isToolCardRunning, lineDiff } from "./tool-ui-registry";
 
 describe("lineDiff", () => {
   test("identical strings produce only same lines", () => {
@@ -85,5 +85,39 @@ describe("pi tool renderer registry", () => {
     expect(getToolRenderer("mcp__ar_hub__nonexistent")).not.toBe(
       getToolRenderer("definitely_not_a_tool"),
     );
+  });
+});
+
+describe("tool call summary + running state (single source)", () => {
+  test("describeToolCall 与工具卡同口径只解析 argsText（忽略 custom.args）", () => {
+    expect(
+      describeToolCall(
+        {
+          args: { pattern: "from-args" },
+          argsText: JSON.stringify({ pattern: "from-args-text" }),
+        },
+        "Glob",
+      ),
+    ).toBe("from-args-text");
+    expect(describeToolCall({ args: { pattern: "from-args" } }, "Glob")).toBeNull();
+  });
+
+  test("describeToolCall 单行化空白并精确截断 96 字符 + …", () => {
+    const longPattern = `${"a".repeat(50)}   \n  ${"b".repeat(60)}`;
+    const out = describeToolCall({ argsText: JSON.stringify({ pattern: longPattern }) }, "Glob");
+    expect(out).not.toBeNull();
+    expect(out!.length).toBe(97);
+    expect(out!.endsWith("…")).toBe(true);
+    expect(out!.slice(0, -1).length).toBe(96);
+    expect(out).not.toContain("\n");
+    expect(out).not.toContain("  ");
+  });
+
+  test("isToolCardRunning：无 result 运行中，空 result / 错误为完成", () => {
+    expect(isToolCardRunning(undefined)).toBe(true);
+    expect(isToolCardRunning({})).toBe(true);
+    expect(isToolCardRunning({ result: "" })).toBe(false);
+    expect(isToolCardRunning({ result: "ok" })).toBe(false);
+    expect(isToolCardRunning({ isError: true })).toBe(false);
   });
 });

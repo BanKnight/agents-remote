@@ -1221,6 +1221,34 @@ body {
    280ms 追指针 = 不跟手）——WorkbenchShell 仅在非拖拽态挂本类。
    minmax/minmax/同值轨道不参与插值；不支持 track 插值的旧引擎退化为离散切换
    （与改造前持平，渐进增强）。 */
+@keyframes activity-ticker {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+/* 活动组折叠态横向滚动摘要（§6.69）：两份等宽内容、轨道平移 -50% 无缝循环；
+   仅溢出时由组件挂 data-ticker-scrolling="true"，不溢出/展开态无动画。 */
+@layer utilities {
+  .activity-ticker-track[data-ticker-scrolling="true"] {
+    animation: activity-ticker var(--activity-ticker-duration, 20s) linear infinite;
+    will-change: transform;
+  }
+  .activity-ticker-host:focus-visible {
+    outline: 2px solid var(--c-primary);
+    outline-offset: -2px;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .activity-ticker-host:hover .activity-ticker-track[data-ticker-scrolling="true"],
+    .activity-ticker-host:focus-visible .activity-ticker-track[data-ticker-scrolling="true"] {
+      animation-play-state: paused;
+    }
+  }
+}
+
 @layer utilities {
   .workbench-grid-animated {
     transition: grid-template-columns var(--duration-slow) var(--ease-standard);
@@ -1332,5 +1360,11 @@ body {
   ::view-transition-old(*),
   ::view-transition-new(*) {
     animation: none !important;
+  }
+
+  /* 活动组 ticker 在减弱动效下静止停在起点（可展开看全；不自动滚动）。 */
+  .activity-ticker-track[data-ticker-scrolling="true"] {
+    animation: none !important;
+    transform: none !important;
   }
 }

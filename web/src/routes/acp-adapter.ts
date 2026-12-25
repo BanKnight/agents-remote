@@ -337,7 +337,7 @@ export function acpFramesToThreadMessages(raw: AcpRawItem[]): ThreadMessageLike[
           toolCallId: call.toolCallId,
           args: {},
           argsText: "",
-          ...(done && call.resultText ? { result: call.resultText } : {}),
+          ...(done ? { result: call.resultText ?? "" } : {}),
           ...(call.status === "failed" ? { isError: true } : {}),
           ...(call.interrupted ? { isInterrupted: true } : {}),
           // ACP tool_call 是独立 raw item（无同气泡伴随文本 part）→ 显式关左连接线；

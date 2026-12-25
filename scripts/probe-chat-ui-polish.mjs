@@ -1,5 +1,5 @@
-// 回归探针：聊天流苹果化五条（redesign-v2 §6.68）
-// ① 子 agent 头行内距/圆点/间距（单 & 多 agent 两分支） ② 工具聚合折叠/展开/不组单卡
+// 回归探针：聊天流苹果化五条（redesign-v2 §6.68）+ 活动组 ad-board（§6.69）
+// ① 子 agent 头行内距/圆点/间距（单 & 多 agent 两分支） ② 工具/思考活动聚合折叠/展开/不组单卡
 // ③④ 气泡去限高/去收窄（user 仍保留 max-h） ⑤ HIG 字阶 + 水平内距单源
 // 用 bun scripts/probe-chat-ui-polish.mjs（4G cgroup）。
 
@@ -23,6 +23,14 @@ const SESSIONS = {
     projectName,
     provider: "claude",
     displayName: "Polish Multi",
+    status: "running",
+    createdAt: "2026-12-26T00:00:00.000Z",
+  },
+  activity: {
+    id: "agent_polish-activity",
+    projectName,
+    provider: "claude",
+    displayName: "Polish Activity",
     status: "running",
     createdAt: "2026-12-26T00:00:00.000Z",
   },
@@ -109,6 +117,25 @@ function sendToolUse(send, uuid, id, toolUseId, name, input) {
     type: "assistant",
     uuid,
     message: { id, role: "assistant", content: [{ type: "tool_use", id: toolUseId, name, input }] },
+  });
+}
+function sendThinkingTokens(send, estimatedTokens) {
+  send({ type: "system", subtype: "thinking_tokens", estimated_tokens: estimatedTokens });
+}
+// 与 CLI 一致：一条 assistant 消息里同时带 thinking + tool_use —— adapter 按块顺序把
+// reasoning 落成 reasoning-only 气泡，tool_use 落成独立 tool-card（§6.69 活动准入）。
+function sendAssistantThinkingToolUse(send, uuid, id, thinking, toolUseId, name, input) {
+  send({
+    type: "assistant",
+    uuid,
+    message: {
+      id,
+      role: "assistant",
+      content: [
+        { type: "thinking", thinking },
+        { type: "tool_use", id: toolUseId, name, input },
+      ],
+    },
   });
 }
 // 同一条 assistant 消息里多个 tool_use（共享 message.id → 相同 toolMessageId）
@@ -286,6 +313,112 @@ async function feedSingle(page, s) {
   });
 }
 
+const ACTIVITY_IMPORTANT_TEXT = "短组结束后的重要正文，不能折进活动组。";
+const ACTIVITY_SHORT_REASONING = "先看一眼包文件的脚本配置。";
+const activityLongReasoning = (k) =>
+  `第 ${k + 1} 段思考：需要核对模块 ${k + 1} 的依赖关系与调用链，展开后应能完整阅读而不被截断。`;
+const ACTIVITY_LONG_DETAIL_END = "而不被截断。";
+
+async function feedActivity(page, s) {
+  const send = (d) => s.send(JSON.stringify(d));
+  send({ type: "session_init", resume: false });
+  sendUser(send, "u-act", "m-u-act", "帮我检查一下项目结构。");
+  await page.waitForTimeout(40);
+
+  // 短组（2 项：思考 + 工具）——内容短，任何宽度都不应溢出
+  sendThinkingTokens(send, 49);
+  sendAssistantThinkingToolUse(
+    send,
+    "a-act-short",
+    "m-act-short",
+    ACTIVITY_SHORT_REASONING,
+    "toolu-act-short",
+    "Bash",
+    { command: "pwd", description: "PWD" },
+  );
+  await page.waitForTimeout(30);
+  sendToolResult(send, "r-act-short", "m-r-act-short", "toolu-act-short", "/repo\n");
+  await page.waitForTimeout(30);
+
+  // 重要正文：必须保持独立气泡并打断分组
+  sendAssistantText(send, "a-act-mid", "m-act-mid", ACTIVITY_IMPORTANT_TEXT);
+  await page.waitForTimeout(30);
+
+  // 长组（16 项：8 段思考 + 8 个工具）——detail 足够长，桌面/移动都溢出
+  for (let k = 0; k < 8; k++) {
+    const toolUseId = `toolu-act-long-${k}`;
+    let name;
+    let input;
+    switch (k % 4) {
+      case 0:
+        name = "Bash";
+        input = {
+          command: "bun run audit",
+          description:
+            "Run the comprehensive project audit script covering every nested source directory and printing a detailed dependency graph with cluster labels " +
+            k,
+        };
+        break;
+      case 1:
+        name = "Read";
+        input = {
+          file_path:
+            "/repo/src/modules/very-long-module-file-name-used-to-force-ticker-overflow-in-collapsed-activity-group-row-with-extra-suffix-for-truncation-check-" +
+            k +
+            ".ts",
+        };
+        break;
+      case 2:
+        name = "Grep";
+        input = {
+          pattern:
+            "veryLongSearchPatternKeywordDesignedToWidenTheTickerSummaryRowWithExtraCharacters" + k,
+          path: "src",
+        };
+        break;
+      default:
+        name = "Glob";
+        input = {
+          pattern:
+            "packages/very/deeply/nested/workspace/path/**/*.someLongExtensionNameToForceOverflow" +
+            k +
+            ".{ts,tsx}",
+        };
+    }
+    sendThinkingTokens(send, 120 + k * 13);
+    sendAssistantThinkingToolUse(
+      send,
+      `a-act-long-${k}`,
+      `m-act-long-${k}`,
+      activityLongReasoning(k),
+      toolUseId,
+      name,
+      input,
+    );
+    await page.waitForTimeout(30);
+    // 最后一个工具不返结果 → 组处于 running（验证运行态 Spinner 分支）
+    if (k < 7) {
+      sendToolResult(send, `r-act-long-${k}`, `m-r-act-long-${k}`, toolUseId, "ok");
+      await page.waitForTimeout(20);
+    }
+  }
+
+  // 单项活动边界：孤立思考（前后被正文隔开）保持原气泡，不强行成组
+  sendAssistantText(send, "a-act-single-break", "m-act-single-break", "单项活动边界：保持原样。");
+  await page.waitForTimeout(30);
+  sendThinkingTokens(send, 33);
+  send({
+    type: "assistant",
+    uuid: "a-act-single-only",
+    message: {
+      id: "m-act-single-only",
+      role: "assistant",
+      content: [{ type: "thinking", thinking: "单独一段思考应保留原气泡。" }],
+    },
+  });
+  await page.waitForTimeout(30);
+}
+
 async function feedMulti(page, s) {
   const send = (d) => s.send(JSON.stringify(d));
   send({ type: "session_init", resume: false });
@@ -344,7 +477,12 @@ const geomOf = (page) =>
     const dot = sub?.querySelector(".dot");
     const name = sub?.querySelector(".subname");
     const chev = sub?.querySelector("[data-shell-icon]");
-    const groupRoot = [...document.querySelectorAll("[data-tool-group]")];
+    const groupRoot = [...document.querySelectorAll("[data-activity-group]")];
+    const inkProbe = document.createElement("span");
+    inkProbe.style.color = "var(--ink-1)";
+    document.body.appendChild(inkProbe);
+    const ink1Color = getComputedStyle(inkProbe).color;
+    inkProbe.remove();
     const bubbles = [...document.querySelectorAll("[data-chat-bubble]")];
     const markdownEls = [...document.querySelectorAll('[class*="text-body text-on-surface"]')];
     const groupBtn = groupRoot[0]?.querySelector("button[aria-expanded]");
@@ -361,13 +499,55 @@ const geomOf = (page) =>
       dot: r(dot),
       name: r(name),
       chev: r(chev),
+      ink1Color,
       groupCount: groupRoot.length,
-      groups: groupRoot.map((g) => ({
-        ...r(g),
-        expanded: g.querySelector("button[aria-expanded]")?.getAttribute("aria-expanded"),
-        text: g.textContent?.slice(0, 80),
-        embeddedCards: g.querySelectorAll("button[aria-expanded]").length - 1,
-      })),
+      legacyToolGroupCount: document.querySelectorAll("[data-tool-group]").length,
+      groups: groupRoot.map((g) => {
+        const btn = g.querySelector("button[aria-expanded]");
+        const controlsId = btn?.getAttribute("aria-controls");
+        const controlled = controlsId ? document.getElementById(controlsId) : null;
+        const track = g.querySelector("[data-ticker-track]");
+        const copies = track ? [...track.children] : [];
+        const entries = copies[0] ? [...copies[0].querySelectorAll("[data-ticker-entry]")] : [];
+        const trackCs = track ? getComputedStyle(track) : null;
+        const badge = btn?.querySelector(":scope > span.rounded-pill");
+        const badgeCs = badge ? getComputedStyle(badge) : null;
+        return {
+          ...r(g),
+          expanded: btn?.getAttribute("aria-expanded"),
+          ariaLabel: btn?.getAttribute("aria-label"),
+          badgeRadius: badgeCs?.borderRadius ?? null,
+          text: g.textContent?.slice(0, 120),
+          btnText: btn?.textContent?.slice(0, 200),
+          embeddedCards: g.querySelectorAll("button[aria-expanded]").length - 1,
+          tickerScrolling: track?.getAttribute("data-ticker-scrolling"),
+          copies: copies.length,
+          secondCopyAriaHidden: copies[1]?.getAttribute("aria-hidden") ?? null,
+          entryKinds: entries.map((e) => e.getAttribute("data-ticker-entry")),
+          entryTexts: entries.map((e) => (e.textContent || "").trim()),
+          entryDetails: entries.map((e) => {
+            const spans = [...e.querySelectorAll(":scope > span")];
+            return spans[1]?.textContent ?? null;
+          }),
+          entryColors: entries.map((e) => {
+            const spans = [...e.querySelectorAll(":scope > span")];
+            return spans.map((s) => getComputedStyle(s).color);
+          }),
+          animationName: trackCs?.animationName ?? null,
+          animationDuration: trackCs?.animationDuration ?? null,
+          animationPlayState: trackCs?.animationPlayState ?? null,
+          tickerTransform: trackCs?.transform ?? null,
+          runningSpinner: Boolean(g.querySelector('[data-tool-status="running"]')),
+          controlsId,
+          controlledMemberCount: controlled
+            ? controlled.querySelectorAll("[data-activity-member]").length
+            : 0,
+          members: {
+            tool: g.querySelectorAll('[data-activity-member="tool"]').length,
+            reasoning: g.querySelectorAll('[data-activity-member="reasoning"]').length,
+          },
+        };
+      }),
       bubbles: bubbles.map((b) => ({
         kind: b.getAttribute("data-chat-bubble"),
         text: b.textContent?.slice(0, 24),
@@ -470,14 +650,17 @@ try {
         g.groupCount === 3,
         g.groups.map((x) => x.text),
       );
-      const big = g.groups.find((x) => x.text?.startsWith("4 个工具"));
+      const big = g.groups.find((x) => x.btnText?.startsWith("4 个工具"));
       check(
         `${label}: 4 连组默认折叠 + 摘要文案`,
         big?.expanded === "false" &&
-          big.text?.includes("4 个工具") &&
-          big.text?.includes("读取 ×2") &&
-          big.text?.includes("终端") &&
-          big.text?.includes("搜索"),
+          big.btnText?.startsWith("4 个工具") &&
+          big.entryKinds?.length === 4 &&
+          big.entryKinds?.every((k) => k === "tool") &&
+          big.entryTexts?.some((t) => t.includes("读取") && t.includes("index.ts")) &&
+          big.entryTexts?.some((t) => t.includes("终端") && t.includes("List source files")) &&
+          big.entryTexts?.some((t) => t.includes("搜索") && t.includes("TODO")) &&
+          big.entryTexts?.some((t) => t.includes("读取") && t.includes("app.ts")),
         big,
       );
       check(`${label}: 折叠态高 < 80px`, big?.h < 80, big?.h);
@@ -528,7 +711,7 @@ try {
       check(`${label}: 混合链错误卡（组后）重算为 solo 全圆角四边框`, soloOk(mixError), mixError);
 
       // 展开 4 连组
-      await page.locator("[data-tool-group] button[aria-expanded]").first().click();
+      await page.locator("[data-activity-group] button[aria-expanded]").first().click();
       await page.waitForTimeout(300);
       const gEx = await geomOf(page);
       const bigEx = gEx.groups.find((x) => x.text?.startsWith("4 个工具"));
@@ -536,7 +719,7 @@ try {
       check(`${label}: 展开后渲染 4 张内嵌卡`, bigEx?.embeddedCards === 4, bigEx?.embeddedCards);
       check(`${label}: 展开后高度显著增加`, bigEx?.h > 150, bigEx?.h);
       const exChrome = await page.evaluate(() => {
-        const g = document.querySelector("[data-tool-group]");
+        const g = document.querySelector("[data-activity-group]");
         const btn = g?.querySelector("button[aria-expanded]");
         const wrap = g?.firstElementChild;
         const body = btn?.getAttribute("aria-controls")
@@ -560,7 +743,7 @@ try {
           exChrome.wrapBg === "rgba(0, 0, 0, 0)",
         exChrome,
       );
-      await page.locator("[data-tool-group] button[aria-expanded]").first().click();
+      await page.locator("[data-activity-group] button[aria-expanded]").first().click();
       await page.waitForTimeout(200);
       const gCol = await geomOf(page);
       check(
@@ -691,6 +874,352 @@ try {
         rows.length === 2 &&
           rows.every((r) => r.pad === "10px 16px" && near(r.dotW, 8) && near(r.dotH, 8)),
         rows,
+      );
+
+      await ctx.close();
+    }
+
+    // ---- activity group (reasoning + tools) ad-board ----
+    {
+      const ctx = await browser.newContext(opts);
+      const page = await ctx.newPage();
+      const s = await openSession(page, SESSIONS.activity);
+      await feedActivity(page, s);
+      await page.waitForTimeout(1000);
+      const g = await geomOf(page);
+      const shortGroup = g.groups.find((x) => x.btnText?.startsWith("2 项"));
+      const longGroup = g.groups.find((x) => x.btnText?.startsWith("16 项"));
+      check(
+        `${label}: 活动组两个（短组 2 项 + 长组 16 项），重要正文不跨组`,
+        g.groupCount === 2 && Boolean(shortGroup) && Boolean(longGroup),
+        g.groups.map((x) => x.btnText),
+      );
+      check(
+        `${label}: 活动组无 legacy data-tool-group 根`,
+        g.legacyToolGroupCount === 0,
+        g.legacyToolGroupCount,
+      );
+      check(
+        `${label}: 摘要按钮 aria-label 含数量+动作，运行组长组含「运行中」`,
+        shortGroup?.ariaLabel?.includes("2 项") &&
+          shortGroup?.ariaLabel?.includes("展开") &&
+          longGroup?.ariaLabel?.includes("16 项") &&
+          longGroup?.ariaLabel?.includes("运行中") &&
+          longGroup?.ariaLabel?.includes("展开"),
+        { short: shortGroup?.ariaLabel, long: longGroup?.ariaLabel },
+      );
+      check(
+        `${label}: 数量 badge rounded-pill`,
+        shortGroup?.badgeRadius === "999px" && longGroup?.badgeRadius === "999px",
+        { short: shortGroup?.badgeRadius, long: longGroup?.badgeRadius },
+      );
+      const allTickerColors = [
+        ...(shortGroup?.entryColors ?? []),
+        ...(longGroup?.entryColors ?? []),
+      ].flat();
+      check(
+        `${label}: ticker label/detail 均为 ink-1（AA 对比度）`,
+        allTickerColors.length > 0 && allTickerColors.every((c) => c === g.ink1Color),
+        { ink1: g.ink1Color, sample: allTickerColors.slice(0, 4) },
+      );
+      check(
+        `${label}: 短组折叠态无溢出（单份/无动画/顺序 reasoning+tool）`,
+        shortGroup?.expanded === "false" &&
+          shortGroup?.tickerScrolling === "false" &&
+          shortGroup?.copies === 1 &&
+          shortGroup?.animationName === "none" &&
+          shortGroup?.entryKinds?.join(",") === "reasoning,tool" &&
+          shortGroup?.members?.reasoning === 0 &&
+          shortGroup?.members?.tool === 0,
+        shortGroup,
+      );
+      check(
+        `${label}: 短组摘要含「思考中 N tokens」与工具 detail`,
+        shortGroup?.entryTexts?.some((t) => t.includes("思考中") && t.includes("49 tokens")) &&
+          shortGroup?.entryTexts?.some((t) => t.includes("终端") && t.includes("PWD")),
+        shortGroup?.entryTexts,
+      );
+      check(
+        `${label}: 长组折叠态溢出滚动（双份/第二份 aria-hidden/动画运行）`,
+        longGroup?.expanded === "false" &&
+          longGroup?.tickerScrolling === "true" &&
+          longGroup?.copies === 2 &&
+          longGroup?.secondCopyAriaHidden === "true" &&
+          longGroup?.animationName === "activity-ticker" &&
+          parseFloat(longGroup?.animationDuration) > 0 &&
+          longGroup?.animationPlayState === "running" &&
+          longGroup?.entryKinds?.filter((k) => k === "reasoning").length === 8 &&
+          longGroup?.entryKinds?.filter((k) => k === "tool").length === 8,
+        longGroup,
+      );
+      check(
+        `${label}: 长组摘要含思考与截断后的工具 detail（describeToolCall 单源）`,
+        longGroup?.entryTexts?.some((t) => t.includes("思考中") && t.includes("120 tokens")) &&
+          longGroup?.entryTexts?.some(
+            (t) => t.includes("终端") && t.includes("comprehensive project audit"),
+          ) &&
+          longGroup?.entryTexts?.some((t) => t.includes("…")),
+        longGroup?.entryTexts,
+      );
+      const truncatedDetails = (longGroup?.entryDetails ?? []).filter(
+        (d) => typeof d === "string" && d.endsWith("…"),
+      );
+      check(
+        `${label}: 工具 detail 精确 96 字符 + …（97 字符）`,
+        truncatedDetails.length > 0 &&
+          truncatedDetails.every((d) => d.length === 97 && d.slice(0, -1).length === 96),
+        truncatedDetails.map((d) => d.length),
+      );
+      check(
+        `${label}: 折叠态单行高度短/长组一致且 <80px`,
+        Math.abs(shortGroup.h - longGroup.h) <= 1 && longGroup.h < 80,
+        { shortH: shortGroup?.h, longH: longGroup?.h },
+      );
+      check(
+        `${label}: 运行态 Spinner（长组末工具未返回）+ 短组无 Spinner`,
+        longGroup?.runningSpinner === true && shortGroup?.runningSpinner === false,
+        { short: shortGroup?.runningSpinner, long: longGroup?.runningSpinner },
+      );
+      const collapsedBody = await page.evaluate(() => document.body.innerText);
+      check(
+        `${label}: 折叠态不展开思考正文（正文仅展开可见）`,
+        !collapsedBody.includes(ACTIVITY_SHORT_REASONING) && !collapsedBody.includes("第 1 段思考"),
+        { hasShort: collapsedBody.includes(ACTIVITY_SHORT_REASONING) },
+      );
+      const importantVisible = await page.evaluate(
+        (text) =>
+          [...document.querySelectorAll('[data-chat-bubble="assistant"]')].some((b) =>
+            (b.textContent || "").includes(text),
+          ),
+        ACTIVITY_IMPORTANT_TEXT,
+      );
+      check(`${label}: 重要正文气泡未被聚合并吞掉`, importantVisible === true);
+      const singleReasoningVisible = await page.evaluate(() =>
+        [...document.querySelectorAll('[data-chat-bubble="assistant"]')].some((b) => {
+          const text = b.textContent || "";
+          return text.includes("思考中") && text.includes("33 tokens");
+        }),
+      );
+      check(`${label}: 孤立单条思考保持原气泡（不成组）`, singleReasoningVisible === true);
+
+      const playStateOfLong = () =>
+        page.evaluate(() => {
+          const btn = [
+            ...document.querySelectorAll("[data-activity-group] button[aria-expanded]"),
+          ].find((b) => (b.textContent || "").startsWith("16 项"));
+          const track = btn?.querySelector("[data-ticker-track]");
+          return track ? getComputedStyle(track).animationPlayState : null;
+        });
+      if (label === "desktop") {
+        const longBtnHover = page
+          .locator("[data-activity-group] button[aria-expanded]")
+          .filter({ hasText: "16 项" })
+          .first();
+        await longBtnHover.hover();
+        await page.waitForTimeout(80);
+        check(`${label}: 长组 ticker 桌面悬停暂停`, (await playStateOfLong()) === "paused", {
+          state: await playStateOfLong(),
+        });
+        await page.mouse.move(2, 2);
+        await page.waitForTimeout(80);
+        check(`${label}: 移开后 ticker 恢复滚动`, (await playStateOfLong()) === "running", {
+          state: await playStateOfLong(),
+        });
+      }
+
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.waitForTimeout(60);
+      const gRm = await geomOf(page);
+      const longRm = gRm.groups.find((x) => x.btnText?.startsWith("16 项"));
+      check(
+        `${label}: prefers-reduced-motion 下 ticker 动画关闭且静止`,
+        longRm?.tickerScrolling === "true" &&
+          longRm?.animationName === "none" &&
+          longRm?.tickerTransform === "none",
+        { name: longRm?.animationName, transform: longRm?.tickerTransform },
+      );
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.waitForTimeout(60);
+
+      const flip = await page.evaluate(async () => {
+        const g = [...document.querySelectorAll("[data-activity-group]")].find((el) =>
+          (el.textContent || "").startsWith("2 项"),
+        );
+        const track = g?.querySelector("[data-ticker-track]");
+        if (!g || !track) return null;
+        const before = track.getAttribute("data-ticker-scrolling");
+        g.style.width = "160px";
+        await new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        );
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        const narrow = track.getAttribute("data-ticker-scrolling");
+        const narrowCopies = track.children.length;
+        g.style.width = "";
+        await new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        );
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        const restored = track.getAttribute("data-ticker-scrolling");
+        return { before, narrow, narrowCopies, restored };
+      });
+      check(
+        `${label}: ResizeObserver 翻转（窄→溢出双份滚动，恢复→单份静止）`,
+        flip?.before === "false" &&
+          flip?.narrow === "true" &&
+          flip?.narrowCopies === 2 &&
+          flip?.restored === "false",
+        flip,
+      );
+
+      await page.evaluate(() => {
+        const btn = [
+          ...document.querySelectorAll("[data-activity-group] button[aria-expanded]"),
+        ].find((b) => (b.getAttribute("aria-label") || "").includes("2 项"));
+        btn?.focus();
+      });
+      await page.keyboard.press("Shift");
+      await page.waitForTimeout(30);
+      const focusRing = await page.evaluate(() => {
+        const btn = document.activeElement;
+        if (!btn) return null;
+        const cs = getComputedStyle(btn);
+        return {
+          isGroupButton: btn.matches("[data-activity-group] button[aria-expanded]"),
+          focusVisible: btn.matches(":focus-visible"),
+          outlineStyle: cs.outlineStyle,
+          outlineWidth: cs.outlineWidth,
+          outlineOffset: cs.outlineOffset,
+        };
+      });
+      check(
+        `${label}: 摘要按钮键盘焦点环 2px / offset -2px`,
+        focusRing?.isGroupButton === true &&
+          focusRing?.focusVisible === true &&
+          focusRing?.outlineStyle === "solid" &&
+          focusRing?.outlineWidth === "2px" &&
+          focusRing?.outlineOffset === "-2px",
+        focusRing,
+      );
+      await page.evaluate(() => {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      });
+
+      // 短组展开 / 收起
+      const shortBtn = page
+        .locator("[data-activity-group] button[aria-expanded]")
+        .filter({ hasText: "2 项" })
+        .first();
+      await shortBtn.click();
+      await page.waitForTimeout(300);
+      let shortEx = (await geomOf(page)).groups.find((x) => x.btnText?.startsWith("2 项"));
+      check(
+        `${label}: 短组展开显示 reasoning + tool 两名成员`,
+        shortEx?.expanded === "true" &&
+          shortEx?.ariaLabel?.includes("2 项") &&
+          shortEx?.ariaLabel?.includes("收起") &&
+          shortEx?.members?.reasoning === 1 &&
+          shortEx?.members?.tool === 1 &&
+          shortEx?.controlledMemberCount === 2 &&
+          shortEx?.tickerScrolling === "false" &&
+          shortEx?.copies === 1 &&
+          shortEx?.animationName === "none",
+        shortEx,
+      );
+      const shortMemberTexts = await page
+        .locator("[data-activity-group] [data-activity-member]")
+        .allTextContents();
+      check(
+        `${label}: 短组展开显示完整思考文本与 tokens`,
+        shortMemberTexts.length === 2 &&
+          shortMemberTexts.some(
+            (t) =>
+              t.includes("思考中") &&
+              t.includes("49 tokens") &&
+              t.includes(ACTIVITY_SHORT_REASONING),
+          ),
+        shortMemberTexts.map((t) => t.slice(0, 100)),
+      );
+      const shortReasoningCompat = await page.evaluate(() => {
+        const member = document.querySelector(
+          '[data-activity-group] [data-activity-member="reasoning"]',
+        );
+        const bubble = member?.querySelector('[data-chat-bubble="assistant"]');
+        const labels = [...(member?.querySelectorAll("button") ?? [])].map(
+          (b) => b.getAttribute("aria-label") || "",
+        );
+        return {
+          hasBubble: Boolean(bubble),
+          longPressBound: bubble?.hasAttribute("data-long-press-row") ?? false,
+          copyButton: labels.includes("复制"),
+          expandButton: labels.includes("展开"),
+        };
+      });
+      check(
+        `${label}: 展开思考成员复用原气泡交互（data-chat-bubble/长按/复制/全屏）`,
+        shortReasoningCompat.hasBubble &&
+          shortReasoningCompat.longPressBound &&
+          shortReasoningCompat.copyButton &&
+          shortReasoningCompat.expandButton,
+        shortReasoningCompat,
+      );
+      await shortBtn.click();
+      await page.waitForTimeout(250);
+      shortEx = (await geomOf(page)).groups.find((x) => x.btnText?.startsWith("2 项"));
+      check(
+        `${label}: 短组再点收起回折叠无成员`,
+        shortEx?.expanded === "false" &&
+          shortEx?.members?.reasoning === 0 &&
+          shortEx?.members?.tool === 0 &&
+          shortEx?.tickerScrolling === "false",
+        shortEx,
+      );
+
+      // 长组展开 / 收起
+      const longBtn = page
+        .locator("[data-activity-group] button[aria-expanded]")
+        .filter({ hasText: "16 项" })
+        .first();
+      await longBtn.click();
+      await page.waitForTimeout(350);
+      let longEx = (await geomOf(page)).groups.find((x) => x.btnText?.startsWith("16 项"));
+      check(
+        `${label}: 长组展开显示 16 名成员且停止滚动（单份/无动画）`,
+        longEx?.expanded === "true" &&
+          longEx?.members?.reasoning === 8 &&
+          longEx?.members?.tool === 8 &&
+          longEx?.controlledMemberCount === 16 &&
+          longEx?.tickerScrolling === "false" &&
+          longEx?.copies === 1 &&
+          longEx?.animationName === "none" &&
+          longEx?.h > longGroup.h + 100,
+        longEx,
+      );
+      const longReasoningMembers = await page
+        .locator('[data-activity-group] [data-activity-member="reasoning"]')
+        .allTextContents();
+      check(
+        `${label}: 展开的 8 条思考显示完整正文（不被截断）`,
+        longReasoningMembers.length === 8 &&
+          longReasoningMembers.every((t) => t.includes(ACTIVITY_LONG_DETAIL_END)) &&
+          longReasoningMembers[0]?.includes(activityLongReasoning(0)),
+        {
+          count: longReasoningMembers.length,
+          first: longReasoningMembers[0]?.slice(0, 120),
+        },
+      );
+      await longBtn.click();
+      await page.waitForTimeout(300);
+      longEx = (await geomOf(page)).groups.find((x) => x.btnText?.startsWith("16 项"));
+      check(
+        `${label}: 长组再点收起恢复滚动（双份/动画/无成员）`,
+        longEx?.expanded === "false" &&
+          longEx?.tickerScrolling === "true" &&
+          longEx?.copies === 2 &&
+          longEx?.animationName === "activity-ticker" &&
+          longEx?.members?.reasoning === 0 &&
+          longEx?.members?.tool === 0,
+        longEx,
       );
 
       await ctx.close();

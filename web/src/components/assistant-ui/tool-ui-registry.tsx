@@ -31,9 +31,13 @@ import {
   isWikiPageStructuredContent,
 } from "./mcp-app-card";
 
+// 折叠摘要行单条 detail 的最大宽度（字符）——工具卡与 ticker 共用 describeToolCall。
+const TOOL_DETAIL_MAX_CHARS = 96;
+
 export type ToolDisplayMeta = {
   icon: string;
   typeLabel?: TranslationKey;
+  detail?: (args: Record<string, unknown>, toolName: string) => string | null;
 };
 
 // Tool-call group summary（§6.68）需要从 toolName 反查图标/类型名：在 renderer 构造时
@@ -272,6 +276,7 @@ function makeToolRenderer(config: {
   toolDisplayMeta.set(renderer, {
     icon,
     typeLabel: typeLabel as TranslationKey | undefined,
+    detail,
   });
   return renderer;
 }
@@ -1028,6 +1033,30 @@ export function getToolDisplayMeta(toolName: string): ToolDisplayMeta {
   return toolDisplayMeta.get(getToolRenderer(toolName)) ?? { icon: "command" };
 }
 
+// 光线摘要/ticker 的 detail 单源：与工具卡同一 argsText 解析口径（renderer 的 detail
+// 函数也在 makeToolRenderer 里解析 argsText），做单行化 + 空白折叠 + 长度截断。
+// 无 detail 或解析失败返回 null。
+export function describeToolCall(
+  custom: Record<string, unknown> | undefined,
+  toolName: string,
+): string | null {
+  const meta = getToolDisplayMeta(toolName);
+  if (!meta.detail) return null;
+  const args = safeParseArgs(typeof custom?.argsText === "string" ? custom.argsText : "");
+  const raw = meta.detail(args, toolName);
+  if (typeof raw !== "string") return null;
+  const normalized = raw.replace(/\s+/g, " ").trim();
+  if (!normalized) return null;
+  return normalized.length > TOOL_DETAIL_MAX_CHARS
+    ? normalized.slice(0, TOOL_DETAIL_MAX_CHARS) + "…"
+    : normalized;
+}
+
+// tool-card 运行态单源：与 buildToolCardToolProps 的 status 同口径（摘要/展开共用）。
+export function isToolCardRunning(custom: Record<string, unknown> | undefined): boolean {
+  return custom?.result == null && custom?.isError !== true;
+}
+
 // MCP App 工具（结构化卡片，如 wiki / git / 画布 / 文件预览）——聚合折叠时排除。
 export function isMcpAppTool(toolName: string): boolean {
   return mcpAppToolRenderers.has(getToolRenderer(toolName));
@@ -1047,10 +1076,9 @@ export function buildToolCardToolProps(
     argsText: (custom?.argsText as string) ?? "{}",
     result: custom?.result as string | undefined,
     resultImages: custom?.resultImages as ExtractedImage[] | undefined,
-    status:
-      custom?.result != null || custom?.isError === true
-        ? { type: "complete" as const }
-        : { type: "running" as const },
+    status: isToolCardRunning(custom)
+      ? { type: "running" as const }
+      : { type: "complete" as const },
     isError: custom?.isError === true,
     isInterrupted: custom?.isInterrupted === true,
     metadata: {
