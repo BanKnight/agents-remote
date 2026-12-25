@@ -31,6 +31,17 @@ import {
   isWikiPageStructuredContent,
 } from "./mcp-app-card";
 
+export type ToolDisplayMeta = {
+  icon: string;
+  typeLabel?: TranslationKey;
+};
+
+// Tool-call group summary（§6.68）需要从 toolName 反查图标/类型名：在 renderer 构造时
+// 登记 WeakMap（组件函数身份为键），避免在展示元信息处再复制一份工具名→i18n 映射。
+const toolDisplayMeta = new WeakMap<object, ToolDisplayMeta>();
+// MCP App 专用卡（结构化内容渲染，非普通工具行）集合——聚合折叠时排除。
+const mcpAppToolRenderers = new WeakSet<object>();
+
 function makeToolRenderer(config: {
   icon: string;
   typeLabel?: string; // i18n key for the badge (tool type). Falls back to toolName.
@@ -50,7 +61,13 @@ function makeToolRenderer(config: {
   ) => ReactNode;
 }): ToolCallMessagePartComponent {
   const { icon, typeLabel, detail, badge, body, footer } = config;
-  return ({ toolName, argsText, result, status, ...rest }) => {
+  const renderer: ToolCallMessagePartComponent = ({
+    toolName,
+    argsText,
+    result,
+    status,
+    ...rest
+  }) => {
     const { t } = useT();
     const isRunning = status.type === "running";
     const isError = (rest as Record<string, unknown>).isError === true;
@@ -252,6 +269,11 @@ function makeToolRenderer(config: {
       </>
     );
   };
+  toolDisplayMeta.set(renderer, {
+    icon,
+    typeLabel: typeLabel as TranslationKey | undefined,
+  });
+  return renderer;
 }
 
 // ── Edit diff view ───────────────────────────────────────────────────
@@ -721,7 +743,7 @@ const makeMcpAppCardToolUI = (config: {
     badgeKey,
     detail,
   } = config;
-  return (props) => {
+  const renderer: ToolCallMessagePartComponent = (props) => {
     const { argsText, status } = props;
     const { t } = useT();
     const bridge = useContext(ClaudeBridgeContext);
@@ -852,6 +874,9 @@ const makeMcpAppCardToolUI = (config: {
       </div>
     );
   };
+  toolDisplayMeta.set(renderer, { icon, typeLabel: badgeKey });
+  mcpAppToolRenderers.add(renderer);
+  return renderer;
 };
 
 const wikiReadToolUI = makeMcpAppCardToolUI({
@@ -995,6 +1020,17 @@ export function getToolRenderer(toolName: string): ToolRenderer {
   if (exact) return exact;
   if (toolName.startsWith("mcp__")) return MCPToolRenderer;
   return GenericToolUI;
+}
+
+// 工具展示元信息（tool 聚合摘要行用）：经 getToolRenderer 同口径解析 alias/回退，
+// 未登记的 renderer（不该出现）兜底通用 command 图标。
+export function getToolDisplayMeta(toolName: string): ToolDisplayMeta {
+  return toolDisplayMeta.get(getToolRenderer(toolName)) ?? { icon: "command" };
+}
+
+// MCP App 工具（结构化卡片，如 wiki / git / 画布 / 文件预览）——聚合折叠时排除。
+export function isMcpAppTool(toolName: string): boolean {
+  return mcpAppToolRenderers.has(getToolRenderer(toolName));
 }
 
 // tool-card metadata.custom → renderer props 重建（SystemChatBubble 消费，单源于此）。

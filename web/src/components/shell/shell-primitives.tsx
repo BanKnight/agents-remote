@@ -91,7 +91,7 @@ export const groupHeaderIconButtonClasses =
  * 聊天流滚动区 padding 单源（VirtualizedThreadContent scroller 与首载骨架壳同消费）——
  * 首载两段（detail 骨架 → 历史回放骨架）边距一致，切换不跳变（2026-10-12 反馈⑤）。
  */
-export const chatScrollPaddingClasses = "px-3 py-4 sm:px-5";
+export const chatScrollPaddingClasses = "px-4 py-4 sm:px-5";
 
 /**
  * 穿透页顶部让位（2026-12-10 工作台/详情页内容穿透批）：导航行浮层形态下内容区从屏幕顶

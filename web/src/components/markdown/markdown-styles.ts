@@ -25,3 +25,27 @@ export const MARKDOWN_CLASS =
   "[&_a]:text-primary [&_a]:underline " +
   "[&_blockquote]:border-l-2 [&_blockquote]:border-neutral-line [&_blockquote]:pl-3 [&_blockquote]:text-on-surface-muted " +
   "[&_hr]:my-3 [&_hr]:border-neutral-line";
+
+// 聊天流专用 markdown 容器样式（redesign-v2 §6.68）：iOS 参考截图方向的 HIG 字阶
+// —— 正文 17/22（桌面紧凑档 13/16 显式双写），标题按 HIG Title 档位递进，段间距 12/8。
+// 与 MARKDOWN_CLASS 分开维护：Files 预览与既有探针依赖 MARKDOWN_CLASS 的 text-sm/标题档，
+// 不能因聊天流调整而联动（两处消费场景的密度档本就不同）。
+export const CHAT_MARKDOWN_CLASS =
+  "text-body text-on-surface sm:text-body-compact [overflow-wrap:anywhere] " +
+  "[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 " +
+  "[&_h1]:mt-5 [&_h1]:mb-2 [&_h1]:text-title-2 [&_h1]:font-bold [&_h1]:sm:text-title-2-compact " +
+  "[&_h2]:mt-4 [&_h2]:mb-1.5 [&_h2]:text-title-3 [&_h2]:font-bold [&_h2]:sm:text-title-3-compact " +
+  "[&_h3]:mt-3 [&_h3]:mb-1 [&_h3]:text-title [&_h3]:font-semibold [&_h3]:sm:text-title-compact " +
+  "[&_p]:mb-3 [&_p]:sm:mb-2 " +
+  "[&_ul]:mb-3 [&_ul]:sm:mb-2 [&_ul]:list-disc [&_ul]:pl-5 " +
+  "[&_ol]:mb-3 [&_ol]:sm:mb-2 [&_ol]:list-decimal [&_ol]:pl-5 " +
+  "[&_li]:mb-1.5 [&_li]:sm:mb-1 " +
+  "[&_code]:rounded-glyph [&_code]:bg-surface-inset/60 [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-footnote [&_code]:sm:text-caption " +
+  "[&_pre_code]:bg-transparent [&_pre_code]:px-0 [&_pre_code]:py-0 " +
+  // 代码块保留 CodeBlock PRE_STYLE 的 12/1.6（[&_code] 的 footnote/caption 会
+  // 直接命中 <pre><code> 并盖过继承自 pre 的内联样式，导致移动端代码块变 13/18、
+  // 桌面行高偏离；更高特异性的 pre code 规则压回）。
+  "[&_pre_code]:text-[0.75rem] [&_pre_code]:leading-[1.6] " +
+  "[&_a]:text-primary [&_a]:underline " +
+  "[&_blockquote]:border-l-2 [&_blockquote]:border-neutral-line [&_blockquote]:pl-3 [&_blockquote]:text-on-surface-muted " +
+  "[&_hr]:my-4 [&_hr]:sm:my-3 [&_hr]:border-neutral-line";

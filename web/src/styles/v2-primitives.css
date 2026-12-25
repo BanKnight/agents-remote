@@ -4434,12 +4434,14 @@
   .subbar {
     display: flex;
     min-width: 0;
-    /* 局部几何变量（§44：字面量收进变量，调优单点传导；探针按 computed 派生期望值）。 */
+  }
+  button.sub {
+    /* 局部几何变量声明在按钮自身：多 agent 分支外层不含 .subbar，声明只挂 .subbar
+       会让 padding/gap/dot 尺寸对未定义变量 IACVT 回退初值（文字贴卡缘 + dot 0×0）。
+       .slist 仍声明同组变量供 .subrow 与 hairline 使用（§6.68）。 */
     --sub-inset: 16px;
     --sub-dot: 8px;
     --sub-gap: 10px;
-  }
-  button.sub {
     display: flex;
     align-items: center;
     gap: var(--sub-gap);

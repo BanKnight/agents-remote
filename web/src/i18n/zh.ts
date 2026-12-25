@@ -670,6 +670,7 @@ export const zh: Record<TranslationKey, string> = {
   "claude.tool.notebook": "笔记本",
   "claude.tool.planMode": "计划模式",
   "claude.tool.generic": "工具",
+  "claude.toolGroup.count": "{{count}} 个工具",
   "claude.fileSnapshot.title": "文件历史快照",
   "claude.fileSnapshot.files": "{{count}} 个文件",
   "claude.fileSnapshot.incremental": "增量",

@@ -3659,3 +3659,89 @@ P3-1b~e / P3-13b~c3 / P3-13d（44px 行高、ShellIcon chevron 与 14px、无裸
 P3-15 完成色不变。`probe-v2-m8-gaps.mjs` Part 6 同步为单 agent 中性卡口径（bg-elevated /
 44px / chevron / 无裸字符 / sr-only 运行中）。i18n：`claude.agent.subagentCount` 拆为
 `subagentTotal` + `subagentRunning`（分色排版），`claude.agent.collapse` 移除。
+
+### §6.68 聊天流苹果化五条：子 agent 头行贴边 + 工具调用聚合折叠 + 气泡去限高/去收窄 + HIG 字阶间距（2026-12-26 用户 5 点反馈）
+
+**用户 5 点**（参考截图 = Gemini iOS 深色聊天：约 17px 正文、宽松行距、大气泡内距、极简
+chrome；截图只作方向参考，验收一律 DOM 几何）：
+1) 顶部子 agent 横幅文字贴边；2) 工具调用占篇幅太多，直接收起（类似 zcode）；3) AI 气泡
+去限高 + 去故意收窄；4) 用户气泡去故意收窄；5) 总体字号/间距/边距不符合苹果设计规范。
+
+**① 子 agent 头行贴边的真根因（IACVT）**：`button.sub` 依赖 `--sub-inset / --sub-dot /
+--sub-gap`，但三变量只声明在 `.subbar`（单 agent 容器）与 `.slist`（展开列表）——多 agent
+计数条的分支外层是 `flex flex-col` 包装 div（不含 `.subbar`），`button.sub` 上的
+`padding: 10px var(--sub-inset)` / `gap: var(--sub-gap)` / `.dot width: var(--sub-dot)` 对未定义
+变量触发 IACVT（invalid at computed-value time）回退初值：padding 0、gap normal、dot 0×0 →
+文字贴卡缘、箭头贴右缘、下划点消失。**修法**：三变量迁到 `button.sub` 自身（`.slist` 保留
+给 `.subrow`/hairline），`.subbar` 只留 flex 布局；`claude-subagent-overview.tsx` 两分支水平
+内距统一 `px-4 sm:px-5`（与聊天滚动器单源对齐）。
+
+**② 工具调用聚合（≥2 连续 groupable tool-card → 默认折叠摘要行，改 UI/turn 层、不动
+adapter/工具卡单件范式）**：
+- **准入（groupable）**：`systemMessageType === "tool-card"` 且无 `needsPermission`/未解决
+  `controlRequestId`、非 `isError`、非 `isInterrupted`、无 `permissionDenied`（对象判非空
+  `!= null`，不是布尔）、无
+  `structuredContent`（MCP App）、无 `backgroundTask`、无 `progress`、无 `resultImages`；
+  工具名排除专用/交互卡：`codemode` / `todo` / `slash-command` / `EnterPlanMode` /
+  `AskUserQuestion` / `Skill` / `Agent` / `agent` / `Task` / `task` / `task_stop`，以及
+  全部 MCP App 工具（registry 用 WeakSet 在 `makeMcpAppCardToolUI` 标记 + 导出
+  `isMcpAppTool`，别名经 `getToolRenderer` 同口径解析）。
+- **分组**：`messageSignature` 每行 JSON `[role, id, groupable, toolMessageId|null]`（用
+  JSON 避免 ID 内分隔符歧义）；`buildTurns` 产物加 `units`（单消息 / 连续 ≥2 groupable
+  tool-card 的 run）与 `toolPositions`（按**渲染后可见 units 邻接**重算的独立工具卡位置：
+  tool-group 视为分隔符，仅相邻独立 tool-card unit 且 `toolMessageId` 相同才连成
+  first/middle/last，其余 solo；`ToolGroupPositionContext` 逐消息传给 `SystemChatBubble`
+  → `ToolCardInner`，探针经 `data-tool-position` 验收）。不跨非 tool-card 消息；**单个
+  groupable 保持原单卡**（护既有探针）；状态变化（result/错误/待审批）改 signature → group
+  自动拆合，待审批一出现即退出聚合、原卡金框可见。
+- **边界（已确认，不在本批治理）**：① AgentContainer 的 absorbed 子 agent body 不走
+  turn.units，**不参与聚合**（body 内仍按 adapter 原位置拼接）；② 待审批卡解决后变
+  groupable 会并入相邻组（group 按首 index 作 key，成员变化会重置为默认折叠）——按需披露
+  语义可接受，未做持久展开态；③ `NON_GROUPABLE_TOOL_NAMES` 暂为 route 内名单，后续可收进
+  registry 元数据。
+- **摘要行** `ToolCallGroup`：`CollapsibleSection` 交互（`aria-expanded` 契约，默认折叠），
+  头行 = 工具图标 + 数量 badge（i18n `claude.toolGroup.count`「N 个工具」/「N tools」）+
+  去重 name 摘要（`Read ×2 · 终端 · 搜索`）+ 运行态 Spinner（任一成员 running）+ chevron；
+  展开后逐卡复用现有 ToolUI（`embedded` 形态：无 root 水平内距/无 groupPos 圆角拼接，
+  仅内部卡 `rounded-input border`，紧凑 `px-3 py-2 sm:px-2.5 sm:py-1.5`）；展开态摘要行
+  自成一张 `rounded-input` 卡、成员卡列 `gap-1.5` 直接排在其下（不套外框——避免与内卡
+  平行圆角 + 双框，§7.8 同心规则）；展开态为组件本地 state（virtualizer 滚出窗口卸载后
+  回默认折叠态）。成员卡保留 `RawDebugTooltip`（与单卡一致）。
+- **元数据单源**：registry 增 `getToolDisplayMeta(toolName)`（WeakMap 在 `makeToolRenderer`
+  / `makeMcpAppCardToolUI` 登记 `{icon, typeLabel}`，经 `getToolRenderer` 解析 alias）。
+- 保护契约：`probe-three-optimizations`（待批准 Bash 必须原卡 ring-assistant/40 +
+  animate-pulse + Allow/Deny）、`probe-pi-codemode`（专用卡 aria-expanded）、
+  `e2e/codex-session.spec.ts`（单 Bash 卡片可见）。
+
+**③④ 气泡去限高/去收窄**：`UserChatBubble` / `AssistantChatBubble` / 默认 `SystemChatBubble`
+气泡移除 `max-w-[90%]`（加 `min-w-0 max-w-full` 随消息根全宽，长内容不溢出）；AI 气泡与
+默认 System 气泡移除 `max-h-[55vh] overflow-y-auto`（内容直接展开；全屏阅读器仍保留）；
+用户气泡仍保留 `max-h-[55vh]`（长文本可滚动 + 双击全屏）；保留 `cursor-zoom-in
+sm:cursor-default`（长按选区探针用自己的 closest 定位）、长按 bind / 双击全屏。
+
+**⑤ HIG 字阶/间距/内距**：
+- **水平内距单源** = 滚动器 `px-4 sm:px-5`（移动 16 / 桌面 20）；各消息根（用户/AI/system
+  全分支）、通知根、命令卡根、`CompactProgress` 等**移除自身水平 px**（保留卡内 padding）；
+  `AgentContainer` body 在移除消息根 px 后补 `px-3 sm:px-5`（body 是独立滚动容器），head
+  内距与卡内 ToolHead 对齐；流顶非滚动条带 `RetryIndicator` / `AutoRetryBanner`、错误块
+  与全屏阅读器（头 + `chatScrollPaddingClasses`）统一 `px-4 sm:px-5`（与滚动器同列）。
+- **气泡度量**：`rounded-card`（20）+ 尾角 `rounded-br-thumb` / `rounded-bl-thumb`（10），
+  内距 `px-4 py-3 sm:px-3.5 sm:py-2.5`；全屏阅读器内卡 `rounded-card px-4 py-3`。
+- **聊天 markdown 单源 `CHAT_MARKDOWN_CLASS`**（`MarkdownText.tsx` 消费；**`MARKDOWN_CLASS`
+  不动**——Files 预览/探针依赖 `text-sm`）：正文 `text-body sm:text-body-compact`（17/22 →
+  13/16），h1 `text-title-2 sm:text-title-2-compact`（22 → 17），h2 `text-title-3
+  sm:text-title-3-compact`（20 → 15），h3 `text-title sm:text-title-compact`（17 → 13），
+  段落/列表 `mb-3 sm:mb-2`、`li mb-1.5 sm:mb-1`，inline code `rounded-glyph` +
+  `text-footnote sm:text-caption`，首尾 margin 压平（`[&>*:first-child]:mt-0
+  [&>*:last-child]:mb-0`）；正文/标题/列表/表格全部交给 HIG 固定行高，不叠
+  `leading-relaxed`（代码块行高由 `CodeBlock` 组件内联 1.6 承担）；`[&_pre_code]` 显式
+  补 `text-[0.75rem] leading-[1.6]` 压回，防 `[&_code]` 的 footnote/caption 直接命中
+  `<pre><code>` 盖过 pre 继承样式。
+- 通知/提示字阶：`InformationalNotice` / `CodexNotice` / `BashBackgroundNotice` 正文
+  `text-footnote sm:text-caption`（13/18 → 12/16）；分隔行（mode/model/vcs）保持 `text-micro`。
+
+**验证**：`_diag-chat-ui-geometry.mjs` 重定向语义定位输出移动（390×844）/桌面（1400×900）
+DOM 几何；`scripts/probe-chat-ui-polish.mjs` 80 断言（subagent 头行 padding/dot/gap；tool
+组折叠/展开/排除项/混合链 solo 圆角；气泡 width/full + 无 max-h；字阶/水平单源；pre code
+12/1.6）；`node scripts/ar-verify-css.mjs` + `bun scripts/ar-verify-tokens.mjs` strict；
+相关既有探针裁剪回归；真机清单最后统一。

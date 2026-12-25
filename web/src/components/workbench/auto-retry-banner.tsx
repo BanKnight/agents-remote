@@ -65,7 +65,7 @@ export function AutoRetryBanner({
   const totalSeconds = Math.ceil(remainMs / 1000);
   const mmss = `${String(Math.floor(totalSeconds / 60)).padStart(2, "0")}:${String(totalSeconds % 60).padStart(2, "0")}`;
   return (
-    <div className="shrink-0 px-3 pt-1.5 sm:px-5">
+    <div className="shrink-0 px-4 pt-1.5 sm:px-5">
       <div className="count">
         <div className="r1">
           <ShellIcon className="h-[15px] w-[14px] shrink-0" name="warning-triangle" />

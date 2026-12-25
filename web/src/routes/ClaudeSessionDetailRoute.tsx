@@ -6,6 +6,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -113,7 +114,9 @@ import {
 } from "../components/ui/composer-attach";
 import {
   buildToolCardToolProps,
+  getToolDisplayMeta,
   getToolRenderer,
+  isMcpAppTool,
 } from "../components/assistant-ui/tool-ui-registry";
 import { GenUiWidgetMessage } from "../components/assistant-ui/gen-ui-widget-card";
 import { ToolHead } from "../components/assistant-ui/tool-head";
@@ -609,7 +612,7 @@ export function ClaudeChat({ projectName, sessionId }: { projectName: string; se
                       className={`flex min-h-0 flex-1 min-w-0 flex-col overflow-hidden ${shellSurfaceClasses.runtimeBody}`}
                     >
                       {detail.error instanceof Error ? (
-                        <div className="shrink-0 px-3 py-2">
+                        <div className="shrink-0 px-4 py-2 sm:px-5">
                           <p className="rounded-xl bg-error/10 px-3 py-2 text-caption text-error">
                             {detail.error.message}
                           </p>
@@ -761,7 +764,7 @@ function FullscreenReader({
           paddingRight: "max(env(safe-area-inset-right, 0px), 0.75rem)",
         }}
       >
-        <div className="flex items-center gap-2 rounded-t-input border-b border-neutral-line/60 bg-surface-raised/60 px-3 py-2 sm:px-5">
+        <div className="flex items-center gap-2 rounded-t-input border-b border-neutral-line/60 bg-surface-raised/60 px-4 py-2 sm:px-5">
           {header}
           <button
             type="button"
@@ -1091,12 +1094,13 @@ function UserChatBubble() {
   );
 
   return (
-    <MessagePrimitive.Root className="flex justify-end pl-3 pr-3 py-1.5 sm:pl-5 sm:pr-5 group relative">
+    <MessagePrimitive.Root className="flex justify-end py-1.5 group relative">
       <RawDebugTooltip custom={custom} className="self-end" />
       <div
         {...(!sel.selecting ? longPress.bind("bubble") : {})}
         ref={sel.bubbleRef}
-        className={`max-w-[90%] rounded-2xl rounded-br-md bg-user-deep/60 px-4 py-2.5 max-h-[55vh] overflow-y-auto cursor-zoom-in sm:cursor-default self-start ${
+        data-chat-bubble="user"
+        className={`min-w-0 max-w-full rounded-card rounded-br-thumb bg-user-deep/60 px-4 py-3 text-body sm:px-3.5 sm:py-2.5 sm:text-body-compact max-h-[55vh] overflow-y-auto cursor-zoom-in sm:cursor-default self-start ${
           sel.selecting ? "select-text" : "touch:select-none [-webkit-touch-callout:none]"
         }`}
         onContextMenu={openBubbleContextMenu}
@@ -1138,7 +1142,7 @@ function UserChatBubble() {
           closeLabel={t("claude.message.exitFullscreen")}
         >
           <div className="mx-auto max-w-4xl">
-            <div className="rounded-2xl rounded-br-md bg-user-deep/60 px-4 py-3">
+            <div className="rounded-card bg-user-deep/60 px-4 py-3 text-body sm:text-body-compact">
               {renderBody()}
             </div>
           </div>
@@ -1372,11 +1376,12 @@ function AssistantChatBubble() {
   );
 
   return (
-    <MessagePrimitive.Root className="flex justify-start px-3 py-1.5 sm:px-5 group relative">
+    <MessagePrimitive.Root className="flex justify-start py-1.5 group relative">
       <div
         {...(menuItems.length > 0 && !sel.selecting ? longPress.bind("bubble") : {})}
         ref={sel.bubbleRef}
-        className={`max-w-[90%] rounded-2xl rounded-bl-md bg-surface-raised/70 px-4 py-2.5 max-h-[55vh] overflow-y-auto cursor-zoom-in sm:cursor-default self-start ${
+        data-chat-bubble="assistant"
+        className={`min-w-0 max-w-full rounded-card rounded-bl-thumb bg-surface-raised/70 px-4 py-3 sm:px-3.5 sm:py-2.5 cursor-zoom-in sm:cursor-default self-start ${
           sel.selecting ? "select-text" : "touch:select-none [-webkit-touch-callout:none]"
         }`}
         onContextMenu={openBubbleContextMenu}
@@ -1416,9 +1421,7 @@ function AssistantChatBubble() {
           closeLabel={t("claude.message.exitFullscreen")}
         >
           <div className="mx-auto max-w-4xl">
-            <div className="rounded-2xl rounded-bl-md bg-surface-raised/70 px-4 py-3">
-              {renderBody()}
-            </div>
+            <div className="rounded-card bg-surface-raised/70 px-4 py-3">{renderBody()}</div>
           </div>
         </FullscreenReader>
       ) : null}
@@ -1763,6 +1766,222 @@ function RawDebugPopover({
   );
 }
 
+// 顶层聊天流里 MessageRouter 为每条消息包一层，把按可见 units 重算的独立工具卡
+// 位置传给 SystemChatBubble（AgentContainer 体等子渲染不包 → 读 adapter 原值）。
+const ToolGroupPositionContext = createContext<ToolGroupPos | null>(null);
+
+// ── Tool-card 卡体（单卡与聚合折叠展开共用）──────────────────────────
+// embedded=true：聚合组展开项形态（§6.68）——无 groupPos 边框拼接、紧凑内距，
+// 由聚合组容器承担外框与间距。
+function ToolCardInner({
+  custom,
+  toolName,
+  embedded = false,
+  groupPosition,
+}: {
+  custom: Record<string, unknown> | undefined;
+  toolName: string;
+  embedded?: boolean;
+  groupPosition?: ToolGroupPos;
+}) {
+  const { t } = useT();
+  const ToolUI = getToolRenderer(toolName);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const ToolUIAny = ToolUI as React.ComponentType<any>;
+  const progress = custom?.progress as
+    | {
+        subagentType?: string;
+        description: string;
+        lastToolName?: string;
+        usage: { total_tokens: number; tool_uses: number; duration_ms: number };
+      }
+    | undefined;
+  const backgroundTask = custom?.backgroundTask as
+    | {
+        taskId: string;
+        taskType?: string;
+        description?: string;
+        active: boolean;
+      }
+    | undefined;
+  const controlRequestId = custom?.controlRequestId as string | undefined;
+  // custom → renderer props 重建单源于 registry 的 buildToolCardToolProps
+  // （内联字面量曾漏 structuredContent 致卡片主路径不可达，2026-10-20）。
+  const toolProps = buildToolCardToolProps(custom, toolName);
+  const groupPos = embedded
+    ? "solo"
+    : (groupPosition ?? (custom?.toolGroupPosition as ToolGroupPos) ?? "solo");
+  // 权限金色边框只在「待批准」期显：shared isUnresolvedControlRequest 单源谓词
+  // （controlRequestId 注入且未解决：无 result、未中断）。批准后 tool 收 result、
+  // 拒绝经 cancelControlRequest 触发 interrupted —— 两者都清边框。
+  const needsPermission = isUnresolvedControlRequest({
+    controlRequestId: typeof controlRequestId === "string" ? controlRequestId : "",
+    result: custom?.result,
+    isInterrupted: custom?.isInterrupted === true,
+  });
+  const cardBorder: Record<string, string> = {
+    solo: "rounded-input border border-neutral-line/60",
+    first: "rounded-t-input border-l border-r border-t border-neutral-line/60",
+    middle: "border-l border-r border-neutral-line/60 border-t border-neutral-line/50",
+    last: "rounded-b-input border-l border-r border-b border-neutral-line/60 border-t border-neutral-line/50",
+  };
+  const baseBorder = cardBorder[groupPos] ?? cardBorder.solo;
+  const amberRing = needsPermission
+    ? "ring-2 ring-assistant/40 shadow-[0_0_16px_color-mix(in_srgb,var(--color-assistant)_15%,transparent)]"
+    : "";
+  const pulseClass = needsPermission ? "animate-pulse" : "";
+  const bodyPadding = embedded ? "px-3 py-2 sm:px-2.5 sm:py-1.5" : "px-3 py-2";
+  return (
+    <div
+      className={`${baseBorder} ${amberRing} ${pulseClass} bg-surface-raised/40 overflow-hidden`}
+    >
+      <div className={bodyPadding}>
+        <ToolUIAny {...toolProps} />
+      </div>
+      {progress ? (
+        <div className="px-3 pb-2 flex items-center gap-2 text-caption border-t border-neutral-line/50 pt-2 mx-3">
+          {progress.subagentType ? (
+            <span className="shrink-0 rounded bg-assistant-deep/30 px-1.5 py-0.5 text-micro font-medium text-assistant">
+              {progress.subagentType}
+            </span>
+          ) : null}
+          <span className="truncate text-on-surface-soft">{progress.description}</span>
+          <span className="shrink-0 text-on-surface-muted ml-auto tabular-nums">
+            {progress.usage.tool_uses} tools · {formatTokenCount(progress.usage.total_tokens)}{" "}
+            tokens ·{" "}
+            {progress.usage.duration_ms >= 10000
+              ? `${Math.round(progress.usage.duration_ms / 1000)}s`
+              : `${progress.usage.duration_ms}ms`}
+          </span>
+        </div>
+      ) : null}
+      {backgroundTask ? (
+        <div className="mx-3 mb-2 flex items-center gap-2 border-t border-neutral-line/50 px-3 pb-2 pt-2 text-caption">
+          <span
+            className={`inline-block h-3 w-3 shrink-0 rounded-full ${backgroundTask.active ? "animate-spin border-2 border-assistant/40 border-t-assistant" : "border border-neutral-line"}`}
+          />
+          <span
+            className={`shrink-0 rounded px-1.5 py-0.5 text-micro font-medium ${backgroundTask.active ? "bg-assistant-deep/30 text-assistant" : "bg-on-surface/5 text-on-surface-muted"}`}
+          >
+            {backgroundTask.active ? t("claude.backgroundRunning") : t("claude.backgroundTask")}
+          </span>
+          {backgroundTask.taskType ? (
+            <span className="shrink-0 text-on-surface-muted">{backgroundTask.taskType}</span>
+          ) : null}
+          <span className="truncate text-on-surface-soft">
+            <span className="text-on-surface-muted">#{backgroundTask.taskId.slice(0, 8)}</span>{" "}
+            {backgroundTask.description ??
+              (custom?.args as { description?: string } | undefined)?.description ??
+              ""}
+          </span>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+// ── 工具调用聚合折叠（§6.68）────────────────────────────────────────
+// 连续 ≥2 个 groupable tool-card 折叠为一条摘要行（zcode 风格），默认折叠；
+// 展开后逐卡复用同一 ToolUI（embedded 形态）。单卡/待审批/错误等保持原形。
+function GroupedToolCardMessage() {
+  const custom = useAuiState(
+    (s) => s.message.metadata?.custom as Record<string, unknown> | undefined,
+  );
+  const toolName = (custom?.toolName as string) ?? "?";
+  return (
+    <div className="relative">
+      <ToolCardInner custom={custom} toolName={toolName} embedded />
+      <RawDebugTooltip custom={custom} className="absolute -top-1 right-0.5" />
+    </div>
+  );
+}
+
+// 展开组内用：成员只可能是 tool-card system 消息。
+const GROUPED_TOOL_MESSAGE_COMPONENTS = {
+  UserMessage: GroupedToolCardMessage,
+  AssistantMessage: GroupedToolCardMessage,
+  SystemMessage: GroupedToolCardMessage,
+} as const;
+
+function ToolCallGroup({ indices }: { indices: number[] }) {
+  const { t } = useT();
+  const [expanded, setExpanded] = useState(false);
+  const contentId = useId();
+  // selector 只产出 primitive JSON 字符串（useAuiState 需引用稳定，§useaui-state-selector-stability）。
+  const summaryJson = useAuiState((s) =>
+    JSON.stringify(
+      indices.map((i) => {
+        const m = s.thread.messages[i];
+        const custom = (m?.metadata?.custom ?? {}) as Record<string, unknown>;
+        const toolName = (custom.toolName as string) ?? "?";
+        const meta = getToolDisplayMeta(toolName);
+        const running = custom.result == null && custom.isError !== true;
+        return [toolName, meta.icon, meta.typeLabel ?? null, running ? 1 : 0];
+      }),
+    ),
+  );
+  const summary = useMemo(
+    () => JSON.parse(summaryJson) as Array<[string, string, string | null, number]>,
+    [summaryJson],
+  );
+  const running = summary.some((row) => row[3] === 1);
+  const icon = summary[0]?.[1] ?? "command";
+  const labelCounts = new Map<string, { label: string; count: number }>();
+  for (const row of summary) {
+    const label = row[2] ? t(row[2] as TranslationKey) : row[0];
+    const existing = labelCounts.get(label);
+    if (existing) existing.count += 1;
+    else labelCounts.set(label, { label, count: 1 });
+  }
+  const detail = Array.from(labelCounts.values())
+    .map(({ label, count }) => (count > 1 ? `${label} ×${count}` : label))
+    .join(" · ");
+
+  // 展开态摘要行自成一张卡、下方直接排成员卡（不再套外框）：外框 + 内嵌卡同为
+  // rounded-input 会平行圆角且双框（§7.8 同心规则）。
+  const frameClass = "rounded-input border border-neutral-line/60 bg-surface-raised/30";
+  const summaryButtonClass =
+    "flex w-full cursor-pointer items-center gap-1.5 rounded-input px-3 py-2 text-left transition-[background-color,opacity] hover:bg-surface-raised/50 active:opacity-80 sm:px-2.5 sm:py-1.5 touch:min-h-11";
+  return (
+    <div data-tool-group className="py-1.5">
+      <div className={expanded ? "flex flex-col gap-1.5" : `${frameClass} overflow-hidden`}>
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={expanded ? contentId : undefined}
+          onClick={() => setExpanded((v) => !v)}
+          className={`${summaryButtonClass} ${expanded ? frameClass : ""}`}
+        >
+          <ToolHead
+            icon={icon}
+            badge={t("claude.toolGroup.count", { count: indices.length })}
+            badgeClassName="bg-on-surface/5 text-on-surface-soft"
+            detail={detail}
+            status={running ? "running" : null}
+            trailing={
+              <ShellIcon
+                name={expanded ? "chevron-down" : "chevron-right"}
+                className="h-4 w-4 text-on-surface-muted"
+              />
+            }
+          />
+        </button>
+        {expanded ? (
+          <div id={contentId} className="flex flex-col gap-1.5">
+            {indices.map((i) => (
+              <ThreadPrimitive.MessageByIndex
+                key={i}
+                index={i}
+                components={GROUPED_TOOL_MESSAGE_COMPONENTS}
+              />
+            ))}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 // ── SystemChatBubble: renders role:"system" messages (other types) ────
 // Distinct from assistant (slate) and user (cyan) — uses amber tint.
 // Detects known system-level types (file-history-snapshot) and renders a
@@ -1774,112 +1993,26 @@ function SystemChatBubble() {
   const isMobile = useIsMobile();
   const [fullscreen, setFullscreen] = useState(false);
   const systemMessageType = custom?.systemMessageType as string | undefined;
+  const visiblePosition = useContext(ToolGroupPositionContext);
 
   // Tool-card: standalone tool message rendered outside of assistant bubbles.
   // Metadata carries all tool-call props; we reconstruct ToolCallMessagePartProps.
   if (systemMessageType === "tool-card") {
     const toolName = (custom?.toolName as string) ?? "?";
-    const CustomUI = getToolRenderer(toolName);
-    const progress = custom?.progress as
-      | {
-          subagentType?: string;
-          description: string;
-          lastToolName?: string;
-          usage: { total_tokens: number; tool_uses: number; duration_ms: number };
-        }
-      | undefined;
-    const backgroundTask = custom?.backgroundTask as
-      | {
-          taskId: string;
-          taskType?: string;
-          description?: string;
-          active: boolean;
-        }
-      | undefined;
-    const controlRequestId = custom?.controlRequestId as string | undefined;
-    // custom → renderer props 重建单源于 registry 的 buildToolCardToolProps
-    // （内联字面量曾漏 structuredContent 致卡片主路径不可达，2026-10-20）。
-    const toolProps = buildToolCardToolProps(custom, toolName);
-    const ToolUI = CustomUI;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const ToolUIAny = ToolUI as React.ComponentType<any>;
-    const groupPos = (custom?.toolGroupPosition as string) ?? "solo";
+    const groupPos =
+      visiblePosition ?? (custom?.toolGroupPosition as ToolGroupPos | undefined) ?? "solo";
     const indent = custom?.toolIndent !== false;
-    // 权限金色边框只在「待批准」期显：shared isUnresolvedControlRequest 单源谓词
-    // （controlRequestId 注入且未解决：无 result、未中断）。批准后 tool 收 result、
-    // 拒绝经 cancelControlRequest 触发 interrupted —— 两者都清边框。
-    const needsPermission = isUnresolvedControlRequest({
-      controlRequestId: typeof controlRequestId === "string" ? controlRequestId : "",
-      result: custom?.result,
-      isInterrupted: custom?.isInterrupted === true,
-    });
-    const cardBorder: Record<string, string> = {
-      solo: "rounded-input border border-neutral-line/60",
-      first: "rounded-t-input border-l border-r border-t border-neutral-line/60",
-      middle: "border-l border-r border-neutral-line/60 border-t border-neutral-line/50",
-      last: "rounded-b-input border-l border-r border-b border-neutral-line/60 border-t border-neutral-line/50",
-    };
     const rootPy: Record<string, string> = {
       solo: "py-1.5",
       first: "pt-1.5 pb-0",
       middle: "py-0",
       last: "pt-0 pb-1.5",
     };
-    const baseBorder = cardBorder[groupPos] ?? cardBorder.solo;
-    const amberRing = needsPermission
-      ? "ring-2 ring-assistant/40 shadow-[0_0_16px_rgba(251,191,36,0.15)]"
-      : "";
-    const pulseClass = needsPermission ? "animate-pulse" : "";
-    const inner = (
-      <div
-        className={`${baseBorder} ${amberRing} ${pulseClass} bg-surface-raised/40 overflow-hidden`}
-      >
-        <div className="px-3 py-2">
-          <ToolUIAny {...toolProps} />
-        </div>
-        {progress ? (
-          <div className="px-3 pb-2 flex items-center gap-2 text-caption border-t border-neutral-line/50 pt-2 mx-3">
-            {progress.subagentType ? (
-              <span className="shrink-0 rounded bg-assistant-deep/30 px-1.5 py-0.5 text-micro font-medium text-assistant">
-                {progress.subagentType}
-              </span>
-            ) : null}
-            <span className="truncate text-on-surface-soft">{progress.description}</span>
-            <span className="shrink-0 text-on-surface-muted ml-auto tabular-nums">
-              {progress.usage.tool_uses} tools · {formatTokenCount(progress.usage.total_tokens)}{" "}
-              tokens ·{" "}
-              {progress.usage.duration_ms >= 10000
-                ? `${Math.round(progress.usage.duration_ms / 1000)}s`
-                : `${progress.usage.duration_ms}ms`}
-            </span>
-          </div>
-        ) : null}
-        {backgroundTask ? (
-          <div className="mx-3 mb-2 flex items-center gap-2 border-t border-neutral-line/50 px-3 pb-2 pt-2 text-caption">
-            <span
-              className={`inline-block h-3 w-3 shrink-0 rounded-full ${backgroundTask.active ? "animate-spin border-2 border-assistant/40 border-t-assistant" : "border border-neutral-line"}`}
-            />
-            <span
-              className={`shrink-0 rounded px-1.5 py-0.5 text-micro font-medium ${backgroundTask.active ? "bg-assistant-deep/30 text-assistant" : "bg-on-surface/5 text-on-surface-muted"}`}
-            >
-              {backgroundTask.active ? t("claude.backgroundRunning") : t("claude.backgroundTask")}
-            </span>
-            {backgroundTask.taskType ? (
-              <span className="shrink-0 text-on-surface-muted">{backgroundTask.taskType}</span>
-            ) : null}
-            <span className="truncate text-on-surface-soft">
-              <span className="text-on-surface-muted">#{backgroundTask.taskId.slice(0, 8)}</span>{" "}
-              {backgroundTask.description ??
-                (custom?.args as { description?: string } | undefined)?.description ??
-                ""}
-            </span>
-          </div>
-        ) : null}
-      </div>
-    );
+    const inner = <ToolCardInner custom={custom} toolName={toolName} groupPosition={groupPos} />;
     return (
       <MessagePrimitive.Root
-        className={`flex justify-start px-3 sm:px-5 group relative ${rootPy[groupPos] ?? rootPy.solo}`}
+        data-tool-position={groupPos}
+        className={`flex justify-start group relative ${rootPy[groupPos] ?? rootPy.solo}`}
       >
         {indent ? (
           <div className="w-full border-l-2 border-neutral-line/50 pl-3">{inner}</div>
@@ -1894,7 +2027,7 @@ function SystemChatBubble() {
   // Gen UI widget card（`::gen-ui` 标记投影，claude-adapter 产 custom）。
   if (systemMessageType === "gen-ui-widget") {
     return (
-      <MessagePrimitive.Root className="flex justify-start px-3 py-1.5 sm:px-5 group relative">
+      <MessagePrimitive.Root className="flex justify-start py-1.5 group relative">
         <GenUiWidgetMessage custom={custom} />
         <RawDebugTooltip custom={custom} className="absolute -top-1 right-0.5" />
       </MessagePrimitive.Root>
@@ -1904,7 +2037,7 @@ function SystemChatBubble() {
   // Batch boundary divider: thin horizontal line, no bubble, no debug tooltip.
   if (systemMessageType === "batch-boundary") {
     return (
-      <MessagePrimitive.Root className="flex w-full px-3 sm:px-5 py-1.5">
+      <MessagePrimitive.Root className="flex w-full py-1.5">
         <div className="w-full border-t border-neutral-line/50" />
       </MessagePrimitive.Root>
     );
@@ -1914,7 +2047,7 @@ function SystemChatBubble() {
   // rendered as one default-collapsed ToolHead-styled block.
   if (systemMessageType === "compact-block") {
     return (
-      <MessagePrimitive.Root className="flex justify-start px-3 py-1.5 sm:px-5 group relative">
+      <MessagePrimitive.Root className="flex justify-start py-1.5 group relative">
         <CompactBlock custom={custom} />
         <RawDebugTooltip custom={custom} className="absolute -top-1 right-0.5" />
       </MessagePrimitive.Root>
@@ -1954,13 +2087,15 @@ function SystemChatBubble() {
             "bg-warning/10 text-warning-text"
           : "bg-on-surface/5 text-on-surface-soft";
     return (
-      <MessagePrimitive.Root className="flex justify-start px-3 py-1.5 sm:px-5 group relative">
+      <MessagePrimitive.Root className="flex justify-start py-1.5 group relative">
         <div
           // 重连提示就地演进（反复改写文本）：live region 让读屏播报（auto-retry-banner 同款）。
           role={notice.type === "error" && notice.willRetry ? "status" : undefined}
           className={`inline-flex max-w-full items-center gap-1.5 rounded-input px-2.5 py-1 ${tone}`}
         >
-          <span className="min-w-0 whitespace-pre-wrap text-caption break-words">{text}</span>
+          <span className="min-w-0 whitespace-pre-wrap text-footnote sm:text-caption break-words">
+            {text}
+          </span>
         </div>
         <RawDebugTooltip custom={custom} className="absolute -top-1 right-0.5" />
       </MessagePrimitive.Root>
@@ -1971,7 +2106,7 @@ function SystemChatBubble() {
   // default-collapsed ToolHead-styled card, consistent with compact-block.
   if (systemMessageType === "hook-card") {
     return (
-      <MessagePrimitive.Root className="flex justify-start px-3 py-1.5 sm:px-5 group relative">
+      <MessagePrimitive.Root className="flex justify-start py-1.5 group relative">
         <HookCard custom={custom} />
         <RawDebugTooltip custom={custom} className="absolute -top-1 right-0.5" />
       </MessagePrimitive.Root>
@@ -1991,7 +2126,7 @@ function SystemChatBubble() {
   //（2026-11-04 用户拍板：默认气泡区分语义恢复）。
   if (attachmentType && rawData && ATTACHMENT_CONFIG[attachmentType]) {
     return (
-      <MessagePrimitive.Root className="flex justify-start px-3 py-1.5 sm:px-5 group relative">
+      <MessagePrimitive.Root className="flex justify-start py-1.5 group relative">
         <AttachmentBubble subtype={attachmentType} raw={rawData} />
         <RawDebugTooltip custom={custom} className="absolute -top-1 right-0.5" />
       </MessagePrimitive.Root>
@@ -2015,9 +2150,10 @@ function SystemChatBubble() {
   );
 
   return (
-    <MessagePrimitive.Root className="flex justify-start px-3 py-1.5 sm:px-5 group">
+    <MessagePrimitive.Root className="flex justify-start py-1.5 group">
       <div
-        className="max-w-[90%] rounded-2xl rounded-bl-md bg-assistant-deep/30 px-4 py-2.5 overflow-x-hidden overflow-y-auto max-h-[55vh] cursor-zoom-in sm:cursor-default self-start"
+        data-chat-bubble="system"
+        className="min-w-0 max-w-full rounded-card rounded-bl-thumb bg-assistant-deep/30 px-4 py-3 sm:px-3.5 sm:py-2.5 overflow-x-hidden cursor-zoom-in sm:cursor-default self-start"
         onDoubleClick={isMobile ? () => setFullscreen(true) : undefined}
       >
         {renderBody()}
@@ -2049,7 +2185,7 @@ function SystemChatBubble() {
           closeLabel={t("claude.message.exitFullscreen")}
         >
           <div className="mx-auto max-w-4xl">
-            <div className="rounded-2xl rounded-bl-md bg-assistant-deep/30 px-4 py-3 overflow-hidden">
+            <div className="rounded-card bg-assistant-deep/30 px-4 py-3 overflow-hidden">
               {renderBody()}
             </div>
           </div>
@@ -2131,25 +2267,162 @@ function formatSnapshotTime(iso: string): string | null {
 // Turn = a user message + all following non-user messages up to the
 // next user message. Virtualizer operates on turns, not messages.
 
-type Turn = { startIndex: number; endIndex: number; key: string };
+// 可进工具聚合组的 tool-card 准入/排除（§6.68）：专用交互卡、待审批、错误/中断、
+// 带结构化内容/后台任务/进度/图片的卡都保持原单卡形态。
+const NON_GROUPABLE_TOOL_NAMES = new Set([
+  "codemode",
+  "todo",
+  "slash-command",
+  "EnterPlanMode",
+  "AskUserQuestion",
+  "Skill",
+  "Agent",
+  "agent",
+  "Task",
+  "task",
+  "task_stop",
+]);
+
+function isGroupableToolMessage(m: { metadata?: { custom?: Record<string, unknown> } }): boolean {
+  const custom = m.metadata?.custom;
+  if (!custom || custom.systemMessageType !== "tool-card") return false;
+  if (custom.absorbed === true) return false;
+  const toolName = custom.toolName;
+  if (typeof toolName !== "string" || toolName.length === 0) return false;
+  if (NON_GROUPABLE_TOOL_NAMES.has(toolName)) return false;
+  if (isMcpAppTool(toolName)) return false;
+  if (custom.isError === true || custom.isInterrupted === true) return false;
+  // permissionDenied 是 { reasonType?, reason? } 对象（claude-adapter 挂载），不是布尔。
+  if (custom.permissionDenied != null) return false;
+  if (custom.structuredContent != null) return false;
+  if (custom.backgroundTask != null || custom.progress != null) return false;
+  if (Array.isArray(custom.resultImages) && custom.resultImages.length > 0) return false;
+  const controlRequestId =
+    typeof custom.controlRequestId === "string" ? custom.controlRequestId : "";
+  if (
+    isUnresolvedControlRequest({
+      controlRequestId,
+      result: custom.result,
+      isInterrupted: custom.isInterrupted === true,
+    })
+  ) {
+    return false;
+  }
+  return true;
+}
+
+type TurnUnit = { kind: "message"; index: number } | { kind: "tool-group"; indices: number[] };
+type ToolGroupPos = "solo" | "first" | "middle" | "last";
+type Turn = {
+  startIndex: number;
+  endIndex: number;
+  key: string;
+  units: TurnUnit[];
+  // 按渲染后可见 units 重算的独立工具卡位置（code-reviewer #2）：聚合组的
+  // 分隔会切断邻接，adapter 预计算的 toolGroupPosition 会残留 first/middle/last
+  // → 缺圆角/断边。tool-group unit 视为分隔符；仅相邻独立 tool-card unit 且
+  // toolMessageId 相同才连成 first/middle/last，其余 solo。
+  toolPositions: Record<number, ToolGroupPos>;
+};
+
+type SignatureRow = { role: string; groupable: boolean; toolMessageId: string | null };
+
+function parseSignature(signature: string): SignatureRow[] {
+  if (!signature) return [];
+  try {
+    const raw = JSON.parse(signature) as unknown;
+    if (!Array.isArray(raw)) return [];
+    return raw.map((row) => {
+      const [role, , groupable, toolMessageId] = row as [unknown, unknown, unknown, unknown];
+      return {
+        role: typeof role === "string" ? role : "",
+        groupable: groupable === true,
+        toolMessageId: typeof toolMessageId === "string" ? toolMessageId : null,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+// 连续 ≥2 个 groupable 消息 → 一个 tool-group unit；单个 groupable 仍是普通消息。
+function buildTurnUnits(startIndex: number, endIndex: number, groupable: boolean[]): TurnUnit[] {
+  const units: TurnUnit[] = [];
+  let i = startIndex;
+  while (i < endIndex) {
+    if (groupable[i]) {
+      let j = i;
+      while (j < endIndex && groupable[j]) j += 1;
+      if (j - i >= 2) {
+        const indices: number[] = [];
+        for (let k = i; k < j; k += 1) indices.push(k);
+        units.push({ kind: "tool-group", indices });
+      } else {
+        units.push({ kind: "message", index: i });
+      }
+      i = j;
+    } else {
+      units.push({ kind: "message", index: i });
+      i += 1;
+    }
+  }
+  return units;
+}
+
+function computeToolPositions(
+  units: TurnUnit[],
+  rows: SignatureRow[],
+): Record<number, ToolGroupPos> {
+  const positions: Record<number, ToolGroupPos> = {};
+  let u = 0;
+  while (u < units.length) {
+    const unit = units[u];
+    const toolMessageId = unit.kind === "message" ? rows[unit.index]?.toolMessageId : null;
+    if (!toolMessageId) {
+      u += 1;
+      continue;
+    }
+    let end = u + 1;
+    while (end < units.length) {
+      const next = units[end];
+      if (next.kind !== "message" || rows[next.index]?.toolMessageId !== toolMessageId) break;
+      end += 1;
+    }
+    const len = end - u;
+    for (let k = u; k < end; k += 1) {
+      const current = units[k];
+      if (current.kind !== "message") continue;
+      positions[current.index] =
+        len === 1 ? "solo" : k === u ? "first" : k === end - 1 ? "last" : "middle";
+    }
+    u = end;
+  }
+  return positions;
+}
 
 function buildTurns(signature: string): Turn[] {
-  const lines = signature.split("\n").filter(Boolean);
-  if (lines.length === 0) return [];
+  const rows = parseSignature(signature);
+  if (rows.length === 0) return [];
+  const groupable = rows.map((row) => row.groupable);
+  const makeTurn = (startIndex: number, endIndex: number): Turn => {
+    const units = buildTurnUnits(startIndex, endIndex, groupable);
+    return {
+      startIndex,
+      endIndex,
+      key: `turn-${startIndex}`,
+      units,
+      toolPositions: computeToolPositions(units, rows),
+    };
+  };
   const turns: Turn[] = [];
   let currentTurnStart = 0;
-  for (let i = 0; i < lines.length; i++) {
-    const role = lines[i].split(":")[1];
-    if (role === "user" && i !== currentTurnStart) {
-      turns.push({ startIndex: currentTurnStart, endIndex: i, key: `turn-${currentTurnStart}` });
+  for (let i = 0; i < rows.length; i++) {
+    if (rows[i].role === "user" && i !== currentTurnStart) {
+      turns.push(makeTurn(currentTurnStart, i));
       currentTurnStart = i;
     }
   }
-  turns.push({
-    startIndex: currentTurnStart,
-    endIndex: lines.length,
-    key: `turn-${currentTurnStart}`,
-  });
+  turns.push(makeTurn(currentTurnStart, rows.length));
   return turns;
 }
 
@@ -2375,7 +2648,7 @@ function AgentContainer({ headIndex }: { headIndex: number }) {
         </span>
       </div>
       {bodyIndices.length > 0 && bodyExpanded ? (
-        <div ref={bodyRef} className="max-h-96 overflow-y-auto">
+        <div ref={bodyRef} className="max-h-96 overflow-y-auto px-3 sm:px-5">
           {bodyIndices.map((i) => (
             <MessageRouter key={i} index={i} renderAbsorbed />
           ))}
@@ -3436,7 +3709,7 @@ function ModeChangeNotice({ headIndex }: { headIndex: number }) {
   );
   const label = PERMISSION_MODE_LABELS[custom.mode] ?? custom.mode;
   return (
-    <div className="flex w-full items-center gap-2 px-3 sm:px-5 py-1.5">
+    <div className="flex w-full items-center gap-2 py-1.5">
       <div className="flex-1 border-t border-assistant-deep/30" />
       <ModeChangeGlyph />
       <span className="shrink-0 whitespace-nowrap text-micro font-medium text-assistant/70">
@@ -3476,7 +3749,7 @@ function ModelChangeNotice({ headIndex }: { headIndex: number }) {
     (s) => (s.thread.messages[headIndex]?.metadata?.custom ?? {}) as ModelChangeCustom,
   );
   return (
-    <div className="flex w-full items-center gap-2 px-3 sm:px-5 py-1.5">
+    <div className="flex w-full items-center gap-2 py-1.5">
       <div className="flex-1 border-t border-assistant-deep/30" />
       <ModelChangeGlyph />
       <span className="shrink-0 text-micro font-medium text-assistant/70">
@@ -3504,7 +3777,7 @@ function VcsChangeNotice({ headIndex }: { headIndex: number }) {
     (s) => (s.thread.messages[headIndex]?.metadata?.custom ?? {}) as VcsChangeCustom,
   );
   return (
-    <div className="flex w-full items-center gap-2 px-3 sm:px-5 py-1.5">
+    <div className="flex w-full items-center gap-2 py-1.5">
       <div className="flex-1 border-t border-assistant-deep/30" />
       <span className="shrink-0 text-assistant">
         <ShellIcon name="git-nav" />
@@ -3536,7 +3809,7 @@ function InformationalNotice({ headIndex }: { headIndex: number }) {
   if (!custom.text) return null;
   const isWarning = custom.level === "warning";
   return (
-    <div className="flex justify-start px-3 py-1.5 sm:px-5">
+    <div className="flex justify-start py-1.5">
       <div
         className={`inline-flex max-w-full items-start gap-1.5 rounded-input px-2.5 py-1 ${
           // warningText 语义 token（浅底警示文字；裸 text-warning 在浅色 1.91:1）
@@ -3546,7 +3819,9 @@ function InformationalNotice({ headIndex }: { headIndex: number }) {
         <span className="mt-0.5 shrink-0 [&_svg]:size-3.5">
           <ShellIcon name={isWarning ? "warning-triangle" : "info"} />
         </span>
-        <span className="min-w-0 whitespace-pre-wrap text-caption break-words">{custom.text}</span>
+        <span className="min-w-0 whitespace-pre-wrap text-footnote sm:text-caption break-words">
+          {custom.text}
+        </span>
       </div>
     </div>
   );
@@ -3564,7 +3839,7 @@ function BashBackgroundNoticeRow({ text }: { text: string }) {
       <span className="mt-0.5 shrink-0 [&_svg]:size-3.5">
         <ShellIcon name="terminal" />
       </span>
-      <span className="min-w-0 text-caption break-words">
+      <span className="min-w-0 text-footnote sm:text-caption break-words">
         <span className="mr-1.5 font-medium text-on-surface">
           {t("pi.customMessage.bashBackground")}
         </span>
@@ -3578,7 +3853,7 @@ function BashBackgroundNotice({ headIndex }: { headIndex: number }) {
   const text = useAuiState((s) => customMessageText(s.thread.messages[headIndex]?.content));
   if (!text) return null;
   return (
-    <div className="flex justify-start px-3 py-1.5 sm:px-5">
+    <div className="flex justify-start py-1.5">
       <BashBackgroundNoticeRow text={text} />
     </div>
   );
@@ -3622,7 +3897,7 @@ function CommandOutputCard({ headIndex }: { headIndex: number }) {
     sections.push({ label: t("claude.command.stderr"), value: custom.stderr, tone: "error" });
 
   return (
-    <div className="px-3 py-1 sm:px-5">
+    <div className="py-1">
       <div className="rounded-input border border-neutral-line/60 bg-surface-raised/30 px-3 py-2">
         <div className="flex items-center gap-1.5">
           <ToolHead
@@ -3676,7 +3951,7 @@ function CompactProgress() {
   const { t } = useT();
   const stage = compact?.stage ?? "running";
   return (
-    <div className="flex justify-start px-3 py-1 sm:px-5">
+    <div className="flex justify-start py-1">
       <div className="inline-flex items-center gap-1.5 rounded-pill bg-assistant/10 px-2.5 py-1">
         <ToolHead
           icon="compact"
@@ -3719,7 +3994,7 @@ function CompactAbortBanner({
         ? t("claude.compact.abortSystem")
         : t("claude.compact.abortManual");
   return (
-    <div className="flex justify-start px-3 py-1 sm:px-5">
+    <div className="flex justify-start py-1">
       <div className="inline-flex items-center gap-1.5 rounded-pill bg-error/10 px-2.5 py-1">
         <ToolHead
           icon="compact"
@@ -3828,13 +4103,17 @@ export function VirtualizedThreadContent({
   // a turn (they belong to their parent Agent's turn, rendered inside it).
   const messageSignature = useAuiState((s) => {
     const compute = () =>
-      s.thread.messages
-        .map((m, i) => {
+      JSON.stringify(
+        s.thread.messages.map((m) => {
           const custom = (m.metadata?.custom ?? {}) as Record<string, unknown>;
           const role = custom.absorbed === true ? "assistant" : m.role;
-          return `${i}:${role}:${m.id}`;
-        })
-        .join("\n");
+          const toolMessageId =
+            custom.systemMessageType === "tool-card" && typeof custom.toolMessageId === "string"
+              ? custom.toolMessageId
+              : null;
+          return [role, m.id, isGroupableToolMessage(m), toolMessageId];
+        }),
+      );
     return isPerfTraceEnabled()
       ? timed("messageSignature", compute, s.thread.messages.length)
       : compute();
@@ -4025,7 +4304,7 @@ export function VirtualizedThreadContent({
       </div>
       <div
         ref={scrollerRef}
-        className={`min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-4 pt-[calc(1rem+var(--shell-nav-overlay-inset,0px))] sm:px-5`}
+        className={`min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 pb-4 pt-[calc(1rem+var(--shell-nav-overlay-inset,0px))] sm:px-5`}
       >
         {/* Skeleton shows while turns===0 (nothing painted yet). loading is
             flipped false by a deferred effect on the render after live_end, so
@@ -4070,12 +4349,18 @@ export function VirtualizedThreadContent({
                     transform: `translateY(${virtualItem.start}px)`,
                   }}
                 >
-                  {Array.from({ length: turn.endIndex - turn.startIndex }, (_, offset) => (
-                    <MessageRouter
-                      key={turn.startIndex + offset}
-                      index={turn.startIndex + offset}
-                    />
-                  ))}
+                  {turn.units.map((unit) =>
+                    unit.kind === "tool-group" ? (
+                      <ToolCallGroup key={`group-${unit.indices[0]}`} indices={unit.indices} />
+                    ) : (
+                      <ToolGroupPositionContext.Provider
+                        key={unit.index}
+                        value={turn.toolPositions[unit.index] ?? null}
+                      >
+                        <MessageRouter index={unit.index} />
+                      </ToolGroupPositionContext.Provider>
+                    ),
+                  )}
                 </div>
               );
             })}
@@ -4573,7 +4858,7 @@ function RetryIndicator({ retryInfo }: { retryInfo: RetryInfo | null }) {
     retryInfo.error ?? (retryInfo.errorStatus ? `HTTP ${retryInfo.errorStatus}` : "error");
   const mmss = `${String(Math.floor(countdown / 60)).padStart(2, "0")}:${String(countdown % 60).padStart(2, "0")}`;
   return (
-    <div className="shrink-0 px-3 pt-1.5 sm:px-5">
+    <div className="shrink-0 px-4 pt-1.5 sm:px-5">
       <div className="count" role="status">
         <div className="r1">
           <ShellIcon className="h-[15px] w-[14px] shrink-0" name="warning-triangle" />

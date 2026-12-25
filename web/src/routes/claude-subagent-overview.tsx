@@ -127,7 +127,7 @@ export function SubagentOverviewBar({ onJump }: { onJump: (index: number) => voi
       <div
         role="group"
         aria-label={t("claude.agent.runningAriaLabel")}
-        className="subbar shrink-0 px-3 py-1.5 sm:px-5"
+        className="subbar shrink-0 px-4 py-1.5 sm:px-5"
       >
         <button type="button" onClick={() => onJump(agent.index)} className="sub text-body">
           <span aria-hidden="true" className="dot run" />
@@ -152,7 +152,7 @@ export function SubagentOverviewBar({ onJump }: { onJump: (index: number) => voi
     <div
       role="group"
       aria-label={t("claude.agent.overviewAriaLabel")}
-      className="flex shrink-0 flex-col gap-1.5 px-3 py-1.5 sm:px-5"
+      className="flex shrink-0 flex-col gap-1.5 px-4 py-1.5 sm:px-5"
     >
       <button
         type="button"

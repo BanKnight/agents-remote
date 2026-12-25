@@ -305,7 +305,12 @@ try {
   await loginUi(page);
   await page.goto(`${ORIGIN_WEB}/projects/${PROBE_PROJECT}/session/${PROBE_SESSION_ID}`);
   await page.waitForTimeout(1500);
-  const socket = socketsRef().at(-1);
+  // WS 挂载时机受懒加载/登录跳转影响——轮询到上限，别用固定 sleep 卡死。
+  let socket = socketsRef().at(-1);
+  for (let i = 0; i < 25 && socket == null; i++) {
+    await page.waitForTimeout(200);
+    socket = socketsRef().at(-1);
+  }
   ok(socket != null, "claude-stream 连接建立");
   if (!socket) throw new Error("claude-stream WS 未建立");
   await seedLongSession(socket);
@@ -358,15 +363,22 @@ try {
 
   // 点浮球 → 回底（sticky 恢复）+ 浮球消失。
   await page.locator('button[aria-label="Scroll to bottom"]').click();
-  await page.waitForTimeout(600); // smooth 滚动播放窗
+  await page.waitForTimeout(200);
   ok(
     (await page.locator('button[aria-label="Scroll to bottom"]').count()) === 0,
     "点浮球 → 回底 + 浮球消失",
   );
-  const backToBottom = await page.evaluate(`(() => {
-    const el = ${FIND_SCROLLER};
-    return el.scrollHeight - el.scrollTop - el.clientHeight;
-  })()`);
+  // AI 气泡不再限高后单条内容变长、总滚动距离变大——smooth 滚动时长随距离增长，
+  // 固定 600ms 窗口会读到中段（假设过期）；轮询到回底或上限。
+  let backToBottom = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < 30; i++) {
+    backToBottom = await page.evaluate(`(() => {
+      const el = ${FIND_SCROLLER};
+      return el.scrollHeight - el.scrollTop - el.clientHeight;
+    })()`);
+    if (backToBottom < 40) break;
+    await page.waitForTimeout(100);
+  }
   ok(backToBottom < 40, `点击后实际回底（距底 ${Math.round(backToBottom)}px）`);
   ok((await page.locator(".subbar").count()) === 1, "回底 → 子 agent 条仍在");
   await ctx.close();

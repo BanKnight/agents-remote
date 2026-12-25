@@ -679,6 +679,7 @@ export const en = {
   "claude.tool.notebook": "Notebook",
   "claude.tool.planMode": "Plan Mode",
   "claude.tool.generic": "Tool",
+  "claude.toolGroup.count": "{{count}} tools",
   "claude.fileSnapshot.title": "File History Snapshot",
   "claude.fileSnapshot.files": "{{count}} files",
   "claude.fileSnapshot.incremental": "Incremental",
