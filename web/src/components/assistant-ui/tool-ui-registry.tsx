@@ -6,6 +6,7 @@ import { useT, type TranslateFn, type TranslationKey } from "../../i18n";
 import { ImageThumb } from "../ui/image-lightbox";
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
 import { ShellIcon } from "../shell/icons";
+import { chatEntryBodyPaddingClasses, chatEntryPaddingClasses } from "../shell/shell-primitives";
 import { formatDuration } from "../../lib/utils";
 import { CollapsibleSection } from "./collapsible-section";
 import { CodemodeToolUI } from "./codemode-tool-ui";
@@ -168,7 +169,8 @@ function makeToolRenderer(config: {
     return (
       <>
         <CollapsibleSection
-          className={`my-1 ${accentColor}`}
+          padded
+          className={accentColor}
           dividerClassName={accentDivider}
           header={(expanded) => (
             <ToolHead
@@ -249,25 +251,27 @@ function makeToolRenderer(config: {
           ) : null}
         </CollapsibleSection>
         {needsPermission ? (
-          <div className="flex items-center gap-2 rounded-md bg-assistant/10 border border-assistant/25 px-3 py-2 mt-1">
-            <span className="h-2 w-2 shrink-0 rounded-full bg-assistant animate-pulse" />
-            <span className="text-caption font-medium text-assistant flex-1">
-              {t("claude.permission.awaiting")}
-            </span>
-            <button
-              type="button"
-              className="cursor-pointer rounded-md bg-assistant/10 px-3 py-1 text-caption font-semibold text-assistant hover:bg-assistant/15 active:bg-assistant/20 transition"
-              onClick={() => bridge?.respondToControlRequest(controlRequestId, args)}
-            >
-              {t("claude.permission.allow")}
-            </button>
-            <button
-              type="button"
-              className="cursor-pointer rounded-md bg-surface-raised/50 px-3 py-1 text-caption font-medium text-on-surface-muted hover:bg-surface-raised/50 hover:text-on-surface-soft transition"
-              onClick={() => bridge?.cancelControlRequest(controlRequestId)}
-            >
-              {t("claude.permission.deny")}
-            </button>
+          <div className={chatEntryBodyPaddingClasses}>
+            <div className="flex items-center gap-2 rounded-md bg-assistant/10 border border-assistant/25 px-3 py-2 mt-1">
+              <span className="h-2 w-2 shrink-0 rounded-full bg-assistant animate-pulse" />
+              <span className="text-caption font-medium text-assistant flex-1">
+                {t("claude.permission.awaiting")}
+              </span>
+              <button
+                type="button"
+                className="inline-flex cursor-pointer items-center justify-center rounded-md bg-assistant/10 px-3 py-1 text-caption font-semibold text-assistant hover:bg-assistant/15 active:bg-assistant/20 transition touch:min-h-11"
+                onClick={() => bridge?.respondToControlRequest(controlRequestId, args)}
+              >
+                {t("claude.permission.allow")}
+              </button>
+              <button
+                type="button"
+                className="inline-flex cursor-pointer items-center justify-center rounded-md bg-surface-raised/50 px-3 py-1 text-caption font-medium text-on-surface-muted hover:bg-surface-raised/50 hover:text-on-surface-soft transition touch:min-h-11"
+                onClick={() => bridge?.cancelControlRequest(controlRequestId)}
+              >
+                {t("claude.permission.deny")}
+              </button>
+            </div>
           </div>
         ) : null}
       </>
@@ -775,7 +779,7 @@ const makeMcpAppCardToolUI = (config: {
     const detailText = detail ? detail(sc, args) : null;
     const projectName = bridge?.projectName ?? "";
     return (
-      <div className="my-1">
+      <div className={`my-1 ${chatEntryPaddingClasses}`}>
         <div className="flex items-center gap-1.5 text-caption min-w-0">
           <ToolHead
             icon={icon}

@@ -34,6 +34,14 @@ const SESSIONS = {
     status: "running",
     createdAt: "2026-12-26T00:00:00.000Z",
   },
+  entrypad: {
+    id: "agent_polish-entrypad",
+    projectName,
+    provider: "claude",
+    displayName: "Polish Entry Padding",
+    status: "running",
+    createdAt: "2026-12-26T00:00:00.000Z",
+  },
 };
 
 const json = (body) => ({
@@ -319,6 +327,68 @@ const activityLongReasoning = (k) =>
   `第 ${k + 1} 段思考：需要核对模块 ${k + 1} 的依赖关系与调用链，展开后应能完整阅读而不被截断。`;
 const ACTIVITY_LONG_DETAIL_END = "而不被截断。";
 
+// 压缩条目 + file-history-snapshot 系统气泡（内距单源回归夹具）。
+async function feedEntryPad(page, s) {
+  const send = (d) => s.send(JSON.stringify(d));
+  send({ type: "session_init", resume: false });
+  send({
+    type: "system",
+    subtype: "compact_boundary",
+    uuid: "cb1",
+    compactMetadata: {
+      trigger: "auto",
+      preTokens: 120000,
+      postTokens: 18000,
+      durationMs: 8000,
+      messagesSummarized: 12,
+    },
+  });
+  send({
+    type: "user",
+    uuid: "cs1",
+    isCompactSummary: true,
+    summarizeMetadata: { messagesSummarized: 12 },
+    message: { id: "m-cs1", role: "user", content: "这是压缩摘要的正文内容。" },
+  });
+  await page.waitForTimeout(40);
+  send({
+    type: "file-history-snapshot",
+    uuid: "fh1",
+    isSnapshotUpdate: false,
+    snapshot: {
+      timestamp: "2026-12-26T01:00:00.000Z",
+      trackedFileBackups: {
+        "/repo/src/index.ts": {
+          backupFileName: "a.ts",
+          version: 1,
+          backupTime: "2026-12-26T01:00:00.000Z",
+        },
+        "/repo/src/app.ts": {
+          backupFileName: "b.ts",
+          version: 2,
+          backupTime: "2026-12-26T01:00:00.000Z",
+        },
+      },
+    },
+  });
+  send({
+    type: "system",
+    subtype: "weird_unknown_subtype",
+    uuid: "su1",
+    content: "系统原始消息文本",
+  });
+  send({
+    type: "assistant",
+    uuid: "rs1",
+    message: {
+      id: "m-rs1",
+      role: "assistant",
+      content: [{ type: "thinking", thinking: "先分析一下这个问题的依赖关系。" }],
+    },
+  });
+  await page.waitForTimeout(800);
+}
+
 async function feedActivity(page, s) {
   const send = (d) => s.send(JSON.stringify(d));
   send({ type: "session_init", resume: false });
@@ -565,16 +635,22 @@ const geomOf = (page) =>
       toolCards: [...document.querySelectorAll("[data-tool-position]")].map((root) => {
         const inner = root.firstElementChild?.firstElementChild;
         const ics = inner ? getComputedStyle(inner) : null;
-        const body = inner?.firstElementChild;
-        const bcs = body ? getComputedStyle(body) : null;
+        const headerBtn = root.querySelector("button[aria-expanded]");
+        const hcs = headerBtn ? getComputedStyle(headerBtn) : null;
+        const hRect = headerBtn?.getBoundingClientRect();
         const rcs = getComputedStyle(root);
         return {
           pos: root.getAttribute("data-tool-position"),
           text: (root.textContent || "").slice(0, 160),
           rootPadTop: rcs.paddingTop,
           rootPadBottom: rcs.paddingBottom,
-          bodyPadLeft: bcs?.paddingLeft ?? null,
-          bodyPadTop: bcs?.paddingTop ?? null,
+          cardPadLeft: ics?.paddingLeft ?? null,
+          cardPadTop: ics?.paddingTop ?? null,
+          headerPadLeft: hcs?.paddingLeft ?? null,
+          headerPadRight: hcs?.paddingRight ?? null,
+          headerPadTop: hcs?.paddingTop ?? null,
+          headerPadBottom: hcs?.paddingBottom ?? null,
+          headerH: hRect ? +hRect.height.toFixed(1) : null,
           radii: [
             ics?.borderTopLeftRadius,
             ics?.borderTopRightRadius,
@@ -820,12 +896,19 @@ try {
           aiB[0].pad === userB.pad,
         { u: userB.pad, a: aiB[0].pad, expect },
       );
-      // 条目内距单源覆盖其余消费点：独立工具卡卡体 + 活动组摘要按钮（同 entryPadX/Y）。
+      // 条目内距单源覆盖其余消费点：独立工具卡折叠头按钮 + 活动组摘要按钮（同 entryPadX/Y）。
+      // 工具卡外卡自身不再带内距（padded CollapsibleSection 单盒承担，避免 touch 下
+      // 外层 padding + 44px min-h 头部叠加导致上下留白远大于左右）。
       const firstCard = g.toolCards[0];
       check(
-        `${label}: 工具卡卡体内距单源 ${expect.entryPadY}/${expect.entryPadX}`,
-        near(parseFloat(firstCard?.bodyPadLeft), expect.entryPadX) &&
-          near(parseFloat(firstCard?.bodyPadTop), expect.entryPadY),
+        `${label}: 工具卡折叠头按钮内距单源 ${expect.entryPadY}/${expect.entryPadX}（外卡无内距）`,
+        near(parseFloat(firstCard?.headerPadLeft), expect.entryPadX) &&
+          near(parseFloat(firstCard?.headerPadRight), expect.entryPadX) &&
+          near(parseFloat(firstCard?.headerPadTop), expect.entryPadY) &&
+          near(parseFloat(firstCard?.headerPadBottom), expect.entryPadY) &&
+          near(parseFloat(firstCard?.cardPadLeft), 0) &&
+          near(parseFloat(firstCard?.cardPadTop), 0) &&
+          (label === "mobile" ? firstCard?.headerH >= 44 : firstCard?.headerH < 44),
         firstCard,
       );
       check(
@@ -1261,6 +1344,165 @@ try {
         longEx,
       );
 
+      await ctx.close();
+    }
+
+    // ---- compact block + file-history system bubble entry padding ----
+    {
+      const ctx = await browser.newContext(opts);
+      const page = await ctx.newPage();
+      const s = await openSession(page, SESSIONS.entrypad);
+      await feedEntryPad(page, s);
+      const near = (a, b, eps = 1.5) => Math.abs(a - b) <= eps;
+      const g = await page.evaluate(() => {
+        const textRect = (el) => {
+          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+          let node;
+          while ((node = walker.nextNode())) {
+            const txt = node.textContent?.trim() ?? "";
+            // 跳过折叠箭头字形，量标题行本身（否则测的是 ▸ 的几何）。
+            if (!txt || txt === "▸" || txt === "▾") continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const rect = range.getBoundingClientRect();
+            if (rect.width > 0 && rect.height > 0) return rect;
+          }
+          return null;
+        };
+        const measure = (card, btn) => {
+          if (!card || !btn) return null;
+          const cr = card.getBoundingClientRect();
+          const br = btn.getBoundingClientRect();
+          const tr = textRect(btn);
+          const cs = getComputedStyle(card);
+          const bs = getComputedStyle(btn);
+          return {
+            cardH: +cr.height.toFixed(1),
+            btnH: +br.height.toFixed(1),
+            cardPad: [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft].map((v) =>
+              parseFloat(v),
+            ),
+            btnPad: [bs.paddingTop, bs.paddingRight, bs.paddingBottom, bs.paddingLeft].map((v) =>
+              parseFloat(v),
+            ),
+            textTop: tr ? +(tr.y - cr.y).toFixed(1) : null,
+            textBottom: tr ? +(cr.bottom - (tr.y + tr.height)).toFixed(1) : null,
+            // 折叠头按钮内（行盒）居中对称：assistant 气泡可能还有流式占位等兄弟内容，
+            // 用卡片底算 bottom 会把兄弟高度误算成留白。
+            textGapTop: tr ? +(tr.y - br.y).toFixed(1) : null,
+            textGapBottom: tr ? +(br.bottom - (tr.y + tr.height)).toFixed(1) : null,
+            textH: tr ? +tr.height.toFixed(1) : null,
+          };
+        };
+        const allBtns = [...document.querySelectorAll("button[aria-expanded]")];
+        const compactBtn = allBtns.find((b) => /压缩|compact/i.test(b.textContent || ""));
+        const compactCard = compactBtn?.closest(".rounded-input");
+        const historyBtn = allBtns.find((b) =>
+          /文件历史快照|File History Snapshot/.test(b.textContent || ""),
+        );
+        const historyCard = historyBtn?.closest('[data-chat-bubble="system"]');
+        const reasoningBtn = document.querySelector(
+          '[data-chat-bubble="assistant"] button[aria-expanded]',
+        );
+        const reasoningCard = reasoningBtn?.closest('[data-chat-bubble="assistant"]');
+        const plainBubble = [...document.querySelectorAll('[data-chat-bubble="system"]')].find(
+          (el) => !el.querySelector("button[aria-expanded]"),
+        );
+        const pcs = plainBubble ? getComputedStyle(plainBubble) : null;
+        return {
+          compact: measure(compactCard, compactBtn),
+          history: measure(historyCard, historyBtn),
+          reasoning: measure(reasoningCard, reasoningBtn),
+          plainPad: pcs
+            ? {
+                top: parseFloat(pcs.paddingTop),
+                right: parseFloat(pcs.paddingRight),
+                bottom: parseFloat(pcs.paddingBottom),
+                left: parseFloat(pcs.paddingLeft),
+              }
+            : null,
+        };
+      });
+      const TOUCH_MIN_TARGET_PX = 44; // 与 touch:min-h-11 同契约（Apple HIG 44pt）
+      // 单层内距时标题行 top ≈ 内距 + (44 − 行高)/2 ≈ 16–20；双层 padding 时约 24–25.5。
+      const MAX_COLLAPSED_TEXT_TOP = expect.entryPadY + 12;
+      const checkPaddedCard = (name, m, expect, label) => {
+        const cardPaddingZero = m && m.cardPad.every((v) => near(v, 0));
+        const btnPadOk =
+          m &&
+          near(m.btnPad[0], expect.entryPadY) &&
+          near(m.btnPad[2], expect.entryPadY) &&
+          near(m.btnPad[1], expect.entryPadX) &&
+          near(m.btnPad[3], expect.entryPadX);
+        const touchHeightOk =
+          m && (label === "mobile" ? m.btnH >= TOUCH_MIN_TARGET_PX : m.btnH < TOUCH_MIN_TARGET_PX);
+        const symmetric = m && near(m.textGapTop, m.textGapBottom);
+        const notExcessive = m && m.textTop != null && m.textTop <= MAX_COLLAPSED_TEXT_TOP;
+        check(
+          `${label}: ${name}外卡无内距 + 折叠头按钮内距单源 ${expect.entryPadY}/${expect.entryPadX}`,
+          cardPaddingZero && btnPadOk && touchHeightOk,
+          m,
+        );
+        check(
+          `${label}: ${name}折叠态上下留白对称且不过大（非双层 padding 叠加）`,
+          symmetric && notExcessive,
+          m,
+        );
+      };
+      check(
+        `${label}: 压缩条目 / file-history 系统气泡 / 纯思考条目在场`,
+        g.compact != null && g.history != null && g.reasoning != null,
+        g,
+      );
+      checkPaddedCard("压缩条目", g.compact, expect, label);
+      checkPaddedCard("file-history 系统气泡", g.history, expect, label);
+      checkPaddedCard("纯思考条目", g.reasoning, expect, label);
+
+      const compactBtn = page
+        .locator("button[aria-expanded]")
+        .filter({ hasText: /压缩|compact/i })
+        .first();
+      await compactBtn.click();
+      await page.waitForTimeout(120);
+      const expanded = await page.evaluate(() => {
+        const btn = [...document.querySelectorAll("button[aria-expanded]")].find((b) =>
+          /压缩|compact/i.test(b.textContent || ""),
+        );
+        const body = btn?.getAttribute("aria-controls")
+          ? document.getElementById(btn.getAttribute("aria-controls"))
+          : null;
+        if (!body) return null;
+        const bs = getComputedStyle(body);
+        const divider = body.firstElementChild;
+        const ds = divider ? getComputedStyle(divider) : null;
+        return {
+          pad: [bs.paddingTop, bs.paddingRight, bs.paddingBottom, bs.paddingLeft].map((v) =>
+            parseFloat(v),
+          ),
+          dividerBorderTop: ds ? parseFloat(ds.borderTopWidth) : null,
+          dividerMarginTop: ds ? parseFloat(ds.marginTop) : null,
+        };
+      });
+      check(
+        `${label}: padded 展开体左右/底部内距同源且分隔线无多余外边距`,
+        expanded != null &&
+          near(expanded.pad[0], 0) &&
+          near(expanded.pad[2], expect.entryPadY) &&
+          near(expanded.pad[1], expect.entryPadX) &&
+          near(expanded.pad[3], expect.entryPadX) &&
+          expanded.dividerBorderTop > 0 &&
+          near(expanded.dividerMarginTop, 0),
+        expanded,
+      );
+      check(
+        `${label}: 普通系统气泡内距仍为 ${expect.entryPadY}/${expect.entryPadX}`,
+        g.plainPad != null &&
+          near(g.plainPad.top, expect.entryPadY) &&
+          near(g.plainPad.bottom, expect.entryPadY) &&
+          near(g.plainPad.left, expect.entryPadX) &&
+          near(g.plainPad.right, expect.entryPadX),
+        g.plainPad,
+      );
       await ctx.close();
     }
   }

@@ -64,15 +64,15 @@ export function HookCard({ custom }: { custom?: Record<string, unknown> }) {
   // No body while running (hook_started only, no output yet) → render the
   // header plain, without a collapsible toggle that would expand to nothing.
   return (
-    <div
-      className={`w-full rounded-input border border-assistant-deep/30 bg-assistant-deep/10 ${chatEntryPaddingClasses}`}
-    >
+    <div className="w-full rounded-input border border-assistant-deep/30 bg-assistant-deep/10">
       {body ? (
-        <CollapsibleSection defaultExpanded={false} header={header}>
+        <CollapsibleSection padded defaultExpanded={false} header={header}>
           {body}
         </CollapsibleSection>
       ) : (
-        header
+        <div className={`flex min-w-0 items-center touch:min-h-11 ${chatEntryPaddingClasses}`}>
+          {header}
+        </div>
       )}
     </div>
   );

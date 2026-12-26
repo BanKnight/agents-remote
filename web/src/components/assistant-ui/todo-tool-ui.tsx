@@ -176,7 +176,8 @@ export const TodoToolUI: ToolCallMessagePartComponent = ({
 
   return (
     <CollapsibleSection
-      className={`my-1 ${accentColor}`}
+      padded
+      className={accentColor}
       dividerClassName={accentDivider}
       header={(expanded) => (
         <ToolHead

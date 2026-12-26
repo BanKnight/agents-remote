@@ -101,6 +101,12 @@ export const chatScrollPaddingClasses = "px-4 py-4 sm:px-5";
 export const chatEntryPaddingClasses = "px-3 py-2 sm:px-2.5 sm:py-1.5";
 
 /**
+ * 条目展开体 / 附属块的内距（无顶部内距，顶部分隔线贴头部）：与
+ * `chatEntryPaddingClasses` 同源成对维护，padded CollapsibleSection、权限条、进度行共用。
+ */
+export const chatEntryBodyPaddingClasses = "px-3 pb-2 sm:px-2.5 sm:pb-1.5";
+
+/**
  * 穿透页顶部让位（2026-12-10 工作台/详情页内容穿透批）：导航行浮层形态下内容区从屏幕顶
  * 起算，非滚动顶层元素（工具条 / 提示条）用本类下移到导航行底；滚动容器则把同一变量加进
  * 自身 padding（padding 属于滚动内容，滚起即穿到导航行背后，起点仍在行底）。

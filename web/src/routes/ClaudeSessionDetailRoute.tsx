@@ -73,6 +73,7 @@ import { tasksExpandedAtom } from "./console-model";
 import { HtmlRenderContext } from "../components/markdown/markdown-components";
 import { useOpenRenderTab } from "./workbench-model";
 import {
+  chatEntryBodyPaddingClasses,
   chatEntryPaddingClasses,
   chatScrollPaddingClasses,
   ChatSkeleton,
@@ -1282,6 +1283,13 @@ function AssistantChatBubble() {
   const isMobile = useIsMobile();
   const [fullscreen, setFullscreen] = useState(false);
   const liveThinkingTokens = useContext(LiveThinkingTokensContext);
+  // 纯思考消息：气泡去内距，由内嵌 ReasoningGroup padded 单盒承担（同系统 file-history
+  // 气泡；否则气泡 padding + 44px 折叠头双层叠加，移动端上下留白过大）。
+  const reasoningOnly =
+    message.content.length > 0 &&
+    message.content.every((part) => part.type === "reasoning") &&
+    !custom?.syntheticBody &&
+    !turnStats;
   // 触屏长按 = 气泡菜单（与用户气泡同一标准）：动作集与悬停动作条一致，流式中不提供
   // 复制（内容未定稿）。无可用动作时（空流式消息）不挂手势，避免空菜单。
   const ctx = useRowContextMenu();
@@ -1342,31 +1350,31 @@ function AssistantChatBubble() {
         )}
       </AuiIf>
       <AuiIf condition={(s) => s.message.content.length > 0}>
-        <MessagePrimitive.GroupedParts
-          groupBy={groupPartByType({ reasoning: ["group-reasoning"] })}
-        >
-          {({ part, children }) => {
-            switch (part.type) {
-              case "group-reasoning": {
-                return (
-                  <ReasoningGroup running={part.status.type === "running"}>
-                    {children}
-                  </ReasoningGroup>
-                );
+        <ReasoningPaddedContext.Provider value={reasoningOnly}>
+          <MessagePrimitive.GroupedParts
+            groupBy={groupPartByType({ reasoning: ["group-reasoning"] })}
+          >
+            {({ part, children }) => {
+              switch (part.type) {
+                case "group-reasoning": {
+                  return (
+                    <ReasoningGroup running={part.status.type === "running"}>
+                      {children}
+                    </ReasoningGroup>
+                  );
+                }
+                case "reasoning":
+                  return <span className="whitespace-pre-wrap">{part.text}</span>;
+                case "text":
+                  return <MarkdownText />;
+                // tool-call 不再内联于 assistant 气泡（adapters 一律拆为 system tool-card）；
+                // renderer 自身带 padded 内距，若未来内联须先让外层气泡去内距，避免双层 padding。
+                default:
+                  return null;
               }
-              case "reasoning":
-                return <span className="whitespace-pre-wrap">{part.text}</span>;
-              case "text":
-                return <MarkdownText />;
-              case "tool-call": {
-                const ToolUI = getToolRenderer(part.toolName);
-                return <ToolUI {...part} />;
-              }
-              default:
-                return null;
-            }
-          }}
-        </MessagePrimitive.GroupedParts>
+            }}
+          </MessagePrimitive.GroupedParts>
+        </ReasoningPaddedContext.Provider>
         {isStreaming ? (
           <div className="mt-2 flex items-center gap-1.5 py-1">
             <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-user/60 [animation-delay:0ms]" />
@@ -1387,7 +1395,9 @@ function AssistantChatBubble() {
         {...(menuItems.length > 0 && !sel.selecting ? longPress.bind("bubble") : {})}
         ref={sel.bubbleRef}
         data-chat-bubble="assistant"
-        className={`min-w-0 max-w-full rounded-card rounded-bl-thumb bg-surface-raised/70 ${chatEntryPaddingClasses} cursor-zoom-in sm:cursor-default self-start ${
+        className={`min-w-0 max-w-full rounded-card rounded-bl-thumb bg-surface-raised/70 ${
+          reasoningOnly ? "" : chatEntryPaddingClasses
+        } cursor-zoom-in sm:cursor-default self-start ${
           sel.selecting ? "select-text" : "touch:select-none [-webkit-touch-callout:none]"
         }`}
         onContextMenu={openBubbleContextMenu}
@@ -1427,7 +1437,9 @@ function AssistantChatBubble() {
           closeLabel={t("claude.message.exitFullscreen")}
         >
           <div className="mx-auto max-w-4xl">
-            <div className={`rounded-card bg-surface-raised/70 ${chatEntryPaddingClasses}`}>
+            <div
+              className={`rounded-card bg-surface-raised/70 ${reasoningOnly ? "" : chatEntryPaddingClasses}`}
+            >
               {renderBody()}
             </div>
           </div>
@@ -1486,6 +1498,8 @@ function AssistantChatBubble() {
 // 活动组展开态里的思考成员复用原 AssistantChatBubble 路径；上下文让内嵌
 // ReasoningGroup 默认展开（保留长按选区/复制/全屏等原气泡交互）。
 const ActivityMemberExpandedContext = createContext(false);
+// 外层 assistant 气泡是否为纯思考（此时气泡已去内距，折叠头拥有 padded 单盒内距）。
+const ReasoningPaddedContext = createContext(false);
 
 function ReasoningGroup({ running, children }: { running: boolean; children: React.ReactNode }) {
   const { t } = useT();
@@ -1494,11 +1508,13 @@ function ReasoningGroup({ running, children }: { running: boolean; children: Rea
   const estimatedTokens =
     typeof custom?.estimatedTokens === "number" ? custom.estimatedTokens : null;
   const expandedByDefault = useContext(ActivityMemberExpandedContext);
+  const padded = useContext(ReasoningPaddedContext);
 
   return (
     <CollapsibleSection
       defaultExpanded={expandedByDefault}
-      className="my-1 text-ink-1"
+      padded={padded}
+      className={`${padded ? "" : "my-1 "}text-ink-1`}
       dividerClassName="border-sep"
       header={
         <ToolHead
@@ -1787,7 +1803,8 @@ const ToolGroupPositionContext = createContext<ToolGroupPos | null>(null);
 
 // ── Tool-card 卡体（单卡与聚合折叠展开共用）──────────────────────────
 // embedded=true：聚合组展开项形态（§6.68）——无 groupPos 边框拼接，由聚合组容器
-// 承担外框与间距（卡体内距仍走 chatEntryPaddingClasses 单源，非 embedded 同值）。
+// 承担外框与间距（卡体内距由各 renderer 的 CollapsibleSection padded 或 MCP 卡自身
+// 承担，外层只给边框/背景；非 embedded 同值）。
 function ToolCardInner({
   custom,
   toolName,
@@ -1849,45 +1866,49 @@ function ToolCardInner({
     <div
       className={`${baseBorder} ${amberRing} ${pulseClass} bg-surface-raised/40 overflow-hidden`}
     >
-      <div className={chatEntryPaddingClasses}>
-        <ToolUIAny {...toolProps} />
-      </div>
-      {progress ? (
-        <div className="px-3 pb-2 flex items-center gap-2 text-caption border-t border-neutral-line/50 pt-2 mx-3">
-          {progress.subagentType ? (
-            <span className="shrink-0 rounded bg-assistant-deep/30 px-1.5 py-0.5 text-micro font-medium text-assistant">
-              {progress.subagentType}
-            </span>
+      <ToolUIAny {...toolProps} />
+      {progress || backgroundTask ? (
+        <div className={chatEntryBodyPaddingClasses}>
+          {progress ? (
+            <div className="flex items-center gap-2 text-caption border-t border-neutral-line/50 pt-2">
+              {progress.subagentType ? (
+                <span className="shrink-0 rounded bg-assistant-deep/30 px-1.5 py-0.5 text-micro font-medium text-assistant">
+                  {progress.subagentType}
+                </span>
+              ) : null}
+              <span className="truncate text-on-surface-soft">{progress.description}</span>
+              <span className="shrink-0 text-on-surface-muted ml-auto tabular-nums">
+                {progress.usage.tool_uses} tools · {formatTokenCount(progress.usage.total_tokens)}{" "}
+                tokens ·{" "}
+                {progress.usage.duration_ms >= 10000
+                  ? `${Math.round(progress.usage.duration_ms / 1000)}s`
+                  : `${progress.usage.duration_ms}ms`}
+              </span>
+            </div>
           ) : null}
-          <span className="truncate text-on-surface-soft">{progress.description}</span>
-          <span className="shrink-0 text-on-surface-muted ml-auto tabular-nums">
-            {progress.usage.tool_uses} tools · {formatTokenCount(progress.usage.total_tokens)}{" "}
-            tokens ·{" "}
-            {progress.usage.duration_ms >= 10000
-              ? `${Math.round(progress.usage.duration_ms / 1000)}s`
-              : `${progress.usage.duration_ms}ms`}
-          </span>
-        </div>
-      ) : null}
-      {backgroundTask ? (
-        <div className="mx-3 mb-2 flex items-center gap-2 border-t border-neutral-line/50 px-3 pb-2 pt-2 text-caption">
-          <span
-            className={`inline-block h-3 w-3 shrink-0 rounded-full ${backgroundTask.active ? "animate-spin border-2 border-assistant/40 border-t-assistant" : "border border-neutral-line"}`}
-          />
-          <span
-            className={`shrink-0 rounded px-1.5 py-0.5 text-micro font-medium ${backgroundTask.active ? "bg-assistant-deep/30 text-assistant" : "bg-on-surface/5 text-on-surface-muted"}`}
-          >
-            {backgroundTask.active ? t("claude.backgroundRunning") : t("claude.backgroundTask")}
-          </span>
-          {backgroundTask.taskType ? (
-            <span className="shrink-0 text-on-surface-muted">{backgroundTask.taskType}</span>
+          {backgroundTask ? (
+            <div
+              className={`${progress ? "mt-2 " : ""}flex items-center gap-2 border-t border-neutral-line/50 pt-2 text-caption`}
+            >
+              <span
+                className={`inline-block h-3 w-3 shrink-0 rounded-full ${backgroundTask.active ? "animate-spin border-2 border-assistant/40 border-t-assistant" : "border border-neutral-line"}`}
+              />
+              <span
+                className={`shrink-0 rounded px-1.5 py-0.5 text-micro font-medium ${backgroundTask.active ? "bg-assistant-deep/30 text-assistant" : "bg-on-surface/5 text-on-surface-muted"}`}
+              >
+                {backgroundTask.active ? t("claude.backgroundRunning") : t("claude.backgroundTask")}
+              </span>
+              {backgroundTask.taskType ? (
+                <span className="shrink-0 text-on-surface-muted">{backgroundTask.taskType}</span>
+              ) : null}
+              <span className="truncate text-on-surface-soft">
+                <span className="text-on-surface-muted">#{backgroundTask.taskId.slice(0, 8)}</span>{" "}
+                {backgroundTask.description ??
+                  (custom?.args as { description?: string } | undefined)?.description ??
+                  ""}
+              </span>
+            </div>
           ) : null}
-          <span className="truncate text-on-surface-soft">
-            <span className="text-on-surface-muted">#{backgroundTask.taskId.slice(0, 8)}</span>{" "}
-            {backgroundTask.description ??
-              (custom?.args as { description?: string } | undefined)?.description ??
-              ""}
-          </span>
         </div>
       ) : null}
     </div>
@@ -2321,7 +2342,7 @@ function SystemChatBubble() {
     <MessagePrimitive.Root className="flex justify-start py-1.5 group">
       <div
         data-chat-bubble="system"
-        className={`min-w-0 max-w-full rounded-card rounded-bl-thumb bg-assistant-deep/30 ${chatEntryPaddingClasses} overflow-x-hidden cursor-zoom-in sm:cursor-default self-start`}
+        className={`min-w-0 max-w-full rounded-card rounded-bl-thumb bg-assistant-deep/30 ${fileSnapshot ? "" : chatEntryPaddingClasses} overflow-x-hidden cursor-zoom-in sm:cursor-default self-start`}
         onDoubleClick={isMobile ? () => setFullscreen(true) : undefined}
       >
         {renderBody()}
@@ -2354,7 +2375,7 @@ function SystemChatBubble() {
         >
           <div className="mx-auto max-w-4xl">
             <div
-              className={`rounded-card bg-assistant-deep/30 ${chatEntryPaddingClasses} overflow-hidden`}
+              className={`rounded-card bg-assistant-deep/30 ${fileSnapshot ? "" : chatEntryPaddingClasses} overflow-hidden`}
             >
               {renderBody()}
             </div>
@@ -2378,6 +2399,7 @@ function FileHistorySnapshotView({ snapshot }: { snapshot: ClaudeFileHistorySnap
 
   return (
     <CollapsibleSection
+      padded
       className="min-w-[14rem] text-assistant/90"
       dividerClassName="border-assistant-deep/20"
       header={

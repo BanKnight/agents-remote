@@ -3860,7 +3860,8 @@ assistant 气泡**，tool_use 各自成为 system `tool-card`；§6.68 的聚合
 - 探针 `probe-chat-ui-polish.mjs`：气泡内距断言改为单源值（移动 12/8、桌面 10/6）+ 用户/AI
   一致；`geomOf` 增采 `padTop/padBottom` 与工具卡卡体 `bodyPadLeft/bodyPadTop`，新增工具卡
   卡体内距与活动组摘要按钮内距两条断言（同单源值）。CompactBlock / HookCard / 三类通知条
-  无独立 fixture，只靠共用常量保证。
+  无独立 fixture，只靠共用常量保证。（§6.71 修订：折叠头改 `padded` 单盒承担内距，探针
+  改为断言头部按钮内距，并补 Compression / 系统气泡 fixture。）
 
 **反馈 2（Pi 思考与工具合并）**：用户观察到 Pi 会话里「思考中结束后就变成展开状态，前后
 往往是调用工具/终端，为什么不合并」。根因：`pi-frames.ts` 的 `piFramesToThreadMessages`
@@ -3889,3 +3890,48 @@ groupable 合并）。
   对应名称加入 `NON_GROUPABLE_TOOL_NAMES`（或补 `backgroundTask` 字段）。
 - 单测：`pi-frames.test.ts` 5 个投影用例改为断言拆分后的消息形状与 custom 回填；
   `tool-ui-registry.test.ts` 新增 `buildToolCardToolProps` `args`/`artifact` 转发断言。
+
+### §6.71 折叠条目内距修复：`CollapsibleSection padded` 单盒承担（2026-12-26 真机反馈续）
+
+**现象**：上一批统一 `chatEntryPaddingClasses` 后，用户仍发现「压缩条目，还有系统气泡，
+上下内边距和左右不一致，上下的过大了，也和你实现的折叠态内边距不同」。DOM 几何实测
+（移动 390 / `hasTouch`）：活动组折叠摘要 h=44、文字顶部 16.5 / 左 12（内距与 44px 点击区
+同盒，对称）；压缩条目卡片 h=62、文字顶部 25.5 / 左 13；file-history 系统气泡 h=60、
+文字顶部 24.5 / 左 12；桌面（`touch:*` 不生效）全部正常（29/36 高，6/10）。
+
+- **根因**：`CollapsibleSection` 头部按钮自带 `touch:min-h-11`（44px），但它被包在外层已带
+  `chatEntryPaddingClasses` 的卡片里——外层 8px padding + 内层 44px 居中盒 = 上下约
+  16.5px + 8px，相对左右 12px 形成「双层盒」不对称。活动组摘要没病是因为内距与 `min-h-11`
+  在**同一个 button 盒**上。
+- **修复**：`CollapsibleSection` 新增 `padded` 形态（`padded` 时外卡只留 border/背景，头部
+  button 自身带 `chatEntryPaddingClasses` + `touch:min-h-11`，展开体改由带
+  `chatEntryBodyPaddingClasses` 的包裹层承担左右/底部内距，分隔线 `border-t pt-1.5`
+  去掉 `mt-1.5`）。`shell-primitives.tsx` 新增 `chatEntryBodyPaddingClasses`（与
+  `chatEntryPaddingClasses` 同源成对维护），padded 展开体 / needsPermission / 进度行共用。
+  消费点：`CompactBlock` 外卡、`HookCard` 外卡（无 body 时 wrapper 补
+  `flex items-center touch:min-h-11`，与有 body 的 padded 头同高，不再 34→46 跳高）、
+  `FileHistorySnapshotView` + `SystemChatBubble` fileSnapshot 分支（气泡/全屏内卡仅
+  fileSnapshot 时去内距；普通 fallback 与未收编附件气泡保持原内距）、`ToolCardInner`
+  （去掉 body padding 包裹；progress / backgroundTask 笼统一层 `chatEntryBodyPaddingClasses`，
+  去掉 `mx-3 px-3` 双内距）、`makeToolRenderer` / `CodemodeToolUI` / `TodoToolUI`（padded、
+  去掉 `my-1`）、MCP App 专用卡根补 `chatEntryPaddingClasses`（保留 `my-1`）；
+  `makeToolRenderer` 的 `needsPermission` 块外包 `chatEntryBodyPaddingClasses`，Allow/Deny
+  按钮补 `touch:min-h-11`。纯思考 assistant 气泡（content 全为 reasoning，无
+  syntheticBody/turnStats）：气泡去内距、`ReasoningPaddedContext` 为 true，`ReasoningGroup`
+  走 `padded`（含活动组展开的 `GroupedReasoningMember`），不再双盒。`AssistantChatBubble`
+  的 legacy `tool-call` 内联分支删除（adapters 一律拆 system tool-card，renderer 自带
+  padded；保留会双 padding）。非 padded 消费点（`AttachmentBubble`）不动。
+- **结果（DOM 几何）**：移动端压缩条目卡片 46（44 + 1px 边框 ×2）、折叠头按钮 44 / 内距
+  8/12 / 文字垂直居中 16.5；file-history 系统气泡 44 / 16.5/12；纯思考条目 44 / 16.5/12；
+  桌面压缩 31、file-history 36、纯思考 29，与原值一致（6/10）。展开态正文左右/底部与
+  头部同源内距。
+- **探针**（`probe-chat-ui-polish.mjs`，154 断言全绿）：更新工具卡断言为「外卡无内距 +
+  折叠头按钮内距单源 + 移动端头部 ≥44 / 桌面 <44」；新增 entrypad fixture（压缩边界+摘要、
+  file-history-snapshot、未知系统消息、纯思考 assistant 消息）断言三者外卡零内距、头部
+  内距单源、上下留白对称且不过大（≤ entryPadY+12）、普通系统气泡内距不回归；点开压缩
+  条目断言 padded 展开体 [0, X, Y, X] 内距且分隔线无多余 margin；`textRect` 跳过折叠
+  箭头字形、对称性按按钮行盒量（assistant 气泡可能还有流式占位兄弟）。
+- **未覆盖边界**：混合 content（reasoning + text 同一 assistant 消息）仍保留气泡内距 +
+  `ReasoningGroup` 非 padded 的旧形态（`reasoningOnly` 为 false；负 margin 会与相邻文本
+  间距相互挤压，未贸然改）；HookCard / needsPermission / 全屏 FileHistory 无独立 fixture
+  （共用 padded 路径 + 通用断言）。
