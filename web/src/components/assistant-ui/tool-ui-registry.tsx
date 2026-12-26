@@ -1073,7 +1073,11 @@ export function buildToolCardToolProps(
   const controlRequestId = custom?.controlRequestId as string | undefined;
   return {
     toolName,
+    // 独立 tool-card 投影（Pi 拆分后恒走此路径）需要 args 对象与 artifact（codemode 的
+    // { calls, fullOutputPath }、todo 详情等）——renderer 直接解构这两个顶层 prop。
+    args: (custom?.args as Record<string, unknown> | undefined) ?? {},
     argsText: (custom?.argsText as string) ?? "{}",
+    artifact: custom?.artifact,
     result: custom?.result as string | undefined,
     resultImages: custom?.resultImages as ExtractedImage[] | undefined,
     status: isToolCardRunning(custom)

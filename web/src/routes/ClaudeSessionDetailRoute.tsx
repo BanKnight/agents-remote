@@ -73,6 +73,7 @@ import { tasksExpandedAtom } from "./console-model";
 import { HtmlRenderContext } from "../components/markdown/markdown-components";
 import { useOpenRenderTab } from "./workbench-model";
 import {
+  chatEntryPaddingClasses,
   chatScrollPaddingClasses,
   ChatSkeleton,
   ComposerCard,
@@ -1103,7 +1104,7 @@ function UserChatBubble() {
         {...(!sel.selecting ? longPress.bind("bubble") : {})}
         ref={sel.bubbleRef}
         data-chat-bubble="user"
-        className={`min-w-0 max-w-full rounded-card rounded-br-thumb bg-user-deep/60 px-4 py-3 text-body sm:px-3.5 sm:py-2.5 sm:text-body-compact max-h-[55vh] overflow-y-auto cursor-zoom-in sm:cursor-default self-start ${
+        className={`min-w-0 max-w-full rounded-card rounded-br-thumb bg-user-deep/60 ${chatEntryPaddingClasses} text-body sm:text-body-compact max-h-[55vh] overflow-y-auto cursor-zoom-in sm:cursor-default self-start ${
           sel.selecting ? "select-text" : "touch:select-none [-webkit-touch-callout:none]"
         }`}
         onContextMenu={openBubbleContextMenu}
@@ -1145,7 +1146,9 @@ function UserChatBubble() {
           closeLabel={t("claude.message.exitFullscreen")}
         >
           <div className="mx-auto max-w-4xl">
-            <div className="rounded-card bg-user-deep/60 px-4 py-3 text-body sm:text-body-compact">
+            <div
+              className={`rounded-card bg-user-deep/60 ${chatEntryPaddingClasses} text-body sm:text-body-compact`}
+            >
               {renderBody()}
             </div>
           </div>
@@ -1384,7 +1387,7 @@ function AssistantChatBubble() {
         {...(menuItems.length > 0 && !sel.selecting ? longPress.bind("bubble") : {})}
         ref={sel.bubbleRef}
         data-chat-bubble="assistant"
-        className={`min-w-0 max-w-full rounded-card rounded-bl-thumb bg-surface-raised/70 px-4 py-3 sm:px-3.5 sm:py-2.5 cursor-zoom-in sm:cursor-default self-start ${
+        className={`min-w-0 max-w-full rounded-card rounded-bl-thumb bg-surface-raised/70 ${chatEntryPaddingClasses} cursor-zoom-in sm:cursor-default self-start ${
           sel.selecting ? "select-text" : "touch:select-none [-webkit-touch-callout:none]"
         }`}
         onContextMenu={openBubbleContextMenu}
@@ -1424,7 +1427,9 @@ function AssistantChatBubble() {
           closeLabel={t("claude.message.exitFullscreen")}
         >
           <div className="mx-auto max-w-4xl">
-            <div className="rounded-card bg-surface-raised/70 px-4 py-3">{renderBody()}</div>
+            <div className={`rounded-card bg-surface-raised/70 ${chatEntryPaddingClasses}`}>
+              {renderBody()}
+            </div>
           </div>
         </FullscreenReader>
       ) : null}
@@ -1781,8 +1786,8 @@ function RawDebugPopover({
 const ToolGroupPositionContext = createContext<ToolGroupPos | null>(null);
 
 // ── Tool-card 卡体（单卡与聚合折叠展开共用）──────────────────────────
-// embedded=true：聚合组展开项形态（§6.68）——无 groupPos 边框拼接、紧凑内距，
-// 由聚合组容器承担外框与间距。
+// embedded=true：聚合组展开项形态（§6.68）——无 groupPos 边框拼接，由聚合组容器
+// 承担外框与间距（卡体内距仍走 chatEntryPaddingClasses 单源，非 embedded 同值）。
 function ToolCardInner({
   custom,
   toolName,
@@ -1840,12 +1845,11 @@ function ToolCardInner({
     ? "ring-2 ring-assistant/40 shadow-[0_0_16px_color-mix(in_srgb,var(--color-assistant)_15%,transparent)]"
     : "";
   const pulseClass = needsPermission ? "animate-pulse" : "";
-  const bodyPadding = embedded ? "px-3 py-2 sm:px-2.5 sm:py-1.5" : "px-3 py-2";
   return (
     <div
       className={`${baseBorder} ${amberRing} ${pulseClass} bg-surface-raised/40 overflow-hidden`}
     >
-      <div className={bodyPadding}>
+      <div className={chatEntryPaddingClasses}>
         <ToolUIAny {...toolProps} />
       </div>
       {progress ? (
@@ -2082,8 +2086,7 @@ function ActivityGroup({ indices }: { indices: number[] }) {
   // 展开态摘要行自成一张卡、下方直接排成员卡（不再套外框）：外框 + 内嵌卡同为
   // rounded-input 会平行圆角且双框（§7.8 同心规则）。
   const frameClass = "rounded-input border border-neutral-line/60 bg-surface-raised/30";
-  const summaryButtonClass =
-    "flex w-full cursor-pointer items-center gap-1.5 rounded-input px-3 py-2 text-left transition-[background-color,opacity] hover:bg-surface-raised/50 active:opacity-80 sm:px-2.5 sm:py-1.5 touch:min-h-11";
+  const summaryButtonClass = `flex w-full cursor-pointer items-center gap-1.5 rounded-input ${chatEntryPaddingClasses} text-left transition-[background-color,opacity] hover:bg-surface-raised/50 active:opacity-80 touch:min-h-11`;
   return (
     <div data-activity-group className="py-1.5">
       <div className={expanded ? "flex flex-col gap-1.5" : `${frameClass} overflow-hidden`}>
@@ -2256,7 +2259,7 @@ function SystemChatBubble() {
         <div
           // 重连提示就地演进（反复改写文本）：live region 让读屏播报（auto-retry-banner 同款）。
           role={notice.type === "error" && notice.willRetry ? "status" : undefined}
-          className={`inline-flex max-w-full items-center gap-1.5 rounded-input px-2.5 py-1 ${tone}`}
+          className={`inline-flex max-w-full items-center gap-1.5 rounded-input ${chatEntryPaddingClasses} ${tone}`}
         >
           <span className="min-w-0 whitespace-pre-wrap text-footnote sm:text-caption break-words">
             {text}
@@ -2318,7 +2321,7 @@ function SystemChatBubble() {
     <MessagePrimitive.Root className="flex justify-start py-1.5 group">
       <div
         data-chat-bubble="system"
-        className="min-w-0 max-w-full rounded-card rounded-bl-thumb bg-assistant-deep/30 px-4 py-3 sm:px-3.5 sm:py-2.5 overflow-x-hidden cursor-zoom-in sm:cursor-default self-start"
+        className={`min-w-0 max-w-full rounded-card rounded-bl-thumb bg-assistant-deep/30 ${chatEntryPaddingClasses} overflow-x-hidden cursor-zoom-in sm:cursor-default self-start`}
         onDoubleClick={isMobile ? () => setFullscreen(true) : undefined}
       >
         {renderBody()}
@@ -2350,7 +2353,9 @@ function SystemChatBubble() {
           closeLabel={t("claude.message.exitFullscreen")}
         >
           <div className="mx-auto max-w-4xl">
-            <div className="rounded-card bg-assistant-deep/30 px-4 py-3 overflow-hidden">
+            <div
+              className={`rounded-card bg-assistant-deep/30 ${chatEntryPaddingClasses} overflow-hidden`}
+            >
               {renderBody()}
             </div>
           </div>
@@ -4012,7 +4017,7 @@ function InformationalNotice({ headIndex }: { headIndex: number }) {
   return (
     <div className="flex justify-start py-1.5">
       <div
-        className={`inline-flex max-w-full items-start gap-1.5 rounded-input px-2.5 py-1 ${
+        className={`inline-flex max-w-full items-start gap-1.5 rounded-input ${chatEntryPaddingClasses} ${
           // warningText 语义 token（浅底警示文字；裸 text-warning 在浅色 1.91:1）
           isWarning ? "bg-warning/10 text-warning-text" : "bg-on-surface/5 text-on-surface-soft"
         }`}
@@ -4035,7 +4040,7 @@ function BashBackgroundNoticeRow({ text }: { text: string }) {
   return (
     <div
       data-pi-custom="bash-background"
-      className="inline-flex max-w-full items-start gap-1.5 rounded-input px-2.5 py-1 bg-on-surface/5 text-on-surface-soft"
+      className={`inline-flex max-w-full items-start gap-1.5 rounded-input ${chatEntryPaddingClasses} bg-on-surface/5 text-on-surface-soft`}
     >
       <span className="mt-0.5 shrink-0 [&_svg]:size-3.5">
         <ShellIcon name="terminal" />
@@ -4099,7 +4104,9 @@ function CommandOutputCard({ headIndex }: { headIndex: number }) {
 
   return (
     <div className="py-1">
-      <div className="rounded-input border border-neutral-line/60 bg-surface-raised/30 px-3 py-2">
+      <div
+        className={`rounded-input border border-neutral-line/60 bg-surface-raised/30 ${chatEntryPaddingClasses}`}
+      >
         <div className="flex items-center gap-1.5">
           <ToolHead
             icon={isBash ? "terminal" : "command"}

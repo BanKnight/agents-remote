@@ -458,6 +458,8 @@ const geomOf = (page) =>
         right: b.right,
         bottom: b.bottom,
         pad: cs.padding,
+        padTop: cs.paddingTop,
+        padBottom: cs.paddingBottom,
         padLeft: cs.paddingLeft,
         padRight: cs.paddingRight,
         font: cs.fontSize,
@@ -563,12 +565,16 @@ const geomOf = (page) =>
       toolCards: [...document.querySelectorAll("[data-tool-position]")].map((root) => {
         const inner = root.firstElementChild?.firstElementChild;
         const ics = inner ? getComputedStyle(inner) : null;
+        const body = inner?.firstElementChild;
+        const bcs = body ? getComputedStyle(body) : null;
         const rcs = getComputedStyle(root);
         return {
           pos: root.getAttribute("data-tool-position"),
           text: (root.textContent || "").slice(0, 160),
           rootPadTop: rcs.paddingTop,
           rootPadBottom: rcs.paddingBottom,
+          bodyPadLeft: bcs?.paddingLeft ?? null,
+          bodyPadTop: bcs?.paddingTop ?? null,
           radii: [
             ics?.borderTopLeftRadius,
             ics?.borderTopRightRadius,
@@ -604,12 +610,26 @@ try {
         deviceScaleFactor: 2,
         locale: "zh-CN",
       },
-      { scrollerPad: 16, bodyFont: "17px", bodyLh: "22px", h2Font: "20px" },
+      {
+        scrollerPad: 16,
+        entryPadX: 12,
+        entryPadY: 8,
+        bodyFont: "17px",
+        bodyLh: "22px",
+        h2Font: "20px",
+      },
     ],
     [
       "desktop",
       { viewport: { width: 1400, height: 900 }, locale: "zh-CN" },
-      { scrollerPad: 20, bodyFont: "13px", bodyLh: "16px", h2Font: "15px" },
+      {
+        scrollerPad: 20,
+        entryPadX: 10,
+        entryPadY: 6,
+        bodyFont: "13px",
+        bodyLh: "16px",
+        h2Font: "15px",
+      },
     ],
   ]) {
     // ---- single agent / tools / bubbles ----
@@ -792,10 +812,29 @@ try {
         { u: userB.radius, a: aiB[0].radius },
       );
       check(
-        `${label}: 气泡内距`,
-        near(parseFloat(userB.padLeft), expect.scrollerPad === 16 ? 16 : 14) &&
-          aiB[0].padLeft === userB.padLeft,
-        { u: userB.pad, a: aiB[0].pad },
+        `${label}: 气泡内距单源 ${expect.entryPadY}/${expect.entryPadX}（用户与 AI 一致）`,
+        near(parseFloat(userB.padLeft), expect.entryPadX) &&
+          near(parseFloat(userB.padRight), expect.entryPadX) &&
+          near(parseFloat(userB.padTop), expect.entryPadY) &&
+          near(parseFloat(userB.padBottom), expect.entryPadY) &&
+          aiB[0].pad === userB.pad,
+        { u: userB.pad, a: aiB[0].pad, expect },
+      );
+      // 条目内距单源覆盖其余消费点：独立工具卡卡体 + 活动组摘要按钮（同 entryPadX/Y）。
+      const firstCard = g.toolCards[0];
+      check(
+        `${label}: 工具卡卡体内距单源 ${expect.entryPadY}/${expect.entryPadX}`,
+        near(parseFloat(firstCard?.bodyPadLeft), expect.entryPadX) &&
+          near(parseFloat(firstCard?.bodyPadTop), expect.entryPadY),
+        firstCard,
+      );
+      check(
+        `${label}: 活动组摘要按钮内距单源 ${expect.entryPadY}/${expect.entryPadX}`,
+        near(parseFloat(g.groupBtn?.padLeft), expect.entryPadX) &&
+          near(parseFloat(g.groupBtn?.padRight), expect.entryPadX) &&
+          near(parseFloat(g.groupBtn?.padTop), expect.entryPadY) &&
+          near(parseFloat(g.groupBtn?.padBottom), expect.entryPadY),
+        g.groupBtn,
       );
 
       // ⑤ 字阶

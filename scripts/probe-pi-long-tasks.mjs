@@ -582,7 +582,27 @@ try {
   );
 
   // ── pi bash 后台标记 + task_stop ────────────────────────────────────
-  const bgBadges = buttons.filter({ hasText: "后台" });
+  // 三张 bash 工具卡现为可聚合活动（§6.70 Pi 投影拆分：toolCall → 独立 system
+  // tool-card）→ 默认折叠进活动组摘要；先断折叠摘要含命令 detail，再展开验证卡片徽章。
+  const bashGroup = page.locator("[data-activity-group]");
+  check(
+    "bash 工具卡并入活动组默认折叠",
+    (await bashGroup.count()) === 1,
+    `count=${await bashGroup.count()}`,
+  );
+  const bashSummaryText =
+    (await bashGroup.locator("button[aria-expanded]").first().innerText()) ?? "";
+  check(
+    "bash 折叠摘要含三条命令 detail",
+    bashSummaryText.includes("sleep 3; echo done") &&
+      bashSummaryText.includes("sleep 5; echo late") &&
+      bashSummaryText.includes("echo hi"),
+    bashSummaryText,
+  );
+  await bashGroup.locator("button[aria-expanded]").first().click();
+  await bashGroup.locator('[data-activity-member="tool"]').first().waitFor({ timeout: 10_000 });
+  const memberButtons = bashGroup.locator('[data-activity-member="tool"]').getByRole("button");
+  const bgBadges = memberButtons.filter({ hasText: "后台" });
   check(
     "两张后台 bash 卡带「后台」徽章（显式 run_in_background + 结果文本判定）",
     (await bgBadges.count()) === 2,
@@ -595,7 +615,10 @@ try {
     (await bg1Card.count()) === 1 && (await bg2Card.count()) === 1,
     "",
   );
-  const fgCard = buttons.filter({ hasText: "echo hi" }).filter({ hasNotText: "后台" }).first();
+  const fgCard = memberButtons
+    .filter({ hasText: "echo hi" })
+    .filter({ hasNotText: "后台" })
+    .first();
   check("前台 bash 卡无「后台」徽章（回退 typeLabel「终端」）", (await fgCard.count()) === 1, "");
   const fgText = (await fgCard.innerText()) ?? "";
   check("前台 bash 卡 badge = 终端", fgText.includes("终端"), fgText);

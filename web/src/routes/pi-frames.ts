@@ -261,9 +261,11 @@ export function customMessageText(content: unknown): string {
  * Pass 2 纯函数：raw 日志 → ThreadMessageLike[]。
  * - echo（未确认）→ user 气泡（isOptimistic 语义：uuid 作 id，确认后由 message 条目接管）。
  * - user/assistant message → 气泡；assistant content 的 TextContent→text part、
- *   ThinkingContent→reasoning part、ToolCall→tool-call part。
- * - toolResult message → 不产气泡，按 toolCallId 回填前文 assistant 的 tool-call part
- *   （result/isError）。
+ *   ThinkingContent→reasoning part。ToolCall 不内联进 assistant 气泡，而是拆成独立
+ *   `role:"system"` tool-card 消息（对齐 Claude/Codex/ACP 投影）：纯思考气泡因此满足
+ *   `isReasoningOnlyAssistantMessage` 准入，可与前后 tool-card 一起并入活动组。
+ * - toolResult message → 不产气泡，按 toolCallId 回填前文 tool-card 的
+ *   metadata.custom（result / artifact / isError）。
  */
 export function piFramesToThreadMessages(raw: PiRawItem[]): ThreadMessageLike[] {
   const messages: ThreadMessageLike[] = [];
@@ -287,27 +289,56 @@ export function piFramesToThreadMessages(raw: PiRawItem[]): ThreadMessageLike[] 
       continue;
     }
     if (m.role === "assistant") {
-      const parts: unknown[] = [];
+      let parts: unknown[] = [];
       const blocks = Array.isArray(m.content) ? m.content : [];
+      let emitted = false;
+      const flushAssistant = () => {
+        if (parts.length === 0) return;
+        messages.push({
+          role: "assistant",
+          content: parts as ThreadMessageLike["content"],
+        });
+        emitted = true;
+        parts = [];
+      };
       for (const c of blocks) {
         if (c.type === "text") {
           parts.push({ type: "text", text: c.text });
         } else if (c.type === "thinking") {
           parts.push({ type: "reasoning", text: c.thinking });
         } else {
-          parts.push({
-            type: "tool-call",
-            toolCallId: c.id,
-            toolName: c.name,
-            args: c.arguments,
-            argsText: JSON.stringify(c.arguments ?? {}),
+          // 流式 toolcall_start 占位 / 畸形帧（id 或 name 缺失）不投影——等 toolcall_end
+          // 覆盖完整 toolCall 后再产卡：缺 id 的卡无法被 toolResult 回填（严格按 id 匹配），
+          // 缺 name 的卡工具名空。
+          if (!c.id || !c.name) continue;
+          // toolCall 前先发射累积的 reasoning/text 气泡，保持原始块顺序。
+          flushAssistant();
+          emitted = true;
+          messages.push({
+            role: "system",
+            content: "",
+            ...(c.id ? { id: `tool-${c.id}` } : {}),
+            metadata: {
+              custom: {
+                systemMessageType: "tool-card",
+                toolName: c.name,
+                toolCallId: c.id,
+                args: c.arguments ?? {},
+                argsText: JSON.stringify(c.arguments ?? {}),
+                // 独立 raw 工具卡（无同气泡伴随文本 part）→ 显式关左连接线（Codex/ACP 同约定）。
+                toolIndent: false,
+                sourceUuids: [],
+              },
+            },
           });
         }
       }
-      messages.push({
-        role: "assistant",
-        content: parts as ThreadMessageLike["content"],
-      });
+      flushAssistant();
+      // 空 content（协议异常）或仅有流式 toolcall 占位时保持一条空 assistant 消息，
+      // 渲染占位不崩、流式期间气泡不凭空消失。
+      if (!emitted) {
+        messages.push({ role: "assistant", content: [] as ThreadMessageLike["content"] });
+      }
       continue;
     }
     // 其余 role（system / custom 等）不进渲染投影（state 仍保留，UI = f(state) 的子集投影）。
@@ -331,26 +362,25 @@ export function piFramesToThreadMessages(raw: PiRawItem[]): ThreadMessageLike[] 
       continue;
     }
     if (m.role !== "toolResult") continue;
-    // toolResult：回填前文 tool-call part。
+    // toolResult：回填前文同 toolCallId 的独立 tool-card（metadata.custom）。
     const resultText = toolResultText(m);
     for (let i = messages.length - 1; i >= 0; i--) {
       const bubble = messages[i];
-      if (bubble.role !== "assistant" || !Array.isArray(bubble.content)) continue;
-      const idx = (bubble.content as Record<string, unknown>[]).findIndex(
-        (p) => p.type === "tool-call" && p.toolCallId === m.toolCallId,
-      );
-      if (idx === -1) continue;
-      const content = (bubble.content as Record<string, unknown>[]).map((p, j) =>
-        j === idx
-          ? {
-              ...p,
-              result: resultText,
-              ...(m.details != null ? { artifact: m.details } : {}),
-              ...(m.isError ? { isError: true } : {}),
-            }
-          : p,
-      );
-      messages[i] = { ...bubble, content } as unknown as ThreadMessageLike;
+      if (bubble.role !== "system") continue;
+      const custom = (bubble.metadata?.custom ?? {}) as Record<string, unknown>;
+      if (custom.systemMessageType !== "tool-card" || custom.toolCallId !== m.toolCallId) continue;
+      messages[i] = {
+        ...bubble,
+        metadata: {
+          ...bubble.metadata,
+          custom: {
+            ...custom,
+            result: resultText,
+            ...(m.details != null ? { artifact: m.details } : {}),
+            ...(m.isError ? { isError: true } : {}),
+          },
+        },
+      } as ThreadMessageLike;
       break;
     }
   }

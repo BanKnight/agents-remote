@@ -94,6 +94,13 @@ export const groupHeaderIconButtonClasses =
 export const chatScrollPaddingClasses = "px-4 py-4 sm:px-5";
 
 /**
+ * 聊天流条目内边距单源（2026-12-26）：气泡 / 工具卡 / 活动组摘要 / 通知条等流内条目统一
+ * 消费——移动 12/8、桌面（sm=1024px+）10/6（原气泡为 16/12 / 14/10，用户裁定活动组摘要
+ * 的紧内距更合理，全部向它对齐）。
+ */
+export const chatEntryPaddingClasses = "px-3 py-2 sm:px-2.5 sm:py-1.5";
+
+/**
  * 穿透页顶部让位（2026-12-10 工作台/详情页内容穿透批）：导航行浮层形态下内容区从屏幕顶
  * 起算，非滚动顶层元素（工具条 / 提示条）用本类下移到导航行底；滚动容器则把同一变量加进
  * 自身 padding（padding 属于滚动内容，滚起即穿到导航行背后，起点仍在行底）。

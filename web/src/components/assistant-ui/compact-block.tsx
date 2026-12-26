@@ -1,5 +1,6 @@
 import { useT } from "../../i18n";
 import { formatDuration, formatTokenCount } from "../../lib/utils";
+import { chatEntryPaddingClasses } from "../shell/shell-primitives";
 import { AttachmentBubble } from "./attachment-bubble";
 import { CollapsibleSection } from "./collapsible-section";
 import { ToolHead } from "./tool-head";
@@ -100,7 +101,9 @@ export function CompactBlock({ custom }: { custom?: Record<string, unknown> }) {
   ) : null;
 
   return (
-    <div className="w-full rounded-input border border-success/30 bg-success/10 px-3 py-2">
+    <div
+      className={`w-full rounded-input border border-success/30 bg-success/10 ${chatEntryPaddingClasses}`}
+    >
       <CollapsibleSection
         defaultExpanded={false}
         dividerClassName="border-success/20"

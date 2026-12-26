@@ -3726,7 +3726,8 @@ sm:cursor-default`（长按选区探针用自己的 closest 定位）、长按 b
   内距与卡内 ToolHead 对齐；流顶非滚动条带 `RetryIndicator` / `AutoRetryBanner`、错误块
   与全屏阅读器（头 + `chatScrollPaddingClasses`）统一 `px-4 sm:px-5`（与滚动器同列）。
 - **气泡度量**：`rounded-card`（20）+ 尾角 `rounded-br-thumb` / `rounded-bl-thumb`（10），
-  内距 `px-4 py-3 sm:px-3.5 sm:py-2.5`；全屏阅读器内卡 `rounded-card px-4 py-3`。
+  内距 `px-4 py-3 sm:px-3.5 sm:py-2.5`；全屏阅读器内卡 `rounded-card px-4 py-3`。（**2026-12-26
+  已修订**：条目内距统一为 `chatEntryPaddingClasses` 单源，见 §6.70。）
 - **聊天 markdown 单源 `CHAT_MARKDOWN_CLASS`**（`MarkdownText.tsx` 消费；**`MARKDOWN_CLASS`
   不动**——Files 预览/探针依赖 `text-sm`）：正文 `text-body sm:text-body-compact`（17/22 →
   13/16），h1 `text-title-2 sm:text-title-2-compact`（22 → 17），h2 `text-title-3
@@ -3825,7 +3826,8 @@ assistant 气泡**，tool_use 各自成为 system `tool-card`；§6.68 的聚合
   text 的混合气泡不可聚合，文本仍完整显示；③ 折叠态只横向自动滚动，不做手势拖拽/暂停
   开关/速度设置；④ 展开态成员卡片各自保留原有交互（工具卡 CollapsibleSection、长按
   选区等）；⑤ 虚拟化回收会重置展开态（沿用既有边界）；⑥ 未新增/修改 adapter 投影
-  语义——纯 UI/turn 层聚合。
+  语义——纯 UI/turn 层聚合。（**2026-12-26 修订**：Pi 投影把 ToolCall 拆成独立 system
+  tool-card，见 §6.70；Claude/Codex/ACP 投影本就如此。）
 - **验证**：`scripts/probe-chat-ui-polish.mjs` 扩展——`data-tool-group` 改
   `data-activity-group`，新增活动会话 fixture（thinking 块 + `system` `thinking_tokens`
   的 reasoning-only + tool-card 交替）：短组无溢出（单份、`scrolling=false`、无动画）、
@@ -3837,3 +3839,53 @@ assistant 气泡**，tool_use 各自成为 system `tool-card`；§6.68 的聚合
   既有 4 连/2 连/单卡/排除项/气泡/字阶断言保留（旧 `[data-tool-group]` 反向锁 0）。
   `ar-verify-css` + `ar-verify-tokens` strict 硬闸；必要时重跑相关既有探针；真机
   （WebKit + 触屏）手感/动画/滚动观感仍交用户统一验收。
+
+### §6.70 聊天流条目内距单源 + Pi 投影拆分（2026-12-26 用户两条反馈）
+
+**反馈 1（内距统一）**：用户注意到活动组折叠摘要的内距（移动 12/8、桌面 10/6）与原有
+条目（气泡 16/12、14/10；工具卡 12/8、10/6 only embedded）不一致，「你的更合理，请统一成
+你的做法」。
+
+- 单源 `chatEntryPaddingClasses = "px-3 py-2 sm:px-2.5 sm:py-1.5"`（`shell-primitives.tsx`，
+  与 `chatScrollPaddingClasses` 同处）。
+- 消费点：`UserChatBubble` / `AssistantChatBubble` / `SystemChatBubble` 主气泡与全屏阅读器
+  内卡；`ToolCardInner` body（embedded 与非 embedded 统一，移除 `embedded ? … : …` 分叉）；
+  `ActivityGroup` 摘要按钮；`CommandOutputCard`；`CompactBlock` 卡；`HookCard` 卡；
+  `CodexNotice` / `InformationalNotice` / `BashBackgroundNoticeRow` 三个 `rounded-input`
+  通知条。
+- **保留不动**：`rounded-pill` 状态 pill（`CompactProgress` / `CompactAbortBanner` /
+  `CompactBlock` running pill）；嵌在气泡体内的 CSS 状态块 `.turn-complete` / `.errcard` /
+  `.count`；子 agent `.sub`（`10px 16px`，已有探针硬锁）；`AttachmentBubble` / GenUi widget
+  内部结构。
+- 探针 `probe-chat-ui-polish.mjs`：气泡内距断言改为单源值（移动 12/8、桌面 10/6）+ 用户/AI
+  一致；`geomOf` 增采 `padTop/padBottom` 与工具卡卡体 `bodyPadLeft/bodyPadTop`，新增工具卡
+  卡体内距与活动组摘要按钮内距两条断言（同单源值）。CompactBlock / HookCard / 三类通知条
+  无独立 fixture，只靠共用常量保证。
+
+**反馈 2（Pi 思考与工具合并）**：用户观察到 Pi 会话里「思考中结束后就变成展开状态，前后
+往往是调用工具/终端，为什么不合并」。根因：`pi-frames.ts` 的 `piFramesToThreadMessages`
+沿用旧投影把 `text`/`thinking`/`toolCall` 全部塞进同一条 assistant 消息（inline `tool-call`
+part）——含 toolCall 的混合消息不满足 `isReasoningOnlyAssistantMessage`（要求每块都是
+reasoning），不仅自己不能入活动组，还把前后 tool-card 的连续段切断（活动组按连续 ≥2 个
+groupable 合并）。
+
+- 修复（Pass 2 投影改为对齐 Claude/Codex/ACP）：按 content 块顺序遍历，`text`/`thinking`
+  累积成 assistant 气泡（`flushAssistant()`），遇 `toolCall` 先 flush 再产独立
+  `role:"system"` tool-card 消息（`content:""`、`id: "tool-<id>"`、`metadata.custom =
+  { systemMessageType:"tool-card", toolName, toolCallId, args, argsText, toolIndent:false,
+  sourceUuids:[] }`）；流式 `toolcall_start` 占位与畸形帧（`id` 或 `name` 缺失）跳过不投影，
+  等 `toolcall_end` 覆盖完整 toolCall。空 content / 仅占位 toolCall 的中间帧仍产空 assistant
+  占位消息（不凭空消失、不崩）。
+- `toolResult` 回填改为倒扫同 `toolCallId` 的 system tool-card，不可变更新
+  `metadata.custom.result` / 可选 `artifact`（`details != null`）/ 可选 `isError`。
+- `buildToolCardToolProps`（`tool-ui-registry.tsx`）补齐顶层转发 `args`（缺省 `{}`）与
+  `artifact`——`TodoToolUI` / `CodemodeToolUI` 直接解构这两个 prop；拆分后工具卡不再经
+  assistant-ui 直接传 part，不补转发会让 codemode 嵌套调用清单/todo 详情静默丢失。
+- 效果：纯思考 assistant 气泡满足 `isReasoningOnlyAssistantMessage`，与独立 tool-card 一起
+  按连续 ≥2 规则并入活动组，默认折叠成单行滚动摘要；含文本的 assistant 气泡仍维持原展开
+  呈现并自然打断分组。Pi 的 `question` / `exit_plan_mode` 交互面走 `pi_ui_request` 弹窗，
+  聊天里的工具卡只是记录（`subagent*` 亦为普通记录卡、后台 bash 无 Claude 式
+  `backgroundTask` 字段），故这些 Pi 记录卡同样随活动组折叠；若真机认为需要保持展开，再把
+  对应名称加入 `NON_GROUPABLE_TOOL_NAMES`（或补 `backgroundTask` 字段）。
+- 单测：`pi-frames.test.ts` 5 个投影用例改为断言拆分后的消息形状与 custom 回填；
+  `tool-ui-registry.test.ts` 新增 `buildToolCardToolProps` `args`/`artifact` 转发断言。

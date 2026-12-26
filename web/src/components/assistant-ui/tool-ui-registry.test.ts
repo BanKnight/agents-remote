@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { describeToolCall, getToolRenderer, isToolCardRunning, lineDiff } from "./tool-ui-registry";
+import {
+  buildToolCardToolProps,
+  describeToolCall,
+  getToolRenderer,
+  isToolCardRunning,
+  lineDiff,
+} from "./tool-ui-registry";
 
 describe("lineDiff", () => {
   test("identical strings produce only same lines", () => {
@@ -119,5 +125,21 @@ describe("tool call summary + running state (single source)", () => {
     expect(isToolCardRunning({ result: "" })).toBe(false);
     expect(isToolCardRunning({ result: "ok" })).toBe(false);
     expect(isToolCardRunning({ isError: true })).toBe(false);
+  });
+});
+
+describe("buildToolCardToolProps 顶层转发", () => {
+  test("args 对象与 artifact 透传到 renderer props（codemode / todo 依赖）", () => {
+    const artifact = { calls: [{ id: "c1/0", name: "read" }], fullOutputPath: "/tmp/out.txt" };
+    const props = buildToolCardToolProps(
+      { args: { code: "console.log(1)" }, argsText: '{"code":"console.log(1)"}', artifact },
+      "codemode",
+    );
+    expect(props.args).toEqual({ code: "console.log(1)" });
+    expect(props.artifact).toEqual(artifact);
+    // 缺省：args 回落空对象，artifact 无键不抛。
+    const plain = buildToolCardToolProps({ result: "ok" }, "read");
+    expect(plain.args).toEqual({});
+    expect(plain.artifact).toBeUndefined();
   });
 });

@@ -182,17 +182,18 @@ describe("applyPiFrame", () => {
       contentIndex: 1,
       toolCall: toolCall("t1", "read", { path: "/x" }),
     });
-    const bubble = piFramesToThreadMessages(raw)[0];
-    expect(bubble.content).toEqual([
-      { type: "reasoning", text: "hmm" },
-      {
-        type: "tool-call",
-        toolCallId: "t1",
-        toolName: "read",
-        args: { path: "/x" },
-        argsText: JSON.stringify({ path: "/x" }),
-      },
-    ]);
+    const messages = piFramesToThreadMessages(raw);
+    expect(messages.map((m) => m.role)).toEqual(["assistant", "system"]);
+    expect(messages[0].content).toEqual([{ type: "reasoning", text: "hmm" }]);
+    expect((messages[1].metadata?.custom ?? {}) as Record<string, unknown>).toMatchObject({
+      systemMessageType: "tool-card",
+      toolName: "read",
+      toolCallId: "t1",
+      args: { path: "/x" },
+      argsText: JSON.stringify({ path: "/x" }),
+      toolIndent: false,
+    });
+    expect(messages[1].id).toBe("tool-t1");
   });
 
   test("delta 无 base（回放从消息中间开始）→ 丢弃，message_end 完整消息兜底", () => {
@@ -246,7 +247,7 @@ describe("applyPiFrame", () => {
 });
 
 describe("piFramesToThreadMessages", () => {
-  test("thinking → reasoning part；toolCall → tool-call part", () => {
+  test("thinking → reasoning 气泡；toolCall → 独立 system tool-card（按块序拆分）", () => {
     const raw = reduce([
       piEvent({
         type: "message_end",
@@ -257,22 +258,20 @@ describe("piFramesToThreadMessages", () => {
         ]),
       }),
     ]);
-    const bubble = piFramesToThreadMessages(raw)[0];
-    expect(bubble.role).toBe("assistant");
-    expect(bubble.content).toEqual([
-      { type: "reasoning", text: "hmm" },
-      {
-        type: "tool-call",
-        toolCallId: "t1",
-        toolName: "read",
-        args: { path: "/x" },
-        argsText: JSON.stringify({ path: "/x" }),
-      },
-      { type: "text", text: "done" },
-    ]);
+    const messages = piFramesToThreadMessages(raw);
+    expect(messages.map((m) => m.role)).toEqual(["assistant", "system", "assistant"]);
+    expect(messages[0].content).toEqual([{ type: "reasoning", text: "hmm" }]);
+    expect((messages[1].metadata?.custom ?? {}) as Record<string, unknown>).toMatchObject({
+      systemMessageType: "tool-card",
+      toolName: "read",
+      toolCallId: "t1",
+      args: { path: "/x" },
+      argsText: JSON.stringify({ path: "/x" }),
+    });
+    expect(messages[2].content).toEqual([{ type: "text", text: "done" }]);
   });
 
-  test("toolResult 按 toolCallId 回填 result/isError（不产气泡）", () => {
+  test("toolResult 按 toolCallId 回填 tool-card 的 result/isError（不产新消息）", () => {
     const raw = reduce([
       piEvent({
         type: "message_end",
@@ -282,16 +281,16 @@ describe("piFramesToThreadMessages", () => {
       piEvent({ type: "message_end", message: toolResultMsg("t2", "no match", true) }),
     ]);
     const messages = piFramesToThreadMessages(raw);
-    expect(messages).toHaveLength(1); // toolResult 不产新气泡
-    const parts = messages[0].content as Record<string, unknown>[];
-    expect(parts.find((p) => p.toolCallId === "t1")).toMatchObject({ result: "file body" });
-    expect(parts.find((p) => p.toolCallId === "t2")).toMatchObject({
+    expect(messages).toHaveLength(2); // 两条 tool-card；toolResult 不产新消息
+    const customs = messages.map((m) => (m.metadata?.custom ?? {}) as Record<string, unknown>);
+    expect(customs.find((c) => c.toolCallId === "t1")).toMatchObject({ result: "file body" });
+    expect(customs.find((c) => c.toolCallId === "t2")).toMatchObject({
       result: "no match",
       isError: true,
     });
   });
 
-  test("toolResult.details 投影到 tool-call part 的 artifact（codemode 嵌套调用清单）", () => {
+  test("toolResult.details 投影到 tool-card 的 artifact（codemode 嵌套调用清单）", () => {
     const details = {
       calls: [{ id: "c1/0", name: "read", args: '{"path":"a.ts"}', status: "ok", durationMs: 12 }],
       fullOutputPath: "/tmp/out.txt",
@@ -310,13 +309,15 @@ describe("piFramesToThreadMessages", () => {
       }),
       piEvent({ type: "message_end", message: toolResultMsg("t2", "file body") }),
     ]);
-    const parts = piFramesToThreadMessages(raw)[0].content as Record<string, unknown>[];
-    expect(parts.find((p) => p.toolCallId === "t1")).toMatchObject({
+    const customs = piFramesToThreadMessages(raw).map(
+      (m) => (m.metadata?.custom ?? {}) as Record<string, unknown>,
+    );
+    expect(customs.find((c) => c.toolCallId === "t1")).toMatchObject({
       result: "Script completed\noutput",
       artifact: details,
     });
     // 无 details 的 toolResult 不带 artifact 键。
-    expect(parts.find((p) => p.toolCallId === "t2")).not.toHaveProperty("artifact");
+    expect(customs.find((c) => c.toolCallId === "t2")).not.toHaveProperty("artifact");
   });
 
   test("多轮完整流：echo/user/assistant/toolResult 序列 → 气泡顺序正确", () => {
@@ -377,8 +378,11 @@ describe("piFramesToThreadMessages", () => {
         },
       }),
     ]);
-    const parts = piFramesToThreadMessages(raw)[0].content as Record<string, unknown>[];
-    expect(parts.find((p) => p.toolCallId === "t1")).toMatchObject({ result: "plain output" });
+    const custom = (piFramesToThreadMessages(raw)[0].metadata?.custom ?? {}) as Record<
+      string,
+      unknown
+    >;
+    expect(custom).toMatchObject({ toolCallId: "t1", result: "plain output" });
   });
 
   test("assistant content 非数组（协议异常）→ 空 parts 渲染，不崩", () => {
@@ -389,6 +393,35 @@ describe("piFramesToThreadMessages", () => {
       }),
     ]);
     expect(piFramesToThreadMessages(raw)[0].content).toEqual([]);
+  });
+
+  test("仅有流式 toolcall 占位块（id/name 未到）→ 仍产空 assistant 占位消息", () => {
+    const raw = reduce([
+      piEvent({
+        type: "message_end",
+        message: assistantMsg([{ type: "toolCall", id: "", name: "", arguments: {} }]),
+      }),
+    ]);
+    const messages = piFramesToThreadMessages(raw);
+    expect(messages).toHaveLength(1);
+    expect(messages[0].role).toBe("assistant");
+    expect(messages[0].content).toEqual([]);
+  });
+
+  test("畸形 toolCall（有 name 无 id / 有 id 无 name）→ 不投影工具卡", () => {
+    const raw = reduce([
+      piEvent({
+        type: "message_end",
+        message: assistantMsg([
+          { type: "toolCall", id: "", name: "bash", arguments: {} },
+          { type: "toolCall", id: "t1", name: "", arguments: {} },
+        ]),
+      }),
+    ]);
+    const messages = piFramesToThreadMessages(raw);
+    expect(messages).toHaveLength(1);
+    expect(messages[0].role).toBe("assistant");
+    expect(messages[0].content).toEqual([]);
   });
 
   // 回归（pi-keeper 实抓帧序）：echo 之后、user 消息之前会插入 system 消息，
