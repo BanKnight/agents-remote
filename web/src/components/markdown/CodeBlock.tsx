@@ -5,10 +5,13 @@ import { oneDark, oneLight } from "react-syntax-highlighter/dist/esm/styles/pris
 import { useT } from "../../i18n";
 import { copyText } from "../../lib/clipboard";
 import { useTheme } from "../../theme";
+import { cn } from "@/lib/utils";
 import { ShellIcon } from "../shell/icons";
+import { ContentZoomDialog, parseSvgIntrinsicSize } from "../ui/content-zoom-dialog";
 import { ImageLightbox } from "../ui/image-lightbox";
 import { KNOWN_LANGUAGES } from "./prism-languages";
 import { HtmlRenderContext } from "./markdown-components";
+import { ContentExpandContext, ExpandControl } from "./content-expand";
 
 // 代码块统一容器：Prism 高亮 + 顶部语言标签 + hover 复制按钮 + 横向滚动。
 // 高亮引擎隔离在此组件内；聊天流与 Files 预览两条管线都汇聚到这里，视觉完全一致。
@@ -18,10 +21,17 @@ import { HtmlRenderContext } from "./markdown-components";
 const PRE_STYLE: CSSProperties = {
   margin: 0,
   background: "transparent",
-  padding: "1.75rem 0.875rem 0.75rem",
+  padding: "var(--code-block-pad-top, 1.75rem) 0.875rem 0.75rem",
   fontSize: "0.75rem",
   lineHeight: 1.6,
   overflowX: "auto",
+};
+
+// 查看器内不自己横向滚动（内层 w-max 撑宽 + sizer 负责滚动区域），由外层统一给内距。
+const VIEWER_PRE_STYLE: CSSProperties = {
+  ...PRE_STYLE,
+  padding: 0,
+  overflowX: "visible",
 };
 
 const CODE_STYLE: CSSProperties = {
@@ -58,7 +68,9 @@ export function CodeBlock({ code, language }: CodeBlockProps) {
   const { resolved } = useTheme();
   const [copied, setCopied] = useState(false);
   const [svgPreviewOpen, setSvgPreviewOpen] = useState(false);
+  const [contentViewerOpen, setContentViewerOpen] = useState(false);
   const onRenderHtml = useContext(HtmlRenderContext);
+  const expandContext = useContext(ContentExpandContext);
   const known = language !== undefined && KNOWN_LANGUAGES.has(language);
   const label = language ?? "text";
   const normalized = language?.toLowerCase() ?? "";
@@ -139,14 +151,69 @@ export function CodeBlock({ code, language }: CodeBlockProps) {
   };
 
   const copyLabel = copied ? t("markdown.copied") : t("markdown.copy");
+  const renderCode = (style: CSSProperties) =>
+    known ? (
+      <PrismLight
+        language={language as string}
+        style={resolved === "dark" ? oneDark : oneLight}
+        customStyle={style}
+        codeTagProps={{ style: CODE_STYLE }}
+      >
+        {code}
+      </PrismLight>
+    ) : (
+      <pre style={style}>
+        <code style={CODE_STYLE}>{code}</code>
+      </pre>
+    );
+  // 查看器内的 Mermaid：消费已生成的 svg（不重新 render）；按 viewBox 给定尺寸，缩放由
+  // 查看器 sizer + transform 承担。未出图/错误态回落源码与错误提示。
+  const mermaidViewer =
+    isMermaid && mermaidSvg
+      ? (() => {
+          const intrinsic = parseSvgIntrinsicSize(mermaidSvg);
+          return (
+            <div className="p-4 sm:p-6">
+              {intrinsic ? (
+                <div
+                  className="[&_svg]:block [&_svg]:h-auto [&_svg]:max-w-full"
+                  style={{ width: intrinsic.width, height: intrinsic.height }}
+                  dangerouslySetInnerHTML={{ __html: mermaidSvg }}
+                />
+              ) : (
+                <div dangerouslySetInnerHTML={{ __html: mermaidSvg }} />
+              )}
+            </div>
+          );
+        })()
+      : null;
+
+  // 查看器打开时卸载 inline Mermaid 副本：同一份 SVG 含 mmd-* id / defs / style，双份会
+  // 互相引用冲突；关闭查看器即恢复现场。
+  const hideInlineMermaid = contentViewerOpen && isMermaid && mermaidSvg !== null;
 
   return (
-    <div className="group/code relative my-3 overflow-hidden rounded-input border border-neutral-line/40 bg-surface-inset/80">
+    <div
+      className={cn(
+        "group/code group/expand relative my-3 overflow-hidden rounded-input border border-neutral-line/40 bg-surface-inset/80",
+        // 触屏放大按钮 44px 命中区（header 上移）：仅启用局部放大的面消费，别污染 Files/Plan 预览。
+        expandContext !== null && "touch:[--code-block-pad-top:3.5rem]",
+      )}
+      data-content-expand-block={
+        expandContext !== null ? (isMermaid ? "diagram" : "code") : undefined
+      }
+    >
       <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between px-2.5 py-1.5">
         <span className="text-micro font-medium uppercase tracking-wider text-on-surface-muted">
           {label}
         </span>
         <div className="pointer-events-auto flex items-center gap-0.5">
+          {expandContext !== null ? (
+            <ExpandControl
+              label={t("markdown.expandContent")}
+              onClick={() => setContentViewerOpen(true)}
+            />
+          ) : null}
           {canRender ? (
             <button
               type="button"
@@ -170,37 +237,36 @@ export function CodeBlock({ code, language }: CodeBlockProps) {
         </div>
       </div>
       {isMermaid && mermaidSvg ? (
-        // 外层滚动 + 内层居中两层分离（design 复审 P2）：居中与 overflow 同容器时，
-        // 超宽图（%%{init}%% 关 useMaxWidth 等定宽输出）的溢出起始侧不可滚达；内层
-        // w-fit min-w-full 让窄图居中、宽图整体可滚左缘可达。padding 对齐同卡 pre
-        // 路径（pt 避让 header 浮层、px 对齐 0.875rem gutter）。
-        <div className="overflow-x-auto px-3.5 pt-7 pb-3">
+        hideInlineMermaid ? null : (
+          // 外层滚动 + 内层居中两层分离（design 复审 P2）：居中与 overflow 同容器时，
+          // 超宽图（%%{init}%% 关 useMaxWidth 等定宽输出）的溢出起始侧不可滚达；内层
+          // w-fit min-w-full 让窄图居中、宽图整体可滚左缘可达。padding 对齐同卡 pre
+          // 路径（pt 避让 header 浮层、px 对齐 0.875rem gutter）；触屏加大头距仅在有按钮时。
           <div
-            className="flex w-fit min-w-full justify-center"
-            dangerouslySetInnerHTML={{ __html: mermaidSvg }}
-          />
-        </div>
+            className={cn(
+              "overflow-x-auto px-3.5 pt-7 pb-3",
+              expandContext !== null && "touch:pt-14",
+            )}
+          >
+            <div
+              className="flex w-fit min-w-full justify-center"
+              dangerouslySetInnerHTML={{ __html: mermaidSvg }}
+            />
+          </div>
+        )
       ) : (
         <>
           {isMermaid && mermaidError ? (
-            <div className="px-3.5 pt-7 text-caption text-error">
+            <div
+              className={cn(
+                "px-3.5 pt-7 text-caption text-error",
+                expandContext !== null && "touch:pt-14",
+              )}
+            >
               {t("markdown.mermaidError", { message: mermaidError })}
             </div>
           ) : null}
-          {known ? (
-            <PrismLight
-              language={language as string}
-              style={resolved === "dark" ? oneDark : oneLight}
-              customStyle={PRE_STYLE}
-              codeTagProps={{ style: CODE_STYLE }}
-            >
-              {code}
-            </PrismLight>
-          ) : (
-            <pre style={PRE_STYLE}>
-              <code style={CODE_STYLE}>{code}</code>
-            </pre>
-          )}
+          {renderCode(PRE_STYLE)}
         </>
       )}
       {svgPreviewOpen ? (
@@ -209,6 +275,28 @@ export function CodeBlock({ code, language }: CodeBlockProps) {
           src={`data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(code)))}`}
           onOpenChange={setSvgPreviewOpen}
         />
+      ) : null}
+      {contentViewerOpen ? (
+        <ContentZoomDialog
+          copied={copied}
+          kind={isMermaid ? "diagram" : "code"}
+          onCopy={onCopy}
+          onOpenChange={(open) => {
+            if (!open) setContentViewerOpen(false);
+          }}
+          title={label}
+        >
+          {mermaidViewer ?? (
+            <div className="p-4 sm:p-6">
+              {isMermaid && mermaidError ? (
+                <div className="mb-2 whitespace-pre-wrap font-mono text-caption text-error">
+                  {t("markdown.mermaidError", { message: mermaidError })}
+                </div>
+              ) : null}
+              {renderCode(VIEWER_PRE_STYLE)}
+            </div>
+          )}
+        </ContentZoomDialog>
       ) : null}
     </div>
   );

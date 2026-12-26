@@ -9,6 +9,7 @@ import { FrontmatterCard } from "./FrontmatterCard";
 // skill preview）。复用与聊天流相同的 class + components（pre → CodeBlock），保证代码块视觉一致。
 // 文档开头的 YAML frontmatter 由 parseMarkdownFrontmatter 拆出，置顶渲染为 FrontmatterCard
 // metadata 卡片 + 下方正文（避免 remark 把 `---` 当 <hr>、yaml 当正文段落）。
+// 局部放大只在聊天助手正文（MarkdownText）启用；这里一律无 Provider（保持原 DOM 与交互）。
 export function MarkdownString({
   text,
   frontmatterExclude,

@@ -1,6 +1,7 @@
 import { type CSSProperties, useState } from "react";
 
 import { useT } from "../../i18n";
+import { cn } from "@/lib/utils";
 import { ImageViewer } from "../files/image-viewer";
 import { Dialog, DialogContent } from "./dialog";
 
@@ -8,7 +9,8 @@ import { Dialog, DialogContent } from "./dialog";
  * 图片缩略图 + 全屏 lightbox（聊天流富媒体，设计 image-viewer 聊天流形态）。
  *
  * - `ImageThumb`：消息流内嵌缩略图（max-h-64 限高，宽度随内容，点击打开）+ 自持 lightbox 开关。
- *   tool_result 图片（tool-ui-registry）与 markdown 图片（markdown-components img override）共用。
+ *   tool_result 图片（tool-ui-registry）、markdown 图片（markdown-components img override）与用户气泡
+ *   图片（UserImageView，frameless 无边框变体）共用。
  * - `ImageLightbox`：Radix Dialog 全屏形态（无 outside 区，靠 ✕/Esc 关——同 dialog.tsx 全屏 reader
  *   形态），内嵌现有 `ImageViewer`（pinch/滚轮/双击缩放、旋转、重置全手势）。
  *
@@ -20,13 +22,27 @@ const THUMB_MAX_HEIGHT_PX = 256;
 
 const thumbStyle: CSSProperties = { maxHeight: THUMB_MAX_HEIGHT_PX };
 
-export function ImageThumb({ src, alt }: { src: string; alt: string }) {
+export function ImageThumb({
+  src,
+  alt,
+  frameless = false,
+}: {
+  src: string;
+  alt: string;
+  /** 无边框变体（用户气泡内图片保持原圆角无描边视觉）。 */
+  frameless?: boolean;
+}) {
+  const { t } = useT();
   const [open, setOpen] = useState(false);
+  const label = alt || t("markdown.viewImage");
   return (
     <>
       <button
-        aria-label={alt}
-        className="block cursor-zoom-in overflow-hidden rounded-input border border-neutral-line/40"
+        aria-label={label}
+        className={cn(
+          "block cursor-zoom-in overflow-hidden rounded-input",
+          frameless ? "" : "border border-neutral-line/40",
+        )}
         onClick={() => setOpen(true)}
         type="button"
       >
@@ -38,7 +54,7 @@ export function ImageThumb({ src, alt }: { src: string; alt: string }) {
           style={thumbStyle}
         />
       </button>
-      {open ? <ImageLightbox alt={alt} src={src} onOpenChange={setOpen} /> : null}
+      {open ? <ImageLightbox alt={label} src={src} onOpenChange={setOpen} /> : null}
     </>
   );
 }

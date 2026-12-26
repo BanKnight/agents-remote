@@ -278,6 +278,12 @@ export const en = {
   "markdown.copied": "Copied",
   "markdown.render": "Render preview",
   "markdown.mermaidError": "Mermaid render failed: {{message}}",
+  "markdown.expandContent": "Expand",
+  "markdown.viewImage": "View image",
+  "markdown.zoomIn": "Zoom in",
+  "markdown.zoomOut": "Zoom out",
+  "markdown.resetZoom": "Reset zoom",
+  "markdown.closeViewer": "Close",
 
   // ── Git ──────────────────────────────────────────────────────
   "git.loading": "Loading Git changes...",
@@ -616,8 +622,6 @@ export const en = {
   "claude.ask.other": "Other",
   "claude.message.copy": "Copy",
   "claude.message.selectText": "Select Text",
-  "claude.message.expand": "Expand",
-  "claude.message.exitFullscreen": "Exit fullscreen",
   "claude.message.roleUser": "User",
   "claude.message.roleAssistant": "Assistant",
   "claude.message.roleSystem": "System",

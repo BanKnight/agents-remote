@@ -274,6 +274,12 @@ export const zh: Record<TranslationKey, string> = {
   "markdown.copied": "已复制",
   "markdown.render": "渲染预览",
   "markdown.mermaidError": "Mermaid 渲染失败：{{message}}",
+  "markdown.expandContent": "放大查看",
+  "markdown.viewImage": "查看大图",
+  "markdown.zoomIn": "放大",
+  "markdown.zoomOut": "缩小",
+  "markdown.resetZoom": "重置缩放",
+  "markdown.closeViewer": "关闭",
 
   // ── Git ──────────────────────────────────────────────────────
   "git.loading": "正在加载 Git 变更...",
@@ -607,8 +613,6 @@ export const zh: Record<TranslationKey, string> = {
   "claude.ask.other": "其他",
   "claude.message.copy": "复制",
   "claude.message.selectText": "选取文字",
-  "claude.message.expand": "展开",
-  "claude.message.exitFullscreen": "退出全屏",
   "claude.message.roleUser": "用户",
   "claude.message.roleAssistant": "助手",
   "claude.message.roleSystem": "系统",

@@ -108,6 +108,11 @@ export function useRowContextMenu() {
     // 长按归**它自己的卡片**：事件冒泡到行时行级 openAt 会再开一张坐标卡，两张 top-layer
     // 卡同开、onOpenChange 互相竞争（code-reviewer P2）。命中触发器子树 = 不接管。
     if ((e.target as Element | null)?.closest?.(".lg-context-menu")) return;
+    // Portal 合成事件按 fiber 树冒泡（frontend-notes §4）：行内 Radix Dialog 的 portal 子树
+    // 在 DOM 上挂在 body，但 React 事件仍冒泡回行——target 在宿主 DOM 之外 = 不是本行内的事件。
+    const current = e.currentTarget as EventTarget | null;
+    const target = e.target as EventTarget | null;
+    if (current instanceof Node && target instanceof Node && !current.contains(target)) return;
     e.preventDefault();
     setPoint({ key, x: e.clientX, y: e.clientY });
   }, []);
@@ -149,6 +154,10 @@ export function useLongPressActions(openAt: (key: string, e: MouseEvent) => void
       // 锚定菜单触发器（`.lg-context-menu` area）上的长按由 glisse 自己的 HOLD 负责开它
       // 那张锚定卡；行级再起一份计时器 = 双卡同开（code-reviewer P2）。
       if ((e.target as Element | null)?.closest?.(".lg-context-menu")) return;
+      // Portal 子树 target 在宿主 DOM 外（fiber 仍冒泡回宿主）：长按不归宿主行处理。
+      const current = e.currentTarget as EventTarget | null;
+      const target = e.target as EventTarget | null;
+      if (current instanceof Node && target instanceof Node && !current.contains(target)) return;
       pressStart.current = { x: e.clientX, y: e.clientY };
       pressTimer.current = setTimeout(() => {
         pressTimer.current = null;

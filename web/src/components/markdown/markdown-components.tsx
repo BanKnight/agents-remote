@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
 import type { Components } from "react-markdown";
 import { CodeBlock } from "./CodeBlock";
+import { ExpandableParagraph, ExpandableTable } from "./content-expand";
 import { ImageThumb } from "../ui/image-lightbox";
 import { isRelativeMdHref } from "../files/relative-md-link";
 
@@ -111,11 +112,8 @@ export const MARKDOWN_COMPONENTS: Components = {
       </a>
     );
   },
-  table: ({ children }) => (
-    <div className="my-2 overflow-x-auto rounded-input border border-neutral-line/50">
-      <table className="w-full border-collapse text-caption">{children}</table>
-    </div>
-  ),
+  p: ({ children }) => <ExpandableParagraph>{children}</ExpandableParagraph>,
+  table: ({ children }) => <ExpandableTable>{children}</ExpandableTable>,
   th: ({ children }) => (
     <th className="border border-neutral-line bg-surface/50 px-2 py-1 text-left font-medium text-on-surface-soft">
       {children}

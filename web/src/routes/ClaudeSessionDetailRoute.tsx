@@ -41,7 +41,7 @@ import { MarkdownText } from "../components/markdown/MarkdownText";
 import { AutoRetryBanner } from "../components/workbench/auto-retry-banner";
 import { getAgentSession, getSkillSlashCatalog } from "../api/client";
 import { customMessageText } from "./pi-frames";
-import { useT, type TranslationKey } from "../i18n";
+import { useT, type TranslationKey, type TranslateFn } from "../i18n";
 import { copyText } from "../lib/clipboard";
 import { formatDuration, formatTokenCount } from "../lib/utils";
 import {
@@ -92,6 +92,12 @@ import {
   type CanvasSelectionContext,
 } from "../lib/canvas-context-model";
 import { Dialog, DialogContent } from "../components/ui/dialog";
+import { ImageThumb } from "../components/ui/image-lightbox";
+import {
+  buildBubbleMenuActions,
+  type BubbleMenuAvailability,
+  type BubbleMenuSource,
+} from "../lib/bubble-menu";
 import {
   ActionMenu,
   useLongPressActions,
@@ -739,7 +745,7 @@ export function ClaudeChat({ projectName, sessionId }: { projectName: string; se
   );
 }
 
-// Shared fullscreen reader shell for chat bubbles and the plan card. Provides a
+// Shared fullscreen reader shell for the plan and ask cards. Provides a
 // fixed, safe-area-aware overlay portaled to document.body (escaping the
 // virtualizer's transform ancestor), a header bar with a role-specific left
 // side + an always-right close button, a scrollable body, and an optional
@@ -796,66 +802,167 @@ function FullscreenReader({
   );
 }
 
-// Expand affordance icon reused by the bubble hover action bars.
-function ExpandGlyph({ className }: { className?: string }) {
-  return (
-    <svg className={className ?? "h-4 w-4"} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <path
-        d="M2 6V3.5A1.5 1.5 0 013.5 2H6M14 6V3.5A1.5 1.5 0 0012.5 2H10M2 10v2.5A1.5 1.5 0 003.5 14H6M14 10v2.5a1.5 1.5 0 01-1.5 1.5H10"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
 // 用户消息里的内联图片 part（发图批）：实时 echo 与 JSONL 回放同管道抵达（base64 图片块
-// → adapter 转 dataUrl image part）。约束在气泡内自适应，点气泡可进全屏阅读器看大图。
+// → adapter 转 dataUrl image part）。约束在气泡内自适应；点击图片打开 ImageLightbox 看大图
+//（复用 markdown / tool_result 图片同一 lightbox，无边框变体保持气泡内原视觉）。
 function UserImageView({ image }: { image: string }) {
-  return <img alt="" className="max-h-64 max-w-full rounded-input" src={image} />;
+  return <ImageThumb alt="" frameless src={image} />;
 }
 
 /**
  * 气泡菜单的复制动作：assistant-ui 只导出 `ActionBarPrimitive.Copy` 组件、不导出对应
  * hook（`useActionBarPrimitiveCopy` 在 dist 内部）。可用性谓词照抄其 disabled 判定
  * （messageHasSettledText：非 running 且至少一个非空文本 part），文本与 copied 反馈走
- * message scope 的 getCopyText / setIsCopied（悬停动作条同源）。不可复制时返回 null，
- * 菜单项随之缺席。
+ * message scope 的 getCopyText / setIsCopied（悬停动作条同源）。
+ *
+ * 纯思考气泡（活动组展开里的 reasoning 成员等）没有 text part——assistant-ui 的
+ * `getCopyText()` 只拼 text parts（空串），悬停复制钮因此曾是空操作。这里回退到
+ * content 里的 reasoning 文本，让「复制」在触碰/右键菜单里真实可用。不可复制时返回
+ * null，菜单项随之缺席。
  */
-function useBubbleCopy(): (() => void) | null {
+const BUBBLE_COPY_FEEDBACK_MS = 3000;
+
+function useBubbleCopy(): { copy: () => void; copied: boolean } | null {
   const aui = useAui();
-  const copyable = useAuiState(
-    (s) =>
-      (s.message.role !== "assistant" || s.message.status?.type !== "running") &&
-      s.message.parts.some((part) => part.type === "text" && part.text.length > 0),
+  const copyableText = useAuiState((s) => {
+    if (s.message.role === "assistant" && s.message.status?.type === "running") return "";
+    const text = s.message.parts
+      .filter((part) => part.type === "text")
+      .map((part) => part.text)
+      .join("\n\n");
+    if (text.length > 0) return text;
+    return s.message.content
+      .map((part) => part as { type?: unknown; text?: unknown })
+      .filter(
+        (part) =>
+          part.type === "reasoning" && typeof part.text === "string" && part.text.length > 0,
+      )
+      .map((part) => part.text as string)
+      .join("\n\n");
+  });
+  const copied = useAuiState((s) => s.message.isCopied);
+  const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
+    },
+    [],
   );
   const copy = useCallback(() => {
-    const text = aui.message.getCopyText();
+    const text = aui.message.getCopyText() || copyableText;
     if (!text) return;
     void copyText(text).then((ok) => {
-      if (ok) aui.message.setIsCopied(true);
+      if (!ok) return;
+      aui.message.setIsCopied(true);
+      if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
+      resetTimerRef.current = setTimeout(() => {
+        resetTimerRef.current = null;
+        aui.message.setIsCopied(false);
+      }, BUBBLE_COPY_FEEDBACK_MS);
     });
-  }, [aui]);
-  return copyable ? copy : null;
+  }, [aui, copyableText]);
+  return copyableText.length > 0 ? { copy, copied } : null;
+}
+
+function BubbleCopyButton({
+  copyState,
+  className,
+}: {
+  copyState: { copy: () => void; copied: boolean };
+  className?: string;
+}) {
+  const { t } = useT();
+  const label = copyState.copied ? t("markdown.copied") : t("claude.message.copy");
+  return (
+    <button
+      aria-label={label}
+      className={className}
+      onClick={copyState.copy}
+      title={label}
+      type="button"
+    >
+      <ShellIcon className="h-4 w-4" name={copyState.copied ? "check" : "doc.on.doc"} />
+    </button>
+  );
+}
+
+/**
+ * 气泡菜单项构造：触屏长按（含「选取文字」）与桌面右键（仅复制 + checkpoint）共用。
+ * 纯函数式映射，来源/可用性由 buildBubbleMenuActions 决定（见 lib/bubble-menu.ts）。
+ */
+function buildBubbleMenuItems(
+  source: BubbleMenuSource,
+  availability: BubbleMenuAvailability,
+  t: TranslateFn,
+  handlers: {
+    onSelectText: () => void;
+    copy: (() => void) | null;
+    checkpoint: { label: string; open: () => void } | null;
+  },
+): ActionMenuItem[] {
+  return buildBubbleMenuActions(source, availability).flatMap((action): ActionMenuItem[] => {
+    if (action === "selectText") {
+      return [
+        {
+          label: t("claude.message.selectText"),
+          icon: <ShellIcon name="text.select" />,
+          onSelect: handlers.onSelectText,
+        },
+      ];
+    }
+    if (action === "copy") {
+      if (!handlers.copy) return [];
+      return [
+        {
+          label: t("claude.message.copy"),
+          icon: <ShellIcon name="doc.on.doc" />,
+          onSelect: handlers.copy,
+        },
+      ];
+    }
+    if (!handlers.checkpoint) return [];
+    return [
+      {
+        label: handlers.checkpoint.label,
+        icon: <PhosphorIcon name="arrow-u-up-left" />,
+        onSelect: handlers.checkpoint.open,
+        className: "mt-2",
+      },
+    ];
+  });
 }
 
 /**
  * 桌面右键 → 与触屏长按同源的气泡菜单（2026-12-16 真机反馈：桌面端没有复制入口——
  * 悬停动作条只有 12px 小图标、触屏长按在鼠标下不触发）。有选区时交还浏览器原生
  * 菜单：此时「右键→复制」应复制选中片段，而应用菜单的「复制」复制整条消息，语义不同。
+ * 桌面不提供「选取文字」（原生鼠标选取保留）；只接管非 touch 的 button 2。
  */
-function useBubbleContextMenu(
-  copy: (() => void) | null,
-  openAt: (key: string, e: ReactMouseEvent) => void,
-) {
+function useBubbleContextMenu({
+  availability,
+  lastPointerTypeRef,
+  openAt,
+  onDesktopOpen,
+}: {
+  availability: BubbleMenuAvailability;
+  lastPointerTypeRef: MutableRefObject<string>;
+  openAt: (key: string, e: ReactMouseEvent) => void;
+  onDesktopOpen: () => void;
+}) {
   return (e: ReactMouseEvent) => {
-    // 只接管鼠标右键（button 2）。触屏长按在部分 Android 上也会派发 contextmenu——
-    // 那条路径归 useLongPressActions（已有自己的计时与双卡守卫），不重复开卡。
-    if (e.button !== 2 || !copy) return;
+    if (e.button !== 2) return;
+    // 触屏长按在部分 Android 上会补发 contextmenu——那条路径归 useLongPressActions
+    //（已有自己的计时与双卡守卫），不重复开卡。
+    if (lastPointerTypeRef.current === "touch") return;
+    // Portal 合成事件按 fiber 树冒泡（frontend-notes §4）：查看器等 portal 子树内的右键
+    // 不属于气泡本体，交还原生行为（选区复制等）。
+    const current = e.currentTarget as EventTarget | null;
+    const target = e.target as EventTarget | null;
+    if (current instanceof Node && target instanceof Node && !current.contains(target)) return;
     const selection = document.getSelection();
     if (selection && !selection.isCollapsed && selection.toString().trim()) return;
+    if (buildBubbleMenuActions("desktop", availability).length === 0) return;
+    onDesktopOpen();
     openAt("bubble", e);
   };
 }
@@ -1045,51 +1152,33 @@ function UserChatBubble() {
   const message = useAuiState((s) => s.message);
   const custom = message.metadata?.custom as Record<string, unknown> | undefined;
   const { t } = useT();
-  const isMobile = useIsMobile();
-  const [fullscreen, setFullscreen] = useState(false);
-  // 触屏长按 = 气泡菜单（2026-12-10 真机反馈：常显动作条直接压在气泡内容上）。菜单与
-  // 悬停动作条共享同一套动作（复制 / 展开 / 查看本轮改动），触屏不再渲染常显按钮。
+  // 触屏长按 = 气泡菜单（2026-12-10 真机反馈：常显动作条直接压在气泡内容上）；
+  // 桌面右键打开同一菜单卡但动作集不同（不含选取文字，保留原生鼠标选取/复制）。
   const ctx = useRowContextMenu();
   const sel = useBubbleTextSelection();
+  const [menuSource, setMenuSource] = useState<BubbleMenuSource>("touch");
+  const lastPointerTypeRef = useRef("mouse");
   // 长按触发瞬间先捕获 caret（此刻菜单卡尚未挂载，hit-test 稳定命中气泡）。
   const longPress = useLongPressActions((key, e) => {
     sel.capture(e);
+    setMenuSource("touch");
     ctx.openAt(key, e);
   });
   const copy = useBubbleCopy();
-  const openBubbleContextMenu = useBubbleContextMenu(copy, ctx.openAt);
   const checkpoint = useCheckpointEntry();
-  const menuItems: ActionMenuItem[] = [
-    ...(copy
-      ? [
-          {
-            label: t("claude.message.selectText"),
-            icon: <ShellIcon name="text.select" />,
-            onSelect: sel.requestSelect,
-          },
-          {
-            label: t("claude.message.copy"),
-            icon: <ShellIcon name="doc.on.doc" />,
-            onSelect: copy,
-          },
-        ]
-      : []),
-    {
-      label: t("claude.message.expand"),
-      icon: <ShellIcon name="maximize" />,
-      onSelect: () => setFullscreen(true),
-    },
-    ...(checkpoint
-      ? [
-          {
-            label: checkpoint.label,
-            icon: <PhosphorIcon name="arrow-u-up-left" />,
-            onSelect: checkpoint.open,
-            className: "mt-2",
-          },
-        ]
-      : []),
-  ];
+  const availability = { copyable: copy !== null, checkpoint: checkpoint !== null };
+  const menuItems = buildBubbleMenuItems(menuSource, availability, t, {
+    onSelectText: sel.requestSelect,
+    copy: copy?.copy ?? null,
+    checkpoint,
+  });
+  const touchMenuAvailable = buildBubbleMenuActions("touch", availability).length > 0;
+  const openBubbleContextMenu = useBubbleContextMenu({
+    availability,
+    lastPointerTypeRef,
+    openAt: ctx.openAt,
+    onDesktopOpen: () => setMenuSource("desktop"),
+  });
 
   const renderBody = () => (
     <>
@@ -1104,102 +1193,48 @@ function UserChatBubble() {
     <MessagePrimitive.Root className="flex justify-end py-1.5 group relative">
       <RawDebugTooltip custom={custom} className="self-end" />
       <div
-        {...(!sel.selecting ? longPress.bind("bubble") : {})}
+        {...(!sel.selecting && touchMenuAvailable ? longPress.bind("bubble") : {})}
         ref={sel.bubbleRef}
         data-chat-bubble="user"
-        className={`min-w-0 max-w-full rounded-card rounded-br-thumb bg-user-deep/60 ${chatEntryPaddingClasses} text-body sm:text-body-compact max-h-[55vh] overflow-y-auto cursor-zoom-in sm:cursor-default self-start ${
+        className={`min-w-0 max-w-full rounded-card rounded-br-thumb bg-user-deep/60 ${chatEntryPaddingClasses} text-body sm:text-body-compact max-h-[55vh] overflow-y-auto self-start ${
           sel.selecting ? "select-text" : "touch:select-none [-webkit-touch-callout:none]"
         }`}
         onContextMenu={openBubbleContextMenu}
-        onClick={(e) => {
+        onClickCapture={(e) => {
           // 长按触发后浏览器补发的合成 click 吞掉（frontend-notes §23 guardClick 契约）。
+          // capture 阶段拦：先于子按钮（用户图片 lightbox 等）的 onClick，长按图片不会顺带开图。
           if (longPress.guardClick()) {
             e.preventDefault();
             e.stopPropagation();
           }
         }}
-        onDoubleClick={isMobile ? () => setFullscreen(true) : undefined}
+        onPointerDownCapture={(e) => {
+          lastPointerTypeRef.current = e.pointerType;
+        }}
       >
         {renderBody()}
       </div>
-      {fullscreen ? (
-        <FullscreenReader
-          header={
-            <>
-              <svg
-                className="h-4 w-4 shrink-0 text-user-soft"
-                viewBox="0 0 24 24"
-                fill="none"
-                aria-hidden="true"
-              >
-                <circle cx="12" cy="8" r="4" stroke="currentColor" strokeWidth="1.5" />
-                <path
-                  d="M4 20a8 8 0 0116 0"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                />
-              </svg>
-              <span className="text-caption font-medium text-on-surface-soft">
-                {t("claude.message.roleUser")}
-              </span>
-            </>
-          }
-          onClose={() => setFullscreen(false)}
-          closeLabel={t("claude.message.exitFullscreen")}
-        >
-          <div className="mx-auto max-w-4xl">
-            <div
-              className={`rounded-card bg-user-deep/60 ${chatEntryPaddingClasses} text-body sm:text-body-compact`}
-            >
-              {renderBody()}
-            </div>
-          </div>
-        </FullscreenReader>
-      ) : null}
       {/* 悬停动作条（桌面）：触屏不再常显（曾 touch:opacity-100，直接压在气泡内容上——
           2026-12-10 真机反馈）；触屏走气泡长按菜单（menuItems 同源）。 */}
       <ActionBarPrimitive.Root className="pointer-events-none absolute right-1 bottom-0 flex items-center gap-0.5 opacity-0 transition-opacity hover-capable:group-hover:pointer-events-auto hover-capable:group-hover:opacity-100">
         <CheckpointEntryButton />
-        <button
-          type="button"
-          onClick={() => setFullscreen(true)}
-          className="inline-flex cursor-pointer items-center justify-center rounded p-1 text-on-surface-muted transition hover:text-on-surface-soft"
-          aria-label={t("claude.message.expand")}
-        >
-          <ExpandGlyph />
-        </button>
-        <ActionBarPrimitive.Copy
-          aria-label={t("claude.message.copy")}
-          className="inline-flex cursor-pointer items-center justify-center rounded p-1 text-on-surface-muted transition hover:text-on-surface-soft"
-        >
-          <svg className="h-4 w-4" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <rect
-              x="5"
-              y="2"
-              width="9"
-              height="12"
-              rx="1"
-              stroke="currentColor"
-              strokeWidth="1.2"
-            />
-            <path
-              d="M2 5v9a1 1 0 001 1h7"
-              stroke="currentColor"
-              strokeWidth="1.2"
-              strokeLinecap="round"
-            />
-          </svg>
-        </ActionBarPrimitive.Copy>
+        {copy ? (
+          <BubbleCopyButton
+            className="inline-flex cursor-pointer items-center justify-center rounded p-1 text-on-surface-muted transition hover:text-on-surface-soft"
+            copyState={copy}
+          />
+        ) : null}
       </ActionBarPrimitive.Root>
-      {/* 长按菜单（触屏手势入口；桌面悬停动作条同源动作）。隐藏 trigger = 不占位，
-          菜单只由长按坐标/手势打开（history-list 同款先例）。 */}
-      <ActionMenu
-        contextMenuPoint={ctx.pointFor("bubble")}
-        items={menuItems}
-        onContextMenuClose={ctx.close}
-        trigger={<span className="hidden" />}
-      />
+      {/* 长按菜单（触屏手势入口；桌面右键同卡不同动作集）。隐藏 trigger = 不占位，
+          菜单只由长按坐标/右键坐标打开（history-list 同款先例）。 */}
+      {touchMenuAvailable ? (
+        <ActionMenu
+          contextMenuPoint={ctx.pointFor("bubble")}
+          items={menuItems}
+          onContextMenuClose={ctx.close}
+          trigger={<span className="hidden" />}
+        />
+      ) : null}
     </MessagePrimitive.Root>
   );
 }
@@ -1292,8 +1327,6 @@ function AssistantChatBubble() {
   const custom = message.metadata?.custom as Record<string, unknown> | undefined;
   const turnStats = custom?.turnStats as TurnStats | undefined;
   const { t } = useT();
-  const isMobile = useIsMobile();
-  const [fullscreen, setFullscreen] = useState(false);
   const liveThinkingTokens = useContext(LiveThinkingTokensContext);
   // 含思考的消息：气泡去内距，由内嵌 ReasoningGroup padded 单盒承担（同系统 file-history
   // 气泡；否则气泡 padding + 44px 折叠头双层叠加，移动端上边距过大；混合正文与
@@ -1303,39 +1336,30 @@ function AssistantChatBubble() {
   const padlessBubble = hasReasoning && !custom?.syntheticBody;
   // 触屏长按 = 气泡菜单（与用户气泡同一标准）：动作集与悬停动作条一致，流式中不提供
   // 复制（内容未定稿）。无可用动作时（空流式消息）不挂手势，避免空菜单。
+  // 桌面右键菜单只含复制/可用项（不含选取文字），保留原生鼠标选取/复制。
   const ctx = useRowContextMenu();
   const sel = useBubbleTextSelection();
+  const [menuSource, setMenuSource] = useState<BubbleMenuSource>("touch");
+  const lastPointerTypeRef = useRef("mouse");
   const longPress = useLongPressActions((key, e) => {
     sel.capture(e);
+    setMenuSource("touch");
     ctx.openAt(key, e);
   });
   const copy = useBubbleCopy();
-  const openBubbleContextMenu = useBubbleContextMenu(copy, ctx.openAt);
-  const menuItems: ActionMenuItem[] = [
-    ...(copy
-      ? [
-          {
-            label: t("claude.message.selectText"),
-            icon: <ShellIcon name="text.select" />,
-            onSelect: sel.requestSelect,
-          },
-          {
-            label: t("claude.message.copy"),
-            icon: <ShellIcon name="doc.on.doc" />,
-            onSelect: copy,
-          },
-        ]
-      : []),
-    ...(!isEmpty
-      ? [
-          {
-            label: t("claude.message.expand"),
-            icon: <ShellIcon name="maximize" />,
-            onSelect: () => setFullscreen(true),
-          },
-        ]
-      : []),
-  ];
+  const availability = { copyable: copy !== null, checkpoint: false };
+  const menuItems = buildBubbleMenuItems(menuSource, availability, t, {
+    onSelectText: sel.requestSelect,
+    copy: copy?.copy ?? null,
+    checkpoint: null,
+  });
+  const touchMenuAvailable = buildBubbleMenuActions("touch", availability).length > 0;
+  const openBubbleContextMenu = useBubbleContextMenu({
+    availability,
+    lastPointerTypeRef,
+    openAt: ctx.openAt,
+    onDesktopOpen: () => setMenuSource("desktop"),
+  });
 
   const renderBody = () => (
     <>
@@ -1415,98 +1439,38 @@ function AssistantChatBubble() {
   return (
     <MessagePrimitive.Root className="flex justify-start py-1.5 group relative">
       <div
-        {...(menuItems.length > 0 && !sel.selecting ? longPress.bind("bubble") : {})}
+        {...(touchMenuAvailable && !sel.selecting ? longPress.bind("bubble") : {})}
         ref={sel.bubbleRef}
         data-chat-bubble="assistant"
         className={`min-w-0 max-w-full rounded-card rounded-bl-thumb bg-surface-raised/70 ${
           padlessBubble ? "" : chatEntryPaddingClasses
-        } cursor-zoom-in sm:cursor-default self-start ${
+        } self-start ${
           sel.selecting ? "select-text" : "touch:select-none [-webkit-touch-callout:none]"
         }`}
         onContextMenu={openBubbleContextMenu}
-        onClick={(e) => {
+        onClickCapture={(e) => {
           if (longPress.guardClick()) {
             e.preventDefault();
             e.stopPropagation();
           }
         }}
-        onDoubleClick={isMobile ? () => setFullscreen(true) : undefined}
+        onPointerDownCapture={(e) => {
+          lastPointerTypeRef.current = e.pointerType;
+        }}
       >
         {renderBody()}
       </div>
-      {fullscreen ? (
-        <FullscreenReader
-          header={
-            <>
-              <svg
-                className="h-4 w-4 shrink-0 text-user-soft"
-                viewBox="0 0 24 24"
-                fill="none"
-                aria-hidden="true"
-              >
-                <path
-                  d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinejoin="round"
-                />
-              </svg>
-              <span className="text-caption font-medium text-on-surface-soft">
-                {t("claude.message.roleAssistant")}
-              </span>
-            </>
-          }
-          onClose={() => setFullscreen(false)}
-          closeLabel={t("claude.message.exitFullscreen")}
-        >
-          <div className="mx-auto max-w-4xl">
-            <div
-              className={`rounded-card bg-surface-raised/70 ${padlessBubble ? "" : chatEntryPaddingClasses}`}
-            >
-              {renderBody()}
-            </div>
-          </div>
-        </FullscreenReader>
-      ) : null}
       <RawDebugTooltip custom={custom} className="self-end" />
       <ActionBarPrimitive.Root className="pointer-events-none absolute right-1 bottom-0 flex items-center gap-0.5 opacity-0 transition-opacity hover-capable:group-hover:pointer-events-auto hover-capable:group-hover:opacity-100">
-        {!isEmpty && !isStreaming ? (
-          <>
-            <button
-              type="button"
-              onClick={() => setFullscreen(true)}
-              className="cursor-pointer rounded p-1 text-on-surface-muted transition hover:text-on-surface-soft"
-              aria-label={t("claude.message.expand")}
-            >
-              <ExpandGlyph />
-            </button>
-            <ActionBarPrimitive.Copy
-              aria-label={t("claude.message.copy")}
-              className="cursor-pointer rounded p-1 text-on-surface-muted transition hover:text-on-surface-soft"
-            >
-              <svg className="h-4 w-4" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <rect
-                  x="5"
-                  y="2"
-                  width="9"
-                  height="12"
-                  rx="1"
-                  stroke="currentColor"
-                  strokeWidth="1.2"
-                />
-                <path
-                  d="M2 5v9a1 1 0 001 1h7"
-                  stroke="currentColor"
-                  strokeWidth="1.2"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </ActionBarPrimitive.Copy>
-          </>
+        {!isEmpty && !isStreaming && copy ? (
+          <BubbleCopyButton
+            className="inline-flex cursor-pointer items-center justify-center rounded p-1 text-on-surface-muted transition hover:text-on-surface-soft"
+            copyState={copy}
+          />
         ) : null}
       </ActionBarPrimitive.Root>
-      {/* 长按菜单（与用户气泡同一标准；触屏唯一入口，桌面悬停动作条保留）。 */}
-      {menuItems.length > 0 ? (
+      {/* 长按菜单（与用户气泡同一标准；触屏长按入口，桌面右键同卡不同动作集）。 */}
+      {touchMenuAvailable ? (
         <ActionMenu
           contextMenuPoint={ctx.pointFor("bubble")}
           items={menuItems}
@@ -1519,7 +1483,7 @@ function AssistantChatBubble() {
 }
 
 // 活动组展开态里的思考成员复用原 AssistantChatBubble 路径；上下文让内嵌
-// ReasoningGroup 默认展开（保留长按选区/复制/全屏等原气泡交互）。
+// ReasoningGroup 默认展开（保留长按选区/复制等原气泡交互）。
 const ActivityMemberExpandedContext = createContext(false);
 // 外层 assistant 气泡是否含思考（此时气泡已去内距，折叠头拥有 padded 单盒内距）。
 const ReasoningPaddedContext = createContext(false);
@@ -2203,8 +2167,6 @@ function SystemChatBubble() {
   const message = useAuiState((s) => s.message);
   const custom = message.metadata?.custom as Record<string, unknown> | undefined;
   const { t } = useT();
-  const isMobile = useIsMobile();
-  const [fullscreen, setFullscreen] = useState(false);
   const systemMessageType = custom?.systemMessageType as string | undefined;
   const visiblePosition = useContext(ToolGroupPositionContext);
 
@@ -2366,46 +2328,10 @@ function SystemChatBubble() {
     <MessagePrimitive.Root className="flex justify-start py-1.5 group">
       <div
         data-chat-bubble="system"
-        className={`min-w-0 max-w-full rounded-card rounded-bl-thumb bg-assistant-deep/30 ${fileSnapshot ? "" : chatEntryPaddingClasses} overflow-x-hidden cursor-zoom-in sm:cursor-default self-start`}
-        onDoubleClick={isMobile ? () => setFullscreen(true) : undefined}
+        className={`min-w-0 max-w-full rounded-card rounded-bl-thumb bg-assistant-deep/30 ${fileSnapshot ? "" : chatEntryPaddingClasses} overflow-x-hidden self-start`}
       >
         {renderBody()}
       </div>
-      {fullscreen ? (
-        <FullscreenReader
-          header={
-            <>
-              <svg
-                className="h-4 w-4 shrink-0 text-assistant"
-                viewBox="0 0 24 24"
-                fill="none"
-                aria-hidden="true"
-              >
-                <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="1.5" />
-                <path
-                  d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                />
-              </svg>
-              <span className="text-caption font-medium text-on-surface-soft">
-                {t("claude.message.roleSystem")}
-              </span>
-            </>
-          }
-          onClose={() => setFullscreen(false)}
-          closeLabel={t("claude.message.exitFullscreen")}
-        >
-          <div className="mx-auto max-w-4xl">
-            <div
-              className={`rounded-card bg-assistant-deep/30 ${fileSnapshot ? "" : chatEntryPaddingClasses} overflow-hidden`}
-            >
-              {renderBody()}
-            </div>
-          </div>
-        </FullscreenReader>
-      ) : null}
       <RawDebugTooltip custom={custom} className="self-end" />
     </MessagePrimitive.Root>
   );

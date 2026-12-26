@@ -641,3 +641,13 @@
 **标准做法**：材质层按**背景层语义**下沉——宿主已是 stacking context 时给材质层 `z-index:-1`（本仓 `.tabstrip > .glass-edge { z-index: -1 }`，`.tabstrip` 自身 `position:relative; z-index:20`）；负 z-index 子元素画在宿主根背景之上、一切流内内容（含 static）之下，**不依赖每个消费点自己抬层、`display:contents` 包裹天然免疫**。判定：玻璃/遮罩/背板层出现「部分子元素被糊、部分正常」→ 先量玻璃 `z-index` 与被盖元素 `position`，别查尺寸/颜色；给内容抬 z-index 是症状修复且对 `display:contents` 失效。回归断言 = 玻璃 computed `z-index:-1` + 宿主 `relative/z-index`（`probe-desktop-instance-info`）。
 
 **来源**：2026-12-16 桌面真机反馈批（redesign-v2 §6.64）；与 §11/§20/§34（封装层吞意图）、§30（auto-placement 塌缩同属「层/序契约要显式化」）同族。
+
+## 57. Radix Dialog 无 `DialogTrigger` 直接受控 open：关闭焦点落 BODY（默认 onCloseAutoFocus 清掉归还）
+
+**现象**：`ContentZoomDialog`（条件渲染 + 直接受控 `<Dialog open>`，放大按钮在 Dialog 外）点关闭按钮/Esc 关闭后，`document.activeElement` 是 `BODY` 而不是打开它的放大按钮（探针 D1 实抓）。
+
+**机制**：Radix `DialogContentModal` 给 `FocusScope` 的 `onCloseAutoFocus` 是组合处理器：默认逻辑先 `event.preventDefault()` 再 `context.triggerRef.current?.focus()`。无 `DialogTrigger` 时 `triggerRef.current` 恒 null。关闭走条件卸载时，FocusScope 卸载 cleanup 派发 unmount auto-focus 事件——`defaultPrevented` 为 true，跳过「聚焦 previouslyFocusedElement」分支，结果两边都没有焦点。有 Trigger 时默认逻辑聚焦 trigger 所以看不出问题。
+
+**标准做法**：无 Trigger 的受控 Dialog 自己负责归还焦点——挂载时（`useLayoutEffect`，早于 Radix FocusScope 的 passive effect）记录 `document.activeElement`，给 `DialogContent` 传 `onCloseAutoFocus={(e) => { e.preventDefault(); saved?.isConnected && saved.focus(); }}`（必须先 preventDefault，否则 Radix 默认逻辑仍覆写）。探针断言关闭后 `activeElement.hasAttribute("data-content-expand")`。
+
+**来源**：2026-12-26 局部放大查看器批（redesign-v2 §6.73）；`content-zoom-dialog.tsx`；Radix `react-dialog` `DialogContentModal` + `react-focus-scope` unmount auto-focus 源码。

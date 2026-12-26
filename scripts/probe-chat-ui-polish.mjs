@@ -1381,11 +1381,11 @@ try {
         };
       });
       check(
-        `${label}: 展开思考成员复用原气泡交互（data-chat-bubble/长按/复制/全屏）`,
+        `${label}: 展开思考成员复用原气泡交互（data-chat-bubble/长按/复制，无整条展开）`,
         shortReasoningCompat.hasBubble &&
           shortReasoningCompat.longPressBound &&
           shortReasoningCompat.copyButton &&
-          shortReasoningCompat.expandButton,
+          !shortReasoningCompat.expandButton,
         shortReasoningCompat,
       );
       await shortBtn.click();

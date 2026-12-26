@@ -213,7 +213,7 @@ function selectionState(page, marker) {
         break;
       }
     }
-    const bubble = node?.parentElement?.closest(".cursor-zoom-in") ?? null;
+    const bubble = node?.parentElement?.closest("[data-chat-bubble]") ?? null;
     const cs = bubble ? getComputedStyle(bubble) : null;
     return {
       text: document.getSelection()?.toString() ?? "",
@@ -323,7 +323,7 @@ async function bubbles(browser) {
     }),
   );
   // result 收口 turn：否则消息 status 恒 running → useBubbleCopy 返回 null →
-  // 「选取文字 / 复制」项整体不出现（菜单只剩「展开」）。
+  // 触屏菜单无可用项（复制/选取文字皆无）→ 不挂空菜单，长按无反应。
   socket.send(JSON.stringify({ type: "result", uuid: "uuid-lp-result", result: "ok" }));
   await page.locator("text=助手第二段，用于选取验证。").first().waitFor({ timeout: 10000 });
 

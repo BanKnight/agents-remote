@@ -3978,3 +3978,70 @@ DOM 实测（移动 390 / `hasTouch`）：思考+正文+消耗总结气泡 pad `
 - **未覆盖边界**：reasoning + `syntheticBody` 同条消息仍走旧形态（`padlessBubble`
   排除 syntheticBody）；text 先于 reasoning 的异常顺序首段无顶部内距（Anthropic/Pi 正常
   顺序 thinking 恒在前）；全屏阅读器含思考混合气泡无独立 fixture（共用 renderBody）。
+
+### §6.73 删除整条气泡全屏 + 局部内容放大 + 桌面右键/原生选取（2026-12-26 用户优化批）
+
+**需求（1–3；第 4 条暂缓）**：气泡放宽后不再需要整条双击放大；放大能力下沉到局部内容（表格 /
+图片 / 代码块+Mermaid / 超阈值长段落）；桌面端删除长按出菜单、改为右键，鼠标原生选取/复制不受影响。
+
+**决策与实现**：
+- **删除整条气泡放大**：`UserChatBubble` / `AssistantChatBubble` / `SystemChatBubble` 删除
+  `fullscreen` state、`onDoubleClick`、`cursor-zoom-in`、菜单「展开」项、悬停展开按钮与第二个
+  `FullscreenReader` 实例；`ExpandGlyph` 与 i18n `claude.message.expand` / `exitFullscreen` 删除。
+  `FullscreenReader` 本体保留（`PlanCard` / `AskUserQuestionCard` 继续用各自的阅读器）。
+- **局部查看器（`ui/content-zoom-dialog.tsx`）**：全屏 Radix Dialog + 原生滚动舞台
+  （`overflow:auto; overscroll-behavior:contain`）+ `transform:scale(z)`（origin 0 0）+ 外层
+  sizer 宽高 = 固有尺寸 × z（撑出真实滚动范围，缩放后仍可滚到内容两端）。缩放范围 0.5–3.0、
+  按钮步进 1.25；初始缩放表格/代码 `clamp(vw/nw, 0.8, 1)`、Mermaid `clamp(min(vw/nw, vh/nh),
+  0.5, 1)`、长文本 1（限宽 768px）。`Ctrl/Cmd+滚轮` 与双指捏合（non-passive `touchmove`）
+  以焦点为锚点调整 `scrollLeft/Top`；普通滚轮/单指保持原生滚动；查看器内文字可原生选取/复制
+  （不挂气泡右键/长按）；工具栏含复制（代码块）/缩小/百分比/放大/重置/关闭（触屏命中 44px）。
+  DOM 节点就绪用 state ref callback（Radix Portal 挂载晚于宿主 layout effect，frontend-notes §14）。
+- **覆盖与 opt-in**：`ContentExpandProvider` 默认 null；`MarkdownText`（助手正文）包 Provider，
+  `MarkdownString` 不引入 `expandable` API（一律无 Provider；Files / Wiki / 插件 / Plan / Ask
+  预览输出与原 DOM 一致，零放大按钮/零块容器）。`ExpandableTable` / `ExpandableParagraph`
+  （字符门槛 240 + 共享单例 ResizeObserver + 行数滞回 12 进 / 10 出 + 横向溢出）与 `CodeBlock`
+  header 的放大按钮只在 Provider 存在时渲染；查看器内用无 Provider 包裹防递归。
+  Mermaid 查看器消费已渲染 `mermaidSvg`（不重复 render），打开查看器时卸载 inline Mermaid 副本
+  （同一 SVG 的 `mmd-*` id/defs/style 双份互引冲突），关闭后恢复；开发者自定义契约 `data-content-expand`（按钮）、
+  `data-content-expand-block`（块容器）、`data-content-zoom-viewer`（查看器根）。
+- **段落/表格布局（reviewer 修复）**：放大按钮为右侧 gutter 预留（`pr-7 touch:pr-11`，按钮
+  absolute 贴右上，不占流高）；`ExpandableParagraph` 的 `<p>` 恒为块首子、达阈值只增删按钮
+  （DOM 不重建、ResizeObserver 不失联），gutter 在 thresholdMet 即预留避免达标 layout shift；表格
+  wrapper 首行末格同样预留 gutter；字符数用 ref 供 effect 读，依赖只留 `thresholdMet`。
+- **查看器几何与可达性（reviewer 修复）**：文本列宽由舞台 ResizeObserver 计算（`clamp(舞台宽 − 32,
+  240, 768)`）并水平居中；`intrinsic` 内容内层设 `minWidth/minHeight = 舞台尺寸`，让内容小于舞台
+  时仍具备 page-like 焦点缩放锚点（`scrollLeft/Top` 有真实可调范围）；`normalizeByStageScale` 把
+  入场 `zoom-in` 动画的视觉坐标归一化回 layout 坐标系（锚点/焦点不漂）；舞台 `role=region`
+  `aria-label` + `tabIndex=0`；safe-area 四边用 `--shell-safe-area-top/bottom` 变量；复制按钮
+  `aria-label` 跟随 copied 状态。
+- **桌面回焦分流**：查看器关闭时仅 hover-capable（`(hover: hover) and (pointer: fine)`）归还
+  焦点并 `focus({ preventScroll: true })`；触屏只 preventDefault（WebKit 对 tap 后脚本 focus 仍判
+  `:focus-visible` 会出蓝环，frontend-notes §33）。
+- **用户图片**：`UserImageView` 复用 `ImageThumb`（`aria-label=viewImage` / 无 alt 用本地化缺省），
+  点击打开既有 `ImageLightbox`（手势缩放）；用户文本管线不变（不新增段落级放大）。
+- **桌面右键 / 触屏长按 / 原生选取**：纯函数 `lib/bubble-menu.ts`
+  `buildBubbleMenuActions(source, availability)`——touch = 选取文字 + 复制 + 可选 checkpoint；
+  desktop = 复制 + 可选 checkpoint（**不含选取文字**）；两路均无「展开」。`useBubbleContextMenu`
+  只接管非 touch 的 `button===2`（`lastPointerTypeRef` 记 pointerType，Android 补发的
+  `contextmenu` 交长按路径），有非折叠选区时直接 return 交原生右键（不 preventDefault）；
+  无可用动作时不挂长按/不开空菜单。桌面 `useLongPressActions` 计时器本就只响应 `pointerType==="touch"`。
+  纯思考气泡（活动组展开的 reasoning 成员）无 text part：`useBubbleCopy` 回退到 `content` 的
+  reasoning 文本（assistant-ui `getCopyText()` 只拼 text parts），使触屏长按/桌面右键的复制真实可用。
+- **焦点归还**：`ContentZoomDialog` 无 `DialogTrigger` 直接受控 open，Radix `DialogContentModal`
+  默认 `onCloseAutoFocus` 会 `preventDefault` 后聚焦 `context.triggerRef`（null）→ 关闭后焦点落
+  BODY；改为挂载时记录 `document.activeElement`、`onCloseAutoFocus` 按指针能力归还
+  （frontend-notes §57）。
+- **审查与验证**：`probe-content-local-zoom` **50/50**（移动：无整条放大/双击、各块唯一按钮与
+  44px 命中、`<p>` 首子/absolute 不占高/44px gutter、用户图片 lightbox、表格查看器全屏/safe-area/
+  80% 初始/sizer 滚动/查看器内触屏长按不开气泡菜单/按钮缩放重置/Esc、Mermaid 查看器唯一 `mmd`
+  SVG 且关闭恢复、长段落 100% 限宽且水平居中；桌面：普通滚轮不改缩放、Ctrl+滚轮焦点锚点误差
+  ≤2.5px、拖选、复制写剪贴板、查看器内右键不开气泡菜单且不 preventDefault、关闭回焦放大钮、
+  长段落居中；Files 预览零放大）。`probe-bubble-input-modes` **29/29**（桌面长按不开卡、无选区
+  右键开且无选取/展开、有选区右键交原生、拖选；触屏长按、Android 去重、长按用户图片开菜单不开
+  lightbox、长按后合成 click 被 guardClick 吞掉）；`probe-long-press-selection` 23/23、
+  `probe-chat-ui-polish` 178/178；单测 `bubble-menu` / `content-expand` / `content-zoom-dialog`
+  （含 `normalizeByStageScale`）。
+- **未覆盖边界**：触屏捏合真实手感/WebKit 选区与复制、iOS safe-area、PWA 构建切换属真机清单；
+  用户气泡纯文本不接入段落放大；Wiki/插件/Plan/Ask 预览不启用局部放大；纯思考气泡悬停复制回退
+  reasoning 文本无独立 fixture（走同一 `useBubbleCopy` 单源）。
