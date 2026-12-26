@@ -126,6 +126,61 @@ describe("tool call summary + running state (single source)", () => {
     expect(isToolCardRunning({ result: "ok" })).toBe(false);
     expect(isToolCardRunning({ isError: true })).toBe(false);
   });
+
+  test("MCP App 工具 detail 与卡片头行同源：有效 structuredContent 用 config.detail", () => {
+    expect(
+      describeToolCall(
+        {
+          result: "ok",
+          argsText: JSON.stringify({ slug: "arch" }),
+          structuredContent: { kind: "wiki-page", slug: "arch", markdown: "# Arch" },
+        },
+        "mcp__ar-hub__wiki_read",
+      ),
+    ).toBe("arch");
+    expect(
+      describeToolCall(
+        {
+          result: "ok",
+          argsText: "{}",
+          structuredContent: { kind: "git-status", branch: "main", clean: true, files: [] },
+        },
+        "mcp__ar-hub__git_status",
+      ),
+    ).toBe("main");
+    // pi 归一化 server 名同样命中 hub 卡片 detail。
+    expect(
+      describeToolCall(
+        {
+          result: "ok",
+          argsText: "{}",
+          structuredContent: { kind: "git-status", branch: "feat/pi", clean: false, files: [] },
+        },
+        "mcp__ar_hub__git_status",
+      ),
+    ).toBe("feat/pi");
+  });
+
+  test("MCP App 不可用结构化内容时回退 server/tool（运行中 / 非法 kind），普通 MCP 同口径", () => {
+    expect(
+      describeToolCall(
+        {
+          argsText: JSON.stringify({ slug: "arch" }),
+          structuredContent: { kind: "wiki-page", slug: "arch", markdown: "# Arch" },
+        },
+        "mcp__ar-hub__wiki_read",
+      ),
+    ).toBe("ar-hub/wiki_read");
+    expect(
+      describeToolCall(
+        { result: "ok", argsText: "{}", structuredContent: { kind: "unknown" } },
+        "mcp__ar-hub__git_status",
+      ),
+    ).toBe("ar-hub/git_status");
+    expect(describeToolCall({ result: "ok", argsText: "{}" }, "mcp__other__search")).toBe(
+      "other/search",
+    );
+  });
 });
 
 describe("buildToolCardToolProps 顶层转发", () => {

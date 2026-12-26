@@ -34,6 +34,14 @@ const SESSIONS = {
     status: "running",
     createdAt: "2026-12-26T00:00:00.000Z",
   },
+  activityMcp: {
+    id: "agent_polish-activity-mcp",
+    projectName,
+    provider: "claude",
+    displayName: "Polish Activity MCP",
+    status: "running",
+    createdAt: "2026-12-26T00:00:00.000Z",
+  },
   entrypad: {
     id: "agent_polish-entrypad",
     projectName,
@@ -98,6 +106,15 @@ async function installMocks(page, session) {
   await page.route(
     new RegExp(`/api/projects/proj1/agent-sessions/${id}/skill-slash-catalog$`),
     (r) => r.fulfill(json({ commands: [] })),
+  );
+  // MCP App 模板回源（MCP 入活动组）：展开后 iframe 需要真实 resource 响应。
+  await page.route(/\/api\/projects\/proj1\/mcp-ui-resource\?/, (r) =>
+    r.fulfill(
+      json({
+        mimeType: "text/html;profile=mcp-app",
+        html: "<!doctype html><html><body><div>probe activity mcp app</div></body></html>",
+      }),
+    ),
   );
   let sock = null;
   await page.routeWebSocket(/claude-stream$/, (ws) => {
@@ -184,6 +201,18 @@ function sendToolResult(send, uuid, id, toolUseId, content, isError = false) {
       role: "user",
       content: [{ type: "tool_result", tool_use_id: toolUseId, content, is_error: isError }],
     },
+  });
+}
+function sendToolResultWithStructured(send, uuid, id, toolUseId, structuredContent) {
+  send({
+    type: "user",
+    uuid,
+    message: {
+      id,
+      role: "user",
+      content: [{ type: "tool_result", tool_use_id: toolUseId, content: "ok" }],
+    },
+    tool_use_result: { type: "tool_result", structuredContent },
   });
 }
 
@@ -490,6 +519,43 @@ async function feedEntryPad(page, s) {
   await page.waitForTimeout(30);
   sendResult(send, "r-plain", { numTurns: 14 });
   await page.waitForTimeout(800);
+}
+
+async function feedActivityMcp(page, s) {
+  const send = (d) => s.send(JSON.stringify(d));
+  send({ type: "session_init", resume: false });
+  sendUser(send, "u-mcp-act", "m-u-mcp-act", "读取架构 wiki、查看 git 状态，再调用普通 MCP 工具。");
+  await page.waitForTimeout(40);
+
+  // 连续 3 个 MCP 工具：2 个 MCP App（structuredContent 结构化卡）+ 1 个通用 MCP 工具。
+  sendToolUse(send, "a-mcp-wiki", "m-mcp-wiki", "toolu-mcp-wiki", "mcp__ar-hub__wiki_read", {
+    slug: "arch",
+  });
+  await page.waitForTimeout(20);
+  sendToolResultWithStructured(send, "r-mcp-wiki", "m-r-mcp-wiki", "toolu-mcp-wiki", {
+    kind: "wiki-page",
+    slug: "arch",
+    title: "Arch",
+    markdown: "# Arch",
+  });
+  await page.waitForTimeout(20);
+
+  sendToolUse(send, "a-mcp-git", "m-mcp-git", "toolu-mcp-git", "mcp__ar-hub__git_status", {});
+  await page.waitForTimeout(20);
+  sendToolResultWithStructured(send, "r-mcp-git", "m-r-mcp-git", "toolu-mcp-git", {
+    kind: "git-status",
+    branch: "main",
+    clean: true,
+    files: [],
+  });
+  await page.waitForTimeout(20);
+
+  sendToolUse(send, "a-mcp-other", "m-mcp-other", "toolu-mcp-other", "mcp__other__search", {
+    query: "activity",
+  });
+  await page.waitForTimeout(20);
+  sendToolResult(send, "r-mcp-other", "m-r-mcp-other", "toolu-mcp-other", "found");
+  await page.waitForTimeout(60);
 }
 
 async function feedActivity(page, s) {
@@ -1447,6 +1513,78 @@ try {
         longEx,
       );
 
+      await ctx.close();
+    }
+
+    // ---- MCP activity group（§6.74：MCP App + 通用 MCP 入折叠）----
+    {
+      const ctx = await browser.newContext(opts);
+      const page = await ctx.newPage();
+      const s = await openSession(page, SESSIONS.activityMcp);
+      await feedActivityMcp(page, s);
+      await page.waitForTimeout(900);
+      const g = await geomOf(page);
+      const group = g.groups[0];
+      check(
+        `${label}: MCP 连续工具折叠为一组（MCP App + 通用 MCP 同口径）`,
+        g.groupCount === 1 &&
+          group?.btnText?.startsWith("3 个工具") &&
+          group?.expanded === "false" &&
+          group?.entryKinds?.join(",") === "tool,tool,tool" &&
+          g.toolCards.length === 0,
+        { groups: g.groups.map((x) => x.btnText), group, toolCards: g.toolCards.length },
+      );
+      check(
+        `${label}: MCP ticker detail 与卡片同源（结构化内容 slug/branch + 通用 server/tool）`,
+        group?.entryDetails?.join(",") === "arch,main,other/search" &&
+          group?.entryTexts?.some((t) => t.includes("Wiki") && t.includes("arch")) &&
+          group?.entryTexts?.some((t) => t.includes("Git 变更") && t.includes("main")) &&
+          group?.entryTexts?.some((t) => t.includes("MCP") && t.includes("other/search")),
+        { details: group?.entryDetails, texts: group?.entryTexts },
+      );
+      const collapsedIframes = await page.locator("[data-activity-group] iframe").count();
+      check(`${label}: MCP 折叠态不挂载卡片 iframe`, collapsedIframes === 0, collapsedIframes);
+
+      await page.locator("[data-activity-group] button[aria-expanded]").first().click();
+      await page.waitForFunction(
+        () => document.querySelectorAll('[data-activity-member="tool"] iframe').length >= 2,
+        null,
+        { timeout: 5000 },
+      );
+      const expanded = await geomOf(page);
+      const groupEx = expanded.groups[0];
+      check(
+        `${label}: MCP 组展开为 3 张成员卡（摘要停止滚动）`,
+        groupEx?.expanded === "true" &&
+          groupEx?.members?.tool === 3 &&
+          groupEx?.controlledMemberCount === 3 &&
+          groupEx?.tickerScrolling === "false",
+        groupEx,
+      );
+      const mcpMembers = await page.evaluate(() =>
+        [...document.querySelectorAll('[data-activity-member="tool"]')].map((el) => ({
+          text: (el.textContent || "").slice(0, 200),
+          iframes: el.querySelectorAll("iframe").length,
+        })),
+      );
+      check(
+        `${label}: MCP App 成员保留结构化卡 iframe 且普通 MCP 成员回退原卡`,
+        mcpMembers.length === 3 &&
+          mcpMembers.filter((m) => m.iframes === 1).length === 2 &&
+          mcpMembers.some((m) => m.text.includes("other/search")),
+        mcpMembers,
+      );
+      await page.locator("[data-activity-group] button[aria-expanded]").first().click();
+      await page.waitForTimeout(300);
+      const recollapsed = (await geomOf(page)).groups[0];
+      const recollapsedIframes = await page.locator("[data-activity-group] iframe").count();
+      check(
+        `${label}: MCP 组再点收起回折叠（成员与 iframe 卸载）`,
+        recollapsed?.expanded === "false" &&
+          recollapsed?.members?.tool === 0 &&
+          recollapsedIframes === 0,
+        { recollapsed, recollapsedIframes },
+      );
       await ctx.close();
     }
 

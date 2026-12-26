@@ -128,7 +128,6 @@ import {
   describeToolCall,
   getToolDisplayMeta,
   getToolRenderer,
-  isMcpAppTool,
   isToolCardRunning,
 } from "../components/assistant-ui/tool-ui-registry";
 import { GenUiWidgetMessage } from "../components/assistant-ui/gen-ui-widget-card";
@@ -2409,8 +2408,8 @@ function formatSnapshotTime(iso: string): string | null {
 // Turn = a user message + all following non-user messages up to the
 // next user message. Virtualizer operates on turns, not messages.
 
-// 可进工具聚合组的 tool-card 准入/排除（§6.68）：专用交互卡、待审批、错误/中断、
-// 带结构化内容/后台任务/进度/图片的卡都保持原单卡形态。
+// 可进工具聚合组的 tool-card 准入/排除（§6.68、§6.74）：专用交互卡、待审批、错误/中断、
+// 带后台任务/进度/图片的卡都保持原单卡形态；MCP 工具（含 MCP App 结构化卡）与普通工具同口径进组。
 const NON_GROUPABLE_TOOL_NAMES = new Set([
   "codemode",
   "todo",
@@ -2436,11 +2435,9 @@ function isGroupableToolMessage(m: {
   const toolName = custom.toolName;
   if (typeof toolName !== "string" || toolName.length === 0) return false;
   if (NON_GROUPABLE_TOOL_NAMES.has(toolName)) return false;
-  if (isMcpAppTool(toolName)) return false;
   if (custom.isError === true || custom.isInterrupted === true) return false;
   // permissionDenied 是 { reasonType?, reason? } 对象（claude-adapter 挂载），不是布尔。
   if (custom.permissionDenied != null) return false;
-  if (custom.structuredContent != null) return false;
   if (custom.backgroundTask != null || custom.progress != null) return false;
   if (Array.isArray(custom.resultImages) && custom.resultImages.length > 0) return false;
   const controlRequestId =

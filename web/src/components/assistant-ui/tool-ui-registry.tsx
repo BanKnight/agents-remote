@@ -38,14 +38,16 @@ const TOOL_DETAIL_MAX_CHARS = 96;
 export type ToolDisplayMeta = {
   icon: string;
   typeLabel?: TranslationKey;
-  detail?: (args: Record<string, unknown>, toolName: string) => string | null;
+  detail?: (
+    args: Record<string, unknown>,
+    toolName: string,
+    custom?: Record<string, unknown>,
+  ) => string | null;
 };
 
 // Tool-call group summary（§6.68）需要从 toolName 反查图标/类型名：在 renderer 构造时
 // 登记 WeakMap（组件函数身份为键），避免在展示元信息处再复制一份工具名→i18n 映射。
 const toolDisplayMeta = new WeakMap<object, ToolDisplayMeta>();
-// MCP App 专用卡（结构化内容渲染，非普通工具行）集合——聚合折叠时排除。
-const mcpAppToolRenderers = new WeakSet<object>();
 
 function makeToolRenderer(config: {
   icon: string;
@@ -627,16 +629,17 @@ const TaskStopToolUI = makeToolRenderer({
   },
 });
 
+function mcpServerToolDetail(toolName: string): string {
+  // 先还原本注册名（pi 归一化 `ar-hub`→`ar_hub`），副标题才显示真实的 server 名。
+  return resolveMcpToolAlias(toolName)
+    .replace(/^mcp__/, "")
+    .replace(/__/g, "/");
+}
+
 export const MCPToolRenderer = makeToolRenderer({
   icon: "mcp",
   typeLabel: "claude.tool.mcp",
-  detail: (_args, toolName) => {
-    // 先还原本注册名（pi 归一化 `ar-hub`→`ar_hub`），副标题才显示真实的 server 名。
-    const cleaned = resolveMcpToolAlias(toolName)
-      .replace(/^mcp__/, "")
-      .replace(/__/g, "/");
-    return cleaned;
-  },
+  detail: (_args, toolName) => mcpServerToolDetail(toolName),
 });
 
 export const GlobToolUI = makeToolRenderer({
@@ -883,8 +886,20 @@ const makeMcpAppCardToolUI = (config: {
       </div>
     );
   };
-  toolDisplayMeta.set(renderer, { icon, typeLabel: badgeKey });
-  mcpAppToolRenderers.add(renderer);
+  toolDisplayMeta.set(renderer, {
+    icon,
+    typeLabel: badgeKey,
+    // 活动组 ticker 摘要与卡片头行同口径：有效结构化内容走 config.detail，
+    // 运行中/错误/中断/非法 kind（回退 MCPToolRenderer）显示 server/tool。
+    detail: (args, toolName, custom) => {
+      const sc = custom?.structuredContent;
+      const running = custom?.result == null && custom?.isError !== true;
+      if (running || custom?.isError === true || custom?.isInterrupted === true || !kindGuard(sc)) {
+        return mcpServerToolDetail(toolName);
+      }
+      return detail ? detail(sc as Record<string, unknown>, args) : null;
+    },
+  });
   return renderer;
 };
 
@@ -1039,6 +1054,7 @@ export function getToolDisplayMeta(toolName: string): ToolDisplayMeta {
 
 // 光线摘要/ticker 的 detail 单源：与工具卡同一 argsText 解析口径（renderer 的 detail
 // 函数也在 makeToolRenderer 里解析 argsText），做单行化 + 空白折叠 + 长度截断。
+// MCP App 的 detail 同时需要 custom.structuredContent，故把 custom 一并传入。
 // 无 detail 或解析失败返回 null。
 export function describeToolCall(
   custom: Record<string, unknown> | undefined,
@@ -1047,7 +1063,7 @@ export function describeToolCall(
   const meta = getToolDisplayMeta(toolName);
   if (!meta.detail) return null;
   const args = safeParseArgs(typeof custom?.argsText === "string" ? custom.argsText : "");
-  const raw = meta.detail(args, toolName);
+  const raw = meta.detail(args, toolName, custom);
   if (typeof raw !== "string") return null;
   const normalized = raw.replace(/\s+/g, " ").trim();
   if (!normalized) return null;
@@ -1059,11 +1075,6 @@ export function describeToolCall(
 // tool-card 运行态单源：与 buildToolCardToolProps 的 status 同口径（摘要/展开共用）。
 export function isToolCardRunning(custom: Record<string, unknown> | undefined): boolean {
   return custom?.result == null && custom?.isError !== true;
-}
-
-// MCP App 工具（结构化卡片，如 wiki / git / 画布 / 文件预览）——聚合折叠时排除。
-export function isMcpAppTool(toolName: string): boolean {
-  return mcpAppToolRenderers.has(getToolRenderer(toolName));
 }
 
 // tool-card metadata.custom → renderer props 重建（SystemChatBubble 消费，单源于此）。

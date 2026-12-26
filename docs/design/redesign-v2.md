@@ -3681,11 +3681,13 @@ adapter/工具卡单件范式）**：
 - **准入（groupable）**：`systemMessageType === "tool-card"` 且无 `needsPermission`/未解决
   `controlRequestId`、非 `isError`、非 `isInterrupted`、无 `permissionDenied`（对象判非空
   `!= null`，不是布尔）、无
-  `structuredContent`（MCP App）、无 `backgroundTask`、无 `progress`、无 `resultImages`；
+  ~~`structuredContent`（MCP App）~~（**2026-12-26 修订**：MCP App 并入活动组，见 §6.74）、
+  无 `backgroundTask`、无 `progress`、无 `resultImages`；
   工具名排除专用/交互卡：`codemode` / `todo` / `slash-command` / `EnterPlanMode` /
   `AskUserQuestion` / `Skill` / `Agent` / `agent` / `Task` / `task` / `task_stop`，以及
-  全部 MCP App 工具（registry 用 WeakSet 在 `makeMcpAppCardToolUI` 标记 + 导出
-  `isMcpAppTool`，别名经 `getToolRenderer` 同口径解析）。
+  ~~全部 MCP App 工具（registry 用 WeakSet 在 `makeMcpAppCardToolUI` 标记 + 导出
+  `isMcpAppTool`，别名经 `getToolRenderer` 同口径解析）~~（**2026-12-26 废止**：`isMcpAppTool` /
+  `mcpAppToolRenderers` 已移除，见 §6.74）。
 - **分组**：`messageSignature` 每行 JSON `[role, id, groupable, toolMessageId|null]`（用
   JSON 避免 ID 内分隔符歧义）；`buildTurns` 产物加 `units`（单消息 / 连续 ≥2 groupable
   tool-card 的 run）与 `toolPositions`（按**渲染后可见 units 邻接**重算的独立工具卡位置：
@@ -3762,8 +3764,9 @@ assistant 气泡**，tool_use 各自成为 system `tool-card`；§6.68 的聚合
 
 - **活动准入**：
   - 工具：沿用 §6.68 `isGroupableToolMessage` 全部准入/排除规则（待审批/未解决
-    controlRequest、错误/中断、permissionDenied 对象、MCP App、后台任务/进度/结果图、
-    专用交互工具名单）；显式要求 `role === "system"`。
+    controlRequest、错误/中断、permissionDenied 对象、~~MCP App~~、后台任务/进度/结果图、
+    专用交互工具名单）；显式要求 `role === "system"`。（**2026-12-26 修订**：MCP App 与通用 MCP
+    不再排除，见 §6.74。）
   - 思考：`isReasoningOnlyAssistantMessage`——`role === "assistant"`、非 absorbed、无
     `systemMessageType`、无 `syntheticBody`、无 `apiErrors` 非空、无 `turnStats`、
     `content` 非空且**每块 type 均为 `reasoning`**。**provider 中性**：不要求
@@ -3775,8 +3778,8 @@ assistant 气泡**，tool_use 各自成为 system `tool-card`；§6.68 的聚合
   `TurnUnit` 的 `tool-group` 更名为 `activity-group`（DOM 契约 `data-activity-group`）；
   `buildTurnUnits` 连续 ≥2 个 groupable 合并（单个活动仍走原单卡/原思考气泡，不改变
   既有单条呈现）；`computeToolPositions` 逻辑不变——activity-group 视为分隔符，仅相邻
-  独立 `tool-card` 且同 `toolMessageId` 连 first/middle/last。重要文本、待审批、错误、
-  MCP App 等非活动消息都会切断活动组。
+  独立 `tool-card` 且同 `toolMessageId` 连 first/middle/last。重要文本、待审批、错误等非活动
+  消息都会切断活动组（**2026-12-26 修订**：MCP 不再切断，见 §6.74）。
 - **折叠态 = 单行横向滚动摘要（`ActivityGroup`，默认折叠）**：
   - 外框沿用 §6.68 轻量卡 `rounded-input border border-neutral-line/60
     bg-surface-raised/30`，高度单行（移动 `touch:min-h-11`、桌面 `sm:py-1.5`，与旧摘要行
@@ -4045,3 +4048,36 @@ DOM 实测（移动 390 / `hasTouch`）：思考+正文+消耗总结气泡 pad `
 - **未覆盖边界**：触屏捏合真实手感/WebKit 选区与复制、iOS safe-area、PWA 构建切换属真机清单；
   用户气泡纯文本不接入段落放大；Wiki/插件/Plan/Ask 预览不启用局部放大；纯思考气泡悬停复制回退
   reasoning 文本无独立 fixture（走同一 `useBubbleCopy` 单源）。
+
+### §6.74 MCP 工具（含 MCP App 结构化卡）纳入活动组折叠（2026-12-26 用户反馈）
+
+**反馈**：「我注意到mcp没进折叠态，也需要进入哦」。
+
+**根因**：§6.68/§6.69 两条显式排除——`isGroupableToolMessage` 里的
+`if (isMcpAppTool(toolName)) return false`（registry `mcpAppToolRenderers` WeakSet 标记）与
+`if (custom.structuredContent != null) return false`；MCP App 卡与普通 `mcp__*` 工具因此都
+不折叠，且会切断前后连续活动组（MCP App 的结构化结果本就挂在 tool-card 的
+`custom.structuredContent`）。
+
+**决策与实现**：
+- **准入**：移除两处排除及 `isMcpAppTool` / `mcpAppToolRenderers` 死代码；MCP 工具与普通工具
+  同一准入口径（仍排除待审批/未解决 controlRequest、错误/中断、permissionDenied、后台任务/
+  进度/结果图与专用交互工具名单）。展开成员复用 `GroupedToolCardMessage` → `ToolCardInner
+  embedded`（MCP App 渲染 `McpAppCard` iframe，通用 MCP 回退 `MCPToolRenderer`），行为与单卡一致。
+- **ticker detail 同源**：MCP App renderer 原先只登记 `{icon, typeLabel}`，无 detail → 折叠摘要缺
+  slug/branch/path。`ToolDisplayMeta.detail` 增可选第三参 `custom`（`describeToolCall` 透传），
+  `makeMcpAppCardToolUI` 登记 detail：合法 `structuredContent` 且非 running/error/interrupted
+  时走该卡的 `config.detail(sc, args)`（wiki=slug、git=branch、read_file=path、canvas=title、
+  overview=counts、settings=N MCP）；回退 `MCPToolRenderer` 的情形（运行中/错误/中断/非法 kind）
+  与普通 MCP 统一返回 `server/tool`（抽 `mcpServerToolDetail` 共用：`mcp__other__search` →
+  `other/search`，pi 归一化 `ar_hub` → `ar-hub`）。
+- **验证**：单测 `tool-ui-registry.test.ts` 锁 MCP App detail（wiki/git/pi alias）、运行中与非法
+  kind 回退、普通 MCP server/tool；`probe-chat-ui-polish.mjs` 新增 `activityMcp` 会话 fixture
+  （wiki + git_status 带 `tool_use_result.structuredContent` envelope + 普通 `mcp__other__search`）
+  断言：3 工具折叠成一组（`toolCards === 0`）、ticker entries `arch` / `main` / `other/search`、
+  折叠态零 iframe、展开 3 成员（2 个 MCP App iframe + 1 普通卡）、再收起成员与 iframe 卸载。
+  `probe-mcp-app-canvas.mjs` 适配连续 MCP 工具折叠（展开组后取 iframe）并修正 async
+  `waitFor`（不 await predicate 会恒真假 PASS），31/31；`probe-canvas-m3-e2e.mjs` 在真实
+  agent 多工具轮次前也展开折叠组。
+- **边界**：单条 MCP 活动（长度 1）保持原单卡；MCP App 全屏按钮/交互不变；运行中 MCP App 摘要
+  显示 server/tool，结果到达后自动切结构化 detail（同 `summaryJson` 更新）。

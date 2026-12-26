@@ -33,10 +33,27 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const waitFor = async (fn, timeoutMs = 4000, stepMs = 60) => {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (fn()) return true;
+    if (await fn()) return true;
     await sleep(stepMs);
   }
-  return fn();
+  return await fn();
+};
+/** 连续 MCP 工具现在折叠进活动组（redesign-v2 §6.68 / §6.74）：
+ *  折叠态成员卡与 iframe 不挂载——交互类探针必须先展开组再取 iframe。 */
+const canvasFrames = (page) => page.locator('iframe[data-testid="mcp-app-frame"]');
+const expandActivityGroup = async (page, expectedFrames) => {
+  const group = page.locator("[data-activity-group]").first();
+  await group.waitFor({ timeout: 5000 });
+  const toggle = group.locator("button[aria-expanded]").first();
+  if ((await toggle.getAttribute("aria-expanded")) === "false") {
+    await toggle.click();
+  }
+  await waitFor(async () => (await canvasFrames(page).count()) === expectedFrames, 5000);
+};
+/** iframe content Frame（真实 Frame，供 evaluate / mouse 坐标计算）。 */
+const canvasFrameAt = async (page, index) => {
+  const handle = await canvasFrames(page).nth(index).elementHandle();
+  return handle ? await handle.contentFrame() : null;
 };
 
 // ── 0. 模板静态断言（HUB_UI_RESOURCES 直取,单源表） ─────────────────────────
@@ -79,6 +96,20 @@ const rect = (id, x, y, width, height) => ({
   text: "",
   fontSize: 20,
   points: [],
+  // 真服务端 read_scene 回的是 web 曾提交的内部形态（含这些字段）；
+  // 缺 groupIds 时冲突重载后选中会触发 Excalidraw getSelectedGroupId 崩溃。
+  groupIds: [],
+  boundElements: null,
+  frameId: null,
+  roundness: null,
+  seed: 1,
+  version: 1,
+  versionNonce: 1,
+  updated: 1,
+  isDeleted: false,
+  link: null,
+  locked: false,
+  index: null,
 });
 const sceneV3 = {
   kind: "canvas-doc",
@@ -88,7 +119,8 @@ const sceneV3 = {
   elementCount: 2,
   elements: [rect("el-a", 80, 80, 140, 90), rect("el-b", 260, 160, 100, 70)],
 };
-// 冲突重载后的服务端版本（r7,agent 改过 + 新元素）。
+// 冲突重载后的服务端版本（r7,agent 改过 + 新元素）。与 sceneV3 同走完整
+// 内部形态（缺 groupIds 等字段会让 Excalidraw 选中框渲染崩溃）。
 const sceneV7 = {
   kind: "canvas-doc",
   id: "canvas-probe1",
@@ -96,9 +128,9 @@ const sceneV7 = {
   revision: 7,
   elementCount: 3,
   elements: [
-    { type: "rectangle", id: "el-a", x: 80, y: 80, width: 200, height: 90 },
-    { type: "rectangle", id: "el-b", x: 260, y: 160, width: 100, height: 70 },
-    { type: "diamond", id: "el-c", x: 400, y: 60, width: 90, height: 90 },
+    rect("el-a", 80, 80, 200, 90),
+    rect("el-b", 260, 160, 100, 70),
+    { ...rect("el-c", 400, 60, 90, 90), type: "diamond" },
   ],
 };
 
@@ -353,16 +385,19 @@ socket.send(
   }),
 );
 await sleep(900);
-// 「卡刷新」语义 = apply 消息渲染成第二张卡（新 tool_use id → 新卡）显最新场景;
-// 原卡是独立实例不随其它工具消息变化（双编辑由 stale note + 冲突重载兜底）。
+// 连续 MCP 工具（create_diagram + apply_operations）现在折叠成一个活动组：
+// 折叠态无成员卡（frames=0）——展开后才挂载两张卡，再断言刷新语义。
+await expandActivityGroup(page, 2);
+frame = await canvasFrameAt(page, 0);
 assert(
   "apply message renders a second card",
   (await frames.count()) === 2,
   `frames=${await frames.count()}`,
 );
-const metaV5 = await frames
-  .nth(1)
-  .contentFrame()
+assert("expanded group re-mounts first canvas frame", frame !== null);
+await frame.locator("#exc-root .excalidraw").waitFor({ timeout: 8000 });
+const secondFrame = await canvasFrameAt(page, 1);
+const metaV5 = await secondFrame
   .locator("#meta")
   .textContent()
   .catch(() => "");
@@ -424,10 +459,14 @@ assert(
   reloadArrived,
   `readCalls=${hubCalls.filter((c) => c.name === "read_scene").length}`,
 );
-const metaV7 = await frame
-  .locator("#meta")
-  .textContent()
-  .catch(() => "");
+let metaV7 = "";
+await waitFor(async () => {
+  metaV7 = await frame
+    .locator("#meta")
+    .textContent()
+    .catch(() => "");
+  return metaV7.includes("已重新加载") && metaV7.startsWith("r7");
+}, 3000);
 assert(
   "stale note + reloaded to r7",
   metaV7.includes("已重新加载") && metaV7.startsWith("r7"),
@@ -495,14 +534,15 @@ socket.send(
   }),
 );
 await sleep(2500);
+// 第三个连续 MCP 工具加入同一活动组；组若仍展开则成员卡自动挂载。
+await expandActivityGroup(page, 3);
 assert(
   "truncated face renders a third card",
   (await frames.count()) === 3,
   `frames=${await frames.count()}`,
 );
-const metaTrunc = await frames
-  .nth(2)
-  .contentFrame()
+const thirdFrame = await canvasFrameAt(page, 2);
+const metaTrunc = await thirdFrame
   .locator("#meta")
   .textContent()
   .catch(() => "");

@@ -249,6 +249,16 @@ assert("chip cleared after send", chipCleared);
 // apply 的 tool_result 会渲染自己的画布卡（每工具结果一卡）：rename 体现在
 // apply 卡（r2），create 卡（r1）按设计停在自己收到的 face——断言须遍历全部帧。
 const anyCanvasHasRedis = async () => {
+  // 连续 MCP 工具（read_scene + apply_operations）现在折叠进活动组（§6.74）：
+  // 折叠态不挂 iframe——先展开所有折叠组，成员卡与 iframe 才挂载。
+  const collapsed = page.locator("[data-activity-group] button[aria-expanded='false']");
+  for (let guard = 0; guard < 8 && (await collapsed.count()) > 0; guard++) {
+    await collapsed
+      .first()
+      .click()
+      .catch(() => {});
+    await sleep(150);
+  }
   const frameLoc = page.locator('iframe[data-testid="mcp-app-frame"]');
   const total = await frameLoc.count();
   for (let i = 0; i < total; i++) {
