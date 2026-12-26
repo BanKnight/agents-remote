@@ -74,6 +74,8 @@ import { HtmlRenderContext } from "../components/markdown/markdown-components";
 import { useOpenRenderTab } from "./workbench-model";
 import {
   chatEntryBodyPaddingClasses,
+  chatEntryFooterBottomGapClasses,
+  chatEntryFooterPaddingClasses,
   chatEntryPaddingClasses,
   chatScrollPaddingClasses,
   ChatSkeleton,
@@ -1232,7 +1234,7 @@ const TURN_STATUS_LABEL: Record<TurnStatusTone, TranslationKey> = {
 // from the `result` message's turnStats (live-only — result isn't in JSONL).
 // v2 M3-d：tone=completed → .done 绿横幅（03c 完成横幅，✓ + 状态词 + 统计 + .tm 时长）；
 // 其余 tone → .stat 中性统计行（03d——错误细节由 ApiError 红卡承担，统计保持灰）。
-function TurnStatsFooter({ stats }: { stats: TurnStats }) {
+function TurnStatsFooter({ stats, flush = false }: { stats: TurnStats; flush?: boolean }) {
   const { t } = useT();
   const tone = mapTurnStatusTone(stats.terminalReason, stats.subtype);
 
@@ -1251,12 +1253,18 @@ function TurnStatsFooter({ stats }: { stats: TurnStats }) {
 
   if (!tone && tailParts.length === 0 && !durationText) return null;
 
+  // flush = 气泡已去内距（padded 单盒）：由本组件补左右与底部内距；底部与左右同值
+  // （用户反馈带消耗总结时气泡底边距过小）。否则气泡自带 chatEntryPaddingClasses，
+  // 只补底部差值使底距 = 左右（单源常量见 shell-primitives.tsx）。
+  const footerPaddingClass = flush ? chatEntryFooterPaddingClasses : "";
+  const footerMarginClass = flush ? "" : ` ${chatEntryFooterBottomGapClasses}`;
+
   if (tone === "completed") {
-    return (
+    const banner = (
       // .turn-complete 绿横幅（03c）：类名原 .done（541099c 让位 .dot 状态点变体），
       // 二轮 .complete 被子 agent 完成行占用 → 2026-12-19 改 .turn-complete（§34 同族）。
       // 文本不 truncate、允许换行（2026-10-18 用户反馈：统计串过长被省略号截断）。
-      <div className="turn-complete mt-2" role="status">
+      <div className={`turn-complete${flush ? "" : " mt-2"}${footerMarginClass}`} role="status">
         <span className="min-w-0 flex-1 break-words">
           ✓ {t(TURN_STATUS_LABEL[tone])}
           {tailParts.length > 0 ? ` · ${tailParts.join(" · ")}` : ""}
@@ -1264,11 +1272,15 @@ function TurnStatsFooter({ stats }: { stats: TurnStats }) {
         {durationText ? <span className="tm">{durationText}</span> : null}
       </div>
     );
+    return flush ? <div className={footerPaddingClass}>{banner}</div> : banner;
   }
   const parts = [tone ? t(TURN_STATUS_LABEL[tone]) : null, ...tailParts, durationText].filter(
     (p): p is string => p !== null,
   );
-  return <div className="stat mt-1.5">{parts.join(" · ")}</div>;
+  const stat = (
+    <div className={`stat${flush ? "" : " mt-1.5"}${footerMarginClass}`}>{parts.join(" · ")}</div>
+  );
+  return flush ? <div className={footerPaddingClass}>{stat}</div> : stat;
 }
 
 function AssistantChatBubble() {
@@ -1283,13 +1295,12 @@ function AssistantChatBubble() {
   const isMobile = useIsMobile();
   const [fullscreen, setFullscreen] = useState(false);
   const liveThinkingTokens = useContext(LiveThinkingTokensContext);
-  // 纯思考消息：气泡去内距，由内嵌 ReasoningGroup padded 单盒承担（同系统 file-history
-  // 气泡；否则气泡 padding + 44px 折叠头双层叠加，移动端上下留白过大）。
-  const reasoningOnly =
-    message.content.length > 0 &&
-    message.content.every((part) => part.type === "reasoning") &&
-    !custom?.syntheticBody &&
-    !turnStats;
+  // 含思考的消息：气泡去内距，由内嵌 ReasoningGroup padded 单盒承担（同系统 file-history
+  // 气泡；否则气泡 padding + 44px 折叠头双层叠加，移动端上边距过大；混合正文与
+  // turnStats 也走同一路径，正文/统计条各自补齐左右与底部内距）。
+  const hasReasoning =
+    message.content.length > 0 && message.content.some((part) => part.type === "reasoning");
+  const padlessBubble = hasReasoning && !custom?.syntheticBody;
   // 触屏长按 = 气泡菜单（与用户气泡同一标准）：动作集与悬停动作条一致，流式中不提供
   // 复制（内容未定稿）。无可用动作时（空流式消息）不挂手势，避免空菜单。
   const ctx = useRowContextMenu();
@@ -1350,7 +1361,7 @@ function AssistantChatBubble() {
         )}
       </AuiIf>
       <AuiIf condition={(s) => s.message.content.length > 0}>
-        <ReasoningPaddedContext.Provider value={reasoningOnly}>
+        <ReasoningPaddedContext.Provider value={padlessBubble}>
           <MessagePrimitive.GroupedParts
             groupBy={groupPartByType({ reasoning: ["group-reasoning"] })}
           >
@@ -1366,7 +1377,13 @@ function AssistantChatBubble() {
                 case "reasoning":
                   return <span className="whitespace-pre-wrap">{part.text}</span>;
                 case "text":
-                  return <MarkdownText />;
+                  return padlessBubble ? (
+                    <div className={chatEntryBodyPaddingClasses}>
+                      <MarkdownText />
+                    </div>
+                  ) : (
+                    <MarkdownText />
+                  );
                 // tool-call 不再内联于 assistant 气泡（adapters 一律拆为 system tool-card）；
                 // renderer 自身带 padded 内距，若未来内联须先让外层气泡去内距，避免双层 padding。
                 default:
@@ -1376,7 +1393,13 @@ function AssistantChatBubble() {
           </MessagePrimitive.GroupedParts>
         </ReasoningPaddedContext.Provider>
         {isStreaming ? (
-          <div className="mt-2 flex items-center gap-1.5 py-1">
+          <div
+            className={
+              padlessBubble
+                ? `flex items-center gap-1.5 ${chatEntryBodyPaddingClasses}`
+                : "mt-2 flex items-center gap-1.5 py-1"
+            }
+          >
             <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-user/60 [animation-delay:0ms]" />
             <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-user/60 [animation-delay:150ms]" />
             <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-user/60 [animation-delay:300ms]" />
@@ -1384,8 +1407,8 @@ function AssistantChatBubble() {
         ) : null}
       </AuiIf>
       <SyntheticBodyView />
-      <ApiErrorAttachments />
-      {turnStats ? <TurnStatsFooter stats={turnStats} /> : null}
+      <ApiErrorAttachments padded={padlessBubble} />
+      {turnStats ? <TurnStatsFooter stats={turnStats} flush={padlessBubble} /> : null}
     </>
   );
 
@@ -1396,7 +1419,7 @@ function AssistantChatBubble() {
         ref={sel.bubbleRef}
         data-chat-bubble="assistant"
         className={`min-w-0 max-w-full rounded-card rounded-bl-thumb bg-surface-raised/70 ${
-          reasoningOnly ? "" : chatEntryPaddingClasses
+          padlessBubble ? "" : chatEntryPaddingClasses
         } cursor-zoom-in sm:cursor-default self-start ${
           sel.selecting ? "select-text" : "touch:select-none [-webkit-touch-callout:none]"
         }`}
@@ -1438,7 +1461,7 @@ function AssistantChatBubble() {
         >
           <div className="mx-auto max-w-4xl">
             <div
-              className={`rounded-card bg-surface-raised/70 ${reasoningOnly ? "" : chatEntryPaddingClasses}`}
+              className={`rounded-card bg-surface-raised/70 ${padlessBubble ? "" : chatEntryPaddingClasses}`}
             >
               {renderBody()}
             </div>
@@ -1498,7 +1521,7 @@ function AssistantChatBubble() {
 // 活动组展开态里的思考成员复用原 AssistantChatBubble 路径；上下文让内嵌
 // ReasoningGroup 默认展开（保留长按选区/复制/全屏等原气泡交互）。
 const ActivityMemberExpandedContext = createContext(false);
-// 外层 assistant 气泡是否为纯思考（此时气泡已去内距，折叠头拥有 padded 单盒内距）。
+// 外层 assistant 气泡是否含思考（此时气泡已去内距，折叠头拥有 padded 单盒内距）。
 const ReasoningPaddedContext = createContext(false);
 
 function ReasoningGroup({ running, children }: { running: boolean; children: React.ReactNode }) {
@@ -1594,13 +1617,13 @@ function SyntheticBodyRow({ body }: { body: string }) {
   );
 }
 
-function ApiErrorAttachments() {
+function ApiErrorAttachments({ padded = false }: { padded?: boolean }) {
   const message = useAuiState((s) => s.message);
   const custom = message.metadata?.custom as Record<string, unknown> | undefined;
   const apiErrors = custom?.apiErrors as ApiErrorAttachment[] | undefined;
   if (!apiErrors || apiErrors.length === 0) return null;
 
-  return (
+  const content = (
     <>
       <div className="border-t border-dashed border-error/20 my-1.5" />
       {apiErrors.map((err, i) => (
@@ -1608,6 +1631,7 @@ function ApiErrorAttachments() {
       ))}
     </>
   );
+  return padded ? <div className={chatEntryBodyPaddingClasses}>{content}</div> : content;
 }
 
 // API 错误行（v2 M3-d，对标 03d .errcard：tint-red 卡 + e1 mono 红行 + 详情展开）。

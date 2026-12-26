@@ -130,6 +130,18 @@ function sendToolUse(send, uuid, id, toolUseId, name, input) {
 function sendThinkingTokens(send, estimatedTokens) {
   send({ type: "system", subtype: "thinking_tokens", estimated_tokens: estimatedTokens });
 }
+function sendResult(send, uuid, { terminalReason = "completed", numTurns = 3 } = {}) {
+  send({
+    type: "result",
+    uuid,
+    terminal_reason: terminalReason,
+    subtype: terminalReason === "completed" ? "success" : "error_during_execution",
+    num_turns: numTurns,
+    total_cost_usd: 0.12,
+    duration_ms: 42000,
+    usage: { input_tokens: 1200, output_tokens: 340 },
+  });
+}
 // 与 CLI 一致：一条 assistant 消息里同时带 thinking + tool_use —— adapter 按块顺序把
 // reasoning 落成 reasoning-only 气泡，tool_use 落成独立 tool-card（§6.69 活动准入）。
 function sendAssistantThinkingToolUse(send, uuid, id, thinking, toolUseId, name, input) {
@@ -386,6 +398,97 @@ async function feedEntryPad(page, s) {
       content: [{ type: "thinking", thinking: "先分析一下这个问题的依赖关系。" }],
     },
   });
+  await page.waitForTimeout(40);
+
+  // 含思考气泡（padded 单盒）+ 统计条底距夹具。
+  // 纯思考 + 消耗总结（completed）—— head padded，footer 补左右/底内距。
+  sendUser(send, "u-purestats", "m-u-purestats", "纯思考带消耗总结");
+  await page.waitForTimeout(30);
+  send({
+    type: "assistant",
+    uuid: "a-purestats",
+    message: {
+      id: "m-a-purestats",
+      role: "assistant",
+      content: [{ type: "thinking", thinking: "纯思考加消耗总结的正文。" }],
+    },
+  });
+  await page.waitForTimeout(30);
+  sendResult(send, "r-purestats", { numTurns: 11 });
+  await page.waitForTimeout(30);
+
+  // 思考 + 正文 + 消耗总结（completed）：正文与统计条各自补左右/底内距。
+  sendUser(send, "u-mixed", "m-u-mixed", "思考加正文带消耗总结");
+  await page.waitForTimeout(30);
+  send({
+    type: "assistant",
+    uuid: "a-mixed",
+    message: {
+      id: "m-a-mixed",
+      role: "assistant",
+      content: [
+        { type: "thinking", thinking: "先思考一下再回答。" },
+        { type: "text", text: "混合回答正文 MIXED-FOOTER" },
+      ],
+    },
+  });
+  await page.waitForTimeout(30);
+  sendResult(send, "r-mixed", { numTurns: 12 });
+  await page.waitForTimeout(30);
+
+  // 思考 + 正文 + 非 completed 统计（.stat）。
+  sendUser(send, "u-mixedstat", "m-u-mixedstat", "思考加正文中断");
+  await page.waitForTimeout(30);
+  send({
+    type: "assistant",
+    uuid: "a-mixedstat",
+    message: {
+      id: "m-a-mixedstat",
+      role: "assistant",
+      content: [
+        { type: "thinking", thinking: "先思考一下再回答。" },
+        { type: "text", text: "中断回答正文 MIXED-STAT" },
+      ],
+    },
+  });
+  await page.waitForTimeout(30);
+  sendResult(send, "r-mixedstat", { terminalReason: "aborted_streaming", numTurns: 13 });
+  await page.waitForTimeout(30);
+
+  // 思考 + 正文 + 无消耗总结（无统计字段的 result）：正文仅靠自身包装收底
+  // （底距 = entryPadY），无 footer、非流式（历史/普通回答的最常见形态）。
+  sendUser(send, "u-nofooter", "m-u-nofooter", "思考加正文无消耗总结");
+  await page.waitForTimeout(30);
+  send({
+    type: "assistant",
+    uuid: "a-nofooter",
+    message: {
+      id: "m-a-nofooter",
+      role: "assistant",
+      content: [
+        { type: "thinking", thinking: "先思考一下再回答。" },
+        { type: "text", text: "无统计回答正文 NOFOOTER-TEXT" },
+      ],
+    },
+  });
+  await page.waitForTimeout(30);
+  send({ type: "result", uuid: "r-nofooter" });
+  await page.waitForTimeout(30);
+
+  // 纯文本 + 消耗总结（普通气泡仍用 entryPad，footer 底距补到 = 左右）。
+  sendUser(send, "u-plain", "m-u-plain", "纯文本带消耗总结");
+  await page.waitForTimeout(30);
+  send({
+    type: "assistant",
+    uuid: "a-plain",
+    message: {
+      id: "m-a-plain",
+      role: "assistant",
+      content: [{ type: "text", text: "纯文本回答正文 PLAIN-FOOTER" }],
+    },
+  });
+  await page.waitForTimeout(30);
+  sendResult(send, "r-plain", { numTurns: 14 });
   await page.waitForTimeout(800);
 }
 
@@ -1409,10 +1512,86 @@ try {
           (el) => !el.querySelector("button[aria-expanded]"),
         );
         const pcs = plainBubble ? getComputedStyle(plainBubble) : null;
+        // 正文内容盒（内距容器的直接子块）而非文本字形宽：文字短时 range 宽会假 FAIL，
+        // 取 padding 容器本身又含内距（border box 通栏）；取它里面的内容块。
+        const markerBoxRect = (root, marker) => {
+          const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+          let node;
+          while ((node = walker.nextNode())) {
+            if (!(node.textContent || "").includes(marker)) continue;
+            let box = node.parentElement;
+            if (!box) continue;
+            while (
+              box !== root &&
+              box.parentElement &&
+              box.parentElement !== root &&
+              box.parentElement.parentElement &&
+              box.parentElement.parentElement !== root
+            ) {
+              box = box.parentElement;
+            }
+            if (!box || box === root) return null;
+            const rect = box.getBoundingClientRect();
+            if (rect.width > 0 && rect.height > 0) return rect;
+          }
+          return null;
+        };
+        const measureAssistant = (match, marker) => {
+          const card = [...document.querySelectorAll('[data-chat-bubble="assistant"]')].find((el) =>
+            (el.textContent || "").includes(match),
+          );
+          if (!card) return null;
+          const cr = card.getBoundingClientRect();
+          const cs = getComputedStyle(card);
+          const btn = card.querySelector("button[aria-expanded]");
+          const br = btn?.getBoundingClientRect();
+          const bs = btn ? getComputedStyle(btn) : null;
+          const tr = btn ? textRect(btn) : null;
+          const mr = marker ? markerBoxRect(card, marker) : null;
+          const footer = card.querySelector(".turn-complete, .stat");
+          const fr = footer?.getBoundingClientRect();
+          return {
+            cardPad: [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft].map((v) =>
+              parseFloat(v),
+            ),
+            btnH: br ? +br.height.toFixed(1) : null,
+            btnPad: bs
+              ? [bs.paddingTop, bs.paddingRight, bs.paddingBottom, bs.paddingLeft].map((v) =>
+                  parseFloat(v),
+                )
+              : null,
+            btnTextTop: tr ? +(tr.y - cr.y).toFixed(1) : null,
+            marker: mr
+              ? {
+                  top: +(mr.y - cr.y).toFixed(1),
+                  bottom: +(cr.bottom - (mr.y + mr.height)).toFixed(1),
+                  left: +(mr.x - cr.x).toFixed(1),
+                  right: +(cr.right - (mr.x + mr.width)).toFixed(1),
+                }
+              : null,
+            footerClass: footer ? String(footer.className || "") : null,
+            footer: fr
+              ? {
+                  top: +(fr.y - cr.y).toFixed(1),
+                  bottom: +(cr.bottom - fr.bottom).toFixed(1),
+                  left: +(fr.x - cr.x).toFixed(1),
+                  right: +(cr.right - fr.right).toFixed(1),
+                }
+              : null,
+            // 正文盒底到统计条顶的垂直间距（应 = 正文包装的 pb = entryPadY，无多余 mt）
+            markerToFooterGap: mr && fr ? +(fr.y - (mr.y + mr.height)).toFixed(1) : null,
+            dots: card.querySelectorAll(".animate-bounce").length,
+          };
+        };
         return {
           compact: measure(compactCard, compactBtn),
           history: measure(historyCard, historyBtn),
           reasoning: measure(reasoningCard, reasoningBtn),
+          pureStats: measureAssistant("11 轮", null),
+          mixedFooter: measureAssistant("MIXED-FOOTER", "MIXED-FOOTER"),
+          mixedStat: measureAssistant("MIXED-STAT", "MIXED-STAT"),
+          noFooter: measureAssistant("NOFOOTER-TEXT", "NOFOOTER-TEXT"),
+          plainStats: measureAssistant("PLAIN-FOOTER", "PLAIN-FOOTER"),
           plainPad: pcs
             ? {
                 top: parseFloat(pcs.paddingTop),
@@ -1457,6 +1636,92 @@ try {
       checkPaddedCard("压缩条目", g.compact, expect, label);
       checkPaddedCard("file-history 系统气泡", g.history, expect, label);
       checkPaddedCard("纯思考条目", g.reasoning, expect, label);
+
+      const btnPadFor = (m) =>
+        m?.btnPad != null &&
+        near(m.btnPad[0], expect.entryPadY) &&
+        near(m.btnPad[2], expect.entryPadY) &&
+        near(m.btnPad[1], expect.entryPadX) &&
+        near(m.btnPad[3], expect.entryPadX);
+      const touchHeightFor = (m, h) =>
+        m && (label === "mobile" ? h >= TOUCH_MIN_TARGET_PX : h < TOUCH_MIN_TARGET_PX);
+      const checkReasoningHeader = (name, m) =>
+        check(
+          `${label}: ${name}含思考气泡外卡无内距 + 思考头 padded、首行距顶非双层（≤${MAX_COLLAPSED_TEXT_TOP}）`,
+          m != null &&
+            m.cardPad.every((v) => near(v, 0)) &&
+            btnPadFor(m) &&
+            touchHeightFor(m, m.btnH) &&
+            m.btnTextTop != null &&
+            m.btnTextTop <= MAX_COLLAPSED_TEXT_TOP,
+          m,
+        );
+      const checkReasoningBody = (name, m) =>
+        check(
+          `${label}: ${name}正文内容盒左右内距同源（${expect.entryPadX}）`,
+          m != null &&
+            m.marker != null &&
+            near(m.marker.left, expect.entryPadX) &&
+            near(m.marker.right, expect.entryPadX),
+          m,
+        );
+      const checkReasoningFooter = (name, m, cls, withMarker) =>
+        check(
+          `${label}: ${name}统计条（${cls}）左右与底内距同源（底距=左右 ${expect.entryPadX}）${
+            withMarker ? `、正文→统计条间距=${expect.entryPadY}` : ""
+          }`,
+          m != null &&
+            m.footer != null &&
+            (m.footerClass || "").includes(cls) &&
+            near(m.footer.left, expect.entryPadX) &&
+            near(m.footer.right, expect.entryPadX) &&
+            near(m.footer.bottom, expect.entryPadX) &&
+            (!withMarker ||
+              (m.markerToFooterGap != null && near(m.markerToFooterGap, expect.entryPadY))),
+          m,
+        );
+      check(
+        `${label}: 含思考气泡夹具齐备（含无统计条）`,
+        g.pureStats != null &&
+          g.mixedFooter != null &&
+          g.mixedStat != null &&
+          g.noFooter != null &&
+          g.plainStats != null,
+        g,
+      );
+      checkReasoningHeader("纯思考+消耗总结", g.pureStats);
+      checkReasoningFooter("纯思考+消耗总结", g.pureStats, "turn-complete", false);
+      checkReasoningHeader("思考+正文+消耗总结", g.mixedFooter);
+      checkReasoningBody("思考+正文+消耗总结", g.mixedFooter);
+      checkReasoningFooter("思考+正文+消耗总结", g.mixedFooter, "turn-complete", true);
+      checkReasoningHeader("思考+正文+非完成统计", g.mixedStat);
+      checkReasoningBody("思考+正文+非完成统计", g.mixedStat);
+      checkReasoningFooter("思考+正文+非完成统计", g.mixedStat, "stat", true);
+      checkReasoningHeader("思考+正文（无统计条）", g.noFooter);
+      check(
+        `${label}: 无统计条气泡正文左右 ${expect.entryPadX}、底距=${expect.entryPadY}、无统计条且非流式`,
+        g.noFooter != null &&
+          g.noFooter.marker != null &&
+          near(g.noFooter.marker.left, expect.entryPadX) &&
+          near(g.noFooter.marker.right, expect.entryPadX) &&
+          near(g.noFooter.marker.bottom, expect.entryPadY) &&
+          g.noFooter.footer == null &&
+          g.noFooter.dots === 0,
+        g.noFooter,
+      );
+      check(
+        `${label}: 纯文本+消耗总结气泡内距 ${expect.entryPadY}/${expect.entryPadX} 且统计条底距=左右`,
+        g.plainStats != null &&
+          near(g.plainStats.cardPad[0], expect.entryPadY) &&
+          near(g.plainStats.cardPad[1], expect.entryPadX) &&
+          near(g.plainStats.cardPad[2], expect.entryPadY) &&
+          near(g.plainStats.cardPad[3], expect.entryPadX) &&
+          g.plainStats.footer != null &&
+          near(g.plainStats.footer.left, expect.entryPadX) &&
+          near(g.plainStats.footer.right, expect.entryPadX) &&
+          near(g.plainStats.footer.bottom, expect.entryPadX),
+        g.plainStats,
+      );
 
       const compactBtn = page
         .locator("button[aria-expanded]")

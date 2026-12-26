@@ -107,6 +107,18 @@ export const chatEntryPaddingClasses = "px-3 py-2 sm:px-2.5 sm:py-1.5";
 export const chatEntryBodyPaddingClasses = "px-3 pb-2 sm:px-2.5 sm:pb-1.5";
 
 /**
+ * padded 单盒气泡里消耗总结（TurnStatsFooter flush）的包裹内距：左右与底部同值
+ * （= entryPadX，移动 12/桌面 10）——与 `chatEntryPaddingClasses` 同源成对维护。
+ */
+export const chatEntryFooterPaddingClasses = "px-3 pb-3 sm:px-2.5 sm:pb-2.5";
+
+/**
+ * 非 padded 气泡内消耗总结的底部补距：entryPadX − entryPadY 恒 4px（移动 12−8、桌面
+ * 10−6），使统计条底距 = 左右——与 `chatEntryPaddingClasses` 同源成对维护。
+ */
+export const chatEntryFooterBottomGapClasses = "mb-1";
+
+/**
  * 穿透页顶部让位（2026-12-10 工作台/详情页内容穿透批）：导航行浮层形态下内容区从屏幕顶
  * 起算，非滚动顶层元素（工具条 / 提示条）用本类下移到导航行底；滚动容器则把同一变量加进
  * 自身 padding（padding 属于滚动内容，滚起即穿到导航行背后，起点仍在行底）。

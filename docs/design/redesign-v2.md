@@ -3935,3 +3935,46 @@ groupable 合并）。
   `ReasoningGroup` 非 padded 的旧形态（`reasoningOnly` 为 false；负 margin 会与相邻文本
   间距相互挤压，未贸然改）；HookCard / needsPermission / 全屏 FileHistory 无独立 fixture
   （共用 padded 路径 + 通用断言）。
+
+### §6.72 含思考的助手气泡走 padded 单盒 + 统计条底距对齐左右（2026-12-26 真机反馈续）
+
+**现象**：用户反馈「气泡带思考的情况下，上边距过大，下边距带着消耗总结，下边距过小」。
+DOM 实测（移动 390 / `hasTouch`）：思考+正文+消耗总结气泡 pad `[8,12,8,12]`、思考头
+`my-1` + 44px 居中盒 → 首行文字距气泡顶 **28.5px**（左右 12）；底部 `.turn-complete`
+横幅盒距气泡底仅 **8px**（左右 12）。桌面 pad `[6,10,6,10]`、首行 13、统计条底 6。
+
+- **根因**：`AssistantChatBubble` 的 `reasoningOnly` 只在「content 全思考 且无
+  syntheticBody 且无 turnStats」时为 true；混合 reasoning+text 或带 `turnStats` 的纯思考
+  消息都落回旧「气泡 padding + 非 padded ReasoningGroup」双层形态（§6.71 记录的未覆盖
+  边界）。且 `TurnStatsFooter` 在气泡内只靠气泡 `pb`（8/6）收底，底距天然小于左右（12/10）。
+- **修复**：
+  - 判断改为 `padlessBubble = hasReasoning && !custom?.syntheticBody`（去 `!turnStats`、
+    去「全思考」限制）：凡含 reasoning 的助手气泡外卡去内距，`ReasoningPaddedContext` 为
+    true → `ReasoningGroup` padded 单盒（思考头文字顶 16.5 / 左右 12，与已批准的折叠条目
+    一致）。全屏阅读器内卡同步。
+  - padless 气泡内其余内容各自补齐同源内距：`text` 部分包一层
+    `chatEntryBodyPaddingClasses`（左右 12/10、底 8/6）；流式占位点同包裹；ApiError
+    附件由 `ApiErrorAttachments padded` 按需包裹（无错误时不产生空盒）。
+  - `TurnStatsFooter` 新增 `flush` 参数：padless 气泡里由
+    `chatEntryFooterPaddingClasses`（`shell-primitives.tsx`，`px-3 pb-3 sm:px-2.5
+    sm:pb-2.5`，左右/底均 = entryPadX）包裹承担内距、去掉 `mt-2`（前序正文底部 8/6
+    充当间隔）；非 padless 气泡（纯文本）保留原气泡内距与 `mt-2` / `mt-1.5`，补
+    `chatEntryFooterBottomGapClasses`（`mb-1`，entryPadX − entryPadY 恒 4px）使统计条
+    底距 = 左右 12/10。两个常量与 `chatEntryPaddingClasses` / `chatEntryBodyPaddingClasses`
+    同源成对维护，route 不写内距字面量。
+- **结果（DOM 几何）**：移动端纯思考+统计条 / 思考+正文+统计条 / `.stat` 形态气泡 pad 0、
+  思考头 44 / 文字顶 16.5 / 头内距 8/12、正文左右 12、统计条左右 12 且底距 12；无统计条
+  的思考+正文气泡底距 8（= entryPadY）。纯文本+统计条气泡 pad 8/12、统计条底距 12。
+  桌面：pad 0 / 头 29 / 文字顶 9 / 头内距 6/10 / 正文与统计条左右 10 / 底距 10。
+- **探针**（`probe-chat-ui-polish.mjs`，178 断言全绿）：entrypad fixture 增加纯思考+统计
+  条（`11 轮`）、思考+正文+统计条、思考+正文+`.stat`（`aborted_streaming` → interrupted）、
+  思考+正文无统计条（无统计字段 result，非流式、底距 = entryPadY）、纯文本+统计条；
+  断言含思考气泡外卡零内距 + 思考头 padded + 首行距顶 ≤ entryPadY+12（非双层）、正文
+  内容盒左右内距同源、统计条类名（`.turn-complete`/`.stat`）与左右/底内距同源、正文→
+  统计条间距 = entryPadY、无统计条气泡底距 = entryPadY 且无 dots；纯文本气泡内距不回归
+  且统计条底距 = 左右。正文内距按「padding 容器内直接子内容块」量（取 range 文本宽会因
+  短文本假 FAIL，取 padding 容器自身则含内距通栏）；marker 必须命中（缺失即 FAIL，不静默
+  跳过），爬升循环带 `box !== root` 守卫。
+- **未覆盖边界**：reasoning + `syntheticBody` 同条消息仍走旧形态（`padlessBubble`
+  排除 syntheticBody）；text 先于 reasoning 的异常顺序首段无顶部内距（Anthropic/Pi 正常
+  顺序 thinking 恒在前）；全屏阅读器含思考混合气泡无独立 fixture（共用 renderBody）。
