@@ -8,6 +8,7 @@ import { DiagFab } from "./components/shell/diag-fab";
 import { I18nProvider } from "./i18n";
 import { queryClient } from "./lib/query-client";
 import { installLayoutGeometryDiag } from "./lib/layout-geometry-diag";
+import { installPointerKindTracking } from "./lib/pointer-kind";
 import { installViewportShrinkSync } from "./lib/viewport-shrink";
 import { installPushDiagRelay } from "./lib/push-diag";
 import { useKeyboardInsetGlobal } from "./lib/use-keyboard-inset";
@@ -19,6 +20,9 @@ import "./styles/index.css";
 import { registerSW } from "virtual:pwa-register";
 
 restoreLastPath();
+
+// 输入指针种类 → :root[data-pointer-kind]（触屏长按禁选 vs 鼠标/触控板放行原生拖选）。
+installPointerKindTracking();
 
 // SW→页面 push 诊断中继（2026-11-11 根治批）：SW 侧异常经 postMessage 落悬浮球缓冲。
 installPushDiagRelay();

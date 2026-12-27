@@ -1195,8 +1195,9 @@ function UserChatBubble() {
         {...(!sel.selecting && touchMenuAvailable ? longPress.bind("bubble") : {})}
         ref={sel.bubbleRef}
         data-chat-bubble="user"
+        data-touch-no-select={sel.selecting ? undefined : ""}
         className={`min-w-0 max-w-full rounded-card rounded-br-thumb bg-user-deep/60 ${chatEntryPaddingClasses} text-body sm:text-body-compact max-h-[55vh] overflow-y-auto self-start ${
-          sel.selecting ? "select-text" : "touch:select-none [-webkit-touch-callout:none]"
+          sel.selecting ? "select-text" : ""
         }`}
         onContextMenu={openBubbleContextMenu}
         onClickCapture={(e) => {
@@ -1441,11 +1442,10 @@ function AssistantChatBubble() {
         {...(touchMenuAvailable && !sel.selecting ? longPress.bind("bubble") : {})}
         ref={sel.bubbleRef}
         data-chat-bubble="assistant"
+        data-touch-no-select={sel.selecting ? undefined : ""}
         className={`min-w-0 max-w-full rounded-card rounded-bl-thumb bg-surface-raised/70 ${
           padlessBubble ? "" : chatEntryPaddingClasses
-        } self-start ${
-          sel.selecting ? "select-text" : "touch:select-none [-webkit-touch-callout:none]"
-        }`}
+        } self-start ${sel.selecting ? "select-text" : ""}`}
         onContextMenu={openBubbleContextMenu}
         onClickCapture={(e) => {
           if (longPress.guardClick()) {

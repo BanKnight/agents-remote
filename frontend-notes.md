@@ -84,6 +84,8 @@
 
 **来源**：`composer-enter.ts` 双条件范例；DESIGN.md `action-menu` 条目 Do's/Don'ts；`scripts/probe-pointer-variants.mjs` 混合验证。
 
+**补充（2026-12-27 混合设备鼠标拖选）**：`(pointer: coarse)` / `(hover: none)` 描述**主指针**，iPad 接触控板/鼠标后仍匹配（`any-hover: hover` 才变）。用媒体查询一刀切禁选会把鼠标拖选也禁掉（真机「桌面端鼠标选不了聊天气泡」）。标准做法 = **按最近一次 `pointerdown.pointerType` 写 `:root[data-pointer-kind="touch"|"fine"]`**（`lib/pointer-kind.ts`），CSS base 规则消费它（touch 禁选、fine/mouse 放行），媒体查询仅兜底首帧；混合设备触屏按下仍禁选（长按不触发原生选字），鼠标按下恢复原生拖选。探针用 `hasTouch:true` + `page.mouse` 复现（`probe-bubble-input-modes` D5）。
+
 ## 8. flex 高度链：`flex-1` 子要滚，父必须是 flex container（overflow 只裁不传约束）
 
 **现象**：工作台左栏文件树/git/历史列表内容超高时**裁掉且不滚**；同位置 overview 能滚（它用 `h-full` 直接取父高，不依赖 flex）。

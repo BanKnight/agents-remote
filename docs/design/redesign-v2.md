@@ -4081,3 +4081,24 @@ DOM 实测（移动 390 / `hasTouch`）：思考+正文+消耗总结气泡 pad `
   agent 多工具轮次前也展开折叠组。
 - **边界**：单条 MCP 活动（长度 1）保持原单卡；MCP App 全屏按钮/交互不变；运行中 MCP App 摘要
   显示 server/tool，结果到达后自动切结构化 detail（同 `summaryJson` 更新）。
+
+### §6.75 混合设备鼠标拖选修复：pointer-kind 动态门控（2026-12-27 用户反馈）
+
+**反馈**：「发现桌面端还是不能通过鼠标选取聊天气泡」。
+
+**根因**：气泡禁选走 `touch:select-none`（`@media (hover: none) and (pointer: coarse)`）+
+`[data-long-press-row]` 同一媒体规则。`(pointer: coarse)` 描述**主指针**：iPad 接触控板/鼠标
+仍匹配该媒体（frontend-notes §7），于是鼠标拖选也被一并 `user-select:none`（Chromium
+`hasTouch:true` + `page.mouse` 可复现：`userSelect:none`、拖选为空且事件未被 preventDefault）。
+桌面 Chromium / WebKit（`pointer: fine`）本身行为正常。
+
+**决策与实现**：
+- **动态标记**：`web/src/lib/pointer-kind.ts` 在 document capture 阶段听 `pointerdown`，按实际
+  `pointerType` 写 `:root[data-pointer-kind="touch" | "fine"]`（mouse/pen → fine）；`main.tsx`
+  启动时安装（`pointer-kind.test.ts` 锁切换与卸载）。
+- **CSS 门控**：`index.css` base 规则改为双通道——媒体查询兜底首帧（尚无 pointerdown），并加
+  `:root:not([data-pointer-kind="fine"])` 让鼠标输入显式放行；无条件
+  `:root[data-pointer-kind="touch"] ...` 分支保证混合设备触屏按下即禁选（iOS 长按仍不触发原生
+  选字/放大镜）。气泡以 `data-touch-no-select` 标记（选区模式摘下），替换原 `touch:select-none`。
+- **验证**：`probe-bubble-input-modes` 新增 D5（`hasTouch:true` 宽屏：粗指针媒体匹配下鼠标拖选
+  成功、触屏按下 `user-select:none`、再鼠标拖选恢复），36/36；`probe-long-press-selection` 24/24。

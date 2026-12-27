@@ -6,6 +6,8 @@
 //      用户气泡含 checkpoint 项；不含「选取文字」「展开」。
 //   D3 有选区右键：交还原生菜单（不 preventDefault）、选区仍保留、不打开应用菜单。
 //   D4 桌面鼠标拖选可生成非空选区（computed user-select 非 none）。
+//   D5 触屏主指针设备接鼠标/触控板（hasTouch + 宽屏）：鼠标拖选照常可用；触屏按下后
+//      长按禁选恢复（pointer-kind 动态门控，不再被 (pointer: coarse) 一刀切）。
 //   T1 触屏流式（无可用动作）：不挂长按绑定、长按不开空菜单。
 //   T2 触屏长按：菜单含「选取文字」「复制」，不含「展开」。
 //   T3 Android 式补发 contextmenu（pointerType=touch）不重复开卡。
@@ -387,6 +389,92 @@ async function desktop(browser) {
   await ctx.close();
 }
 
+async function hybrid(browser) {
+  console.log("D5: 触屏主指针 + 鼠标（混合设备）鼠标拖选");
+  const ctx = await browser.newContext({
+    hasTouch: true,
+    viewport: { width: 1280, height: 900 },
+    locale: "zh-CN",
+  });
+  const page = await ctx.newPage();
+  await setupMocks(page);
+  await login(page);
+  const socket = await connectSocket(page);
+  sendFixture(socket);
+  socket.send(JSON.stringify({ type: "result", uuid: "uuid-im-result", result: "ok" }));
+  await page.locator("text=助手第二段，用于输入模式验证。").first().waitFor({ timeout: 10000 });
+  await page.waitForTimeout(500);
+  const env = await page.evaluate(() => ({
+    pointerCoarse: matchMedia("(pointer: coarse)").matches,
+    hoverNone: matchMedia("(hover: none)").matches,
+    pointerKind: document.documentElement.getAttribute("data-pointer-kind"),
+    userSelect: getComputedStyle(document.querySelector('[data-chat-bubble="assistant"]'))
+      .userSelect,
+  }));
+  check(env.pointerCoarse && env.hoverNone, "D5 环境匹配粗指针媒体（复现混合设备主指针）", env);
+
+  const p = await textRect(page, "助手第二段");
+  if (p) {
+    await page.evaluate(() => document.getSelection()?.removeAllRanges());
+    await page.mouse.move(p.left + 1, p.cy);
+    await page.mouse.down();
+    await page.mouse.move(p.right - 1, p.cy, { steps: 12 });
+    await page.mouse.up();
+    await page.waitForTimeout(200);
+  }
+  let st = await page.evaluate(() => ({
+    selection: document.getSelection()?.toString() ?? "",
+    pointerKind: document.documentElement.getAttribute("data-pointer-kind"),
+  }));
+  check(st.pointerKind === "fine", "D5 鼠标拖选按下后 pointer-kind=fine", st);
+  check(st.selection.includes("助手第二段"), "D5 混合设备上鼠标拖选得到选区", st);
+
+  // 触屏按下 → 切回 touch 禁选（长按菜单前不触发原生选字）；再鼠标按下 → 恢复可选。
+  await page.evaluate((needle) => {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let node = null;
+    while (walker.nextNode()) {
+      if (walker.currentNode.textContent?.includes(needle)) {
+        node = walker.currentNode;
+        break;
+      }
+    }
+    node?.parentElement?.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        cancelable: true,
+        pointerType: "touch",
+        isPrimary: true,
+        pointerId: 88,
+      }),
+    );
+  }, "助手第二段");
+  st = await page.evaluate(() => ({
+    pointerKind: document.documentElement.getAttribute("data-pointer-kind"),
+    userSelect: getComputedStyle(document.querySelector('[data-chat-bubble="assistant"]'))
+      .userSelect,
+  }));
+  check(st.pointerKind === "touch", "D5 触屏按下后 pointer-kind=touch", st);
+  check(st.userSelect === "none", "D5 触屏按下后气泡 user-select:none（长按不选字）", st);
+
+  if (p) {
+    await page.evaluate(() => document.getSelection()?.removeAllRanges());
+    await page.mouse.move(p.left + 1, p.cy);
+    await page.mouse.down();
+    await page.mouse.move(p.right - 1, p.cy, { steps: 12 });
+    await page.mouse.up();
+    await page.waitForTimeout(200);
+  }
+  st = await page.evaluate(() => ({
+    selection: document.getSelection()?.toString() ?? "",
+    pointerKind: document.documentElement.getAttribute("data-pointer-kind"),
+  }));
+  check(st.pointerKind === "fine", "D5 再次鼠标按下后 pointer-kind=fine", st);
+  check(st.selection.includes("助手第二段"), "D5 触屏后鼠标拖选仍可用", st);
+
+  await ctx.close();
+}
+
 async function touch(browser) {
   console.log("T: 触屏长按菜单 + Android contextmenu 去重");
   const ctx = await browser.newContext({
@@ -509,6 +597,7 @@ async function touch(browser) {
   const browser = await chromium.launch();
   try {
     await desktop(browser);
+    await hybrid(browser);
     await touch(browser);
   } finally {
     await browser.close();

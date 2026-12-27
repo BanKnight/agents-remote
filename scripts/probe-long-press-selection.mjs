@@ -225,6 +225,14 @@ function selectionState(page, marker) {
   }, marker);
 }
 
+async function markTouchPointer(page) {
+  await page.evaluate(() => {
+    document.body.dispatchEvent(
+      new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch", isPrimary: true }),
+    );
+  });
+}
+
 async function rows(browser) {
   console.log("R: 长按行禁选（项目行 / 文件行）");
   const ctx = await browser.newContext({
@@ -248,6 +256,7 @@ async function rows(browser) {
     PROJECT,
     { timeout: 15000 },
   );
+  await markTouchPointer(page); // 登录是鼠标点击；触屏按下的 pointer-kind 才应禁选
   const proj = await rowSelectionStyle(page, PROJECT);
   ok(proj?.tagged === true, "R1 项目行带 data-long-press-row");
   ok(proj?.userSelect === "none", `R1 项目行 user-select:none（${proj?.userSelect}）`);
@@ -265,6 +274,10 @@ async function rows(browser) {
     /@media[^{]*pointer:\s*coarse/.test(cssText.slice(Math.max(0, at - 200), at)),
     "R1 规则限定在粗指针媒体内（不在桌面生效）",
   );
+  ok(
+    cssText.includes("[data-pointer-kind") && cssText.includes("[data-touch-no-select]"),
+    "R1 规则按 pointer-kind 门控（触屏禁选 / 混合设备鼠标放行）",
+  );
 
   // 文件行（长按菜单实证面）。
   await page.goto(`${WEB_ORIGIN}/files`);
@@ -272,6 +285,7 @@ async function rows(browser) {
   await projRow.waitFor({ timeout: 15000 });
   await projRow.click();
   await page.waitForTimeout(600);
+  await markTouchPointer(page); // projRow.click() 是鼠标点击，重新标成触屏输入
   const fileRow = page.locator(".setrow").filter({ hasText: "README.md" }).first();
   await fileRow.waitFor({ timeout: 10000 });
   const file = await rowSelectionStyle(page, "README.md");
