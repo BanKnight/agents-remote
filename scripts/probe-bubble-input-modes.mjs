@@ -417,6 +417,20 @@ async function hybrid(browser) {
   if (p) {
     await page.evaluate(() => document.getSelection()?.removeAllRanges());
     await page.mouse.move(p.left + 1, p.cy);
+  }
+  // hover move 在按压前就应切到 fine（WebKit 真机按压同时改样式可能赶不上选区判定）。
+  const hoverState = await page.evaluate(() => ({
+    pointerKind: document.documentElement.getAttribute("data-pointer-kind"),
+    userSelect: getComputedStyle(document.querySelector('[data-chat-bubble="assistant"]'))
+      .userSelect,
+  }));
+  check(hoverState.pointerKind === "fine", "D5 鼠标划入（未按下）即 pointer-kind=fine", hoverState);
+  check(
+    hoverState.userSelect !== "none",
+    `D5 鼠标划入后气泡 user-select 非 none（${hoverState.userSelect}）`,
+    hoverState,
+  );
+  if (p) {
     await page.mouse.down();
     await page.mouse.move(p.right - 1, p.cy, { steps: 12 });
     await page.mouse.up();

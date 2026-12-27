@@ -4093,12 +4093,17 @@ DOM 实测（移动 390 / `hasTouch`）：思考+正文+消耗总结气泡 pad `
 桌面 Chromium / WebKit（`pointer: fine`）本身行为正常。
 
 **决策与实现**：
-- **动态标记**：`web/src/lib/pointer-kind.ts` 在 document capture 阶段听 `pointerdown`，按实际
+- **动态标记**：`web/src/lib/pointer-kind.ts` 在 document capture 阶段听指针事件，按实际
   `pointerType` 写 `:root[data-pointer-kind="touch" | "fine"]`（mouse/pen → fine）；`main.tsx`
   启动时安装（`pointer-kind.test.ts` 锁切换与卸载）。
-- **CSS 门控**：`index.css` base 规则改为双通道——媒体查询兜底首帧（尚无 pointerdown），并加
+- **CSS 门控**：`index.css` base 规则改为双通道——媒体查询兜底首帧（尚无指针事件），并加
   `:root:not([data-pointer-kind="fine"])` 让鼠标输入显式放行；无条件
   `:root[data-pointer-kind="touch"] ...` 分支保证混合设备触屏按下即禁选（iOS 长按仍不触发原生
   选字/放大镜）。气泡以 `data-touch-no-select` 标记（选区模式摘下），替换原 `touch:select-none`。
-- **验证**：`probe-bubble-input-modes` 新增 D5（`hasTouch:true` 宽屏：粗指针媒体匹配下鼠标拖选
-  成功、触屏按下 `user-select:none`、再鼠标拖选恢复），36/36；`probe-long-press-selection` 24/24。
+- **hover 前置标记（2026-12-27 第二轮反馈「依然不能选取」）**：仅听 `pointerdown` 时，混合
+  设备（`(pointer: coarse)` 命中）在按压同一事件里才把属性切 fine；WebKit 真机选区判定可能
+  早于样式重算。改为**同时听 `pointermove` / `pointerover`**——鼠标/触控板划入页面即 `fine`，
+  按压前气泡已可选；touch 仍由 `pointerdown` 切 `touch` 禁选。
+- **验证**：`probe-bubble-input-modes` 新增 D5（`hasTouch:true` 宽屏：hover 未按下即
+  `pointer-kind=fine` 且气泡可选、鼠标拖选成功、触屏按下 `user-select:none`、再鼠标拖选恢复），
+  38/38；`probe-long-press-selection` 24/24。
