@@ -386,6 +386,24 @@ async function desktop(browser) {
   );
   check(st.selection.includes("助手第二段"), "D3 右键后选区保留", st.selection);
 
+  // D6 桌面鼠标双击走浏览器原生选词（不进入触屏双击选区模式）。
+  await page.evaluate(() => document.getSelection()?.removeAllRanges());
+  if (p) {
+    await page.mouse.dblclick(p.cx, p.cy);
+    await page.waitForTimeout(200);
+  }
+  const dblState = await page.evaluate(() => {
+    const bubble = document.querySelector('[data-chat-bubble="assistant"]');
+    return {
+      selection: document.getSelection()?.toString() ?? "",
+      selecting: bubble?.classList.contains("select-text") ?? false,
+      menuOpen: !!document.querySelector(".lg-context-menu-card[data-phase='open']"),
+    };
+  });
+  check(dblState.selection.trim().length > 0, "D6 桌面鼠标双击原生选中文字", dblState);
+  check(!dblState.selecting, "D6 桌面双击不触发触屏选区模式", dblState);
+  check(!dblState.menuOpen, "D6 桌面双击不打开气泡菜单", dblState);
+
   await ctx.close();
 }
 

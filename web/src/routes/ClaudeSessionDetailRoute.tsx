@@ -14,6 +14,7 @@ import {
   type CSSProperties,
   type MouseEvent as ReactMouseEvent,
   type MutableRefObject,
+  type PointerEvent as ReactPointerEvent,
 } from "react";
 import {
   AuiIf,
@@ -1147,6 +1148,97 @@ function useBubbleTextSelection() {
   return { bubbleRef, selecting, capture, requestSelect };
 }
 
+/** 触屏双击 → 进入选区模式（与长按菜单「选取文字」同一选区映射）。 */
+const BUBBLE_DOUBLE_TAP_MAX_GAP_MS = 320;
+const BUBBLE_TAP_MAX_DURATION_MS = 280;
+const BUBBLE_DOUBLE_TAP_SLOP_PX = 24;
+const BUBBLE_DOUBLE_TAP_IGNORE_SELECTOR =
+  "a, button, input, textarea, select, [role='button'], [contenteditable='true'], img";
+
+type BubbleSelectionHandle = Pick<
+  ReturnType<typeof useBubbleTextSelection>,
+  "capture" | "requestSelect"
+>;
+
+/**
+ * 触屏双击气泡 → 在第二下点击位置进入选区模式（与长按菜单「选取文字」同源）。
+ * 桌面鼠标双击走浏览器原生选词，不进此 hook（只认 pointerType === "touch"）。
+ * 第二下在 pointerup 判定：两下轻点都需短按、小位移，且两下间隔/距离在阈值内——
+ * 第二下若变成长按（>500ms）或拖动则自然不触发选区（长按路径照常出菜单）。
+ * 交互元素（按钮/链接/图片等）上的双击不拦截，交还其自身行为。
+ */
+function useBubbleDoubleTapSelect(enabled: boolean, sel: BubbleSelectionHandle) {
+  const pressRef = useRef<{
+    x: number;
+    y: number;
+    at: number;
+    pointerId: number;
+    isSecondTap: boolean;
+  } | null>(null);
+  const lastTapRef = useRef<{ x: number; y: number; at: number } | null>(null);
+
+  useEffect(() => {
+    if (!enabled) {
+      pressRef.current = null;
+      lastTapRef.current = null;
+    }
+  }, [enabled]);
+
+  const onPointerDownCapture = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      if (!enabled || e.pointerType !== "touch") return;
+      if (e.target instanceof Element && e.target.closest(BUBBLE_DOUBLE_TAP_IGNORE_SELECTOR)) {
+        pressRef.current = null;
+        lastTapRef.current = null;
+        return;
+      }
+      const now = performance.now();
+      const last = lastTapRef.current;
+      pressRef.current = {
+        x: e.clientX,
+        y: e.clientY,
+        at: now,
+        pointerId: e.pointerId,
+        isSecondTap:
+          last !== null &&
+          now - last.at <= BUBBLE_DOUBLE_TAP_MAX_GAP_MS &&
+          Math.hypot(e.clientX - last.x, e.clientY - last.y) <= BUBBLE_DOUBLE_TAP_SLOP_PX,
+      };
+    },
+    [enabled],
+  );
+
+  const onPointerUpCapture = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      const press = pressRef.current;
+      if (!press || e.pointerType !== "touch" || e.pointerId !== press.pointerId) return;
+      pressRef.current = null;
+      const now = performance.now();
+      const duration = now - press.at;
+      const moved = Math.hypot(e.clientX - press.x, e.clientY - press.y);
+      if (!enabled || duration > BUBBLE_TAP_MAX_DURATION_MS || moved > BUBBLE_DOUBLE_TAP_SLOP_PX) {
+        lastTapRef.current = null;
+        return;
+      }
+      if (press.isSecondTap) {
+        lastTapRef.current = null;
+        sel.capture({ clientX: e.clientX, clientY: e.clientY, target: e.target });
+        sel.requestSelect();
+        return;
+      }
+      lastTapRef.current = { x: e.clientX, y: e.clientY, at: now };
+    },
+    [enabled, sel],
+  );
+
+  const onPointerCancelCapture = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== "touch") return;
+    if (pressRef.current?.pointerId === e.pointerId) pressRef.current = null;
+  }, []);
+
+  return { onPointerDownCapture, onPointerUpCapture, onPointerCancelCapture };
+}
+
 function UserChatBubble() {
   const message = useAuiState((s) => s.message);
   const custom = message.metadata?.custom as Record<string, unknown> | undefined;
@@ -1166,6 +1258,7 @@ function UserChatBubble() {
   const copy = useBubbleCopy();
   const checkpoint = useCheckpointEntry();
   const availability = { copyable: copy !== null, checkpoint: checkpoint !== null };
+  const doubleTap = useBubbleDoubleTapSelect(availability.copyable && !sel.selecting, sel);
   const menuItems = buildBubbleMenuItems(menuSource, availability, t, {
     onSelectText: sel.requestSelect,
     copy: copy?.copy ?? null,
@@ -1210,7 +1303,10 @@ function UserChatBubble() {
         }}
         onPointerDownCapture={(e) => {
           lastPointerTypeRef.current = e.pointerType;
+          doubleTap.onPointerDownCapture(e);
         }}
+        onPointerUpCapture={doubleTap.onPointerUpCapture}
+        onPointerCancelCapture={doubleTap.onPointerCancelCapture}
       >
         {renderBody()}
       </div>
@@ -1348,6 +1444,7 @@ function AssistantChatBubble() {
   });
   const copy = useBubbleCopy();
   const availability = { copyable: copy !== null, checkpoint: false };
+  const doubleTap = useBubbleDoubleTapSelect(availability.copyable && !sel.selecting, sel);
   const menuItems = buildBubbleMenuItems(menuSource, availability, t, {
     onSelectText: sel.requestSelect,
     copy: copy?.copy ?? null,
@@ -1455,7 +1552,10 @@ function AssistantChatBubble() {
         }}
         onPointerDownCapture={(e) => {
           lastPointerTypeRef.current = e.pointerType;
+          doubleTap.onPointerDownCapture(e);
         }}
+        onPointerUpCapture={doubleTap.onPointerUpCapture}
+        onPointerCancelCapture={doubleTap.onPointerCancelCapture}
       >
         {renderBody()}
       </div>

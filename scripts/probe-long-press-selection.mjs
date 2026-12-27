@@ -141,9 +141,9 @@ function rowSelectionStyle(page, needle) {
   }, needle);
 }
 
-/** 在包含 marker 的文本片段中心长按（touch pointer 序列，>500ms 阈值）。 */
-async function longPressText(page, marker) {
-  const point = await page.evaluate((needle) => {
+/** marker 文本片段中心（viewport 坐标）。 */
+function textPoint(page, marker) {
+  return page.evaluate((needle) => {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     let node = null;
     while (walker.nextNode()) {
@@ -160,6 +160,49 @@ async function longPressText(page, marker) {
     const rect = range.getBoundingClientRect();
     return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
   }, marker);
+}
+
+async function touchTapAt(page, point, pointerId = 77) {
+  await page.evaluate(
+    ({ x, y, pointerId }) => {
+      const el = document.elementFromPoint(x, y);
+      el?.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          cancelable: true,
+          clientX: x,
+          clientY: y,
+          pointerType: "touch",
+          isPrimary: true,
+          pointerId,
+        }),
+      );
+    },
+    { ...point, pointerId },
+  );
+  await page.waitForTimeout(60);
+  await page.evaluate(
+    ({ x, y, pointerId }) => {
+      const el = document.elementFromPoint(x, y) ?? document.body;
+      el.dispatchEvent(
+        new PointerEvent("pointerup", {
+          bubbles: true,
+          cancelable: true,
+          clientX: x,
+          clientY: y,
+          pointerType: "touch",
+          isPrimary: true,
+          pointerId,
+        }),
+      );
+    },
+    { ...point, pointerId },
+  );
+}
+
+/** 在包含 marker 的文本片段中心长按（touch pointer 序列，>500ms 阈值）。 */
+async function longPressText(page, marker) {
+  const point = await textPoint(page, marker);
   if (!point) return null;
   await page.evaluate(({ x, y }) => {
     const el = document.elementFromPoint(x, y);
@@ -190,6 +233,16 @@ async function longPressText(page, marker) {
       }),
     );
   }, point);
+  return point;
+}
+
+/** 触屏快速轻点两次（双击）；gapMs 可调大用于负例。 */
+async function doubleTapText(page, marker, gapMs = 80) {
+  const point = await textPoint(page, marker);
+  if (!point) return null;
+  await touchTapAt(page, point, 78);
+  await page.waitForTimeout(gapMs);
+  await touchTapAt(page, point, 79);
   return point;
 }
 
@@ -418,6 +471,42 @@ async function bubbles(browser) {
     `B2 纯文本只选第二段（「${state.text.trim()}」）`,
   );
   ok(!state.text.includes("用户第一段"), "B2 选区不含第一段（段落扩展边界正确）");
+
+  // B3 触屏双击进入选区（与菜单「选取文字」同源），不打开长按菜单。
+  await clearByGesture();
+  await page.waitForTimeout(300);
+  const dtPoint = await doubleTapText(page, "助手第二段");
+  ok(!!dtPoint, "B3 命中助手第二段文本（双击）");
+  await page.waitForTimeout(350);
+  state = await selectionState(page, "助手第二段");
+  ok(
+    state.text.trim() === "助手第二段，用于选取验证。",
+    `B3 双击助手气泡选中第二段（「${state.text.trim()}」）`,
+  );
+  ok(state.userSelect === "text", `B3 双击选区模式 user-select:text（${state.userSelect}）`);
+  ok(!state.menuOpen, "B3 双击不打开长按菜单");
+
+  // B3b 用户气泡双击同样生效（只选第二段）。
+  await clearByGesture();
+  await page.waitForTimeout(300);
+  await doubleTapText(page, "用户第二段");
+  await page.waitForTimeout(350);
+  state = await selectionState(page, "用户第二段");
+  ok(
+    state.text.trim() === "用户第二段，用于选取验证。",
+    `B3b 双击用户气泡只选第二段（「${state.text.trim()}」）`,
+  );
+  ok(!state.text.includes("用户第一段"), "B3b 双击选区不含第一段");
+  ok(state.userSelect === "text", `B3b 双击选区模式 user-select:text（${state.userSelect}）`);
+
+  // B3c 负例：两下间隔超过双击阈值（320ms）不进入选区。
+  await clearByGesture();
+  await page.waitForTimeout(300);
+  await doubleTapText(page, "助手第二段", 450);
+  await page.waitForTimeout(350);
+  state = await selectionState(page, "助手第二段");
+  ok(state.text.trim() === "", `B3c 慢速两下轻点不触发双击选区（「${state.text.trim()}」）`);
+  ok(state.userSelect === "none", `B3c 慢速两下轻点后仍 user-select:none（${state.userSelect}）`);
   await ctx.close();
 }
 

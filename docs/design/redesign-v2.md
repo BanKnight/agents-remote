@@ -4107,3 +4107,18 @@ DOM 实测（移动 390 / `hasTouch`）：思考+正文+消耗总结气泡 pad `
 - **验证**：`probe-bubble-input-modes` 新增 D5（`hasTouch:true` 宽屏：hover 未按下即
   `pointer-kind=fine` 且气泡可选、鼠标拖选成功、触屏按下 `user-select:none`、再鼠标拖选恢复），
   38/38；`probe-long-press-selection` 24/24。
+
+### §6.76 气泡触屏双击进入选区（2026-12-27 用户反馈）
+
+**反馈**：「很多 app 的行为是：长按出菜单，双击出选取，而目前双击这个行为没出现」。
+
+**实现**：
+- `ClaudeSessionDetailRoute.tsx` 新增 `useBubbleDoubleTapSelect`（用户/助手气泡共用）：仅
+  `pointerType === "touch"` 且 `availability.copyable && !sel.selecting` 时生效。capture 阶段
+  跟踪两次短按（间隔 ≤320ms、单次 ≤280ms、位移 ≤24px），第二下 pointerup 时以该点坐标调
+  `sel.capture` + `sel.requestSelect`——与长按菜单「选取文字」同一选区映射（块级/段落/整条兜底）。
+- 交互元素（`a/button/input/textarea/select/[role=button]/[contenteditable]/img`）上的双击不拦截；
+  第二下若持续 >500ms 仍由长按路径出菜单；桌面鼠标双击不经过该 hook（浏览器原生选词）。
+- **验证**：`probe-long-press-selection` 新增 B3（助手/用户气泡双击选区、不弹菜单）与 B3c
+  （间隔 >320ms 不触发）；`probe-bubble-input-modes` 新增 D6（桌面鼠标双击原生选词、不触发触屏
+  选区模式/菜单）。
