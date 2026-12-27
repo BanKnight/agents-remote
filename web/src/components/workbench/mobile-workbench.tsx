@@ -2,6 +2,7 @@ import {
   Fragment,
   type CSSProperties,
   type ReactNode,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -347,6 +348,16 @@ function MobileFileFocus({ path }: { path: string }) {
   // back = 父目录名（原型 `scripts`）；根文件 = 「服务器根」（files.rootDirectory）。
   const backLabel = lastSlash === -1 ? t("files.rootDirectory") : relPath.slice(0, lastSlash);
   const fileName = relPath.split("/").pop() || relPath;
+  // md 内链容器（批 13 反馈⑤）：基准 = 当前预览文件目录，打开 /files/file/$ push 页。
+  const mdLinkHandler = useMemo(
+    () => ({
+      open: (href: string) => {
+        const resolved = resolveRelativeFilePath(relPath, href);
+        void navigate({ to: "/files/file/$", params: { _splat: `${fp}/${resolved}` } });
+      },
+    }),
+    [fp, navigate, relPath],
+  );
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden" ref={setSwipeBackNode}>
       {/* iOS 26 文字返回导航行（design_spec §7.6）：编辑态右侧 = [放弃][完成] 文字对
@@ -400,12 +411,7 @@ function MobileFileFocus({ path }: { path: string }) {
       </MobileNavBar>
       {/* md 内链容器（批 13 反馈⑤）：Provider 只包 FilePreviewPane，value 以当前预览文件
           目录为基准解析相对 href → push 页内导航换目标文件（/files/file/$，fp 前缀全路径）。 */}
-      <MarkdownLinkContext.Provider
-        value={(href) => {
-          const resolved = resolveRelativeFilePath(relPath, href);
-          void navigate({ to: "/files/file/$", params: { _splat: `${fp}/${resolved}` } });
-        }}
-      >
+      <MarkdownLinkContext.Provider value={mdLinkHandler}>
         <FilePreviewPane
           editing={editing}
           editingActions="nav"
@@ -440,6 +446,7 @@ type MobileFocusBodyProps = {
 function MobileFocusBody({ focusId, scope }: MobileFocusBodyProps) {
   const { t } = useT();
   const navigateWorkbench = useWorkbenchNavigate();
+  const navigate = useNavigate();
   const [layout] = useWorkbenchLayout();
   const [tab, setTab] = useAtom(workbenchMobileFocusTabAtom);
   const { refs: order } = useScopeInstanceOrder(scope);
@@ -474,10 +481,24 @@ function MobileFocusBody({ focusId, scope }: MobileFocusBodyProps) {
     if (!projectName) return;
     setProjectFilesPaths((prev) => ({ ...prev, [projectName]: path }));
   };
+  // 稳定回调（PanelRouter = memo）：openGlobalFile 收 (project, path)，供 PanelRouter 直传；
+  // ctx.onOpenFile 形状 (path) 由 openFocusFile 包装（依赖 projectName 变化才换引用）。
+  const openGlobalFile = useCallback(
+    (project: string | null | undefined, path: string) => {
+      if (!project) return;
+      void navigate({ to: "/files/file/$", params: { _splat: `${project}/${path}` } });
+    },
+    [navigate],
+  );
+  const openFocusFile = useCallback(
+    (path: string) => openGlobalFile(projectName, path),
+    [openGlobalFile, projectName],
+  );
   const ctx: WorkbenchTabPluginContext = {
     projectKey: projectName ?? null,
     currentPath: filesPath,
     onPathChange: setFilesPath,
+    onOpenFile: openFocusFile,
   };
   const visiblePlugins = WORKBENCH_TAB_PLUGINS.filter((plugin) => plugin.when(ctx));
   // 记忆的 tab 若在当前 ctx 不可见（如全局作用域下 project-scoped 的 files/git 隐藏，
@@ -517,6 +538,7 @@ function MobileFocusBody({ focusId, scope }: MobileFocusBodyProps) {
           <div className={activePlugin ? "hidden" : "flex min-h-0 flex-1 flex-col overflow-hidden"}>
             <PanelRouter
               key={focusId}
+              onOpenFile={openGlobalFile}
               panelRef={{ kind: "session", projectName, sessionId: focusId }}
             />
           </div>
@@ -766,6 +788,16 @@ function MobileProjectWorkbench({
     ensurePanelTab(tab);
     activatePanelTab(tab.id);
   };
+  // PanelRouter = memo：onOpenFile 需引用稳定，而 openInspectionPanel / openPanelFileTab 每次
+  // 渲染新建（依赖 usePanelTabRegistry 返回的函数）→ ref 持最新闭包，回调本身 useCallback([])。
+  const panelLinkActionsRef = useRef({ openInspectionPanel, openPanelFileTab });
+  useEffect(() => {
+    panelLinkActionsRef.current = { openInspectionPanel, openPanelFileTab };
+  });
+  const handlePanelOpenFile = useCallback((_projectName: string, path: string) => {
+    panelLinkActionsRef.current.openInspectionPanel();
+    panelLinkActionsRef.current.openPanelFileTab(path);
+  }, []);
   // 面板内 diff（03r「L3 是面板内深度页」批3 收敛）：git 变更行 / file 标签「查看 diff」→
   // 面板级瞬态呈现（l3Body 覆盖层），back 清本态回标签条——不再写中栏 git tab + URL focus
   //（旧体系仅剩深链/存量 tab 渲染路径，入口清零后自然消亡）。from 记录来源标签（back 标签）。
@@ -1024,7 +1056,9 @@ function MobileProjectWorkbench({
               const { projectName: fp, path: relPath } = splitFilePath(tab.path);
               return (
                 <MarkdownLinkContext.Provider
-                  value={(href) => openPanelFileTab(resolveRelativeFilePath(relPath, href))}
+                  value={{
+                    open: (href) => openPanelFileTab(resolveRelativeFilePath(relPath, href)),
+                  }}
                 >
                   <FilePreviewPane
                     editing={editingFileTabId === tab.id}
@@ -1042,6 +1076,7 @@ function MobileProjectWorkbench({
             // nav ⋯——copyLinkInBody=false；rel 页跳转 = 换本标签目标，面板不退出）。
             <L3WikiReader
               copyLinkInBody={false}
+              onOpenFile={(path) => openPanelFileTab(path)}
               onOpenPage={openPanelWikiReadTab}
               projectName={scope.key}
               slug={tab.slug}
@@ -1811,7 +1846,7 @@ function MobileProjectWorkbench({
                     scope={item.ref.scope}
                   />
                 ) : (
-                  <PanelRouter panelRef={item.ref} />
+                  <PanelRouter onOpenFile={handlePanelOpenFile} panelRef={item.ref} />
                 )}
               </div>
             );

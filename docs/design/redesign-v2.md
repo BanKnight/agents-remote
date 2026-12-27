@@ -919,7 +919,7 @@ e2e 侧：middle-tab-left 重写为 desktop-side（side 结构 + footnav 导航�
 2. **jotai `atomWithStorage` getOnInit 缺省 false 陷阱**：`baseAtom = atom(initialValue)`，storage 值在 `baseAtom.onMount` 才派发——effect 的 mount 闭包读到的**恒是 initialValue**（右栏折叠记忆恒 true → 投影永不触发）。**修复 = effect 依赖该 storage 派生值**，等 storage 落地后再投影（jotai/vanilla/utils.js:504-516 实证）。
 3. **panelFileTab path 编码不匹配**：id/path 用 `:` 分隔 vs 消费端 splitFilePath 按 `/` 拆 → file 标签 body 收到含项目名前缀的 path → preview 404 → error 分支（无 l3-file-preview）。修复 = 单点改 `/` 分隔 + RightPanelTabs 拆 relPath。
 
-**diverge 记档**：① 会话流 tool card 文件链接不可点击（03ab 直达覆盖树/面板入口，会话流内联卡留后续）；② stickyWorkbenchSearch 的 rightTab 透传保留（幂等无害）；③ html render iframe 语境归全局 /files 页 FilesPanel——检视面板 file 标签 = 03q 源码形态无 render toggle（批7 sandbox 收紧时一并处理）；④ iPad 竖屏 <1024 全屏中间态（批2 记档 ③ 延续，桌面 ptabs 只做 ≥1024）；⑤ 桌面右栏折叠 = 卸载（与移动零销毁不对称：滚动位/file 标签 cwd/diff 栈跨折叠丢失；保挂载是行为变更牵扯 RailButton/aside 渲染条件，留后续批次）；⑥ tabpanel id/aria-controls 关联未做（role=tablist 已补，读屏树待补全）。
+**diverge 记档**：① 会话流 tool card 文件链接不可点击（03ab 直达现已覆盖会话流正文 markdown 相对文件链接与 wiki 阅读正文，见 §6.77；会话流内 wiki 引用暂不识别、含 `.md` 按项目根相对文件打开；tool card 路径文本仍留后续）；② stickyWorkbenchSearch 的 rightTab 透传保留（幂等无害）；③ html render iframe 语境归全局 /files 页 FilesPanel——检视面板 file 标签 = 03q 源码形态无 render toggle（批7 sandbox 收紧时一并处理）；④ iPad 竖屏 <1024 全屏中间态（批2 记档 ③ 延续，桌面 ptabs 只做 ≥1024）；⑤ 桌面右栏折叠 = 卸载（与移动零销毁不对称：滚动位/file 标签 cwd/diff 栈跨折叠丢失；保挂载是行为变更牵扯 RailButton/aside 渲染条件，留后续批次）；⑥ tabpanel id/aria-controls 关联未做（role=tablist 已补，读屏树待补全）。
 
 **reviewer 消化**（design：2 Major + 6 Minor）：
 
@@ -4122,3 +4122,55 @@ DOM 实测（移动 390 / `hasTouch`）：思考+正文+消耗总结气泡 pad `
 - **验证**：`probe-long-press-selection` 新增 B3（助手/用户气泡双击选区、不弹菜单）与 B3c
   （间隔 >320ms 不触发）；`probe-bubble-input-modes` 新增 D6（桌面鼠标双击原生选词、不触发触屏
   选区模式/菜单）。
+
+### §6.77 聊天流 / wiki 阅读正文相对文件链接直达（03ab 补齐 + wiki 正文链接分流）（2026-12-28 用户反馈）
+
+**反馈**：「在聊天流中，可以嵌入文件路径，移动端用户可以通过侧边栏打开，宽屏则在中栏打开，
+但是我发现似乎比较严格，例如如果路径是 docs 这样开头的就不行，会提示不存在」。
+
+**根因（一手证据）**：全仓无 `docs` 前缀限制。① 聊天流 markdown 相对链接靠
+`MarkdownLinkContext` 接管，但该 Provider 只挂在 5 处文件预览容器，会话面板 / 四端聊天均未接
+（03ab 从未实现）→ 点击走浏览器默认导航到 `/projects/$key/session/docs/...`（无匹配路由）→
+`NotFoundRedirect` 回 `/`；② 唯一可达的「不存在」= `wiki.pageMissing`「Wiki 页面不存在」
+（仅 `L3WikiReader` 渲染）：wiki 阅读正文里的相对链接（含 `/`，如
+`docs/design/design_spec.md`）被浏览器解析成 `/projects/$key/wiki/docs/...` → 后端
+`sanitizeWikiSlug`（`WIKI_SLUG_RE` 为 flat slug 拒 `/`）→ 400/404 → 显示「Wiki 页面不存在」。
+
+**决策与实现**：
+- **判定泛化**：`relative-md-link.ts` `isRelativeMdHref` → `isRelativeFileHref`（剥 `#`/`?`
+  后非空、不以 `/` 结尾、末段非 `.`/`..` 且带 `[A-Za-z0-9]+` 扩展名；拒 scheme、`//` 与前导
+  空白/控制字符）。既有 5 处文件预览 Provider 自然支持非 `.md` 相对文件链接；解析基准保持当前
+  文件目录。
+- **Provider 契约对象化**：`MarkdownLinkHandler` = `{ open(href); accepts?(href) }`（缺省用
+  `isRelativeFileHref` 判定）。`MARKDOWN_COMPONENTS.a` 先判外链（`{...rest}` 提前防覆盖
+  `target/rel`），再 `accepts?.(href) ?? isRelativeFileHref(href)` 接管；外链/路由保持默认。
+- **聊天流单点挂 Provider**：`PanelRouterBase` 的 agent 分支包 `MarkdownLinkContext.Provider`，
+  value = `{ open: (href) => onOpenFile(projectName, resolveRelativeFilePath("", href)) }`
+  （项目根基准）；一处覆盖桌面中栏与移动保活 session 面板、四端聊天及内部 `MarkdownString`
+  （tool_result / Plan / Ask）。
+- **移动落点**：项目 scope 保活 `<PanelRouter>` → `openInspectionPanel() + openPanelFileTab(path)`；
+  global scope `MobileFocusBody`（无检视面板）→ `navigate` `/files/file/$`（`MobileFileFocus`
+  push 页，与 `MobileFilesOverview.onOpenFile` 同路径）。两处 `PanelRouter` 的 `onOpenFile`
+  经 `useCallback`/ref 稳定化，避免 `memo(PanelRouter)` 被每次渲染新闭包击穿。
+- **wiki 正文分流**：新增 `wiki-body-link.ts` `resolveWikiBodyLink(href, pageSlugs)` +
+  `acceptsWikiBodyLink(href, pageSlugs, hasFileOpener)`——命中 wiki index slug（裸 slug、`./`
+  前缀、`.md` 后缀与原始值）→ `onOpenPage`；否则有 `onOpenFile` 且为相对文件路径 → 按项目根
+  相对文件打开；无 `onOpenFile` 时**不接管**文件链接（保留浏览器默认，不静默吞点击）。`L3WikiReader`
+  正文包 `MarkdownLinkContext.Provider`（`accepts: acceptsWikiBodyLink`，Provider value +
+  wikiSlugs 均 `useMemo`）；三处接线：移动面板 wikiread 标签（`openPanelFileTab`）、桌面
+  `WikireadTabBody`（中栏 file 标签）、`WikiToolTab` 栏内阅读态（`WorkbenchTabPluginContext.onOpenFile`
+  仅移动 focus ctx 使用；`RightPanelTabs` 原本传的 `onOpenFile` 是死接线已删）。后端 flat slug
+  校验不放开（Wiki 页仍是 flat slug，多段路径明确归文件）。
+- **审查消化**：design-reviewer P1（裸 slug/`./slug` 因扩展名门控不可达）→ accepts 契约下沉 +
+  `acceptsWikiBodyLink`；P2（移动 PanelRouter 回调不稳定）→ 稳定化；P3（死接线、无 opener 吞
+  点击、文档边界、探针补裸 slug/幂等/pageerror）全部落实。security-reviewer 无高/中危；低危
+  加固：外链 `{...rest}` 顺序、前导空白/控制字符拒绝。
+- **验证**：单测 `relative-md-link.test.ts` / `wiki-body-link.test.ts`（含前导空白反例、
+  `acceptsWikiBodyLink` 表）；浏览器探针 `scripts/probe-chat-file-links.mjs`（桌面 session 面板 /
+  移动 project scope / 移动 global scope / 桌面中栏 wikiread / 移动面板 wikiread / 移动 global
+  wiki 栏内阅读；含裸 slug `guide` / `./guide` 切页、同目标重复点击不新增标签、`pageerror` 零）。
+
+**边界**：只拦截带扩展名的相对文件路径（无扩展名站内相对路由保持浏览器默认）；**会话流内 wiki
+引用暂不识别**（含 `.md` 按项目根相对文件打开，裸 slug 支持仅 wiki 阅读器正文）；index 尚未
+加载完的极短窗口可能把 `foo.md` 当文件打开（可接受）；不包含 tool card 路径文本、MCP App
+iframe 内链接、`[[wikilink]]`。

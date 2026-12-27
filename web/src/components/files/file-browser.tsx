@@ -1454,12 +1454,14 @@ export function FilesPanel({
   // 相对 .md 链接是死链）。Provider 罩 previewPanel，基准 = 当前预览文件（selectedFilePath，
   // 项目相对路径），目标经 onOpenFile 既有打开通道（inspection 模式调用方即 FilesToolTab /
   // workbench-tab-plugin 全局语境——后者不传 onOpenFile，value=null 保持浏览器默认，已知限制）。
-  // useMemo 防每次 render 新箭头造成 context churn（同 P2-4 教训）。
+  // useMemo 防每次 render 新对象造成 context churn（同 P2-4 教训）。
   const mdLinkOpen = useMemo(
     () =>
       onOpenFile && effectiveProjectName && selectedFilePath !== undefined
-        ? (href: string) =>
-            onOpenFile(effectiveProjectName, resolveRelativeFilePath(selectedFilePath, href))
+        ? {
+            open: (href: string) =>
+              onOpenFile(effectiveProjectName, resolveRelativeFilePath(selectedFilePath, href)),
+          }
         : null,
     [onOpenFile, effectiveProjectName, selectedFilePath],
   );

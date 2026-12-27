@@ -1190,7 +1190,9 @@ function FilesPushPreview({
       {/* md 内链容器（批 13 反馈⑤）：Provider 只包 FileTabPreview（渲染 MarkdownString 的
           子树），value 以当前 push 文件的目录为基准解析相对 href → 推入态内打开目标文件。 */}
       <MarkdownLinkContext.Provider
-        value={(href) => onOpenFile(projectName, resolveRelativeFilePath(relativePath, href))}
+        value={{
+          open: (href) => onOpenFile(projectName, resolveRelativeFilePath(relativePath, href)),
+        }}
       >
         <FileTabPreview panelRef={panelRef} />
       </MarkdownLinkContext.Provider>

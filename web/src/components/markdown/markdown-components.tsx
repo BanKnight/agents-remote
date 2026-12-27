@@ -3,7 +3,7 @@ import type { Components } from "react-markdown";
 import { CodeBlock } from "./CodeBlock";
 import { ExpandableParagraph, ExpandableTable } from "./content-expand";
 import { ImageThumb } from "../ui/image-lightbox";
-import { isRelativeMdHref } from "../files/relative-md-link";
+import { isRelativeFileHref } from "../files/relative-md-link";
 
 // react-markdown / assistant-ui 共用的 components override。
 //
@@ -18,12 +18,20 @@ import { isRelativeMdHref } from "../files/relative-md-link";
 // 按钮自然隐藏（html 代码块在文件预览里有 render mode 兜底，无需跳 tab）。
 export const HtmlRenderContext = createContext<((html: string) => void) | null>(null);
 
-// MarkdownLinkContext：md 相对链接（isRelativeMdHref，docs/next.md 等项目内相对 .md）的
-// 打开回调。Provider 缺省 = 相对 .md 链接保持浏览器默认行为（同 HtmlRenderContext 的
-// 优雅降级）；接 Provider 的容器语义 = 打开 href 指向的项目文件。a 组件只把 href 原样
-// 透传（未 resolve）——以当前文件目录解析成项目相对路径的责任在 Provider 侧，用
-// resolveRelativeFilePath（../files/relative-md-link）闭进回调。
-export const MarkdownLinkContext = createContext<((href: string) => void) | null>(null);
+// MarkdownLinkContext：相对链接的接管契约。Provider 缺省 = 相对链接保持浏览器默认行为
+//（同 HtmlRenderContext 的优雅降级）；接 Provider 的容器语义 = 打开 href 指向的项目文件
+//（文件预览以当前文件目录、会话面板与 wiki 阅读器以项目根为解析基准）。
+// - open：打开 href（原样，未 resolve）——解析责任在 Provider 侧，用 resolveRelativeFilePath
+//   （../files/relative-md-link）闭进回调；
+// - accepts（可选）：是否接管该 href 的判定；缺省 = isRelativeFileHref（带扩展名的相对文件
+//   路径）。wiki 阅读器需要接管裸 slug（guide / ./guide）时提供自定义判定，否则裸 slug 在
+//   a 组件门控阶段就被拒、永远到不了 Provider。
+export type MarkdownLinkHandler = {
+  open: (href: string) => void;
+  accepts?: (href: string) => boolean;
+};
+
+export const MarkdownLinkContext = createContext<MarkdownLinkHandler | null>(null);
 
 function MarkdownImage({ src, alt }: { src: string; alt: string }) {
   if (!src) return null;
@@ -81,25 +89,28 @@ export function isExternalLink(
 
 export const MARKDOWN_COMPONENTS: Components = {
   a: ({ href, children, node: _node, ...rest }) => {
-    const openRelativeMd = useContext(MarkdownLinkContext);
+    const linkHandler = useContext(MarkdownLinkContext);
     if (isExternalLink(href)) {
       return (
-        <a href={href} target="_blank" rel="noopener noreferrer" {...rest}>
+        <a {...rest} href={href} target="_blank" rel="noopener noreferrer">
           {children}
         </a>
       );
     }
-    // 相对 .md 链接：接 Provider 的容器接管点击（打开对应文件），阻断浏览器默认导航
-    //（SPA 下 404）；无 Provider 落到裸 <a> 现行为。href 原样透传，未 resolve。
-    if (typeof href === "string" && openRelativeMd !== null && isRelativeMdHref(href)) {
-      const relativeMdHref = href;
+    // 相对链接：接 Provider 的容器按 accepts 判定接管点击（打开对应文件 / wiki 页），阻断
+    // 浏览器默认导航（SPA 下 404）；无 Provider 落到裸 <a> 现行为。href 原样透传，未 resolve。
+    if (
+      typeof href === "string" &&
+      linkHandler !== null &&
+      (linkHandler.accepts?.(href) ?? isRelativeFileHref(href))
+    ) {
       return (
         <a
           href={href}
           {...rest}
           onClick={(event) => {
             event.preventDefault();
-            openRelativeMd(relativeMdHref);
+            linkHandler.open(href);
           }}
         >
           {children}

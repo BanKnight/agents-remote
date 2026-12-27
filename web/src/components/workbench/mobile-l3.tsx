@@ -44,6 +44,8 @@ import { RenderModeToggle } from "../files/render-mode-toggle";
 import { useFileEditor, useFilePreview } from "../files/use-file-editor";
 import { useConfirm } from "../shell/confirm-dialog";
 import { MarkdownString } from "../markdown/MarkdownString";
+import { MarkdownLinkContext, type MarkdownLinkHandler } from "../markdown/markdown-components";
+import { acceptsWikiBodyLink, resolveWikiBodyLink } from "./wiki-body-link";
 import { useT } from "../../i18n";
 import {
   ListGroup,
@@ -1671,6 +1673,9 @@ export type L3WikiReaderProps = {
   slug: string;
   /** rel「同组页」跳转（同首 tag 的其他页，组件内派生）。 */
   onOpenPage: (slug: string) => void;
+  /** 正文相对文件链接（docs/... 等）→ 打开项目根相对文件（03ab 链接直达）。
+   *  未传 = 不接管文件链接（accepts 返回 false，保留浏览器默认行为；不静默吞点击）。 */
+  onOpenFile?: (path: string) => void;
   /** 正文内「复制链接」wlink 保留（桌面中栏默认 true 保底；v1.5 移动面板标签传 false——
    * 复制链接收敛进 nav ⋯ 菜单，wiki-reader 原型 .fmeta 右端只有 actbtn）。 */
   copyLinkInBody?: boolean;
@@ -1686,6 +1691,7 @@ export type L3WikiReaderProps = {
  */
 export function L3WikiReader({
   copyLinkInBody = true,
+  onOpenFile,
   onOpenPage,
   projectName,
   slug,
@@ -1694,6 +1700,23 @@ export function L3WikiReader({
   const setWikiRefs = useSetAtom(workbenchWikiRefsAtom);
   const page = useWikiPage(projectName, slug, WIKI_QUERY_SCOPE);
   const index = useWikiIndex(projectName, WIKI_QUERY_SCOPE);
+  // 正文链接分流（03s）：index slug 列表与 Provider 契约用 useMemo 稳定（accepts 允许裸
+  // slug / ./slug 进入 resolveWikiBodyLink；无 onOpenFile 时不被文件链接静默吞掉）。
+  const wikiSlugs = useMemo(
+    () => (index.data?.pages ?? []).map((p) => p.slug),
+    [index.data?.pages],
+  );
+  const wikiLinkHandler = useMemo<MarkdownLinkHandler>(
+    () => ({
+      accepts: (href) => acceptsWikiBodyLink(href, wikiSlugs, onOpenFile !== undefined),
+      open: (href) => {
+        const target = resolveWikiBodyLink(href, wikiSlugs);
+        if (target.kind === "wiki") onOpenPage(target.slug);
+        else onOpenFile?.(target.path);
+      },
+    }),
+    [onOpenFile, onOpenPage, wikiSlugs],
+  );
   // 注入目标会话（agent only；组件挂载即取——readbtn 菜单数据源）。
   const sessions = useQuery({
     queryKey: ["projects", projectName, "agent-sessions"],
@@ -1800,7 +1823,13 @@ export function L3WikiReader({
         </button>
       ) : null}
       <div className="px-[var(--row-inset)] py-2">
-        <MarkdownString text={page.data.body} />
+        {/* 正文相对链接分流（03s）：accepts 门控接管 wiki slug（含裸 slug / ./slug）与
+            （有 onOpenFile 时）相对文件路径；命中 wiki index slug → 同组/跨页 wiki 跳转，
+            否则按项目根相对文件路径打开（docs/design/design_spec.md 等 → 文件标签），不落回
+            浏览器导航到 /projects/$key/wiki/docs/... 被 flat slug 校验拒成「Wiki 页面不存在」。 */}
+        <MarkdownLinkContext.Provider value={wikiLinkHandler}>
+          <MarkdownString text={page.data.body} />
+        </MarkdownLinkContext.Provider>
       </div>
       {groupPeers.length > 0 ? (
         <>

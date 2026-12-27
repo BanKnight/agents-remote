@@ -848,10 +848,10 @@ export function AllSessionsGroupedList({
 
 type PanelRouterProps = {
   panelRef: WorkbenchPanelRef;
-  /** 相对 .md 内链目标打开（批 13 反馈⑤ review P1：MarkdownLinkContext per-panel 下沉——
-   *  中栏顶层单 Provider 用「当前激活 tab」当解析基准，split 多窗格下会按错窗格的文件目录
-   *  解析；下沉到 file 分支后每个 file panel 自带基准，session/git 等 pane 不被误罩（其内的
-   *  相对 .md 链接保持浏览器默认行为）。 */
+  /** 文件打开回调（03ab 链接直达 / 批 13 反馈⑤ md 内链）：
+   *  - file tab：MarkdownLinkContext per-panel 以本 panel 文件目录为解析基准；
+   *  - session 面板（聊天流）：MarkdownLinkContext 以项目根为解析基准（03ab 流内文件引用直达）；
+   *  - wikiread tab：wiki 正文相对文件链接以项目根为解析基准。 */
   onOpenFile?: (projectName: string, path: string) => void;
 };
 
@@ -873,21 +873,40 @@ type PanelRouterProps = {
 （memo 惯例，原 InstanceLeftOverview 同款——§6.12k 后已退役）。
  */
 function PanelRouterBase({ panelRef, onOpenFile }: PanelRouterProps) {
+  // 会话面板（聊天流）相对文件链接（03ab 流内文件引用直达）：解析基准 = 项目根
+  //（resolveRelativeFilePath("", href)）。file tab 的解析基准是当前文件目录（下方 file
+  // 分支自建），两者语义不同不共用。useMemo 保持 context value 引用稳定。
+  const sessionProjectName = panelRef.kind === "session" ? panelRef.projectName : null;
+  const sessionLinkHandler = useMemo(
+    () =>
+      onOpenFile && sessionProjectName
+        ? {
+            open: (href: string) =>
+              onOpenFile(sessionProjectName, resolveRelativeFilePath("", href)),
+          }
+        : null,
+    [onOpenFile, sessionProjectName],
+  );
   // file tab 渲染 FileTabPreview（v1.5 批 4：FilePreviewPane 中栏形态——预览/编辑/渲染三态
   // + editing atom 受控，05h 原型；queryScope="file-nav"，设计 §6 决策 16/18）。
   // path=全路径（含项目名前缀），FileTabPreview 内部 resolveRootBrowseTarget 解析 projectName
   // 走 project preview API（设计 workbench-stable-refactor Phase 3，去 projectName 字段）。
   // md 内链（批 13 反馈⑤ review P1）：MarkdownLinkContext per-panel——Provider 包本 panel 子树，
   // value 以**本 panel 的文件**目录为解析基准（split 多窗格下每个 file panel 自带基准，不共用
-  // 「当前激活 tab」）；session/git/skill 等 pane 不被误罩（其内的相对 .md 链接保持浏览器默认）。
+  // 「当前激活 tab」）；git/skill 等 pane 不被误罩（其内的相对链接保持浏览器默认）。
   if (panelRef.kind === "file") {
     const target = resolveRootBrowseTarget(panelRef.path);
     return (
       <MarkdownLinkContext.Provider
         value={
           onOpenFile && target.kind === "project"
-            ? (href) =>
-                onOpenFile(target.projectName, resolveRelativeFilePath(target.relativePath, href))
+            ? {
+                open: (href) =>
+                  onOpenFile(
+                    target.projectName,
+                    resolveRelativeFilePath(target.relativePath, href),
+                  ),
+              }
             : null
         }
       >
@@ -899,9 +918,10 @@ function PanelRouterBase({ panelRef, onOpenFile }: PanelRouterProps) {
   // wikiread 标签同一 reader 单源，actbtn「让 Agent 读这篇」随组件自带）。rel 同组页跳转
   // navigate 到 wiki 深链 URL → focus effect 开/激活对应 slug 的 wikiread tab（URL 单一管道，
   // 每 slug 一个 tab 与移动「同目标已开=激活幂等」同构）；copyLinkInBody=false 对齐
-  // wiki-reader 原型（.fmeta 右端仅 actbtn，无 wlink）。
+  // wiki-reader 原型（.fmeta 右端仅 actbtn，无 wlink）。onOpenFile 承接正文相对文件链接
+  //（docs/... 等 → 中栏 file tab，不再被浏览器导航到 /wiki/docs/... 报页面不存在）。
   if (panelRef.kind === "wikiread") {
-    return <WikireadTabBody panelRef={panelRef} />;
+    return <WikireadTabBody onOpenFile={onOpenFile} panelRef={panelRef} />;
   }
   // skill tab 渲染 SkillTabPreview（只读 SKILL.md 预览，对标 FileTabPreview）。name/projectName
   // 来自 tab ref（2026-10-24 起 tab 必带项目，preview 走项目 API——项目/全局可能同名技能）。
@@ -937,7 +957,11 @@ function PanelRouterBase({ panelRef, onOpenFile }: PanelRouterProps) {
   }
   const sessionType = inferSessionTypeFromId(panelRef.sessionId);
   if (sessionType === "agent") {
-    return <AgentPanelRouter panelRef={panelRef} />;
+    return (
+      <MarkdownLinkContext.Provider value={sessionLinkHandler}>
+        <AgentPanelRouter panelRef={panelRef} />
+      </MarkdownLinkContext.Provider>
+    );
   }
   if (sessionType === "terminal") {
     return <TerminalPanelRouter panelRef={panelRef} />;
@@ -952,11 +976,18 @@ export const PanelRouter = memo(PanelRouterBase);
  * 标签同一 reader 单源）。rel 同组页跳转 navigate wiki 深链 URL——focus effect 按 slug 开/
  * 激活 wikiread tab（每 slug 一 tab，URL 单一管道；跨 slug 不在组件内改 tab ref）。
  */
-function WikireadTabBody({ panelRef }: { panelRef: WikireadPanelRef }) {
+function WikireadTabBody({
+  onOpenFile,
+  panelRef,
+}: {
+  onOpenFile?: (projectName: string, path: string) => void;
+  panelRef: WikireadPanelRef;
+}) {
   const navigate = useNavigate();
   return (
     <L3WikiReader
       copyLinkInBody={false}
+      onOpenFile={onOpenFile ? (path) => onOpenFile(panelRef.projectName, path) : undefined}
       onOpenPage={(slug) => {
         if (slug === panelRef.slug) return;
         void navigate({

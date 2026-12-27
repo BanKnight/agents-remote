@@ -194,6 +194,9 @@ export function RightPanelTabs({
               ) : tab.kind === "pages" ? (
                 <PagesPanel createRequest={pagesAddRequest} projectName={projectKey} />
               ) : tab.kind === "wiki" ? (
+                // onOpenWiki 恒传 → WikiToolTab 栏内阅读分支不达（slug 恒 null），onOpenFile
+                // 在此是死接线，不传；桌面 wiki 阅读正文相对文件链接经中栏 wikiread tab 的
+                // WikireadTabBody 走 PanelRouter.onOpenFile。
                 <WikiToolTab
                   onOpenPage={onOpenWiki}
                   onQueryChange={setWikiSearchQuery}

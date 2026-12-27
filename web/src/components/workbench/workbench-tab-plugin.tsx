@@ -37,6 +37,9 @@ export type WorkbenchTabPluginContext = {
    */
   currentPath?: string;
   onPathChange?: (path: string) => void;
+  /** wiki 栏内阅读态正文相对文件链接 → 打开项目根相对文件（03ab 链接直达；MobileFocusBody
+   *  填全局文件 push 页跳转）。 */
+  onOpenFile?: (path: string) => void;
 };
 
 /**
@@ -341,6 +344,7 @@ export function GitToolTab({ projectKey }: { projectKey: string }) {
  */
 export function WikiToolTab({
   onOpenPage,
+  onOpenFile,
   projectKey,
   onQueryChange,
   query,
@@ -348,6 +352,8 @@ export function WikiToolTab({
   projectKey: string;
   /** 传入 = 页面行/rel 跳转直达中栏 wikiread tab（批 4 桌面检视器）；不传 = 栏内阅读态。 */
   onOpenPage?: (slug: string) => void;
+  /** 栏内阅读态正文相对文件链接 → 打开项目根相对文件（03ab 链接直达）。 */
+  onOpenFile?: (path: string) => void;
   /** 03p wiki 搜索 query（usePanelToolChip 提升共享——chip 与列表同 state）。 */
   onQueryChange?: (query: string) => void;
   query?: string;
@@ -398,6 +404,7 @@ export function WikiToolTab({
             中栏与 tabstrip 通路对齐关闭（design review P2-2）。 */}
         <L3WikiReader
           copyLinkInBody={false}
+          onOpenFile={onOpenFile}
           onOpenPage={(next) => {
             // 同层换页：撤掉可能待执行的返回 timer，否则 160ms 后它会把刚打开的页面关掉。
             nav.cancel();
@@ -452,7 +459,10 @@ export const WORKBENCH_TAB_PLUGINS: WorkbenchTabPlugin[] = [
   {
     id: "wiki",
     labelKey: "workbench.tabWiki",
-    render: (ctx) => (ctx.projectKey ? <WikiToolTab projectKey={ctx.projectKey} /> : null),
+    render: (ctx) =>
+      ctx.projectKey ? (
+        <WikiToolTab onOpenFile={ctx.onOpenFile} projectKey={ctx.projectKey} />
+      ) : null,
     when: (ctx) => ctx.projectKey !== null,
   },
 ];
