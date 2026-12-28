@@ -183,9 +183,19 @@ const FIND_SCROLLER = `(() => {
 })()`;
 
 async function setupCollapseMocks(page) {
+  // 左栏会话行数据源 = overview candidates（useGlobalInstanceCandidates 单一管道）；空数组
+  // 会让桌面 Part 4 点不到会话行。candidates 与 /api/sessions/stream 帧同源（mock 完备性）。
+  const candidate = {
+    ...PROBE_SESSION,
+    sessionId: PROBE_SESSION_ID,
+    type: "agent",
+  };
   await page.route(/\/api\/overview$/, (r) =>
-    r.fulfill(pageJson({ projectNames: [PROBE_PROJECT], candidates: [] })),
+    r.fulfill(pageJson({ projectNames: [PROBE_PROJECT], candidates: [candidate] })),
   );
+  await page.routeWebSocket(/\/api\/sessions\/stream/, (ws) => {
+    ws.send(JSON.stringify({ type: "sessions", sessions: [candidate] }));
+  });
   await page.route(/\/api\/state\/overview\/pinned-sessions$/, (r) =>
     r.fulfill(pageJson({ sessions: [] })),
   );

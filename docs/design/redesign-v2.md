@@ -4174,3 +4174,58 @@ DOM 实测（移动 390 / `hasTouch`）：思考+正文+消耗总结气泡 pad `
 引用暂不识别**（含 `.md` 按项目根相对文件打开，裸 slug 支持仅 wiki 阅读器正文）；index 尚未
 加载完的极短窗口可能把 `foo.md` 当文件打开（可接受）；不包含 tool card 路径文本、MCP App
 iframe 内链接、`[[wikilink]]`。
+
+### §6.78 异步子 Agent 启动回执不再误判「完成」（2026-12-28 用户反馈）
+
+**反馈**：「顶部聊天流的子agent提示，一出现就是提示完成，实际上还没完成的」。
+
+**根因**：Claude CLI `Agent` 工具后台启动时，`tool_use` 后立即返回一条 `tool_result`
+（`tool_use_result: { isAsync: true, status: "async_launched", agentId, ... }`），它是
+「已在后台启动」的**回执而非完成结果**。`normalizeChatStream` 把它当普通 `tool_result`
+写成 part 的 `result` → `renderChatStream` 产出 `tailResult` → `deriveStatus` /
+`deriveEntryStatus` 按 `hasTail` 立即判 complete，顶部概览条与 Agent 容器首帧即显示完成。
+
+**决策与实现**：
+- **异步状态单源**：`NormalizedPart` tool-call 新增 `asyncAgent?: { taskId?, status:
+  "running"|"completed"|"failed", error?, content?, usage? }`。启动回执只置
+  `asyncAgent.status = "running"`（`isAsyncAgentLaunchEnvelope`；`agentId` 缺失时从 result
+  文本 `agentId: ...` 回退提取），**不设 tail**。
+- **终态信号**（`normalizeChatStream` 单遍）：建 `task_id → tool_use_id` 映射
+  （`task_progress` / `task_started` / `task_notification` 的 `tool_use_id`、启动回执
+  `agentId`）。`task_progress` 更新用量与缺失 `task_id`；`task_updated` 读 `patch.status` /
+  `patch.error` / 顶层 `error`；`task_notification` 以 `status`（缺省按 error 判
+  failed/completed）+ `handback_report.text ?? summary ?? text` + `usage` 收口；JSONL
+  `attachment task_status`（`taskId`）恢复回放终态。终态单调：重复/乱序的 running 补丁不回退。
+- **渲染与状态派生**（`renderChatStream`）：`asyncAgent` running 时刻意不产出
+  `tailResult/tailStats/tailContent` → `deriveStatus` / `deriveEntryStatus` 保持 running
+  （顶部概览条显示「运行中」）；completed/failed 才由 `asyncAgent` 派生 `tailResult`
+  （`content ?? error ?? (failed ? "Agent failed" : "")`）、`tailIsError` 与 `tailStats`
+  （`status/totalTokens/totalToolUseCount/totalDurationMs`）。`asyncAgent` 按
+  `toolUseId → assistant item` 索引（part 在 item 内查，不缓存下标），避免长会话生命周期
+  事件全量扫描；重复启动回执不回退已收到的终态。
+- **回合边界**（`applyToolLifecycle`）：异步 Agent 的 running 态跨 turn-end 存活（后台任务
+  不随回合结束中断）；仅 `isResume`（新 CLI 进程、旧 relay 内存已丢）把未终态 running 标
+  `isInterrupted`；已 completed/failed 不动。`AgentContainerCustom` 增加同形可选 `asyncAgent`
+  字段。
+
+**验证**：
+- 单测 `web/src/routes/claude-adapter.test.ts` 新增 `describe("async Agent lifecycle")`：
+  launch 后跨 turn-end 保持 running、isResume → interrupted；task_notification completed 设
+  tailResult/tailStats/complete；task_updated completed 收口；failed notification → error；
+  attachment task_status 回放；文本解析 agentId；重复启动回执不回退终态；`applyToolLifecycle`
+  async 语义。
+- 浏览器探针 `scripts/probe-v15-batch7-skeleton.mjs` 新增 Part 3b：异步 Agent 启动后顶部
+  `.subbar` 含「运行中」且不出现「完成」、body 可见无 Final result/Error details；发
+  `task_notification` 后 `.subbar` 消失、body 折叠、tail 显示 3 tools / 126.3K tokens / 12s
+  与完成报告（P3b-1..8）；同步修复 Part 2 过期契约（`.dicon` → `.sicon` 身份位 fill 图标）
+  65 pass / 0 fail。
+- 回归：`scripts/probe-v2-m8-gaps.mjs` 90/0；`scripts/probe-claude-detail-perf.mjs` 16/0
+  （修复 Part 4 过期 mock：overview candidates 为空 + 未 mock `/api/sessions/stream` WS）。
+- 门禁：`format:check` / `lint` / `typecheck` / `test`（全包）；`ar-verify-css.mjs` PASS；
+  `ar-verify-tokens.mjs` strict 0。
+- 协议文档 `docs/research/claude-cli-stream-protocol.md` 补「异步 Agent 生命周期」实测
+  字段表与 UI 状态机约定；`attachment task_status` 补状态值。
+
+**边界**：JSONL resume 侧链 body 仍未实现（现有后续任务，不影响终态与统计）；同步
+`system.task_*` 仍共用 Task 列表语义（仅带 `tool_use_id` / 关联 `task_id` 的信号喂给
+asyncAgent）。

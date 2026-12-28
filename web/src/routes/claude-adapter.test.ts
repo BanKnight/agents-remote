@@ -124,7 +124,12 @@ const thinkingTokens = (estimatedTokens: number): SessionStreamServerMessage =>
 
 const taskStarted = (
   task_id: string,
-  fields: Partial<{ agentType: string; workflowName: string; prompt: string }> = {},
+  fields: Partial<{
+    agentType: string;
+    workflowName: string;
+    prompt: string;
+    tool_use_id: string;
+  }> = {},
 ): SessionStreamServerMessage =>
   ({
     type: "system",
@@ -135,7 +140,11 @@ const taskStarted = (
 
 const taskUpdated = (
   task_id: string,
-  fields: Partial<{ isBackgrounded: boolean; error: string }> = {},
+  fields: Partial<{
+    isBackgrounded: boolean;
+    error: string;
+    patch: Record<string, unknown>;
+  }> = {},
 ): SessionStreamServerMessage =>
   ({
     type: "system",
@@ -146,13 +155,37 @@ const taskUpdated = (
 
 const taskNotification = (
   task_id: string,
-  fields: Partial<{ text: string }> = {},
+  fields: Partial<{
+    text: string;
+    tool_use_id: string;
+    status: string;
+    error: string;
+    summary: string;
+    usage: Record<string, unknown>;
+    handback_report: { text: string };
+  }> = {},
 ): SessionStreamServerMessage =>
   ({
     type: "system",
     subtype: "task_notification",
     task_id,
     ...fields,
+  }) as unknown as SessionStreamServerMessage;
+
+const taskProgress = (
+  task_id: string,
+  tool_use_id: string,
+  usage: { total_tokens: number; tool_uses: number; duration_ms: number },
+): SessionStreamServerMessage =>
+  ({
+    type: "system",
+    subtype: "task_progress",
+    task_id,
+    tool_use_id,
+    description: "Background work",
+    subagent_type: "general-purpose",
+    usage,
+    last_tool_name: "Bash",
   }) as unknown as SessionStreamServerMessage;
 
 const systemStatus = (
@@ -629,6 +662,31 @@ const agentTail = (
       content: [{ type: "tool_result", tool_use_id: toolUseId, content: "final summary" }],
     },
     tool_use_result: envelope,
+  }) as unknown as SessionStreamServerMessage;
+
+// Async Agent launch acknowledgement (CLI v2.1.325): the tool_result arrives
+// immediately with an async_launched envelope; the agent keeps working in the
+// background and reports completion via task_notification later.
+const asyncAgentLaunch = (toolUseId: string, agentId: string): SessionStreamServerMessage =>
+  ({
+    type: "user",
+    message: {
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: toolUseId,
+          content: `Async agent launched successfully.\nagentId: ${agentId}`,
+        },
+      ],
+    },
+    tool_use_result: {
+      isAsync: true,
+      status: "async_launched",
+      agentId,
+      description: "Background work",
+      resolvedModel: "claude-sonnet-5-5",
+    },
   }) as unknown as SessionStreamServerMessage;
 
 describe("resolveAutoPermissionMode", () => {
@@ -1190,6 +1248,248 @@ describe("agent-container pipeline", () => {
         "agent-container",
     );
     expect(container).toBeUndefined();
+  });
+});
+
+describe("async Agent lifecycle", () => {
+  const customOf = (messages: ThreadMessageLike[]): Record<string, unknown> | undefined => {
+    const container = messages.find(
+      (m) =>
+        (m.metadata?.custom as Record<string, unknown> | undefined)?.systemMessageType ===
+        "agent-container",
+    );
+    return container?.metadata?.custom as Record<string, unknown> | undefined;
+  };
+  const statusOf = (custom: Record<string, unknown>) =>
+    deriveStatus({
+      hasTail: custom.tailResult != null,
+      isError: custom.tailIsError === true,
+      isInterrupted: custom.isInterrupted === true,
+    });
+  const baseRaw = (): SessionStreamServerMessage[] => [
+    user([{ type: "text", text: "do background work" }]),
+    assistant("a1", [
+      {
+        type: "tool_use",
+        id: "agent-async",
+        name: "Agent",
+        input: { subagent_type: "general-purpose", description: "Background work" },
+      },
+    ]),
+    agentBodyAssistant("b1", "agent-async", "turn-A", [{ type: "text", text: "working..." }]),
+    asyncAgentLaunch("agent-async", "task-async"),
+  ];
+
+  test("async launch stays running after turn-end and completes on task_notification", () => {
+    const runningRaw = [
+      ...baseRaw(),
+      taskProgress("task-async", "agent-async", {
+        total_tokens: 10,
+        tool_uses: 2,
+        duration_ms: 1500,
+      }),
+      result("success"),
+    ];
+    const running = renderChatStream(normalizeChatStream(runningRaw), { isResume: false });
+    const runningCustom = customOf(running)!;
+    expect(runningCustom).toBeDefined();
+    expect((runningCustom.asyncAgent as { status: string }).status).toBe("running");
+    // The launch acknowledgement must NOT be treated as the final tail.
+    expect(runningCustom.tailResult).toBeUndefined();
+    expect(runningCustom.tailIsError).not.toBe(true);
+    expect(runningCustom.isInterrupted).not.toBe(true);
+    expect((runningCustom.progress as { usage: { duration_ms: number } }).usage.duration_ms).toBe(
+      1500,
+    );
+    expect(statusOf(runningCustom)).toBe("running");
+
+    // Resume (fresh CLI process) abandons pending background runs.
+    const resumed = renderChatStream(normalizeChatStream(runningRaw), { isResume: true });
+    const resumedCustom = customOf(resumed)!;
+    expect(resumedCustom.isInterrupted).toBe(true);
+    expect(statusOf(resumedCustom)).toBe("interrupted");
+
+    const completedRaw = [
+      ...runningRaw,
+      taskNotification("task-async", {
+        tool_use_id: "agent-async",
+        status: "completed",
+        usage: { total_tokens: 126252, tool_uses: 1, duration_ms: 34820 },
+        handback_report: { text: "# Final report" },
+      }),
+    ];
+    const completed = renderChatStream(normalizeChatStream(completedRaw), { isResume: false });
+    const completedCustom = customOf(completed)!;
+    expect(completedCustom.tailResult).toBe("# Final report");
+    expect(completedCustom.tailContent).toBe("# Final report");
+    expect(completedCustom.tailIsError).toBe(false);
+    expect(completedCustom.tailStats).toMatchObject({
+      status: "completed",
+      totalTokens: 126252,
+      totalToolUseCount: 1,
+      totalDurationMs: 34820,
+    });
+    expect((completedCustom.asyncAgent as { status: string }).status).toBe("completed");
+    expect(statusOf(completedCustom)).toBe("complete");
+  });
+
+  test("task_updated patch settles completion without waiting for a notification", () => {
+    const raw = [
+      ...baseRaw(),
+      taskUpdated("task-async", { patch: { status: "completed", end_time: 123 } }),
+      result("success"),
+    ];
+    const custom = customOf(renderChatStream(normalizeChatStream(raw), { isResume: false }))!;
+    expect(custom.tailResult).toBe("");
+    expect(custom.tailIsError).toBe(false);
+    expect((custom.asyncAgent as { status: string }).status).toBe("completed");
+    expect(statusOf(custom)).toBe("complete");
+  });
+
+  test("duplicate launch ack does not revert a terminal async status", () => {
+    const raw = [
+      ...baseRaw(),
+      taskNotification("task-async", {
+        tool_use_id: "agent-async",
+        status: "completed",
+      }),
+      asyncAgentLaunch("agent-async", "task-async"),
+      result("success"),
+    ];
+    const custom = customOf(renderChatStream(normalizeChatStream(raw), { isResume: false }))!;
+    expect((custom.asyncAgent as { status: string }).status).toBe("completed");
+    expect(custom.tailResult).toBe("");
+    expect(statusOf(custom)).toBe("complete");
+  });
+
+  test("failed task_notification surfaces error state", () => {
+    const raw = [
+      ...baseRaw(),
+      taskNotification("task-async", {
+        tool_use_id: "agent-async",
+        status: "failed",
+        error: "agent crashed",
+      }),
+      result("success"),
+    ];
+    const custom = customOf(renderChatStream(normalizeChatStream(raw), { isResume: false }))!;
+    expect(custom.tailResult).toBe("agent crashed");
+    expect(custom.tailIsError).toBe(true);
+    expect((custom.asyncAgent as { status: string }).status).toBe("failed");
+    expect(statusOf(custom)).toBe("error");
+  });
+
+  test("JSONL attachment task_status replays the terminal status", () => {
+    const runningRaw = [
+      ...baseRaw(),
+      attachment("task_status", {
+        taskId: "task-async",
+        taskType: "local_agent",
+        description: "Background work",
+        status: "running",
+        deltaSummary: null,
+        outputFilePath: "",
+      }) as unknown as SessionStreamServerMessage,
+      result("success"),
+    ];
+    const runningCustom = customOf(
+      renderChatStream(normalizeChatStream(runningRaw), { isResume: false }),
+    )!;
+    expect((runningCustom.asyncAgent as { status: string }).status).toBe("running");
+    expect(statusOf(runningCustom)).toBe("running");
+
+    const completedRaw = [
+      ...runningRaw,
+      attachment("task_status", {
+        taskId: "task-async",
+        taskType: "local_agent",
+        description: "Background work",
+        status: "completed",
+        deltaSummary: null,
+        outputFilePath: "",
+      }) as unknown as SessionStreamServerMessage,
+    ];
+    const completedCustom = customOf(
+      renderChatStream(normalizeChatStream(completedRaw), { isResume: false }),
+    )!;
+    expect((completedCustom.asyncAgent as { status: string }).status).toBe("completed");
+    expect(statusOf(completedCustom)).toBe("complete");
+  });
+
+  test("falls back to parsing agentId from the launch text when the envelope omits it", () => {
+    const raw = [
+      user([{ type: "text", text: "go" }]),
+      assistant("a1", [
+        {
+          type: "tool_use",
+          id: "agent-async",
+          name: "Agent",
+          input: { subagent_type: "general-purpose", description: "Background work" },
+        },
+      ]),
+      agentBodyAssistant("b1", "agent-async", "turn-A", [{ type: "text", text: "working..." }]),
+      {
+        type: "user",
+        message: {
+          role: "user",
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "agent-async",
+              content: "Async agent launched successfully.\nagentId: parsed-id-123",
+            },
+          ],
+        },
+        tool_use_result: { isAsync: true, status: "async_launched" },
+      } as unknown as SessionStreamServerMessage,
+      taskProgress("parsed-id-123", "agent-async", {
+        total_tokens: 1,
+        tool_uses: 1,
+        duration_ms: 1,
+      }),
+      result("success"),
+    ];
+    const custom = customOf(renderChatStream(normalizeChatStream(raw), { isResume: false }))!;
+    expect((custom.asyncAgent as { taskId?: string }).taskId).toBe("parsed-id-123");
+    expect(statusOf(custom)).toBe("running");
+  });
+
+  test("applyToolLifecycle keeps a running async container alive across turn-end", () => {
+    const msg: ThreadMessageLike = {
+      role: "system",
+      content: [{ type: "text", text: "" }],
+      metadata: {
+        custom: {
+          systemMessageType: "agent-container",
+          asyncAgent: { taskId: "t", status: "running" },
+        },
+      },
+    };
+    const ended = applyToolLifecycle([msg], [1], { isResume: false });
+    expect(ended.changed).toBe(false);
+    expect(customOf(ended.messages)?.isInterrupted).toBeUndefined();
+
+    const resumed = applyToolLifecycle([msg], [], { isResume: true });
+    expect(resumed.changed).toBe(true);
+    expect(customOf(resumed.messages)?.isInterrupted).toBe(true);
+
+    const done = applyToolLifecycle(
+      [
+        {
+          ...msg,
+          metadata: {
+            custom: {
+              systemMessageType: "agent-container",
+              asyncAgent: { taskId: "t", status: "completed" },
+              tailResult: "ok",
+            },
+          },
+        },
+      ],
+      [1],
+      { isResume: true },
+    );
+    expect(done.changed).toBe(false);
   });
 });
 

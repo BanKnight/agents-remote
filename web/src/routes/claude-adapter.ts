@@ -971,6 +971,73 @@ export function extractAgentTail(envelope: unknown, fallbackContent?: string): A
   };
 }
 
+// ── Async Agent lifecycle signals ────────────────────────────────────
+// Claude CLI v2.1.325 的异步 Agent：Agent tool_use 立即返回一条 tool_result
+//（tool_use_result: { isAsync: true, status: "async_launched", agentId, ... }），
+// 这条回执只是「已在后台启动」，不是完成。完成/失败由后续 system 信号送达：
+// task_progress（运行中用量）、task_updated（patch.status）、task_notification
+//（终态 + usage + handback_report）、JSONL attachment task_status（回放终态）。
+// 这些信号只带 task_id / tool_use_id，需要建 task_id → tool_use_id 映射。
+
+export function isAsyncAgentLaunchEnvelope(envelope: unknown): boolean {
+  if (!envelope || typeof envelope !== "object") return false;
+  const e = envelope as Record<string, unknown>;
+  return e.isAsync === true || e.status === "async_launched";
+}
+
+export function extractAsyncAgentId(envelope: unknown, fallbackText?: string): string | undefined {
+  if (envelope && typeof envelope === "object") {
+    const e = envelope as Record<string, unknown>;
+    if (typeof e.agentId === "string" && e.agentId) return e.agentId;
+    if (typeof e.agent_id === "string" && e.agent_id) return e.agent_id;
+  }
+  if (typeof fallbackText === "string") {
+    const m = /\bagentId:\s*([A-Za-z0-9_-]+)/.exec(fallbackText);
+    if (m?.[1]) return m[1];
+  }
+  return undefined;
+}
+
+export function normalizeAsyncAgentStatus(raw: unknown): AsyncAgentState["status"] | undefined {
+  if (typeof raw !== "string" || !raw) return undefined;
+  switch (raw) {
+    case "completed":
+    case "complete":
+    case "succeeded":
+    case "success":
+      return "completed";
+    case "failed":
+    case "error":
+    case "cancelled":
+    case "canceled":
+    case "stopped":
+    case "interrupted":
+    case "killed":
+      return "failed";
+    case "running":
+    case "in_progress":
+    case "pending":
+    case "started":
+    case "queued":
+    case "async_launched":
+      return "running";
+    default:
+      return undefined;
+  }
+}
+
+export function extractAsyncAgentUsage(
+  raw: unknown,
+): { total_tokens?: number; tool_uses?: number; duration_ms?: number } | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const u = raw as Record<string, unknown>;
+  const usage: { total_tokens?: number; tool_uses?: number; duration_ms?: number } = {};
+  if (typeof u.total_tokens === "number") usage.total_tokens = u.total_tokens;
+  if (typeof u.tool_uses === "number") usage.tool_uses = u.tool_uses;
+  if (typeof u.duration_ms === "number") usage.duration_ms = u.duration_ms;
+  return Object.keys(usage).length > 0 ? usage : undefined;
+}
+
 // ── Unified message dispatch ─────────────────────────────────────────
 // Entry point for all live messages after batch processing.
 // Converts SessionStreamServerMessage → ThreadMessageLike | null.
@@ -1604,6 +1671,19 @@ export function applyToolLifecycle(
     }
     // Agent container (subagent tool): resolved when its tail result arrives.
     if (msg.role === "system" && custom?.systemMessageType === "agent-container") {
+      // Async Agent (background) may outlive the turn — turn-end does NOT
+      // interrupt it. Only resume (fresh CLI process) abandons pending runs.
+      const asyncAgent = custom.asyncAgent as AsyncAgentState | undefined;
+      if (asyncAgent) {
+        if (asyncAgent.status !== "running") return msg;
+        if (custom.isInterrupted === true) return msg;
+        if (!opts.isResume) return msg;
+        changed = true;
+        return {
+          ...msg,
+          metadata: { custom: { ...custom, isInterrupted: true } },
+        };
+      }
       if (custom.tailResult != null || custom.tailIsError === true || custom.isInterrupted === true)
         return msg;
       if (!turnEndedAt(i)) return msg;
@@ -1981,6 +2061,17 @@ export function messageToThreadLike(msg: SessionStreamServerMessage): ThreadMess
 //      "draw batch divider only when a visible neighbor exists" rule.
 // Both are pure functions; the hook wires them with useMemo.
 
+/** 异步 Agent（Claude CLI `Agent` 后台启动）的生命周期状态。 */
+export type AsyncAgentState = {
+  /** CLI task_id（= 启动回执 tool_use_result.agentId），用于 task_updated / task_status 关联。 */
+  taskId?: string;
+  status: "running" | "completed" | "failed";
+  error?: string;
+  /** 完成报告（task_notification.handback_report.text / summary），作为 Agent 的 tail 内容。 */
+  content?: string;
+  usage?: { total_tokens?: number; tool_uses?: number; duration_ms?: number };
+};
+
 export type NormalizedPart =
   | { type: "text"; text: string }
   | { type: "reasoning"; text: string }
@@ -2004,6 +2095,9 @@ export type NormalizedPart =
       controlRequestId?: string;
       structuredResult?: unknown;
       rawSnapshots?: SessionStreamServerMessage[];
+      // 异步 Agent：启动回执（isAsync/async_launched）不是完成态；终态由
+      // task_updated / task_notification / attachment task_status 驱动。
+      asyncAgent?: AsyncAgentState;
       progress?: {
         subagentType?: string;
         description: string;
@@ -2402,6 +2496,40 @@ export function normalizeChatStream(rawMessages: SessionStreamServerMessage[]): 
   // backgroundTaskId，而 system.background_tasks_changed 只带 task_id（= backgroundTaskId）
   // 不带 tool_use_id。在此单遍建映射，收到 background_tasks_changed 时反查注入 tool-call part。
   const bgTaskByToolUseId = new Map<string, string>();
+  // asyncTaskId → tool_use_id：异步 Agent 的 task_updated / attachment task_status
+  // 只带 task_id（= 启动回执 agentId），而 Agent tool-call 以 tool_use_id 为键。
+  const asyncTaskToToolUseId = new Map<string, string>();
+  // asyncAgent 只在启动回执分支创建一次，记下它所在的 assistant item——终态/进度
+  // 更新只在该 item 内查 part，避免长会话每条 lifecycle 事件全量扫 items。
+  // 不缓存 part 下标：同 message.id 的流式合并会 push/splice parts，下标会漂移。
+  const asyncAgentItems = new Map<string, Extract<ChatStreamItem, { kind: "assistant" }>>();
+  const findAsyncPartIndex = (
+    item: Extract<ChatStreamItem, { kind: "assistant" }>,
+    toolUseId: string,
+  ): number =>
+    item.parts.findIndex(
+      (p) => p.type === "tool-call" && p.toolCallId === toolUseId && p.asyncAgent !== undefined,
+    );
+  const updateAsyncAgent = (
+    toolUseId: string | undefined,
+    updater: (prev: AsyncAgentState) => AsyncAgentState,
+  ): boolean => {
+    if (!toolUseId) return false;
+    const item = asyncAgentItems.get(toolUseId);
+    if (!item) return false;
+    const partIdx = findAsyncPartIndex(item, toolUseId);
+    if (partIdx < 0) return false;
+    const part = item.parts[partIdx];
+    if (!part || part.type !== "tool-call" || !part.asyncAgent) return false;
+    const next = updater(part.asyncAgent);
+    if (next === part.asyncAgent) return false;
+    item.parts = item.parts.map((p, j) => (j === partIdx ? { ...part, asyncAgent: next } : p));
+    return true;
+  };
+  const resolveAsyncToolUseId = (taskId?: string, toolUseId?: string): string | undefined => {
+    if (typeof toolUseId === "string" && toolUseId) return toolUseId;
+    return typeof taskId === "string" && taskId ? asyncTaskToToolUseId.get(taskId) : undefined;
+  };
   // api_error messages whose parent isn't emitted yet; resolved lazily.
   const pendingApiErrors: SessionStreamServerMessage[] = [];
   // Slash-command names awaiting their synthetic response, in send order.
@@ -2891,23 +3019,51 @@ export function normalizeChatStream(rawMessages: SessionStreamServerMessage[]): 
         const rawBgId = (toolUseResult as Record<string, unknown>).backgroundTaskId;
         const bgTaskId = typeof rawBgId === "string" ? rawBgId : undefined;
         if (bgTaskId) bgTaskByToolUseId.set(bgTaskId, lastToolUseId);
+        const asyncLaunch = isAsyncAgentLaunchEnvelope(toolUseResult);
+        const launchResult = asyncLaunch
+          ? toolResults.find((r) => r.toolUseId === lastToolUseId)?.content
+          : undefined;
+        const asyncTaskId = asyncLaunch
+          ? extractAsyncAgentId(toolUseResult, launchResult)
+          : undefined;
+        if (asyncTaskId) asyncTaskToToolUseId.set(asyncTaskId, lastToolUseId);
         for (const item of items) {
           if (item.kind !== "assistant") continue;
           const partIdx = item.parts.findIndex(
             (p) => p.type === "tool-call" && p.toolCallId === lastToolUseId,
           );
           if (partIdx >= 0) {
-            item.parts = item.parts.map((p, j) =>
-              j === partIdx && p.type === "tool-call"
-                ? ({
-                    ...p,
-                    structuredResult: toolUseResult,
-                    // Bash run_in_background：标记后台任务，active 暂 false，由后续
-                    // background_tasks_changed 全量快照判定（无该消息则保持 false，不误报）。
-                    ...(bgTaskId ? { backgroundTask: { taskId: bgTaskId, active: false } } : {}),
-                  } as NormalizedPart)
-                : p,
-            );
+            item.parts = item.parts.map((p, j) => {
+              if (j !== partIdx || p.type !== "tool-call") return p;
+              const existingAsync = p.asyncAgent;
+              let nextAsync = existingAsync;
+              if (asyncLaunch) {
+                if (existingAsync && existingAsync.status !== "running") {
+                  // 重复启动回执不回退已收到的终态，仅在缺 taskId 时补齐。
+                  if (asyncTaskId && existingAsync.taskId !== asyncTaskId) {
+                    nextAsync = { ...existingAsync, taskId: asyncTaskId };
+                  }
+                } else if (asyncTaskId || !existingAsync) {
+                  nextAsync = {
+                    ...existingAsync,
+                    ...(asyncTaskId ? { taskId: asyncTaskId } : {}),
+                    status: "running" as const,
+                  };
+                }
+              }
+              return {
+                ...p,
+                structuredResult: toolUseResult,
+                // Bash run_in_background：标记后台任务，active 暂 false，由后续
+                // background_tasks_changed 全量快照判定（无该消息则保持 false，不误报）。
+                ...(bgTaskId ? { backgroundTask: { taskId: bgTaskId, active: false } } : {}),
+                // 异步 Agent 启动回执：先置 running，终态等 task_* / task_status。
+                ...(nextAsync ? { asyncAgent: nextAsync } : {}),
+              } as NormalizedPart;
+            });
+            if (asyncLaunch) {
+              asyncAgentItems.set(lastToolUseId, item);
+            }
             pushPartRaw(lastToolUseId, msg);
             break;
           }
@@ -3104,7 +3260,8 @@ export function normalizeChatStream(rawMessages: SessionStreamServerMessage[]): 
           last_tool_name?: string;
           usage?: { total_tokens?: number; tool_uses?: number; duration_ms?: number };
         };
-        const toolUseId = tp.tool_use_id;
+        if (tp.task_id && tp.tool_use_id) asyncTaskToToolUseId.set(tp.task_id, tp.tool_use_id);
+        const toolUseId = resolveAsyncToolUseId(tp.task_id, tp.tool_use_id);
         if (!toolUseId) continue;
 
         const progress = {
@@ -3118,16 +3275,34 @@ export function normalizeChatStream(rawMessages: SessionStreamServerMessage[]): 
           },
         };
 
-        // Search emitted assistant items.
+        const applyProgress = (p: NormalizedPart): NormalizedPart => {
+          if (p.type !== "tool-call") return p;
+          if (!p.asyncAgent) return { ...p, progress };
+          // 补全异步 Agent 的 task_id（启动回执缺 agentId 时由 progress 回填）。
+          const nextAsync =
+            tp.task_id && p.asyncAgent.taskId !== tp.task_id
+              ? { ...p.asyncAgent, taskId: tp.task_id }
+              : p.asyncAgent;
+          return { ...p, progress, asyncAgent: nextAsync };
+        };
+
+        // 异步 Agent 只在其所属 item 内定位；同步工具仍按原路径全量扫描。
+        const asyncItem = asyncAgentItems.get(toolUseId);
+        if (asyncItem) {
+          const partIdx = findAsyncPartIndex(asyncItem, toolUseId);
+          if (partIdx >= 0) {
+            asyncItem.parts = asyncItem.parts.map((p, j) => (j === partIdx ? applyProgress(p) : p));
+            pushPartRaw(toolUseId, msg);
+            continue;
+          }
+        }
         for (const item of items) {
           if (item.kind !== "assistant") continue;
           const partIdx = item.parts.findIndex(
             (p) => p.type === "tool-call" && p.toolCallId === toolUseId,
           );
           if (partIdx >= 0) {
-            item.parts = item.parts.map((p, j) =>
-              j === partIdx && p.type === "tool-call" ? { ...p, progress } : p,
-            );
+            item.parts = item.parts.map((p, j) => (j === partIdx ? applyProgress(p) : p));
             pushPartRaw(toolUseId, msg);
             break;
           }
@@ -3213,11 +3388,103 @@ export function normalizeChatStream(rawMessages: SessionStreamServerMessage[]): 
       }
 
       // TaskState: no item (scalar state handled by the handler).
-      if (
-        subtype === "task_started" ||
-        subtype === "task_updated" ||
-        subtype === "task_notification"
-      ) {
+      // 异步 Agent 的终态信号顺带喂给对应 Agent tool-call part 的 asyncAgent。
+      if (subtype === "task_started") {
+        const ts = msg as unknown as { task_id?: string; tool_use_id?: string };
+        if (ts.task_id && ts.tool_use_id) asyncTaskToToolUseId.set(ts.task_id, ts.tool_use_id);
+        continue;
+      }
+      if (subtype === "task_updated") {
+        const tu = msg as unknown as {
+          task_id?: string;
+          patch?: { status?: string; error?: string; end_time?: number };
+          error?: string;
+        };
+        const toolUseId = resolveAsyncToolUseId(tu.task_id);
+        if (toolUseId) {
+          const status = normalizeAsyncAgentStatus(tu.patch?.status);
+          const error =
+            typeof tu.patch?.error === "string" && tu.patch.error
+              ? tu.patch.error
+              : typeof tu.error === "string" && tu.error
+                ? tu.error
+                : undefined;
+          if (status || error) {
+            updateAsyncAgent(toolUseId, (prev) => {
+              const nextStatus = status ?? (error ? "failed" : prev.status);
+              // 终态不回退到 running（乱序/重复的 patch 不推翻已完成）。
+              if (nextStatus === "running" && prev.status !== "running") return prev;
+              const nextError = error ?? prev.error;
+              if (nextStatus === prev.status && nextError === prev.error) return prev;
+              return {
+                ...prev,
+                status: nextStatus,
+                ...(nextError ? { error: nextError } : {}),
+              };
+            });
+          }
+        }
+        continue;
+      }
+      if (subtype === "task_notification") {
+        const tn = msg as unknown as {
+          task_id?: string;
+          tool_use_id?: string;
+          status?: string;
+          error?: string;
+          summary?: string;
+          text?: string;
+          usage?: unknown;
+          handback_report?: { text?: unknown };
+        };
+        if (tn.task_id && tn.tool_use_id) asyncTaskToToolUseId.set(tn.task_id, tn.tool_use_id);
+        const toolUseId = resolveAsyncToolUseId(tn.task_id, tn.tool_use_id);
+        if (toolUseId) {
+          const error = typeof tn.error === "string" && tn.error ? tn.error : undefined;
+          const explicit = normalizeAsyncAgentStatus(tn.status);
+          // Notification 是终态事件：缺 status 按 completed（有 error 则 failed）。
+          const status: AsyncAgentState["status"] = explicit ?? (error ? "failed" : "completed");
+          const reportText =
+            tn.handback_report &&
+            typeof tn.handback_report === "object" &&
+            typeof tn.handback_report.text === "string"
+              ? tn.handback_report.text
+              : undefined;
+          const content =
+            reportText ??
+            (typeof tn.summary === "string" && tn.summary
+              ? tn.summary
+              : typeof tn.text === "string" && tn.text
+                ? tn.text
+                : undefined);
+          const usage = extractAsyncAgentUsage(tn.usage);
+          updateAsyncAgent(toolUseId, (prev) => {
+            if (status === "running" && prev.status !== "running") return prev;
+            const usageUnchanged =
+              !usage ||
+              (prev.usage !== undefined &&
+                (usage.total_tokens === undefined ||
+                  usage.total_tokens === prev.usage.total_tokens) &&
+                (usage.tool_uses === undefined || usage.tool_uses === prev.usage.tool_uses) &&
+                (usage.duration_ms === undefined || usage.duration_ms === prev.usage.duration_ms));
+            const nextUsage = usage && !usageUnchanged ? { ...prev.usage, ...usage } : prev.usage;
+            if (
+              prev.status === status &&
+              prev.error === (error ?? prev.error) &&
+              prev.content === (content ?? prev.content) &&
+              nextUsage === prev.usage
+            ) {
+              return prev;
+            }
+            return {
+              ...prev,
+              status,
+              ...(error ? { error } : {}),
+              ...(content ? { content } : {}),
+              ...(nextUsage ? { usage: nextUsage } : {}),
+            };
+          });
+        }
         continue;
       }
 
@@ -3445,6 +3712,19 @@ export function normalizeChatStream(rawMessages: SessionStreamServerMessage[]): 
 
     // ═══ Attachment ═══
     if (msg.type === "attachment") {
+      const att = (msg as ClaudeAttachment).attachment;
+      // 异步 Agent 的 JSONL 回放终态：attachment task_status（taskId = agentId）。
+      if (att && att.type === "task_status" && typeof att.taskId === "string") {
+        const toolUseId = asyncTaskToToolUseId.get(att.taskId);
+        const status = normalizeAsyncAgentStatus(att.status);
+        if (toolUseId && status) {
+          updateAsyncAgent(toolUseId, (prev) => {
+            if (prev.status === status) return prev;
+            if (status === "running" && prev.status !== "running") return prev;
+            return { ...prev, status };
+          });
+        }
+      }
       const result = handleAttachment(msg as ClaudeAttachment);
       if (result.bubble) {
         items.push({
@@ -3809,6 +4089,37 @@ export function renderChatStream(
               // absorbed on the children so the top-level stream skips them.
               const argsRecord = part.args as Record<string, unknown>;
               const tail = extractAgentTail(part.structuredResult, part.result);
+              const asyncAgent = part.asyncAgent;
+              // Async Agent: the launch tool_result is only an acknowledgement;
+              // running stays tail-less (so deriveStatus → running) until
+              // task_notification / task_updated / task_status settles it.
+              let tailResult: string | undefined = part.result;
+              let tailIsError = part.isError === true;
+              let tailStats = tail?.stats;
+              let tailContent: string | undefined = tail?.content ?? part.result;
+              if (asyncAgent) {
+                if (asyncAgent.status === "running") {
+                  tailResult = undefined;
+                  tailIsError = false;
+                  tailStats = undefined;
+                  tailContent = undefined;
+                } else {
+                  const failed = asyncAgent.status === "failed";
+                  const text =
+                    asyncAgent.content ?? asyncAgent.error ?? (failed ? "Agent failed" : "");
+                  const u = asyncAgent.usage;
+                  tailResult = text;
+                  tailIsError = failed;
+                  tailStats = {
+                    ...tail?.stats,
+                    status: asyncAgent.status,
+                    ...(u?.total_tokens != null ? { totalTokens: u.total_tokens } : {}),
+                    ...(u?.tool_uses != null ? { totalToolUseCount: u.tool_uses } : {}),
+                    ...(u?.duration_ms != null ? { totalDurationMs: u.duration_ms } : {}),
+                  };
+                  tailContent = text;
+                }
+              }
               // Split the part's raw snapshots for independent debug tooltips:
               // head = the Agent tool_use (the assistant message that invoked
               // the subagent); tail = the user tool_result carrying the
@@ -3847,15 +4158,16 @@ export function renderChatStream(
                 description: argsRecord?.description,
                 args: part.args,
                 argsText: part.argsText,
-                tailResult: part.result,
+                tailResult,
                 ...(part.resultImages ? { tailResultImages: part.resultImages } : {}),
-                tailIsError: part.isError === true,
-                tailStats: tail?.stats,
-                tailContent: tail?.content ?? part.result,
+                tailIsError,
+                tailStats,
+                tailContent,
                 isInterrupted: part.isInterrupted === true,
                 controlRequestId: part.controlRequestId,
                 bodyChildUuids: part.bodyChildUuids ?? [],
                 toolMessageId,
+                ...(asyncAgent ? { asyncAgent } : {}),
                 ...(part.progress ? { progress: part.progress } : {}),
               };
               messages.push({

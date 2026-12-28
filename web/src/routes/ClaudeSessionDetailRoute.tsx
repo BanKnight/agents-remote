@@ -2727,6 +2727,13 @@ type AgentContainerCustom = {
   tailStats?: AgentTailStats;
   tailContent?: string;
   isInterrupted?: boolean;
+  asyncAgent?: {
+    taskId?: string;
+    status: "running" | "completed" | "failed";
+    error?: string;
+    content?: string;
+    usage?: { total_tokens?: number; tool_uses?: number; duration_ms?: number };
+  };
   progress?: {
     subagentType?: string;
     description: string;

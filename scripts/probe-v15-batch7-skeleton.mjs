@@ -3,16 +3,16 @@
 //   Part 1（移动 390×844 终端会话）：输入抽屉默认收起——.qkey 快捷键条常驻贴底、textarea
 //          不渲染；展开钮（.xbtn aria-label「展开输入」）唤出双行 composer（textarea 回归 +
 //          ⏎ 行）；再点收回；reload 后收起态保持（atomFamily per type 持久化，terminal 档）。
-//   Part 2（桌面 1600×1000）：会话类型图标统一（spec §6.2）——侧栏 agent 行行首 .dicon
-//          sparkles + 状态点移名称后（dicon < 名 < dot2 顺序）；terminal 行 square-terminal；
-//          footnav 插件钮 puzzle；中栏 TabChip DOM 顺序 = marker < label < statusDot。
-//          图标内容用 lucide-static@1.47.0 生成物 body 的独特 path 片段断言（版本锁定，
-//          body 随源稳定）。
+//   Part 2（桌面 1600×1000）：会话类型图标统一（spec §6.2）——侧栏 agent 行行首 .sicon
+//          fill 身份位图标 + 状态点移名称后（sicon < 名 < dot2 顺序）；terminal 行
+//          terminal-window-fill；footnav 插件钮 puzzle；中栏 TabChip DOM 顺序 = marker <
+//          label < statusDot。图标内容用 Phosphor 生成物 body 的 path 片段断言（版本锁定）。
 //   Part 3（桌面 1400×900 agent 会话）：子 agent 概览条——≥2 计数条「n 个子 agent · m 运行
 //          中」点按展开 .slist 列表卡；行点按 = 跳转 + 一次性展开信号（body 展开恢复，概览
 //          条展开态不变）；tool_result 到达 → 完成行置灰置底 + running 归零自动折叠回
 //          「n 个子 agent 已完成」；新 user 消息落地 → 概览条清空（回合边界，spec「新回合
-//          开始时清空」）。
+//          开始时清空」）。Part 3b：异步 Agent 启动（isAsync/async_launched 回执）保持运行
+//          中（不误判完成），task_notification 终态后才折叠 body 并展示完成报告与统计。
 //
 // mock 三铁律：形状对齐 shared；approvals/stream abort（铁律③）；routeWebSocket 纯 mock
 // （终端 stream 直连真实 api 会 ensureRunning tmux，探针禁开真实进程——只删自建数据纪律）。
@@ -56,7 +56,8 @@ const dOf = (key) => PHOSPHOR_ICONS[key].body.match(/d="([^"]+)"/)?.[1].slice(0,
 const ICON_SIGNS = {
   sparkles: dOf("sparkle"),
   puzzle: dOf("puzzle-piece-fill"),
-  terminal: dOf("terminal-window"),
+  // 侧栏行首 IconTile 走身份位 fill 字重（Terminal InstanceTile → ShellIcon weight=fill）。
+  terminal: dOf("terminal-window-fill"),
 };
 
 let passCount = 0;
@@ -209,6 +210,72 @@ function seedTwoAgents(socket) {
       },
     });
   }
+}
+
+/** Part 3b 注入：异步 Agent（启动回执 isAsync/async_launched 只是 ack，不是完成）。
+ * 调用方须已在本回合发过 user 消息（Part 3b 复用 P3-14 的新回合），本函数只追加 Agent 帧。 */
+function seedAsyncAgent(socket) {
+  const send = (d) => socket.send(JSON.stringify(d));
+  send({
+    type: "assistant",
+    uuid: "uuid-b7-async-agent",
+    message: {
+      id: "msg-b7-async-agent",
+      role: "assistant",
+      content: [
+        {
+          type: "tool_use",
+          id: "toolu-b7-async",
+          name: "Agent",
+          input: { subagent_type: "Explore", description: "后台异步扫描" },
+        },
+      ],
+    },
+  });
+  send({
+    type: "assistant",
+    uuid: "uuid-b7-async-body",
+    parent_tool_use_id: "toolu-b7-async",
+    message: {
+      id: "msg-b7-async-body",
+      role: "assistant",
+      content: [{ type: "text", text: "异步子任务仍在后台工作" }],
+    },
+  });
+  // 启动回执（tool_use_result envelope）——CLI v2.1.325 异步启动形状。
+  send({
+    type: "user",
+    uuid: "uuid-b7-async-ack",
+    message: {
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: "toolu-b7-async",
+          content: "Async agent launched successfully.\nagentId: task-b7-async",
+        },
+      ],
+    },
+    tool_use_result: {
+      isAsync: true,
+      status: "async_launched",
+      agentId: "task-b7-async",
+      description: "后台异步扫描",
+      resolvedModel: "claude-sonnet-5-5",
+    },
+  });
+  send({
+    type: "system",
+    subtype: "task_progress",
+    task_id: "task-b7-async",
+    tool_use_id: "toolu-b7-async",
+    description: "后台异步扫描",
+    subagent_type: "Explore",
+    usage: { total_tokens: 1200, tool_uses: 2, duration_ms: 4000 },
+    last_tool_name: "Bash",
+  });
+  // 回合结束：后台异步 Agent 仍应保持 running（不被 turn-end 标完成/中断）。
+  send({ type: "result", subtype: "success" });
 }
 
 (async () => {
@@ -432,12 +499,14 @@ function seedTwoAgents(socket) {
         const termRow = rows.find((b) => (b.textContent ?? "").includes("probe-term"));
         const describe = (row) => {
           if (!row) return null;
-          const dicon = row.querySelector(".dicon svg");
+          // 2026-12-05 列表单源：行首图标 = IconTile `.sicon`（instance-area InstanceTile），
+          // 旧 `.dicon` 行首图标契约已退役。
+          const sicon = row.querySelector(".sicon svg");
           const kids = [...row.children];
           // §4.8 统一行形：dot2 收进 InstanceRowTrail（row 的孙辈），直接子序拿不到——
-          // order 改按「行内关键槽位锚点」的文档序序列化（dicon → 名字 → dot2）。
+          // order 改按「行内关键槽位锚点」的文档序序列化（sicon → 名字 → dot2）。
           const anchors = [
-            row.querySelector(".dicon"),
+            row.querySelector(".sicon"),
             row.querySelector(".min-w-0"),
             row.querySelector(".dot2"),
           ]
@@ -446,17 +515,17 @@ function seedTwoAgents(socket) {
               a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
             );
           return {
-            // 2026-11-02 品牌件批：agent 行 dicon = ProviderIcon（data-provider-icon 锚点）。
+            // 2026-11-02 品牌件批：agent 行 sicon = ProviderIcon（data-provider-icon 锚点）。
             diconProvider: row
-              .querySelector(".dicon [data-provider-icon]")
+              .querySelector(".sicon [data-provider-icon]")
               ?.getAttribute("data-provider-icon"),
-            diconSign: dicon
-              ? [...dicon.querySelectorAll("path, rect")]
+            diconSign: sicon
+              ? [...sicon.querySelectorAll("path, rect")]
                   .map((p) => p.getAttribute("d") ?? "")
                   .join(" ")
                   .slice(0, 200)
               : null,
-            diconFirst: kids[0]?.classList.contains("dicon") ?? false,
+            diconFirst: kids[0]?.classList.contains("sicon") ?? false,
             order: anchors.map((el) => el.classList[0] ?? el.tagName).join("|"),
           };
         };
@@ -471,18 +540,18 @@ function seedTwoAgents(socket) {
     ok(rowGeom.agent !== null, "P2-1 侧栏 agent 行在场");
     ok(
       rowGeom.agent?.diconProvider === "claude",
-      "P2-2 agent 行 .dicon = 品牌件 claude（2026-11-02 品牌化，data-provider-icon 锚点）",
+      "P2-2 agent 行 .sicon = 品牌件 claude（2026-11-02 品牌化，data-provider-icon 锚点）",
     );
-    ok(rowGeom.agent?.diconFirst ?? false, "P2-3 agent 行 .dicon 行首（图标在名称前）");
+    ok(rowGeom.agent?.diconFirst ?? false, "P2-3 agent 行 .sicon 行首（图标在名称前）");
     ok(
       typeof rowGeom.agent?.order === "string" &&
-        rowGeom.agent.order.indexOf("dicon") < rowGeom.agent.order.indexOf("dot2"),
-      `P2-4 agent 行顺序 dicon < dot2（状态点随名称后；实际 ${rowGeom.agent?.order}）`,
+        rowGeom.agent.order.indexOf("sicon") < rowGeom.agent.order.indexOf("dot2"),
+      `P2-4 agent 行顺序 sicon < dot2（状态点随名称后；实际 ${rowGeom.agent?.order}）`,
     );
     ok(rowGeom.term !== null, "P2-5 侧栏 terminal 行在场");
     ok(
       rowGeom.term?.diconSign?.includes(ICON_SIGNS.terminal) ?? false,
-      "P2-6 terminal 行 .dicon = terminal-window",
+      "P2-6 terminal 行 .sicon = terminal-window",
     );
 
     // footnav 插件钮 = puzzlepiece（spec §3.5/§6.2）。
@@ -755,6 +824,89 @@ function seedTwoAgents(socket) {
     });
     ok((await p3.locator(".sub").count()) === 0, "P3-14 新回合开始 → 概览条清空（回合边界）");
 
+    // ─────────────── Part 3b 异步 Agent 生命周期（启动 ack 不误判完成） ───────────────
+    console.log("\n=== Part 3b: 异步 Agent 启动保持运行中，task_notification 才完成 ===");
+    const asyncSocket = socket;
+    seedAsyncAgent(asyncSocket);
+    await p3.waitForSelector(".subbar", { timeout: 8000 });
+    {
+      const asyncGeom = await p3.evaluate(() => {
+        const bar = document.querySelector(".subbar");
+        const btn = bar?.querySelector("button.sub");
+        return {
+          text: btn?.textContent ?? "",
+          runningDots: bar?.querySelectorAll(".dot.run").length ?? 0,
+        };
+      });
+      // 作用域限定在异步 Agent 容器（Part 3 旧的两个已完成容器仍在 DOM 里，各带 tail）。
+      const asyncCard = p3
+        .getByText("后台异步扫描", { exact: true })
+        .locator("xpath=ancestor::div[contains(@class,'rounded-input')][1]");
+      const cardGeom = await asyncCard.evaluate((el) => ({
+        bodyVisible: (el.textContent ?? "").includes("异步子任务仍在后台工作"),
+        finalResultBtns: [...el.querySelectorAll("button")].filter((b) =>
+          /Final result|Error details/.test(b.textContent ?? ""),
+        ).length,
+      }));
+      ok(
+        asyncGeom.text.includes("Explore") &&
+          asyncGeom.text.includes("后台异步扫描") &&
+          asyncGeom.text.includes("运行中"),
+        `P3b-1 异步启动 ack 后概览条保持「运行中」（实际 ${asyncGeom.text.trim()}）`,
+      );
+      ok(
+        asyncGeom.runningDots === 1 && !asyncGeom.text.includes("完成"),
+        `P3b-2 概览条 running 绿点且无「完成」（dot ${asyncGeom.runningDots} / 文本 ${asyncGeom.text.trim()}）`,
+      );
+      ok(cardGeom.bodyVisible, "P3b-3 turn-end 后异步容器仍 running（body 默认展开且可见）");
+      ok(
+        cardGeom.finalResultBtns === 0,
+        "P3b-4 启动回执未被当作 tail（无 Final result/Error details）",
+      );
+    }
+    asyncSocket.send(
+      JSON.stringify({
+        type: "system",
+        subtype: "task_notification",
+        task_id: "task-b7-async",
+        tool_use_id: "toolu-b7-async",
+        status: "completed",
+        usage: { total_tokens: 126252, tool_uses: 3, duration_ms: 12000 },
+        handback_report: { text: "# 异步任务完成报告\n\n后台工作已全部完成。" },
+      }),
+    );
+    await p3.waitForFunction(() => document.querySelectorAll(".subbar").length === 0, {
+      timeout: 8000,
+    });
+    ok(
+      (await p3.locator(".subbar").count()) === 0,
+      "P3b-5 task_notification 完成 → 单 agent 概览条消失",
+    );
+    const asyncCard = p3
+      .getByText("后台异步扫描", { exact: true })
+      .locator("xpath=ancestor::div[contains(@class,'rounded-input')][1]");
+    const asyncDone = await asyncCard.evaluate((el) => {
+      const text = el.textContent ?? "";
+      return {
+        bodyVisible: text.includes("异步子任务仍在后台工作"),
+        hasFinal: text.includes("Final result"),
+        text,
+      };
+    });
+    ok(!asyncDone.bodyVisible, "P3b-6 完成后容器 body 自动折叠");
+    ok(
+      asyncDone.hasFinal &&
+        asyncDone.text.includes("3 tools") &&
+        asyncDone.text.includes("126.3K tokens") &&
+        asyncDone.text.includes("12s"),
+      "P3b-7 完成态 tail 显示 Final result + 最终用量统计",
+    );
+    await asyncCard.getByRole("button", { name: /Final result/ }).click();
+    await p3.waitForTimeout(300);
+    ok(
+      (await asyncCard.evaluate((el) => el.textContent ?? "")).includes("异步任务完成报告"),
+      "P3b-8 展开 Final result → 显示 handback_report 文本",
+    );
     await ctx3.close();
   } finally {
     await browser.close();

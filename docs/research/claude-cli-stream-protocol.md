@@ -715,6 +715,41 @@ Claude CLI 会话中，主 agent 可以通过 `TaskCreate` 或 Workflow 创建�
 
 因此前端 Agent 容器（head-body-tail）的 body 渲染：live 路径已通过 `parent_tool_use_id` 关联实现；resume 路径要恢复 body 必须后端额外读取 `subagents/*.meta.json` + `.jsonl` 并注入主流（后续任务）。
 
+**异步 Agent（`Agent` 工具后台启动）生命周期（实测 2026-12-28，CLI v2.1.325）**：
+
+`Agent` 工具以异步（后台）方式启动时，`tool_use` 之后立即返回一条 `user` `tool_result`，其 envelope（live 为 `tool_use_result`，JSONL 为 `toolUseResult`）是**启动回执而非完成结果**：
+
+```json
+{
+  "isAsync": true,
+  "status": "async_launched",
+  "agentId": "<task_id>",
+  "description": "...",
+  "resolvedModel": "...",
+  "prompt": "...",
+  "outputFile": "...",
+  "canReadOutputFile": true,
+  "canContinueAgent": true
+}
+```
+
+- `agentId` 也可能只出现在 `tool_result` 文本里（如 `agentId: <id>`），需要回退解析。异步 Agent 的 `task_id` = 该 `agentId`。
+- body 子消息（thinking/text/tool_use）实时内联出现在主流，带 `parent_tool_use_id` 指向启动它的 Agent `tool_use`；JSONL 主文件仍无 async body（`subagents/<agentId>.jsonl` 侧链，resume 侧链未实现）。
+- 终态由后续 `system` 信号 / JSONL attachment 送达（字段见下表）：
+
+| 信号 | 关键字段 | 语义 |
+|---|---|---|
+| `system.task_progress` | `task_id`、`tool_use_id`、`description`、`subagent_type`、`usage:{total_tokens,tool_uses,duration_ms}`、`last_tool_name` | 运行中累计用量；可回填缺失的 `task_id` |
+| `system.task_started` | `task_id`、`tool_use_id`（实测常带） | 建立 `task_id → tool_use_id` 映射 |
+| `system.task_updated` | `task_id`、`run_id`、`patch:{status:"completed", end_time}`；也可能带顶层 `error` | 状态补丁（可能重复/乱序，终态不回退到 running） |
+| `system.task_notification` | `task_id`、`run_id`、`tool_use_id`、`status:"completed"\|"failed"`、`output_file`、`summary`、`usage`、`handback`、`handback_report:{text}` | 终态事件 + 完成报告；`status` 缺省时无 error 按 completed、有 error 按 failed |
+| JSONL `attachment task_status` | `taskId`、`taskType`、`description`、`status:"running"\|"completed"\|"failed"`、`deltaSummary`、`outputFilePath` | 回放路径的终态恢复（`taskId` = `agentId`） |
+
+**UI / 状态机约定**：
+1. 启动回执只把 Agent 卡片置为 `asyncAgent.status = "running"`，**不得**当作 `tailResult`（否则 `deriveStatus` 会因「已有 tail」立即判完成）。
+2. 完成/失败后才由 `task_notification` / `task_updated` / `task_status` 驱动 `tailResult`、`tailIsError` 与 `tailStats`（`status` / `totalTokens` / `totalToolUseCount` / `totalDurationMs`）；完成内容优先 `handback_report.text`，其次 `summary` / `text`，失败取 `error`。
+3. 回合边界：异步 Agent 的 running 态跨 turn-end 存活，**不**被 `result` 的 turn-end 标记为 interrupted；仅 `isResume`（新 CLI 进程、旧 relay 内存已丢）才把未终态的 running 标为中断。已终态（completed/failed）不受影响。
+
 ---
 
 #### `system` / `task_started` — 子任务创建
@@ -2499,15 +2534,15 @@ Claude CLI 有两套输出管道：**CLI stdout**（`--output-format stream-json
 
 **`task_status`** — 子任务状态变更
 
-**含义**：后台子 agent（local_agent / remote_agent）的状态更新。包含任务 ID、类型、描述、当前状态和输出文件路径。
+**含义**：后台子 agent（local_agent / remote_agent）的状态更新。包含任务 ID、类型、描述、当前状态和输出文件路径。`taskId` 对应异步 Agent 启动回执的 `agentId`；`status` 实测含 `"running"` / `"completed"` / `"failed"`，是 JSONL 回放路径恢复异步 Agent 终态的依据（见上文「异步 Agent 生命周期」）。
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `attachment.type` | `"task_status"` | 子类型 |
-| `attachment.taskId` | string | 任务 ID |
+| `attachment.taskId` | string | 任务 ID（异步 Agent = `agentId`） |
 | `attachment.taskType` | string | 任务类型（`"local_agent"` / `"remote_agent"`） |
 | `attachment.description` | string | 任务描述 |
-| `attachment.status` | string | 当前状态（`"running"` 等） |
+| `attachment.status` | string | 当前状态（`"running"` / `"completed"` / `"failed"`） |
 | `attachment.deltaSummary` | string \| null | 增量摘要 |
 | `attachment.outputFilePath` | string | 输出文件路径 |
 
