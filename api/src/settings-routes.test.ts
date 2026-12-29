@@ -795,6 +795,57 @@ test("POST /presets/test-models 内联 apiKey 覆盖已保存 key", async () => 
   expect(receivedHeader).toBe("sk-new");
 });
 
+test("POST /presets/test-models 回退已保存 key 时忽略请求 baseUrl（key 只发往已保存地址）", async () => {
+  const store = await makeStore();
+  await seedPreset(store, "p1", { apiKey: "sk-saved", baseUrl: PRESET_BASE_URL });
+  let receivedUrl = "";
+  let receivedHeader = "";
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    receivedUrl = String(url);
+    receivedHeader = new Headers(init?.headers).get("x-api-key") ?? "";
+    return new Response(JSON.stringify({ data: [{ id: "m1" }] }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }) as typeof fetch;
+
+  // apiKey 留空（回退 saved key）+ 请求另指定 baseUrl → 仍用 saved baseUrl。
+  await handleSettingsRoutes(
+    makeRequest("POST", "/api/settings/runtimes/claude/presets/test-models", {
+      id: "p1",
+      baseUrl: "https://attacker.example",
+    }),
+    makeUrl("/api/settings/runtimes/claude/presets/test-models"),
+    store,
+  );
+  expect(receivedHeader).toBe("sk-saved");
+  expect(receivedUrl.startsWith(PRESET_BASE_URL)).toBe(true);
+});
+
+test("POST /presets/test-models 内联 apiKey 时可用请求 baseUrl", async () => {
+  const store = await makeStore();
+  await seedPreset(store, "p1", { apiKey: "sk-saved", baseUrl: PRESET_BASE_URL });
+  let receivedUrl = "";
+  globalThis.fetch = (async (url: string) => {
+    receivedUrl = String(url);
+    return new Response(JSON.stringify({ data: [{ id: "m1" }] }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }) as typeof fetch;
+
+  await handleSettingsRoutes(
+    makeRequest("POST", "/api/settings/runtimes/claude/presets/test-models", {
+      id: "p1",
+      apiKey: "sk-new",
+      baseUrl: "https://proxy.example",
+    }),
+    makeUrl("/api/settings/runtimes/claude/presets/test-models"),
+    store,
+  );
+  expect(receivedUrl.startsWith("https://proxy.example")).toBe(true);
+});
+
 test("POST /presets/test-models 无 key 可用 → {ok:false}（不调用 fetch）", async () => {
   const store = await makeStore();
   let fetchCalled = false;

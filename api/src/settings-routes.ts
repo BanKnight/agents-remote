@@ -98,20 +98,24 @@ export const handleSettingsRoutes = async (
   // POST /api/settings/runtimes/claude/presets/test-models —— 用表单内联凭证测试连接（不落盘）。
   // 精确匹配（无 id 段），放在 :id/models 正则之前。新建态无 id；编辑态传 id 用于
   // 回退内联缺失字段（apiKey 留空 = "不改" → 用已保存原 key，原 key 永不出 api 进程）。
+  // 已保存的 key 与 baseUrl 成对使用：回退 saved key 时忽略请求里的 baseUrl，
+  // 明文 key 只发往它自己保存的地址。
   // preset 恒 anthropic，固定 anthropic 请求头。上游失败走 {ok:false, error}。
   if (
     url.pathname === "/api/settings/runtimes/claude/presets/test-models" &&
     request.method === "POST"
   ) {
     const body = await readJson<TestClaudePresetRequest>(request);
-    const baseUrl = body.baseUrl?.trim();
+    const inlineApiKey = body.apiKey?.trim();
     const saved = body.id
       ? (await store.read()).runtimes.claude.presets.find((p) => p.id === body.id)
       : undefined;
-    const apiKey = body.apiKey?.trim() || saved?.apiKey || "";
+    const apiKey = inlineApiKey || saved?.apiKey || "";
+    const baseUrl =
+      !inlineApiKey && saved?.apiKey ? saved.baseUrl : body.baseUrl?.trim() || saved?.baseUrl;
     const creds = {
       apiKey,
-      ...(baseUrl ? { baseUrl } : saved?.baseUrl ? { baseUrl: saved.baseUrl } : {}),
+      ...(baseUrl ? { baseUrl } : {}),
     };
     const result = await listProviderModels(creds);
     const response: ListProviderModelsResponse = {
