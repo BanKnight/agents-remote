@@ -4,6 +4,7 @@ import { appendFile, mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   type AgentSessionStatus,
+  type AutoCompactWindow,
   type ClaudeAutoRetryConfig,
   type ClaudeContextUsage,
   type ClaudeControlRequest,
@@ -342,6 +343,17 @@ export function resolveContextWindow(
   return CONTEXT_WINDOW_DEFAULT;
 }
 
+/** 配置了自动压缩窗口时取 min（与 CLI resolveAutoCompactWindow 的 Math.min 口径一致）；
+ *  get_context_usage 应答（maxTokens）仍为权威覆盖。 */
+export function resolveEffectiveContextWindow(
+  modelWindow: number,
+  autoCompactWindow: AutoCompactWindow | undefined,
+): number {
+  return typeof autoCompactWindow === "number"
+    ? Math.min(modelWindow, autoCompactWindow)
+    : modelWindow;
+}
+
 /** plain interrupt 的 armed 消费窗口：仅 plain flavor 且真实打断了 turn 才保留 armed
  * （ack 时按 flavor/迁移判定，见 pendingInterrupts 字段注释），CLI 的迟到 result
  *（error_during_execution）在此窗口内被短路（用户打断 ≠ error）。实测 ack → result
@@ -364,8 +376,10 @@ type ClaudeProcess = {
   permissionMode?: string;
   effort?: EffortLevel;
   contextUsage?: Omit<ClaudeContextUsage, "contextWindow">;
-  /** 窗口上限（spawn/模型切换时由 resolveContextWindow 判定，随帧下发）。 */
+  /** 窗口上限（spawn/模型切换时由 resolveEffectiveContextWindow 判定，随帧下发）。 */
   contextWindow: number;
+  /** spawn 时的自动压缩窗口（数值时窗口判定再取 min；"auto"/缺省不截断）。 */
+  autoCompactWindow?: AutoCompactWindow;
   /** spawn 时的 alias→resolved ID 映射（buildAvailableAliases(view).resolved），窗口判定用。 */
   resolvedAliases?: Record<string, string>;
   /** turn 状态（OSC 7501 对齐）: 统一会话标量管道第二个标量。spawn 初始 idle，
@@ -406,10 +420,11 @@ export function buildSpawnEnv(
   provider: { apiKey: string; baseUrl?: string } | undefined,
   parentEnv: Record<string, string | undefined> = process.env,
   view?: ModelMappingView,
+  autoCompactWindow?: AutoCompactWindow,
 ): Record<string, string | undefined> {
   const env: Record<string, string | undefined> = { ...parentEnv };
   if (effort) env.CLAUDE_CODE_EFFORT_LEVEL = effort;
-  Object.assign(env, buildAgentEnvOverrides(provider, view));
+  Object.assign(env, buildAgentEnvOverrides(provider, view, autoCompactWindow));
   return env;
 }
 
@@ -435,8 +450,14 @@ export function buildSpawnEnv(
 export function buildAgentEnvOverrides(
   provider: { apiKey: string; baseUrl?: string } | undefined,
   view?: ModelMappingView,
+  autoCompactWindow?: AutoCompactWindow,
 ): Record<string, string> {
   const env: Record<string, string> = {};
+  // 自动压缩窗口（CLI env 优先级最高，见 docs/research/claude-cli-runtime-config.md
+  // autocompact 章节）；"auto"/缺省不注入（让 CLI 走模型默认，也不覆盖父进程继承值）。
+  if (typeof autoCompactWindow === "number") {
+    env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = String(autoCompactWindow);
+  }
   if (provider?.apiKey) {
     env.ANTHROPIC_AUTH_TOKEN = provider.apiKey;
     env.CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST = "1";
@@ -1357,10 +1378,8 @@ export class ClaudeRuntime implements RuntimeResources {
      *  --resume-session-at <resumeAt> --fork-session`。仅本次 spawn 生效。 */
     fork?: { resumeAt: string },
   ): Promise<void> {
-    const { resolvedModel, resolvedEffort, providerCreds, view } = await this.resolveSpawnInputs(
-      model,
-      effort,
-    );
+    const { resolvedModel, resolvedEffort, providerCreds, view, resolvedAutoCompactWindow } =
+      await this.resolveSpawnInputs(model, effort);
 
     // MCP hub 注入:按 provider 取注入器构造 --mcp-config args。
     // mcpPort 未配置或 runtime 不支持 → mcpArgs 空,agent 不连 hub(降级,不阻塞 spawn)。
@@ -1394,6 +1413,7 @@ export class ClaudeRuntime implements RuntimeResources {
       view,
       mcpArgs,
       fork,
+      resolvedAutoCompactWindow,
     );
 
     // spawn 换代 = 旧进程的一切未决控制请求作废（requestId 随旧进程消亡）。
@@ -1418,7 +1438,11 @@ export class ClaudeRuntime implements RuntimeResources {
       modelAlias: model,
       permissionMode,
       effort: resolvedEffort,
-      contextWindow: resolveContextWindow(spawnSafeModel, resolvedAliases),
+      contextWindow: resolveEffectiveContextWindow(
+        resolveContextWindow(spawnSafeModel, resolvedAliases),
+        resolvedAutoCompactWindow,
+      ),
+      autoCompactWindow: resolvedAutoCompactWindow,
       resolvedAliases,
       sessionStatus: initialStatus ?? "idle",
       pendingFork: Boolean(fork),
@@ -1501,6 +1525,7 @@ export class ClaudeRuntime implements RuntimeResources {
     view?: ModelMappingView,
     mcpArgs: string[] = [],
     fork?: { resumeAt: string },
+    autoCompactWindow?: AutoCompactWindow,
   ): BunSubprocess {
     // --model 存量脏值闸：state.model 可能残留旧版 echo 解析进来的显示串（code span
     // 反引号 / (resolved) 注解），直接透传会让 CLI 拿它当模型名请求 → 网关 422。
@@ -1538,11 +1563,11 @@ export class ClaudeRuntime implements RuntimeResources {
       stdout: "pipe",
       stderr: "pipe",
       cwd: projectPath,
-      env: buildSpawnEnv(effort, provider, process.env, view),
+      env: buildSpawnEnv(effort, provider, process.env, view, autoCompactWindow),
     });
 
     console.log(
-      `[claude] spawned pid=${proc.pid} session=${sessionName} effort=${effort ?? "inherit"} provider=${provider?.apiKey ? "injected" : "inherit"}`,
+      `[claude] spawned pid=${proc.pid} session=${sessionName} effort=${effort ?? "inherit"} autocompact=${autoCompactWindow ?? "auto"} provider=${provider?.apiKey ? "injected" : "inherit"}`,
     );
     return proc;
   }
@@ -1570,10 +1595,8 @@ export class ClaudeRuntime implements RuntimeResources {
     if (!metadata.claudeSessionId) {
       throw new Error("TUI mode requires a pinned claudeSessionId");
     }
-    const { resolvedEffort, view, providerCreds } = await this.resolveSpawnInputs(
-      metadata.modelAlias ?? metadata.model,
-      metadata.effort,
-    );
+    const { resolvedEffort, view, providerCreds, resolvedAutoCompactWindow } =
+      await this.resolveSpawnInputs(metadata.modelAlias ?? metadata.model, metadata.effort);
     const resolvedAliases = view ? buildAvailableAliases(view).resolved : undefined;
     const rawModel = sanitizePersistedModel(metadata.modelAlias ?? metadata.model);
     const model = rawModel ? (resolvedAliases?.[rawModel] ?? rawModel) : undefined;
@@ -1590,7 +1613,7 @@ export class ClaudeRuntime implements RuntimeResources {
       // 与 GUI headless spawn 同一套 env 值集（buildAgentEnvOverrides 单源）——TUI 曾零
       // env 注入，分类器兜底落 gateway 缺省表 opus-4-7 → 网关不路由 → auto mode 每步
       // 退回人工审批（2026-11-25 bundle + /proc environ 双实锤）。
-      env: buildAgentEnvOverrides(providerCreds, view),
+      env: buildAgentEnvOverrides(providerCreds, view, resolvedAutoCompactWindow),
     };
   }
 
@@ -1602,6 +1625,7 @@ export class ClaudeRuntime implements RuntimeResources {
     resolvedEffort: EffortLevel | undefined;
     providerCreds: { apiKey: string; baseUrl?: string } | undefined;
     view: ModelMappingView | undefined;
+    resolvedAutoCompactWindow: AutoCompactWindow;
   }> {
     const settings = this.settingsStore
       ? await this.settingsStore.read().catch((err) => {
@@ -1616,6 +1640,7 @@ export class ClaudeRuntime implements RuntimeResources {
       resolvedEffort: effort ?? claude?.effort,
       providerCreds: resolveActivePresetCreds(claude, claude?.presets),
       view,
+      resolvedAutoCompactWindow: claude?.autoCompactWindow ?? "auto",
     };
   }
 
@@ -1910,7 +1935,10 @@ export class ClaudeRuntime implements RuntimeResources {
     // 变化且已有 usage 标量时立即补发一帧——切完模型可能长时间无新 assistant 消息，
     // 等下一条 usage 帧才纠正的话在线前端百分比/档位一直按旧窗口算（1M 会话按 200k
     // 显示 86% danger，实际 17%）。
-    const nextWindow = resolveContextWindow(next, state.resolvedAliases);
+    const nextWindow = resolveEffectiveContextWindow(
+      resolveContextWindow(next, state.resolvedAliases),
+      state.autoCompactWindow,
+    );
     if (nextWindow !== state.contextWindow) {
       state.contextWindow = nextWindow;
       const relay = this.relays.get(sessionName);

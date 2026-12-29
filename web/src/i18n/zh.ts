@@ -983,6 +983,14 @@ export const zh: Record<TranslationKey, string> = {
   "settings.enable1mHint": "spawn 时给具体 model ID 追加 [1m]。裸 tier 别名不会被追加。",
   "settings.effort": "思考强度",
   "settings.effortHint": "spawn 时注入 CLAUDE_CODE_EFFORT_LEVEL 环境变量。不影响已经在运行的会话。",
+  "settings.autoCompact": "自动压缩大小",
+  "settings.autoCompactHint":
+    "spawn 时注入 CLAUDE_CODE_AUTO_COMPACT_WINDOW 环境变量。不影响已经在运行的会话。",
+  "settings.autoCompactAuto": "自动",
+  "settings.autoCompactCustom": "自定义（token 数）",
+  "settings.autoCompactCustomPlaceholder": "如 500k 或 500000",
+  "settings.autoCompactInvalid": "需为「自动」或 100k–1M tokens",
+  "settings.autoCompactInvalidValue": "无效",
   "settings.save": "保存",
 
   // ── Settings: 项目级 Pi 运行时（~/.pi/agent） ──────────────────

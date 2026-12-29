@@ -464,6 +464,7 @@ describe("resolveAcpCredentials（per-provider 平权：只读自身切片，不
         activePresetId: options.activePresetId ?? "",
         enable1mContext: false,
         effort: "high",
+        autoCompactWindow: "auto",
       },
       pi: { presets: [], activePresetId: "" },
       acp: options.acpOmp ? { omp: options.acpOmp } : {},

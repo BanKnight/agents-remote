@@ -1,6 +1,6 @@
-# Claude CLI 运行态三维度对接：model / permission / effort
+# Claude CLI 运行态四维度对接：model / permission / effort / autocompact
 
-> 配套文档：stream-json 协议本身（消息类型、control_request 机制）见 [claude-cli-stream-protocol.md](./claude-cli-stream-protocol.md)。本文专注"如何控制 CLI 的三个运行态维度"。
+> 配套文档：stream-json 协议本身（消息类型、control_request 机制）见 [claude-cli-stream-protocol.md](./claude-cli-stream-protocol.md)。本文专注"如何控制 CLI 的四个运行态维度"。
 
 ## 为什么单独成文
 
@@ -19,8 +19,9 @@
 | **model** | model picker | `control_request{subtype:"set_model"}` ✅ | **已实现**（spawn `--model` + 运行时 `set_model`） |
 | **permission** | mode 切换 | `control_request{subtype:"set_permission_mode"}` ✅ | **已实现**（spawn `--permission-mode` + 运行时 `set_permission_mode`） |
 | **effort** | `/effort` slider | ❌ 无 `control_request`；`/effort` 在 headless 下不可用 | **已实现**（spawn env + 运行时重拉+resume；非进程内切换） |
+| **autocompact** | `/autocompact` 步进 100k | ⚠️ `apply_flag_settings` schema 含键但 CLI 内部不处理 | **已实现**（spawn env `CLAUDE_CODE_AUTO_COMPACT_WINDOW`，仅 spawn 生效） |
 
-> 结论：model/permission 是"stream-json 原生支持"，对接干净；effort 是"TUI 能力未透出到 stream-json"，对接需要额外手段（重拉或 fork）。
+> 结论：model/permission 是"stream-json 原生支持"，对接干净；effort / autocompact 是"TUI 能力未透出到 stream-json"，对接需要额外手段（重拉或 spawn env）。
 
 ## 三维度 × 三问题对照总表
 
@@ -29,6 +30,7 @@
 | **model** | managed policy > `ANTHROPIC_MODEL` env > `--model` flag > `.claude/settings.local.json` > `.claude/settings.json` > `~/.claude/settings.json` > 内置动态默认 | `--model <tier>` flag；1M 上下文用模型 ID 后缀 `[1m]`（如 `claude-opus-4-8[1m]`，底层 beta header `context-1m-2025-08-07`） | `control_request{subtype:"set_model"}`（进程内，回 `control_response`） |
 | **permission** | `permissions.defaultMode` + `allow/ask/deny` 规则；评估顺序 deny→ask→allow→defaultMode；项目设置覆盖用户设置 | `--permission-mode <mode>` flag | `control_request{subtype:"set_permission_mode"}`（进程内，回 `control_response` + echo `system.status`）；ExitPlanMode 经 `control_response` 的 `permission_updates` |
 | **effort** | `/effort` 当前值 > `CLAUDE_CODE_EFFORT_LEVEL` env > `effortLevel` 设置 > 模型内置默认（Opus 4.8→high，Opus 4.7 可用 xhigh） | `CLAUDE_CODE_EFFORT_LEVEL` env（最可靠）或 `--effort <level>` flag | **无可用进程内通道**；只能 **重拉 CLI**（新 env + `--resume`）或 **fork 加 RPC**（hapi 方案） |
+| **autocompact** | `CLAUDE_CODE_AUTO_COMPACT_WINDOW` env > settings `autoCompactWindow`（顶层 / `modelSettings.<model>`）> clientdata/experiment > 模型内置默认；最终 `Math.min(模型窗口, 配置值)` | `CLAUDE_CODE_AUTO_COMPACT_WINDOW` env 或 `--autocompact <auto\|tokens>` flag | **无可用进程内通道**（`apply_flag_settings` 不被 CLI 内部处理）；仅 spawn 时生效 |
 
 ---
 
@@ -169,6 +171,34 @@
 
 ---
 
+## autocompact
+
+> 自动压缩窗口（autocompact window）：对话上下文占用接近该阈值时 CLI 自动摘要压缩。取值 `auto` 或 100000–1000000 的整数 tokens（CLI 2.1.325 二进制常量 `BM=1e5` / `cG=1e6`）。
+
+### Q1 默认值从何而来
+
+`resolveAutoCompactWindow`（二进制 `Kb(e,n)`）：`r = kW(model)` 模型窗口上限；优先级（高 → 低）：
+
+1. **`CLAUDE_CODE_AUTO_COMPACT_WINDOW` env**（`nvn` 解析：`auto` → undefined；越界夹到 100k/1M；非法忽略）→ `{window: Math.min(r, s), source: "env"}`
+2. **settings `autoCompactWindow`**（`~/.claude/settings.json` 顶层，或 `modelSettings.<model>.autoCompactWindow` 按模型覆盖）→ `source: "settings"`
+3. clientdata / experiment / 模型内置默认（`source: "auto"`）
+
+`/autocompact` 命令保存到 `modelSettings.<model>.autoCompactWindow`，env 存在时提示「`CLAUDE_CODE_AUTO_COMPACT_WINDOW` is set and takes precedence」。
+
+### Q2 spawn 初始值
+
+- **`CLAUDE_CODE_AUTO_COMPACT_WINDOW=<tokens>` env**（本项目采用：与 effort 同一条 `buildAgentEnvOverrides` 单源，GUI headless + TUI tmux `-e` 双形态共用；`auto` 不注入、让 CLI 走模型默认）。
+- 或 argv `--autocompact <auto|tokens>`（本项目不用：与 env 语义重复，且需另改 `spawnClaudeDirect` args）。
+- 窗口取 `Math.min(模型窗口, 配置值)`；`get_context_usage` 的 `maxTokens` 即解析后的窗口。
+
+**本项目已实现**：设置项 `runtimes.claude.autoCompactWindow`（`"auto" | number`，100k–1M 校验）→ `resolveSpawnInputs` 读出 → `buildAgentEnvOverrides` 注入 env（`auto` 不注入）→ `spawnClaudeDirect`（`buildSpawnEnv`）与 `resolveTuiSpawn`（tmux `-e`）双路径；初始 `contextWindow` 取 `Math.min(resolveContextWindow, 数值窗口)`。
+
+### Q3 运行时切换
+
+**没有可靠进程内通道**：`apply_flag_settings` control_request schema 含 `autoCompactWindow` 键，但 CLI 内部处理函数只处理 `effortLevel`/`ultracode`，stream-json 路径 `onApplyFlagSettings` 回调未注册 → 运行时切换不可靠。本项目仅 spawn 时生效（改设置后新会话 / 重拉生效），与 effort 的「仅 spawn 生效」设置行一致。
+
+---
+
 ## agents-remote 对接现状与后续方案
 
 | 维度 | Q1（默认） | Q2（spawn） | Q3（运行时） | 后续 |
@@ -176,6 +206,7 @@
 | **model** | 继承 CLI 决策链 | ✅ `--model` + metadata 持久化 | ✅ `set_model` control_request | — |
 | **permission** | 继承 CLI 决策链 | ✅ `--permission-mode` + metadata 持久化 | ✅ `set_permission_mode` + ExitPlanMode `permission_updates` | — |
 | **effort** | 继承 CLI 动态默认 | ✅ `CLAUDE_CODE_EFFORT_LEVEL` env + metadata 持久化 | ✅ 重拉 + resume（`setEffort` + `runtime.close` + close socket → 客户端自动重连 → `ensureRunning` respawn） | — |
+| **autocompact** | 继承 CLI 决策链（env > settings > auto） | ✅ `CLAUDE_CODE_AUTO_COMPACT_WINDOW` env（`auto` 不注入）+ settings `runtimes.claude.autoCompactWindow` | ❌ 仅 spawn 生效（CLI 无可靠进程内通道） | — |
 
 **对本项目的结论**：直拉官方二进制（`Bun.spawn`，非 fork）意味着运行时切 effort 只能走"重拉 CLI"。Q2（spawn env）与 Q3（重拉切换）**均已实现**：
 

@@ -52,6 +52,7 @@ const SETTINGS = {
         activePresetId: "p1",
         enable1mContext: false,
         effort: "high",
+        autoCompactWindow: "auto",
       },
       // 旧 runtimes.pi（全局聊天 Pi presets/firecrawl）已随 settings v6 退役，fixture 不再带。
       acp: {},

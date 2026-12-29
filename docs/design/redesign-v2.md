@@ -4229,3 +4229,29 @@ iframe 内链接、`[[wikilink]]`。
 **边界**：JSONL resume 侧链 body 仍未实现（现有后续任务，不影响终态与统计）；同步
 `system.task_*` 仍共用 Task 列表语义（仅带 `tool_use_id` / 关联 `task_id` 的信号喂给
 asyncAgent）。
+
+### §6.79 设置页新增「自动压缩大小（auto-compact window）」（2026-12-29 用户反馈）
+
+**反馈**：「我们的设置没有增加设置自动压缩的大小，我希望能够增加」。设置页 Claude 运行时段
+原有三旋钮（激活预设 / 1M 上下文 / 思考强度），缺 Claude CLI 的 autocompact 窗口配置。
+
+**决策**：
+- **取值形态（用户拍板）= 档位 + 自定义输入**：推入选择页 `SettingsChoicePage` 列
+  `auto` / 200k / 500k / 1M 四档 + `manual` 手填行（`500k` / `1m` / 纯数字，100k–1M
+  校验；非法草稿保存时行内报错阻止提交）。设置项 `runtimes.claude.autoCompactWindow`
+  = `"auto" | number`（100k–1M 整数，shared `isAutoCompactWindow` 校验）。
+- **生效时机（用户拍板）= 仅 spawn 时生效**：与「思考强度」设置行一致，hint 明示「不影响
+  已经在运行的会话」。CLI 的 `apply_flag_settings` schema 虽含 `autoCompactWindow` 键但内部
+  处理函数不处理、stream-json `onApplyFlagSettings` 未注册 → 运行时切换不可靠。
+- **注入通道 = env `CLAUDE_CODE_AUTO_COMPACT_WINDOW`**（`auto` 不注入）：与 effort 同一条
+  `buildAgentEnvOverrides` 单源，GUI headless（`buildSpawnEnv`）与 TUI（`resolveTuiSpawn`
+  tmux `-e`）双形态共用；不走 argv `--autocompact`（语义重复）、不走 settings 文件 env 块
+  （CLI env 消费视图基于 spawn 时刻快照，见 §6.25 家族）。初始 `contextWindow` 取
+  `Math.min(resolveContextWindow, 数值窗口)`；`get_context_usage` 应答仍为权威覆盖。
+- **UI 行**：Claude runtime 组内 effort 行之后、保存行之前；label「自动压缩大小」+ hint；
+  值列显示 `auto`→「自动」/ `500k` / `1M`（百万档大写 `M`，与「1M 上下文」「100k–1M」口径一致），
+  非法草稿值列显短状态词「无效」/「Invalid」+ 错误色（`text-error-text`），完整规则文案在
+  保存错误行（`role="alert"`，与值列同源派生——草稿修正为合法即自动消失，不另存校验错误 state）。
+
+**文档**：`docs/research/claude-cli-runtime-config.md` 新增 autocompact 章节（升为四维度）；
+`docs/design/design_spec.md` §3.6 同步；`docs/research/index.md` 同步。

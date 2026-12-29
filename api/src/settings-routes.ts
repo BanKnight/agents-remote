@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   CLAUDE_MODEL_TIERS,
   EFFORT_LEVELS,
+  isAutoCompactWindow,
   type AcpRuntimeConfig,
   type ClaudeModelMapping,
   type ClaudePreset,
@@ -55,6 +56,7 @@ export const handleSettingsRoutes = async (
             activePresetId: claude.activePresetId,
             enable1mContext: claude.enable1mContext,
             effort: claude.effort,
+            autoCompactWindow: claude.autoCompactWindow,
           },
           acp: toMaskedAcpRuntime(state.runtimes.acp),
           codex: toMaskedCodexCredentials(state.runtimes.codex ?? {}),
@@ -248,7 +250,7 @@ export const handleSettingsRoutes = async (
           body,
           s.runtimes.claude.presets,
         );
-        // 展开合并保留 presets（applyClaudeRuntimePatch 只返回三个 runtime 旋钮片段）。
+        // 展开合并保留 presets（applyClaudeRuntimePatch 只返回 runtime 旋钮片段）。
         return {
           ...s,
           runtimes: { ...s.runtimes, claude: { ...s.runtimes.claude, ...nextClaude } },
@@ -357,7 +359,7 @@ export const handleSettingsRoutes = async (
 // 纯函数：把 partial patch 合并进当前 claude runtime config，校验失败抛
 // SettingsValidationError（由 route handler 转 400）。返回新 ClaudeRuntimeConfig 片段——
 // 调用方 mutator 必须展开合并进完整 state（见 route 层注释）。
-// runtime 级只持 activePresetId/effort/enable1mContext（modelMapping 已下沉 preset）。
+// runtime 级只持 activePresetId/effort/enable1mContext/autoCompactWindow（modelMapping 已下沉 preset）。
 function applyClaudeRuntimePatch(
   current: ClaudeRuntimeConfig,
   body: UpdateClaudeRuntimeRequest,
@@ -366,6 +368,7 @@ function applyClaudeRuntimePatch(
   let activePresetId = current.activePresetId;
   let effort = current.effort;
   let enable1mContext = current.enable1mContext;
+  let autoCompactWindow = current.autoCompactWindow;
 
   if (body.activePresetId !== undefined) {
     const trimmed = body.activePresetId.trim();
@@ -389,7 +392,17 @@ function applyClaudeRuntimePatch(
     enable1mContext = body.enable1mContext;
   }
 
-  return { activePresetId, enable1mContext, effort };
+  if (body.autoCompactWindow !== undefined) {
+    if (!isAutoCompactWindow(body.autoCompactWindow)) {
+      throw new SettingsValidationError(
+        "SETTINGS_INVALID",
+        `Invalid autoCompactWindow: ${String(body.autoCompactWindow)}`,
+      );
+    }
+    autoCompactWindow = body.autoCompactWindow;
+  }
+
+  return { activePresetId, enable1mContext, effort, autoCompactWindow };
 }
 
 class SettingsValidationError extends Error {

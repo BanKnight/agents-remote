@@ -5,10 +5,13 @@ import {
   CLAUDE_MODEL_TIERS,
   COMPACT_BOUNDARY_SUBTYPES,
   EFFORT_LEVELS,
+  formatAutoCompactWindow,
+  isAutoCompactWindow,
   isCompactBoundarySubtype,
   isOneClickApprovable,
   isUnresolvedControlRequest,
   pagesServePath,
+  parseAutoCompactWindowInput,
   permissionModeTier,
   resolveAutoRetryCapability,
   resolveModeSwitch,
@@ -278,6 +281,7 @@ test("Settings DTOs describe claude presets and runtime defaults", () => {
         activePresetId: preset.id,
         enable1mContext: false,
         effort: "high",
+        autoCompactWindow: "auto",
       },
     },
   };
@@ -289,6 +293,7 @@ test("Settings DTOs describe claude presets and runtime defaults", () => {
           activePresetId: preset.id,
           enable1mContext: false,
           effort: "high",
+          autoCompactWindow: "auto",
         },
       },
     },
@@ -304,6 +309,7 @@ test("Settings DTOs describe claude presets and runtime defaults", () => {
     activePresetId: preset.id,
     effort: "max",
     enable1mContext: true,
+    autoCompactWindow: 500_000,
   };
 
   expect(masked.hasApiKey).toBe(true);
@@ -314,6 +320,37 @@ test("Settings DTOs describe claude presets and runtime defaults", () => {
   expect(createPreset.baseUrl).toBe("https://relay.example");
   expect(updatePreset.apiKey).toBeUndefined();
   expect(updateRuntime.activePresetId).toBe(preset.id);
+  expect(updateRuntime.autoCompactWindow).toBe(500_000);
+});
+
+test("parseAutoCompactWindowInput / formatAutoCompactWindow / isAutoCompactWindow", () => {
+  expect(parseAutoCompactWindowInput("auto")).toBe("auto");
+  expect(parseAutoCompactWindowInput("  AUTO ")).toBe("auto");
+  expect(parseAutoCompactWindowInput("reset")).toBe("auto");
+  expect(parseAutoCompactWindowInput("500k")).toBe(500_000);
+  expect(parseAutoCompactWindowInput("1m")).toBe(1_000_000);
+  expect(parseAutoCompactWindowInput("1M")).toBe(1_000_000);
+  expect(parseAutoCompactWindowInput("100k")).toBe(100_000);
+  expect(parseAutoCompactWindowInput("200000")).toBe(200_000);
+  expect(parseAutoCompactWindowInput("750,000")).toBe(750_000);
+  expect(parseAutoCompactWindowInput("99k")).toBeNull();
+  expect(parseAutoCompactWindowInput("1000001")).toBeNull();
+  expect(parseAutoCompactWindowInput("500")).toBeNull();
+  expect(parseAutoCompactWindowInput("abc")).toBeNull();
+  expect(parseAutoCompactWindowInput("")).toBeNull();
+  expect(formatAutoCompactWindow("auto")).toBe("auto");
+  expect(formatAutoCompactWindow(500_000)).toBe("500k");
+  expect(formatAutoCompactWindow(750_000)).toBe("750k");
+  expect(formatAutoCompactWindow(1_000_000)).toBe("1M");
+  expect(formatAutoCompactWindow(123_456)).toBe("123456");
+  expect(isAutoCompactWindow("auto")).toBe(true);
+  expect(isAutoCompactWindow(100_000)).toBe(true);
+  expect(isAutoCompactWindow(1_000_000)).toBe(true);
+  expect(isAutoCompactWindow(99_999)).toBe(false);
+  expect(isAutoCompactWindow(1_000_001)).toBe(false);
+  expect(isAutoCompactWindow(150_000.5)).toBe(false);
+  expect(isAutoCompactWindow("500k")).toBe(false);
+  expect(isAutoCompactWindow(null)).toBe(false);
 });
 
 test("EFFORT_LEVELS and CLAUDE_MODEL_TIERS enumerate all variants", () => {

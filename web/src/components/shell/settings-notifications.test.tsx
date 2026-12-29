@@ -67,7 +67,13 @@ installDomGlobals();
 const SETTINGS_FIXTURE = {
   settings: {
     runtimes: {
-      claude: { presets: [], activePresetId: "", enable1mContext: false, effort: "high" },
+      claude: {
+        presets: [],
+        activePresetId: "",
+        enable1mContext: false,
+        effort: "high",
+        autoCompactWindow: "auto",
+      },
       acp: {},
     },
     skills: { sources: [] },

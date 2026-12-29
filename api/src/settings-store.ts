@@ -5,6 +5,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import {
   CLAUDE_MODEL_TIERS,
   EFFORT_LEVELS,
+  isAutoCompactWindow,
   type AcpCredentials,
   type AcpCredentialsMasked,
   type AcpRuntimeConfig,
@@ -60,6 +61,7 @@ export const DEFAULT_CLAUDE_RUNTIME: ClaudeRuntimeConfig = {
   activePresetId: "",
   enable1mContext: false,
   effort: "high",
+  autoCompactWindow: "auto",
 };
 
 // 通知逐类开关默认全开（PWA 通知批）。cloneDefaultSettings / migrateV1ToV2 / normalizeSettings
@@ -370,6 +372,7 @@ export function migrateV1ToV2(parsed: unknown): SettingsState {
         enable1mContext:
           typeof oldRuntime.enable1mContext === "boolean" ? oldRuntime.enable1mContext : false,
         effort: isEffortLevel(oldRuntime.effort) ? oldRuntime.effort : "high",
+        autoCompactWindow: DEFAULT_CLAUDE_RUNTIME.autoCompactWindow,
       },
       // acp 凭据切片同步补缺。
       acp: {},
@@ -418,6 +421,9 @@ export function normalizeSettings(parsed: unknown): SettingsState {
             ? claude.enable1mContext
             : DEFAULT_CLAUDE_RUNTIME.enable1mContext,
         effort: isEffortLevel(claude?.effort) ? claude.effort : DEFAULT_CLAUDE_RUNTIME.effort,
+        autoCompactWindow: isAutoCompactWindow(claude?.autoCompactWindow)
+          ? claude.autoCompactWindow
+          : DEFAULT_CLAUDE_RUNTIME.autoCompactWindow,
       },
       // Phase 1 凭据切片恒存在；{} = 未配置。
       acp: normalizeAcp(root.runtimes?.acp),
@@ -467,6 +473,7 @@ function cloneDefaultSettings(): SettingsState {
         activePresetId: DEFAULT_CLAUDE_RUNTIME.activePresetId,
         enable1mContext: DEFAULT_CLAUDE_RUNTIME.enable1mContext,
         effort: DEFAULT_CLAUDE_RUNTIME.effort,
+        autoCompactWindow: DEFAULT_CLAUDE_RUNTIME.autoCompactWindow,
       },
       acp: {},
       codex: {},

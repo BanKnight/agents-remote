@@ -725,6 +725,109 @@ async function run() {
         "未保存 effort 编辑在推入/返回后不丢（仍为 low）",
       );
 
+      console.log("Part 8b: 自动压缩大小（档位 + 自定义输入）");
+      const autoCompactRow = page.getByRole("button", { name: /^Auto-compact window/ });
+      ok((await autoCompactRow.count()) === 1, "Claude runtime detail 含自动压缩大小行");
+      ok((await autoCompactRow.locator(".v").textContent())?.trim() === "Auto", "默认值显示 Auto");
+      await autoCompactRow.click();
+      ok(
+        (await h1Text()) === "Auto-compact window",
+        "自动压缩行 → 推入页标题 = Auto-compact window",
+      );
+      ok((await overlayCount()) === 0, "自动压缩选择页是推入页（无浮层）");
+      const autoChoices = page.locator("button.setrow:visible");
+      const choiceLabels = (await autoChoices.allTextContents()).map((t) => t.trim());
+      ok(
+        ["Auto", "200k", "500k", "1M"].every((l) => choiceLabels.includes(l)),
+        `自动压缩选择页含 4 档（实测 ${JSON.stringify(choiceLabels)}）`,
+      );
+      const customInput = page.getByRole("textbox", { name: "Custom (token count)" });
+      ok((await customInput.count()) === 1, "自动压缩选择页含自定义输入行");
+      await page.getByRole("button", { name: "500k", exact: true }).click();
+      ok((await h1Text()) === "Claude runtime", "选 500k → 自动返回 claude detail");
+      ok(
+        (await autoCompactRow.locator(".v").textContent())?.trim() === "500k",
+        "自动压缩值行同步为 500k（未保存）",
+      );
+      await autoCompactRow.click();
+      ok((await h1Text()) === "Auto-compact window", "再次推入自动压缩选择页");
+      // 手填草稿（推入页重挂，input defaultValue = 当前草稿 "500k"）→ 追加 "0" 得 "500k0" 非法。
+      await customInput.click();
+      await customInput.press("End");
+      await customInput.pressSequentially("0");
+      ok(
+        (await customInput.inputValue()) === "500k0",
+        `自定义输入草稿更新（实测 ${await customInput.inputValue()}）`,
+      );
+      await back();
+      ok((await h1Text()) === "Claude runtime", "自定义输入后返回 claude detail");
+      ok(
+        (await autoCompactRow.locator(".v").textContent())?.trim() === "Invalid",
+        "自定义非法值（500k0）值行显短状态词 Invalid",
+      );
+      ok(
+        ((await autoCompactRow.locator(".v").getAttribute("class")) ?? "").includes(
+          "text-error-text",
+        ),
+        "非法值行带错误色类 text-error-text",
+      );
+      const putRequests = [];
+      const onRequest = (req) => {
+        if (req.method() === "PUT" && req.url().includes("/api/settings/runtimes/claude")) {
+          putRequests.push(req.postData());
+        }
+      };
+      page.on("request", onRequest);
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      ok(
+        await page.getByText("Must be Auto or 100k–1M tokens", { exact: true }).first().isVisible(),
+        "非法自动压缩值保存 → 行内报错",
+      );
+      ok(
+        (await page
+          .getByRole("alert")
+          .filter({ hasText: "Must be Auto or 100k–1M tokens" })
+          .count()) === 1,
+        "校验错误行 role=alert",
+      );
+      await sleep(200);
+      ok(putRequests.length === 0, "非法值阻止提交（未发 PUT）");
+      await autoCompactRow.click();
+      ok((await h1Text()) === "Auto-compact window", "再进选择页修正草稿");
+      await customInput.click();
+      await customInput.press("End");
+      await customInput.press("Backspace");
+      ok(
+        (await customInput.inputValue()) === "500k",
+        `删尾字符得 500k（合法）实测 ${await customInput.inputValue()}`,
+      );
+      await page.getByRole("button", { name: "500k", exact: true }).click();
+      ok((await h1Text()) === "Claude runtime", "选 500k 档位返回 claude detail");
+      ok((await autoCompactRow.locator(".v").textContent())?.trim() === "500k", "值行回到 500k");
+      ok(
+        (await page.getByText("Must be Auto or 100k–1M tokens", { exact: true }).count()) === 0,
+        "草稿修正为合法后校验错误行自动消失",
+      );
+      const [putRes] = await Promise.all([
+        page.waitForResponse(
+          (r) =>
+            r.request().method() === "PUT" && r.url().includes("/api/settings/runtimes/claude"),
+          { timeout: 5000 },
+        ),
+        page.getByRole("button", { name: "Save", exact: true }).click(),
+      ]);
+      ok(putRes.status() === 200, `合法值保存 PUT 200（实测 ${putRes.status()}）`);
+      page.off("request", onRequest);
+      ok(putRequests.length === 1, "合法值保存发出 1 次 PUT");
+      const savedBody = JSON.parse(putRequests[0]);
+      ok(savedBody.autoCompactWindow === 500000, "PUT body autoCompactWindow = 500000");
+      const acSettingsRes = await fetch(`${API}/api/settings`, { headers: auth });
+      const acSettingsJson = await acSettingsRes.json();
+      ok(
+        acSettingsJson.settings.runtimes.claude.autoCompactWindow === 500000,
+        "GET /api/settings 回 autoCompactWindow = 500000",
+      );
+
       console.log("Part 9: model tier 选择页（手填行镜像回编辑器）");
       await page.getByRole("button", { name: "Add preset" }).click();
       ok((await h1Text()) === "New preset", "再次推入 Claude 预设编辑器");

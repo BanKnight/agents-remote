@@ -54,6 +54,31 @@ test("SettingsStore.read returns defaults when file is missing (no throw)", asyn
   expect(state.runtimes.claude.activePresetId).toBe("");
   expect(state.runtimes.claude.effort).toBe("high");
   expect(state.runtimes.claude.enable1mContext).toBe(false);
+  expect(state.runtimes.claude.autoCompactWindow).toBe("auto");
+});
+
+test("SettingsStore.read normalizeSettings: autoCompactWindow 合法值保留、非法值回退 auto", async () => {
+  const dir = await makeTempDir();
+  const path = join(dir, "settings.yaml");
+  await writeFile(
+    path,
+    stringifyYaml({
+      runtimes: {
+        claude: { presets: [], activePresetId: "", effort: "high", autoCompactWindow: 500000 },
+      },
+    }),
+  );
+  expect((await new SettingsStore({ path }).read()).runtimes.claude.autoCompactWindow).toBe(500000);
+
+  await writeFile(
+    path,
+    stringifyYaml({
+      runtimes: {
+        claude: { presets: [], activePresetId: "", effort: "high", autoCompactWindow: 50 },
+      },
+    }),
+  );
+  expect((await new SettingsStore({ path }).read()).runtimes.claude.autoCompactWindow).toBe("auto");
 });
 
 test("corrupt settings.yaml → throws error without echoing apiKey source (secret containment)", async () => {
@@ -97,6 +122,7 @@ test("SettingsStore.write then read round-trips and keeps 0o600 file mode + sche
         activePresetId: "preset_1",
         enable1mContext: true,
         effort: "max",
+        autoCompactWindow: "auto",
       },
       acp: {},
       codex: {},
@@ -256,6 +282,7 @@ test("migrateV5ToV6: pi 键丢弃、其余段保全", () => {
         activePresetId: "cp1",
         enable1mContext: false,
         effort: "high",
+        autoCompactWindow: "auto",
       },
       pi: {
         presets: [
@@ -288,6 +315,7 @@ test("migrateV4ToV6: v4 单块 pi 丢弃、claude/skills 保全", () => {
         activePresetId: "cp1",
         enable1mContext: false,
         effort: "high",
+        autoCompactWindow: "auto",
       },
       pi: { provider: "anthropic", apiKey: "sk-pi-abc", model: "claude-sonnet-5" },
     },
@@ -306,7 +334,13 @@ test("SettingsStore.read 迁移 v5 文件（schemaVersion=5）→ pi 键丢弃�
     stringifyYaml({
       schemaVersion: 5,
       runtimes: {
-        claude: { presets: [], activePresetId: "", enable1mContext: false, effort: "high" },
+        claude: {
+          presets: [],
+          activePresetId: "",
+          enable1mContext: false,
+          effort: "high",
+          autoCompactWindow: "auto",
+        },
         pi: {
           presets: [
             {
@@ -373,6 +407,7 @@ test("migrateV1ToV2: 每个 provider → preset 继承凭证；activePresetId = 
         modelMapping: CONCRETE_MAPPING,
         enable1mContext: true,
         effort: "max",
+        autoCompactWindow: "auto",
       },
     },
   };
@@ -450,7 +485,13 @@ test("migrateV1ToV2: 非法/部分 provider 条目被过滤（id/label/apiKey �
 test("migrateV1ToV2: 非 object 输入 → 返回默认结构（不抛错）", () => {
   expect(migrateV1ToV2(null)).toEqual({
     runtimes: {
-      claude: { presets: [], activePresetId: "", enable1mContext: false, effort: "high" },
+      claude: {
+        presets: [],
+        activePresetId: "",
+        enable1mContext: false,
+        effort: "high",
+        autoCompactWindow: "auto",
+      },
       acp: {},
       codex: {},
     },
@@ -459,7 +500,13 @@ test("migrateV1ToV2: 非 object 输入 → 返回默认结构（不抛错）", (
   });
   expect(migrateV1ToV2("junk")).toEqual({
     runtimes: {
-      claude: { presets: [], activePresetId: "", enable1mContext: false, effort: "high" },
+      claude: {
+        presets: [],
+        activePresetId: "",
+        enable1mContext: false,
+        effort: "high",
+        autoCompactWindow: "auto",
+      },
       acp: {},
       codex: {},
     },

@@ -58,7 +58,13 @@ const CANDIDATES = [
 const SETTINGS = {
   settings: {
     runtimes: {
-      claude: { presets: [], activePresetId: null, enable1mContext: false, effort: "high" },
+      claude: {
+        presets: [],
+        activePresetId: null,
+        enable1mContext: false,
+        effort: "high",
+        autoCompactWindow: "auto",
+      },
       pi: { presets: [], activePresetId: null },
       acp: {},
     },

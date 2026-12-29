@@ -674,12 +674,54 @@ export const CODEX_PERMISSION_MODES: readonly CodexPermissionMode[] = [
 //
 // ClaudePreset = 一套端点凭证（apiKey + baseUrl）+ 该端点的模型映射（modelMapping），
 // 凭证与映射绑定一体；claude runtime 通过 activePresetId 单选激活其中一个（空=不启用，
-// 回退父进程 env）。ClaudeRuntimeConfig = activePresetId + enable1mContext + effort，
-// 是所有新 claude session spawn 的全局默认初始值（effort/1m 与端点无关，留运行时级）。
+// 回退父进程 env）。ClaudeRuntimeConfig = activePresetId + enable1mContext + effort +
+// autoCompactWindow，是所有新 claude session spawn 的全局默认初始值（effort/1m/
+// autocompact 与端点无关，留运行时级）。
 // 预设结构 per-runtime-type：claude 是第一个实例，未来 codex 预设同理念不同格式。
 
 export type EffortLevel = "low" | "medium" | "high" | "xhigh" | "max";
 export const EFFORT_LEVELS: readonly EffortLevel[] = ["low", "medium", "high", "xhigh", "max"];
+
+// Claude CLI 自动压缩窗口（autocompact）：`auto` = 模型默认窗口；数值 = 100k–1M tokens
+// （CLI 常量 BM=1e5 / cG=1e6，最终窗口取 Math.min(模型窗口, 配置值)）。spawn 时注入
+// CLAUDE_CODE_AUTO_COMPACT_WINDOW env（`auto` 不注入）。
+export type AutoCompactWindow = "auto" | number;
+export const AUTO_COMPACT_MIN = 100_000;
+export const AUTO_COMPACT_MAX = 1_000_000;
+
+export const isAutoCompactWindow = (value: unknown): value is AutoCompactWindow =>
+  value === "auto" ||
+  (typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= AUTO_COMPACT_MIN &&
+    value <= AUTO_COMPACT_MAX);
+
+// 用户输入解析（档位/手填共用）：`auto`（及 CLI 同义词 default/reset/unset）→ "auto"；
+// `500k` / `1m` 简写或纯数字（允许千分位逗号）→ 取整校验范围；非法/越界 → null。
+// 口径对齐 CLI 的 AIe（k=×1000、m=×1e6）；纯裸数 500 按 500 tokens 处理 → 越界 null
+// （提示写 500k），不做 CLI bareThousands 的 100–1000 裸数 ×1000 特判。
+export const parseAutoCompactWindowInput = (raw: string): AutoCompactWindow | null => {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+  if (lower === "auto" || lower === "default" || lower === "reset" || lower === "unset") {
+    return "auto";
+  }
+  const match = /^(\d+(?:,\d{3})*(?:\.\d+)?)\s*([km])?$/i.exec(trimmed);
+  if (!match) return null;
+  const base = Number(match[1].replace(/,/g, ""));
+  if (!Number.isFinite(base)) return null;
+  const unit = match[2]?.toLowerCase();
+  const multiplier = unit === "k" ? 1_000 : unit === "m" ? 1_000_000 : 1;
+  const value = Math.round(base * multiplier);
+  return isAutoCompactWindow(value) ? value : null;
+};
+
+export const formatAutoCompactWindow = (value: AutoCompactWindow): string => {
+  if (value === "auto") return "auto";
+  if (value % 1_000_000 === 0) return `${value / 1_000_000}M`;
+  return value % 1000 === 0 ? `${value / 1000}k` : String(value);
+};
 
 export type ClaudeModelTier = "default" | "opus" | "sonnet" | "haiku";
 export const CLAUDE_MODEL_TIERS: readonly ClaudeModelTier[] = [
@@ -723,6 +765,7 @@ export type ClaudeRuntimeConfig = {
   activePresetId: string;
   enable1mContext: boolean;
   effort: EffortLevel;
+  autoCompactWindow: AutoCompactWindow;
 };
 
 // ── 项目级 pi 运行时配置（~/.pi/agent，pi CLI / 项目 Pi 会话共享）──────────────
@@ -1239,6 +1282,7 @@ export type SettingsState = {
       activePresetId: string;
       enable1mContext: boolean;
       effort: EffortLevel;
+      autoCompactWindow: AutoCompactWindow;
     };
     // Phase 1 凭据最小切片（恒存在；apiKey 缺省 = 未配置，回退父 env）。
     acp: AcpRuntimeConfig;
@@ -1327,6 +1371,7 @@ export type GetSettingsResponse = {
         activePresetId: string;
         enable1mContext: boolean;
         effort: EffortLevel;
+        autoCompactWindow: AutoCompactWindow;
       };
       acp: AcpRuntimeConfigMasked;
       codex: CodexCredentialsMasked;
@@ -1367,6 +1412,7 @@ export type UpdateClaudeRuntimeRequest = {
   activePresetId?: string;
   enable1mContext?: boolean;
   effort?: EffortLevel;
+  autoCompactWindow?: AutoCompactWindow;
 };
 
 export type UpdateClaudeRuntimeResponse = {

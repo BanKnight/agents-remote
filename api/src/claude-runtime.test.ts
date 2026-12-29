@@ -14,6 +14,7 @@ import {
   readLastContextUsageFromJsonlFile,
   resolveActivePresetCreds,
   resolveContextWindow,
+  resolveEffectiveContextWindow,
   sanitizePersistedModel,
   ClaudeRuntime,
 } from "./claude-runtime";
@@ -271,6 +272,42 @@ test("captureModelFromLine does not fire onModelChange for non-switch local-comm
 
   expect(calls).toEqual([]);
   expect(runtime.getSessionState("rt-key")?.model).toBe("old");
+});
+
+test("captureModelFromLine clamps model-switch window by autoCompactWindow", () => {
+  const runtime = new ClaudeRuntime(tmpdir());
+  const internal = runtime as unknown as {
+    processes: Map<
+      string,
+      {
+        sessionId: string;
+        model?: string;
+        contextWindow: number;
+        autoCompactWindow?: number | "auto";
+        resolvedAliases?: Record<string, string>;
+      }
+    >;
+    captureModelFromLine: (name: string, parsed: Record<string, unknown> | null) => void;
+  };
+  internal.processes.set("rt-key", {
+    sessionId: "internal-session-id",
+    model: "haiku",
+    contextWindow: 500_000,
+    autoCompactWindow: 500_000,
+    resolvedAliases: { sonnet: "claude-sonnet-5-5[1m]" },
+  });
+
+  internal.captureModelFromLine("rt-key", {
+    type: "user",
+    message: {
+      role: "user",
+      content:
+        "<local-command-stdout>Set model to sonnet (claude-sonnet-5-5)</local-command-stdout>",
+    },
+  });
+
+  // [1m] 模型窗口 1M，但配置了 500k autocompact → 窗口仍被 min 截到 500k。
+  expect(internal.processes.get("rt-key")?.contextWindow).toBe(500_000);
 });
 
 test("extractContextUsageFromStdoutLine folds usage input+cache_creation+cache_read", () => {
@@ -785,6 +822,22 @@ test("buildSpawnEnv injects CLAUDE_CODE_EFFORT_LEVEL from effort", () => {
   expect(env.PATH).toBe("/usr/bin");
 });
 
+test("buildSpawnEnv injects CLAUDE_CODE_AUTO_COMPACT_WINDOW only for numeric window", () => {
+  const numeric = buildSpawnEnv(undefined, undefined, { PATH: "/usr/bin" }, undefined, 500_000);
+  expect(numeric.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe("500000");
+  expect(numeric.PATH).toBe("/usr/bin");
+  const auto = buildSpawnEnv(undefined, undefined, { PATH: "/usr/bin" }, undefined, "auto");
+  expect(auto).toEqual({ PATH: "/usr/bin" });
+  expect(auto.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBeUndefined();
+});
+
+test("resolveEffectiveContextWindow clamps to configured window only when numeric", () => {
+  expect(resolveEffectiveContextWindow(200_000, 500_000)).toBe(200_000);
+  expect(resolveEffectiveContextWindow(1_000_000, 500_000)).toBe(500_000);
+  expect(resolveEffectiveContextWindow(200_000, "auto")).toBe(200_000);
+  expect(resolveEffectiveContextWindow(200_000, undefined)).toBe(200_000);
+});
+
 test("buildSpawnEnv injects provider apiKey and baseUrl", () => {
   const env = buildSpawnEnv(undefined, { apiKey: "sk-ant-xxx", baseUrl: "https://gw.example" }, {});
   // 凭证注入 AUTH_TOKEN（Bearer 形态）：API_KEY 有 CLI customApiKeyResponses consent 门槛，
@@ -923,6 +976,10 @@ test("buildAgentEnvOverrides 注入凭证三件套 + 模型映射（GUI/TUI 单�
 
 test("buildAgentEnvOverrides 缺 provider/view 时输出空集（不误注继承面）", () => {
   expect(buildAgentEnvOverrides(undefined)).toEqual({});
+  expect(buildAgentEnvOverrides(undefined, undefined, 500_000)).toEqual({
+    CLAUDE_CODE_AUTO_COMPACT_WINDOW: "500000",
+  });
+  expect(buildAgentEnvOverrides(undefined, undefined, "auto")).toEqual({});
   expect(buildAgentEnvOverrides({ apiKey: "" })).toEqual({});
   expect(buildAgentEnvOverrides({ apiKey: "sk", baseUrl: "" })).toEqual({
     ANTHROPIC_AUTH_TOKEN: "sk",
@@ -946,6 +1003,7 @@ const makeSettingsStore = (
           activePresetId: "active",
           enable1mContext,
           effort: "high",
+          autoCompactWindow: "auto",
         },
       },
     }),
@@ -1180,6 +1238,34 @@ test("resolveTuiSpawn 按 JSONL 存在性判定 resume/session-id（与 headless
   } finally {
     rmSync(projectPath, { recursive: true, force: true });
     rmSync(dirname(jsonlPath), { recursive: true, force: true });
+  }
+});
+
+test("resolveTuiSpawn injects CLAUDE_CODE_AUTO_COMPACT_WINDOW when settings numeric", async () => {
+  const runtime = new ClaudeRuntime(mkdtempSync(join(tmpdir(), "ar-tui-autocompact-run-")), {
+    read: async () => ({
+      runtimes: {
+        claude: {
+          presets: [],
+          activePresetId: "",
+          enable1mContext: false,
+          effort: "high",
+          autoCompactWindow: 500_000,
+        },
+      },
+    }),
+  } as unknown as SettingsStore);
+  const projectPath = mkdtempSync(join(homedir(), ".ar-test-tui-autocompact-"));
+  const claudeSessionId = "3f2a4b6c-aaaa-bbbb-cccc-ddddeeeeffff";
+  try {
+    const spawned = await runtime.resolveTuiSpawn({
+      projectName: "demo",
+      projectPath,
+      claudeSessionId,
+    });
+    expect(spawned.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe("500000");
+  } finally {
+    rmSync(projectPath, { recursive: true, force: true });
   }
 });
 

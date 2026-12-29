@@ -999,6 +999,14 @@ export const en = {
   "settings.effort": "Effort",
   "settings.effortHint":
     "CLAUDE_CODE_EFFORT_LEVEL env injected at spawn. Does not affect already-running sessions.",
+  "settings.autoCompact": "Auto-compact window",
+  "settings.autoCompactHint":
+    "CLAUDE_CODE_AUTO_COMPACT_WINDOW env injected at spawn. Does not affect already-running sessions.",
+  "settings.autoCompactAuto": "Auto",
+  "settings.autoCompactCustom": "Custom (token count)",
+  "settings.autoCompactCustomPlaceholder": "e.g. 500k or 500000",
+  "settings.autoCompactInvalid": "Must be Auto or 100k–1M tokens",
+  "settings.autoCompactInvalidValue": "Invalid",
   "settings.save": "Save",
   "settings.saving": "Saving…",
   "settings.saved": "Saved",

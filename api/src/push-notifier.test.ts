@@ -37,6 +37,7 @@ const makeSettings = (notifications?: NotificationSettings) =>
             activePresetId: "",
             enable1mContext: false,
             effort: "high",
+            autoCompactWindow: "auto",
           },
           pi: { presets: [], activePresetId: "" },
           acp: {},

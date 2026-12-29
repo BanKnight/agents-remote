@@ -82,6 +82,7 @@ test("GET /api/settings returns defaults when empty", async () => {
   expect(body.settings.runtimes.claude.presets).toEqual([]);
   expect(body.settings.runtimes.claude.activePresetId).toBe("");
   expect(body.settings.runtimes.claude.effort).toBe("high");
+  expect(body.settings.runtimes.claude.autoCompactWindow).toBe("auto");
   // v6：pi 键整维退役（反向锁——GET 响应不得再出现 pi 键）。
   expect(body.settings.runtimes).not.toHaveProperty("pi");
   // acp 凭据切片 per-provider；未配置 → omp 键缺省（空 map，normalize 不落空键）。
@@ -534,6 +535,35 @@ test("PUT runtimes/claude updates effort and persists", async () => {
 
   const after = await store.read();
   expect(after.runtimes.claude.effort).toBe("max");
+});
+
+test("PUT runtimes/claude updates autoCompactWindow (number / auto) and rejects invalid values", async () => {
+  const store = await makeStore();
+  const res = await handleSettingsRoutes(
+    makeRequest("PUT", "/api/settings/runtimes/claude", { autoCompactWindow: 500000 }),
+    makeUrl("/api/settings/runtimes/claude"),
+    store,
+  );
+  expect(res?.status).toBe(200);
+  expect((await res!.json()).runtime.autoCompactWindow).toBe(500000);
+  expect((await store.read()).runtimes.claude.autoCompactWindow).toBe(500000);
+
+  const back = await handleSettingsRoutes(
+    makeRequest("PUT", "/api/settings/runtimes/claude", { autoCompactWindow: "auto" }),
+    makeUrl("/api/settings/runtimes/claude"),
+    store,
+  );
+  expect(back?.status).toBe(200);
+  expect((await back!.json()).runtime.autoCompactWindow).toBe("auto");
+
+  for (const bad of [50, 1_000_001, 150_000.5, "500k"]) {
+    const rejected = await handleSettingsRoutes(
+      makeRequest("PUT", "/api/settings/runtimes/claude", { autoCompactWindow: bad }),
+      makeUrl("/api/settings/runtimes/claude"),
+      store,
+    );
+    expect(rejected?.status).toBe(400);
+  }
 });
 
 test("PUT runtimes/claude rejects invalid effort and unknown activePresetId", async () => {

@@ -3,12 +3,15 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import {
   AUTO_RETRY_DEFAULT,
   EFFORT_LEVELS,
+  formatAutoCompactWindow,
+  parseAutoCompactWindowInput,
   PI_PACKAGE_RESOURCE_TYPES,
   type AcpCredentialsMasked,
   type AcpRuntimeConfigMasked,
   type CodexCredentialsMasked,
   type AgentProvider,
   type AgentProviderInfo,
+  type AutoCompactWindow,
   type ClaudeModelMapping,
   type ClaudeModelTier,
   type ClaudePresetMasked,
@@ -124,12 +127,13 @@ const DEFAULT_PRESET_MAPPING: ClaudeModelMapping = {
 };
 
 // settings.runtimes.claude 的完整视图（含 presets）——比 shared 的 ClaudeRuntimeConfig 多
-// presets[]（presets 与 runtime 三旋钮同属 runtimes.claude 对象）。加载态占位让结构即时渲染。
+// presets[]（presets 与 runtime 四旋钮同属 runtimes.claude 对象）。加载态占位让结构即时渲染。
 type ClaudeRuntimeSettings = {
   presets: ClaudePresetMasked[];
   activePresetId: string;
   enable1mContext: boolean;
   effort: EffortLevel;
+  autoCompactWindow: AutoCompactWindow;
 };
 
 const EMPTY_CLAUDE: ClaudeRuntimeSettings = {
@@ -137,7 +141,11 @@ const EMPTY_CLAUDE: ClaudeRuntimeSettings = {
   activePresetId: "",
   enable1mContext: false,
   effort: "high",
+  autoCompactWindow: "auto",
 };
+
+/** 自动压缩窗口档位（推入选择页快捷项；自定义输入由 SettingsChoicePage manual 行承担）。 */
+const AUTO_COMPACT_PRESETS: readonly AutoCompactWindow[] = ["auto", 200_000, 500_000, 1_000_000];
 
 /** presets 列表加载骨架行数（对齐真实 PresetRow 高度，2 行传达列表结构即可）。 */
 const PRESET_SKELETON_ROW_COUNT = 2;
@@ -192,10 +200,10 @@ export function SettingsContent({ nav }: { nav: SettingsNav }) {
     case "claude":
       body = (
         <ClaudeRuntimeContent
-          // key 只随 runtime 级三旋钮变（不含 presets）：preset CRUD 改 presets 不触发
+          // key 只随 runtime 级四旋钮变（不含 presets）：preset CRUD 改 presets 不触发
           // remount，用户在激活选择/effort 的未保存编辑得以保留；runtime Save 成功或激活预设
           // 被级联清空时才 remount 重置 state。
-          key={`${claude.activePresetId}|${claude.enable1mContext}|${claude.effort}`}
+          key={`${claude.activePresetId}|${claude.enable1mContext}|${claude.effort}|${String(claude.autoCompactWindow)}`}
           claude={claude}
           loading={loading}
           nav={nav}
@@ -885,10 +893,11 @@ export function SettingsMainPage() {
 // ── Claude runtime detail：激活预设 + effort/1m + 预设列表 ────────────────
 
 /**
- * Claude 运行时段（决策 4：UI 合并进运行时）。顶部 = 激活预设选择 + effort/1M（runtime 级，
- * Save 持久化 activePresetId/enable1mContext/effort）；下方 = 预设列表 CRUD（PresetListSection，
- * 每个预设自带 baseUrl/key/modelMapping，CRUD 即时持久化）。key 只随 runtime 三旋钮变
- * （见 SettingsContent），preset CRUD 不触发 remount。
+ * Claude 运行时段（决策 4：UI 合并进运行时）。顶部 = 激活预设选择 + 1M 开关 + effort /
+ * auto-compact 选择页（runtime 四旋钮，Save 持久化 activePresetId/enable1mContext/effort/
+ * autoCompactWindow）；下方 = 预设列表 CRUD（PresetListSection，每个预设自带 baseUrl/key/
+ * modelMapping，CRUD 即时持久化）。key 只随 runtime 四旋钮变（见 SettingsContent），
+ * preset CRUD 不触发 remount。
  */
 function ClaudeRuntimeContent({
   claude,
@@ -905,18 +914,38 @@ function ClaudeRuntimeContent({
   const [activePresetId, setActivePresetId] = useState(claude.activePresetId);
   const [enable1m, setEnable1m] = useState(claude.enable1mContext);
   const [effort, setEffort] = useState<EffortLevel>(claude.effort);
+  const [autoCompact, setAutoCompact] = useState<AutoCompactWindow>(claude.autoCompactWindow);
+  // 自定义输入草稿：合法值同步进 autoCompact；非法草稿保留在此，保存时阻止提交并报错。
+  const [autoCompactDraft, setAutoCompactDraft] = useState<string>(
+    claude.autoCompactWindow === "auto" ? "" : formatAutoCompactWindow(claude.autoCompactWindow),
+  );
   const [saving, setSaving] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
+  const [validationAttempted, setValidationAttempted] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const parsedDraft = parseAutoCompactWindowInput(autoCompactDraft);
+  // 提交值：草稿为空沿用档位选择值；草稿合法取解析值；草稿非法为 null（保存时报错阻止）。
+  const effectiveAutoCompact: AutoCompactWindow | null =
+    autoCompactDraft.trim() === "" ? autoCompact : parsedDraft;
+  // 校验错误由当前草稿派生：草稿修正为合法即自动消失（不需清 state）。
+  const validationError = validationAttempted && effectiveAutoCompact === null;
 
   const dirty =
     !loading &&
     (activePresetId !== claude.activePresetId ||
       effort !== claude.effort ||
-      enable1m !== claude.enable1mContext);
+      enable1m !== claude.enable1mContext ||
+      effectiveAutoCompact !== claude.autoCompactWindow);
 
   const handleSave = async () => {
     if (loading) return;
+    if (effectiveAutoCompact === null) {
+      setValidationAttempted(true);
+      return;
+    }
+    setValidationAttempted(false);
+    setAutoCompact(effectiveAutoCompact);
     setError(null);
     setSaving(true);
     try {
@@ -924,6 +953,7 @@ function ClaudeRuntimeContent({
         activePresetId,
         enable1mContext: enable1m,
         effort,
+        autoCompactWindow: effectiveAutoCompact,
       });
       await queryClient.invalidateQueries({ queryKey: ["settings"] });
       setJustSaved(true);
@@ -941,8 +971,8 @@ function ClaudeRuntimeContent({
 
   return (
     <div className="flex flex-col">
-      {/* 运行时三旋钮单组（v2 二级换代：一级同构分组语言；原型未覆盖二级，按 Apple
-          Settings 语言补位）：值行（点行推入选择页，决策 49）+ 开关行 + 值行 + 保存行，
+      {/* 运行时四旋钮单组（v2 二级换代：一级同构分组语言；原型未覆盖二级，按 Apple
+          Settings 语言补位）：值行（点行推入选择页，决策 49）+ 开关行 + 值行 + 值行 + 保存行，
           行间 sep-row 由 `.setrow + .setrow` 自动接管。 */}
       <div className="sgroup">
         <button
@@ -1037,6 +1067,60 @@ function ClaudeRuntimeContent({
           </span>
         </button>
 
+        <button
+          className="setrow h-auto cursor-pointer py-3 disabled:cursor-default disabled:opacity-60"
+          disabled={loading}
+          onClick={() =>
+            nav.push({
+              key: "claude-autocompact",
+              title: t("settings.autoCompact"),
+              node: (
+                <SettingsChoicePage
+                  items={AUTO_COMPACT_PRESETS.map((preset) => ({
+                    key: String(preset),
+                    label:
+                      preset === "auto"
+                        ? t("settings.autoCompactAuto")
+                        : formatAutoCompactWindow(preset),
+                    isActive: effectiveAutoCompact === preset,
+                    onSelect: () => {
+                      setAutoCompact(preset);
+                      setAutoCompactDraft(preset === "auto" ? "" : formatAutoCompactWindow(preset));
+                    },
+                  }))}
+                  manual={{
+                    label: t("settings.autoCompactCustom"),
+                    value: autoCompactDraft,
+                    placeholder: t("settings.autoCompactCustomPlaceholder"),
+                    onChange: (v) => {
+                      setAutoCompactDraft(v);
+                      const parsed = parseAutoCompactWindowInput(v);
+                      if (parsed !== null) setAutoCompact(parsed);
+                    },
+                  }}
+                  onClose={nav.pop}
+                />
+              ),
+            })
+          }
+          type="button"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block">{t("settings.autoCompact")}</span>
+            <span className={settingsHintClasses}>{t("settings.autoCompactHint")}</span>
+          </span>
+          <span className={effectiveAutoCompact === null ? "v text-error-text" : "v"}>
+            {effectiveAutoCompact === null
+              ? t("settings.autoCompactInvalidValue")
+              : effectiveAutoCompact === "auto"
+                ? t("settings.autoCompactAuto")
+                : formatAutoCompactWindow(effectiveAutoCompact)}
+          </span>
+          <span className="ar">
+            <RowChevron />
+          </span>
+        </button>
+
         {/* 保存行（组末行）：左脏态/已保存状态 + 右主色实心钮（显式保存语义不变）。 */}
         <div className="setrow">
           <span
@@ -1055,7 +1139,11 @@ function ClaudeRuntimeContent({
         </div>
       </div>
 
-      {error && <p className="mx-4 mt-2 text-footnote text-error">{error}</p>}
+      {(validationError || error) && (
+        <p className="mx-4 mt-2 text-footnote text-error-text" role="alert">
+          {validationError ? t("settings.autoCompactInvalid") : error}
+        </p>
+      )}
 
       <PresetListSection nav={nav} presets={claude.presets} loading={loading} />
     </div>

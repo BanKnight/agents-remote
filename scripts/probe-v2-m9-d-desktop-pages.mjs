@@ -248,7 +248,13 @@ async function setupMocks(page) {
       body: JSON.stringify({
         settings: {
           runtimes: {
-            claude: { presets: [], activePresetId: "", enable1mContext: false, effort: "medium" },
+            claude: {
+              presets: [],
+              activePresetId: "",
+              enable1mContext: false,
+              effort: "medium",
+              autoCompactWindow: "auto",
+            },
             // runtimes.pi 已随 settings v6 退役（旧全局聊天 Pi），fixture 不带。
             acp: {},
           },
