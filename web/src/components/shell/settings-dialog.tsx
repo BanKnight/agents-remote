@@ -26,6 +26,7 @@ import {
   type UpdateAcpRuntimeRequest,
   type UpdateCodexRuntimeRequest,
   type UpdateClaudePresetRequest,
+  type UpdateClaudeRuntimeRequest,
   type PushNotificationKind,
 } from "@agents-remote/shared";
 
@@ -171,8 +172,9 @@ export type { SettingsNav, SettingsSection, SettingsSubPage } from "./settings-n
  * 不含外壳——由调用方包：移动端 `SettingsRoute` = main + MobileNavBar + 本组件 +
  * MobilePrimaryNav；桌面端 `SettingsMainPage` = main 整页（mhead + 560px col）+ 本组件。
  *
- * 分区体与栈内页**全部保持挂载**（非栈顶 `hidden`）：返回后分区局部 state（未保存的
- * effort / 激活预设编辑）不丢——Apple 原生导航同样保留上一屏 view controller。
+ * 分区体与栈内页**全部保持挂载**（非栈顶 `hidden`）：返回后分区局部 state（如 Pi 手填 /
+ * 表单、通知探测态）不丢——Apple 原生导航同样保留上一屏 view controller。Claude runtime
+ * 四旋钮自 §6.81 起即时保存、无未保存态（直接渲染服务端 query 值）。
  */
 export function SettingsContent({ nav }: { nav: SettingsNav }) {
   const { t } = useT();
@@ -199,17 +201,8 @@ export function SettingsContent({ nav }: { nav: SettingsNav }) {
   let body: ReactNode;
   switch (activeSection) {
     case "claude":
-      body = (
-        <ClaudeRuntimeContent
-          // key 只随 runtime 级四旋钮变（不含 presets）：preset CRUD 改 presets 不触发
-          // remount，用户在激活选择/effort 的未保存编辑得以保留；runtime Save 成功或激活预设
-          // 被级联清空时才 remount 重置 state。
-          key={`${claude.activePresetId}|${claude.enable1mContext}|${claude.effort}|${String(claude.autoCompactWindow)}`}
-          claude={claude}
-          loading={loading}
-          nav={nav}
-        />
-      );
+      // §6.81：四旋钮即时保存、无本地镜像 state，无需 key remount（直接渲染服务端值）。
+      body = <ClaudeRuntimeContent claude={claude} loading={loading} nav={nav} />;
       break;
     case "pi":
       body = <PiRuntimeContent nav={nav} />;
@@ -895,10 +888,9 @@ export function SettingsMainPage() {
 
 /**
  * Claude 运行时段（决策 4：UI 合并进运行时）。顶部 = 激活预设选择 + 1M 开关 + effort /
- * auto-compact 选择页（runtime 四旋钮，Save 持久化 activePresetId/enable1mContext/effort/
- * autoCompactWindow）；下方 = 预设列表 CRUD（PresetListSection，每个预设自带 baseUrl/key/
- * modelMapping，CRUD 即时持久化）。key 只随 runtime 四旋钮变（见 SettingsContent），
- * preset CRUD 不触发 remount。
+ * auto-compact 选择页（runtime 四旋钮，§6.81 即时保存：选择 / 切换 / 确认即 partial PUT
+ * 落盘，无保存行，失败段内报错；非乐观——直接渲染服务端 query 值）；下方 = 预设列表 CRUD
+ * （PresetListSection，每个预设自带 baseUrl/key/modelMapping，显式保存即时持久化）。
  */
 function ClaudeRuntimeContent({
   claude,
@@ -911,61 +903,23 @@ function ClaudeRuntimeContent({
 }) {
   const { t } = useT();
   const queryClient = useQueryClient();
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  const [activePresetId, setActivePresetId] = useState(claude.activePresetId);
-  const [enable1m, setEnable1m] = useState(claude.enable1mContext);
-  const [effort, setEffort] = useState<EffortLevel>(claude.effort);
-  const [autoCompact, setAutoCompact] = useState<AutoCompactWindow>(claude.autoCompactWindow);
-  // 自定义输入草稿：合法值同步进 autoCompact；非法草稿保留在此，保存时阻止提交并报错。
-  const [autoCompactDraft, setAutoCompactDraft] = useState<string>(
-    claude.autoCompactWindow === "auto" ? "" : formatAutoCompactWindow(claude.autoCompactWindow),
-  );
-  const [saving, setSaving] = useState(false);
-  const [justSaved, setJustSaved] = useState(false);
-  const [validationAttempted, setValidationAttempted] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const parsedDraft = parseAutoCompactWindowInput(autoCompactDraft);
-  // 提交值：草稿为空沿用档位选择值；草稿合法取解析值；草稿非法为 null（保存时报错阻止）。
-  const effectiveAutoCompact: AutoCompactWindow | null =
-    autoCompactDraft.trim() === "" ? autoCompact : parsedDraft;
-  // 校验错误由当前草稿派生：草稿修正为合法即自动消失（不需清 state）。
-  const validationError = validationAttempted && effectiveAutoCompact === null;
-
-  const dirty =
-    !loading &&
-    (activePresetId !== claude.activePresetId ||
-      effort !== claude.effort ||
-      enable1m !== claude.enable1mContext ||
-      effectiveAutoCompact !== claude.autoCompactWindow);
-
-  const handleSave = async () => {
-    if (loading) return;
-    if (effectiveAutoCompact === null) {
-      setValidationAttempted(true);
-      return;
-    }
-    setValidationAttempted(false);
-    setAutoCompact(effectiveAutoCompact);
-    setError(null);
-    setSaving(true);
-    try {
-      await updateClaudeRuntime({
-        activePresetId,
-        enable1mContext: enable1m,
-        effort,
-        autoCompactWindow: effectiveAutoCompact,
-      });
-      await queryClient.invalidateQueries({ queryKey: ["settings"] });
-      setJustSaved(true);
-      window.setTimeout(() => setJustSaved(false), 2000);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setSaving(false);
-    }
+  // 即时保存（§6.81）：partial PUT；onSettled 失效 ["settings"] 回读服务端值（非乐观）。
+  const runtimeMutation = useMutation({
+    mutationFn: updateClaudeRuntime,
+    onSuccess: () => setActionError(null),
+    onError: (e) => setActionError(e instanceof Error ? e.message : String(e)),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: ["settings"] }),
+  });
+  const pending = loading || runtimeMutation.isPending;
+  const commit = (patch: UpdateClaudeRuntimeRequest) => {
+    if (pending) return;
+    setActionError(null);
+    runtimeMutation.mutate(patch);
   };
 
+  const activePresetId = claude.activePresetId;
   const selectedLabel = activePresetId
     ? (claude.presets.find((p) => p.id === activePresetId)?.label ?? activePresetId)
     : t("settings.activePresetNone");
@@ -973,12 +927,12 @@ function ClaudeRuntimeContent({
   return (
     <div className="flex flex-col">
       {/* 运行时四旋钮单组（v2 二级换代：一级同构分组语言；原型未覆盖二级，按 Apple
-          Settings 语言补位）：值行（点行推入选择页，决策 49）+ 开关行 + 值行 + 值行 + 保存行，
-          行间 sep-row 由 `.setrow + .setrow` 自动接管。 */}
+          Settings 语言补位）：值行（点行推入选择页，决策 49）+ 开关行 + 值行 + 值行，
+          行间 sep-row 由 `.setrow + .setrow` 自动接管。§6.81：即时保存、无保存行。 */}
       <div className="sgroup">
         <button
           className="setrow h-auto cursor-pointer py-3 disabled:cursor-default disabled:opacity-60"
-          disabled={loading}
+          disabled={pending}
           onClick={() =>
             nav.push({
               key: "claude-active-preset",
@@ -990,13 +944,18 @@ function ClaudeRuntimeContent({
                       key: "",
                       label: t("settings.activePresetNone"),
                       isActive: activePresetId === "",
-                      onSelect: () => setActivePresetId(""),
+                      // 点当前已选项只返回，不发 no-op PUT。
+                      onSelect: () => {
+                        if (activePresetId !== "") commit({ activePresetId: "" });
+                      },
                     },
                     ...claude.presets.map((p) => ({
                       key: p.id,
                       label: p.label,
                       isActive: p.id === activePresetId,
-                      onSelect: () => setActivePresetId(p.id),
+                      onSelect: () => {
+                        if (activePresetId !== p.id) commit({ activePresetId: p.id });
+                      },
                     })),
                   ]}
                   onClose={nav.pop}
@@ -1017,10 +976,10 @@ function ClaudeRuntimeContent({
         </button>
 
         <button
-          aria-checked={enable1m}
+          aria-checked={claude.enable1mContext}
           className="setrow h-auto cursor-pointer gap-3 py-3 disabled:cursor-default disabled:opacity-60"
-          disabled={loading}
-          onClick={() => !loading && setEnable1m(!enable1m)}
+          disabled={pending}
+          onClick={() => commit({ enable1mContext: !claude.enable1mContext })}
           role="switch"
           type="button"
         >
@@ -1030,15 +989,15 @@ function ClaudeRuntimeContent({
           </span>
           <span
             aria-hidden="true"
-            className={`ml-auto shrink-0 ${toggleSwitchTrackClasses(enable1m)}`}
+            className={`ml-auto shrink-0 ${toggleSwitchTrackClasses(claude.enable1mContext)}`}
           >
-            <span className={toggleSwitchKnobClasses(enable1m)} />
+            <span className={toggleSwitchKnobClasses(claude.enable1mContext)} />
           </span>
         </button>
 
         <button
           className="setrow h-auto cursor-pointer py-3 disabled:cursor-default disabled:opacity-60"
-          disabled={loading}
+          disabled={pending}
           onClick={() =>
             nav.push({
               key: "claude-effort",
@@ -1048,8 +1007,11 @@ function ClaudeRuntimeContent({
                   items={EFFORT_LEVELS.map((level) => ({
                     key: level,
                     label: level,
-                    isActive: level === effort,
-                    onSelect: () => setEffort(level),
+                    isActive: level === claude.effort,
+                    // 点当前已选项只返回，不发 no-op PUT。
+                    onSelect: () => {
+                      if (level !== claude.effort) commit({ effort: level });
+                    },
                   }))}
                   onClose={nav.pop}
                 />
@@ -1062,7 +1024,7 @@ function ClaudeRuntimeContent({
             <span className="block">{t("settings.effort")}</span>
             <span className={settingsHintClasses}>{t("settings.effortHint")}</span>
           </span>
-          <span className="v">{effort}</span>
+          <span className="v">{claude.effort}</span>
           <span className="ar">
             <RowChevron />
           </span>
@@ -1070,20 +1032,21 @@ function ClaudeRuntimeContent({
 
         <button
           className="setrow h-auto cursor-pointer py-3 disabled:cursor-default disabled:opacity-60"
-          disabled={loading}
+          disabled={pending}
           onClick={() =>
             nav.push({
               key: "claude-autocompact",
               title: t("settings.autoCompact"),
               node: (
                 <AutoCompactChoicePage
-                  initialDraft={autoCompactDraft}
-                  initialValue={autoCompact}
+                  initialDraft={
+                    claude.autoCompactWindow === "auto"
+                      ? ""
+                      : formatAutoCompactWindow(claude.autoCompactWindow)
+                  }
+                  initialValue={claude.autoCompactWindow}
                   onClose={nav.pop}
-                  onDraftChange={(draft, parsed) => {
-                    setAutoCompactDraft(draft);
-                    if (parsed !== null) setAutoCompact(parsed);
-                  }}
+                  onCommit={(value) => commit({ autoCompactWindow: value })}
                 />
               ),
             })
@@ -1094,39 +1057,20 @@ function ClaudeRuntimeContent({
             <span className="block">{t("settings.autoCompact")}</span>
             <span className={settingsHintClasses}>{t("settings.autoCompactHint")}</span>
           </span>
-          <span className={effectiveAutoCompact === null ? "v text-error-text" : "v"}>
-            {effectiveAutoCompact === null
-              ? t("settings.autoCompactInvalidValue")
-              : effectiveAutoCompact === "auto"
-                ? t("settings.autoCompactAuto")
-                : formatAutoCompactWindow(effectiveAutoCompact)}
+          <span className="v">
+            {claude.autoCompactWindow === "auto"
+              ? t("settings.autoCompactAuto")
+              : formatAutoCompactWindow(claude.autoCompactWindow)}
           </span>
           <span className="ar">
             <RowChevron />
           </span>
         </button>
-
-        {/* 保存行（组末行）：左脏态/已保存状态 + 右主色实心钮（显式保存语义不变）。 */}
-        <div className="setrow">
-          <span
-            className={`text-footnote ${justSaved ? "font-medium text-success-text" : "text-ink-2"}`}
-          >
-            {justSaved ? `✓ ${t("settings.saved")}` : dirty ? t("settings.unsavedChanges") : ""}
-          </span>
-          <button
-            className={`ml-auto ${settingsPrimaryButtonClasses}`}
-            disabled={loading || !dirty || saving}
-            onClick={handleSave}
-            type="button"
-          >
-            {saving ? t("settings.saving") : t("settings.save")}
-          </button>
-        </div>
       </div>
 
-      {(validationError || error) && (
+      {actionError && (
         <p className="mx-4 mt-2 text-footnote text-error-text" role="alert">
-          {validationError ? t("settings.autoCompactInvalid") : error}
+          {actionError}
         </p>
       )}
 
@@ -3559,30 +3503,31 @@ function CardField({
 }
 
 /**
- * 自动压缩窗口推入页（§6.80 可勾选手填变体，决策 49）：[4 档选项（live ✓）] + [自定义手填行
- * （live ✓ + Done/Enter 确认）]。通用 `SettingsChoicePage` 的 ✓ 是 push 时刻快照、手填行无
- * 勾选态——自动压缩的手填值本身是合法终值、用户需要「已选定」的可辨勾选与确认动作，故走
- * 本专用页：页内 local draft 自持（页面自持原则：初值 + 回调），合法值经 onDraftChange
- * 镜像父级；选档 / Done / Enter 即返回 detail（值行同步，仍须 detail 页 Save 持久化）。
+ * 自动压缩窗口推入页（§6.80 可勾选手填变体，§6.81 提交即落盘，决策 49）：[4 档选项（live ✓）]
+ * + [自定义手填行（live ✓ + Done/Enter 确认）]。通用 `SettingsChoicePage` 的 ✓ 是 push 时刻
+ * 快照、手填行无勾选态——自动压缩的手填值本身是合法终值、用户需要「已选定」的可辨勾选与确认
+ * 动作，故走本专用页：页内 local draft 自持（页面自持原则：初值 + 回调）；选档 / Done / Enter
+ * → `onCommit(value)`（父级即时 partial PUT 落盘）并返回 detail（未改动值只关闭、不发 no-op
+ * PUT）。非法草稿不提交；返回即弃（页随 pop 销毁，重进以服务端值为初值）。
  */
 function AutoCompactChoicePage({
   initialValue,
   initialDraft,
-  onDraftChange,
+  onCommit,
   onClose,
 }: {
-  /** 初始有效值（= 父级当前已选值）；之后页内跟随最近一次合法解析值（与父级同轨迹）。 */
+  /** 初始有效值（= 服务端当前值）；空草稿时回落用。 */
   initialValue: AutoCompactWindow;
-  /** 父级当前草稿字符串（手填值 / 档位格式），输入框初值。 */
+  /** 当前值格式化的草稿字符串（手填值 / 档位格式），输入框初值。 */
   initialDraft: string;
-  /** 草稿变化镜像父级：parsed = null 表示非法草稿（父级保留上次合法值，detail 值行显 Invalid）。 */
-  onDraftChange: (draft: string, parsed: AutoCompactWindow | null) => void;
+  /** 提交合法终值（选档 / Done / Enter）→ 父级即时 PUT 落盘。 */
+  onCommit: (value: AutoCompactWindow) => void;
   onClose: () => void;
 }) {
   const { t } = useT();
   const [draft, setDraft] = useState(initialDraft);
-  // 最近一次合法值：空草稿时的有效值 = selected（与父级 autoCompact 同轨迹——父级在草稿
-  // 清空时同样沿用最近合法值，不回落 push 时刻的 initialValue 快照）。
+  // 最近一次合法值：空草稿时的有效值 = selected（草稿清空沿用最近合法值，不回落 push 时刻
+  // 的 initialValue 快照）。
   const [selected, setSelected] = useState<AutoCompactWindow>(initialValue);
   const parsed = parseAutoCompactWindowInput(draft);
   const effective: AutoCompactWindow | null = draft.trim() === "" ? selected : parsed;
@@ -3595,11 +3540,15 @@ function AutoCompactChoicePage({
     setDraft(value);
     const nextParsed = parseAutoCompactWindowInput(value);
     if (nextParsed !== null) setSelected(nextParsed);
-    onDraftChange(value, nextParsed);
+  };
+  const commit = (value: AutoCompactWindow) => {
+    // 未改动值只返回，不发 no-op PUT（页面照常关闭）。
+    if (value !== initialValue) onCommit(value);
+    onClose();
   };
   const commitDraft = () => {
-    if (invalid) return;
-    onClose();
+    if (invalid || effective === null) return;
+    commit(effective);
   };
 
   return (
@@ -3610,11 +3559,7 @@ function AutoCompactChoicePage({
             aria-pressed={effective === preset}
             className="setrow h-auto cursor-pointer py-2.5"
             key={String(preset)}
-            onClick={() => {
-              const nextDraft = preset === "auto" ? "" : formatAutoCompactWindow(preset);
-              onDraftChange(nextDraft, preset);
-              onClose();
-            }}
+            onClick={() => commit(preset)}
             type="button"
           >
             <span className="min-w-0 flex-1">

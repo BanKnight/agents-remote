@@ -333,12 +333,18 @@ test("PUT codex runtime: apiKey 空串清空后无剩余字段 → 切片回落 
 
 test("PUT runtimes/claude 保留 acp/codex 凭据切片 + skills（applyClaudeRuntimePatch 展开合并回归）", async () => {
   const store = await makeStore();
-  // 先 seed claude preset + acp/codex 凭据切片 + skill source。
+  // 先 seed claude preset + 四旋钮（验证 partial PUT 保留未传旋钮）+ acp/codex 凭据切片 + skill source。
   await seedPreset(store, "cp1", { label: "A", apiKey: "sk-a" });
   await store.update((s) => ({
     ...s,
     runtimes: {
       ...s.runtimes,
+      claude: {
+        ...s.runtimes.claude,
+        activePresetId: "cp1",
+        enable1mContext: true,
+        autoCompactWindow: 500_000,
+      },
       acp: { omp: { apiKey: "sk-acp-seed" } },
       codex: { apiKey: "sk-codex-seed" },
     },
@@ -358,6 +364,11 @@ test("PUT runtimes/claude 保留 acp/codex 凭据切片 + skills（applyClaudeRu
 
   const after = await store.read();
   expect(after.runtimes.claude.presets).toHaveLength(1);
+  // partial PUT（§6.81 即时保存只发变更字段）：未传旋钮保持原值。
+  expect(after.runtimes.claude.effort).toBe("max");
+  expect(after.runtimes.claude.activePresetId).toBe("cp1");
+  expect(after.runtimes.claude.enable1mContext).toBe(true);
+  expect(after.runtimes.claude.autoCompactWindow).toBe(500_000);
   expect(after.runtimes.acp.omp?.apiKey).toBe("sk-acp-seed");
   expect(after.runtimes.codex.apiKey).toBe("sk-codex-seed");
   expect(after.skills?.sources).toHaveLength(1);

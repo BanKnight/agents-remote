@@ -25,8 +25,11 @@
 //   - models.json 编辑页：CodeEditor 在场、改内容保存 → pop、原文落盘；
 //     坏 JSON 保存 → 错误行留页不关页、盘上原文不变；
 //   - 登出：确认 alert（role=alertdialog）→ Cancel 不删、确认删除行消失；
-//   - Claude 段回归（沿用旧探针 Part 6–8）：effort 选择页、未保存编辑不丢、
-//     model tier 手填镜像、既有预设删除确认 Cancel 不删；
+//   - Claude runtime 四旋钮即时保存（§6.81）：无保存行反向锁；effort / 1M 开关 /
+//     激活预设 / 自动压缩（档位、自定义、Done、Enter）选完即 partial PUT（body 只含
+//     单字段）并回读服务端值；PUT 响应脱敏；失败注入 → 段内 role=alert + 非乐观 +
+//     重试成功清错；非法自动压缩草稿不落盘、返回即弃；
+//   - model tier 手填镜像、既有预设删除确认 Cancel 不删；
 //   - 移动窄列（390）：默认模型 / models.json 两值行必须 h-auto（hint 换行
 //     撑高、行盒 scrollHeight == clientHeight 无溢出 —— frontend-notes §8/§14 同族）。
 //
@@ -175,6 +178,31 @@ async function run() {
 
     const auth = await login();
 
+    // Part 8（§6.81 激活预设即时保存）用例前置：隔离 tmp HOME 预置一条探针预设（dummy key，
+    // 仅隔离环境，正式环境零接触）。浏览器登录后首查 /api/settings 即含它。
+    const seedPresetRes = await fetch(`${API}/api/settings/runtimes/claude/presets`, {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({
+        label: "Probe preset",
+        apiKey: "sk-ant-probe-dummy-0000",
+        baseUrl: "https://api.anthropic.com",
+        modelMapping: { default: "sonnet", opus: "opus", sonnet: "sonnet", haiku: "haiku" },
+      }),
+    });
+    ok(
+      seedPresetRes.status === 201,
+      `Part 8 前置：预置探针预设 201（实测 ${seedPresetRes.status}）`,
+    );
+    const probePreset = (await seedPresetRes.json()).preset;
+    const readClaudeRuntime = async () => {
+      const r = await fetch(`${API}/api/settings`, { headers: auth });
+      return (await r.json()).settings.runtimes.claude;
+    };
+    const seedRuntime = await readClaudeRuntime();
+    // 有效值自适应（§29）：effort 初值取自服务端而非预置假设。
+    const targetEffort = seedRuntime.effort === "low" ? "high" : "low";
+
     console.log("Part 1: HTTP 契约（空目录口径 + settings 无 pi 反向锁）");
     const st0Res = await fetch(`${API}/api/pi/config`, { headers: auth });
     ok(st0Res.status === 200, `GET /api/pi/config 200（实测 ${st0Res.status}）`);
@@ -208,6 +236,47 @@ async function run() {
           )
           .count();
       const back = () => page.getByRole("button", { name: "Back" }).click();
+      // §6.81 即时保存辅助：PUT runtime 响应 + 请求体（partial patch）+ 响应文本（脱敏断言用）。
+      const doRuntimePut = async (action) => {
+        const [res] = await Promise.all([
+          page.waitForResponse(
+            (r) =>
+              r.request().method() === "PUT" && r.url().includes("/api/settings/runtimes/claude"),
+            { timeout: 5000 },
+          ),
+          action(),
+        ]);
+        return {
+          res,
+          reqBody: JSON.parse(res.request().postData() ?? "{}"),
+          resText: await res.text(),
+        };
+      };
+      // 非乐观 UI：响应回来后才 refetch 回填，值行/开关需轮询等待服务端值到达。
+      const waitRowValue = async (row, expected) => {
+        const t0 = Date.now();
+        while (Date.now() - t0 < 5000) {
+          const txt = (
+            ((await row
+              .locator(".v")
+              .textContent()
+              .catch(() => "")) ??
+              "") ||
+            ""
+          ).trim();
+          if (txt === expected) return true;
+          await sleep(100);
+        }
+        return false;
+      };
+      const waitAttr = async (locator, attr, expected) => {
+        const t0 = Date.now();
+        while (Date.now() - t0 < 5000) {
+          if ((await locator.getAttribute(attr)) === expected) return true;
+          await sleep(100);
+        }
+        return false;
+      };
       // 骨架态取证（design P1-1）：首轮 /api/pi/config 延迟放行 → root 行与 detail 页
       // 同 key 查询同处 pending（detail 复用同查，不另发请求）→ detail 骨架行可采样；
       // part 2 的 root 值断言须等延迟放行数据到达后再断言。
@@ -691,11 +760,21 @@ async function run() {
       });
       ok(delRes.status === 404, `重复 DELETE → 404（实测 ${delRes.status}）`);
 
-      console.log("Part 8: 回 root → Claude runtime（未保存编辑不丢，沿用旧探针 Part 6–8）");
+      console.log("Part 8: Claude runtime 四旋钮即时保存（§6.81：无保存行，选完即 PUT）");
       await back();
       ok(await page.getByText("General", { exact: true }).isVisible(), "Back 后回 root");
       await page.getByRole("button", { name: "Claude model preset" }).click();
       ok((await h1Text()) === "Claude runtime", "Claude 行 → claude detail");
+      // 反向锁：四旋钮组无保存行 / 无脏态 / 已保存文案。
+      ok(
+        (await page.getByRole("button", { name: "Save", exact: true }).count()) === 0,
+        "反向锁：Claude runtime detail 无 Save 钮（保存行已去）",
+      );
+      ok(
+        (await page.getByText("Unsaved changes", { exact: true }).count()) === 0 &&
+          (await page.getByText("Saved", { exact: true }).count()) === 0,
+        "反向锁：无脏态 / 已保存文案",
+      );
       const effortRow = page.getByRole("button", { name: /^Effort/ });
       await effortRow.click();
       ok((await h1Text()) === "Effort", "Effort 行 → 推入页标题 = Effort");
@@ -704,13 +783,41 @@ async function run() {
         (await page.getByRole("button", { name: /^(low|medium|high|xhigh|max)$/ }).count()) === 5,
         "effort 选择页 5 档",
       );
-      const lowItem = page.getByRole("button", { name: "low", exact: true });
-      ok((await lowItem.locator(".ar svg").count()) === 0, "未选中项无勾选标记");
-      await lowItem.click();
-      ok((await h1Text()) === "Claude runtime", "选 low → 自动返回 claude detail");
+      const targetEffortItem = page.getByRole("button", { name: targetEffort, exact: true });
+      ok((await targetEffortItem.locator(".ar svg").count()) === 0, "未选中项无勾选标记");
+      const effortPut = await doRuntimePut(() => targetEffortItem.click());
+      ok((await h1Text()) === "Claude runtime", "选 effort → 自动返回 claude detail");
+      ok(effortPut.res.status() === 200, `effort 即时 PUT 200（实测 ${effortPut.res.status()}）`);
       ok(
-        (await effortRow.textContent())?.includes("low") === true,
-        "effort 值行同步为 low（未保存）",
+        JSON.stringify(effortPut.reqBody) === JSON.stringify({ effort: targetEffort }),
+        `effort PUT body 仅 effort 单字段 partial（实测 ${JSON.stringify(effortPut.reqBody)}）`,
+      );
+      ok(
+        await waitRowValue(effortRow, targetEffort),
+        `effort 值行回读为 ${targetEffort}（服务端值）`,
+      );
+      ok(
+        (await readClaudeRuntime()).effort === targetEffort,
+        `GET /api/settings 回 effort = ${targetEffort}`,
+      );
+      // 点当前已选项：只返回，不发 no-op PUT。
+      await effortRow.click();
+      ok((await h1Text()) === "Effort", "再次推入 effort 选择页（no-op 用例）");
+      const noopPuts = [];
+      const onNoopRequest = (req) => {
+        if (req.method() === "PUT" && req.url().includes("/api/settings/runtimes/claude")) {
+          noopPuts.push(req.postData());
+        }
+      };
+      page.on("request", onNoopRequest);
+      await page.getByRole("button", { name: targetEffort, exact: true }).click();
+      await sleep(300);
+      page.off("request", onNoopRequest);
+      ok((await h1Text()) === "Claude runtime", "点当前已选 effort → 返回 claude detail");
+      ok(noopPuts.length === 0, "点当前已选 effort 不发 no-op PUT");
+      ok(
+        (await effortRow.locator(".v").textContent())?.trim() === targetEffort,
+        "effort 值行仍为已落盘值",
       );
       await page.getByRole("button", { name: "Add preset" }).click();
       ok((await h1Text()) === "New preset", "Add preset → 推入 Claude 预设编辑器");
@@ -721,11 +828,76 @@ async function run() {
       await back();
       ok((await h1Text()) === "Claude runtime", "返回 claude detail");
       ok(
-        (await effortRow.textContent())?.includes("low") === true,
-        "未保存 effort 编辑在推入/返回后不丢（仍为 low）",
+        (await effortRow.textContent())?.includes(targetEffort) === true,
+        "返回后 effort 值行仍为已落盘值",
       );
+      // 1M 上下文开关：点击即 partial PUT，非乐观（回读后翻转）。
+      const switch1m = page.getByRole("switch").filter({ hasText: "1M context" });
+      ok((await switch1m.count()) === 1, "1M 上下文开关行在场");
+      const before1m = await switch1m.getAttribute("aria-checked");
+      const flip1m = before1m !== "true";
+      const toggle1mPut = await doRuntimePut(() => switch1m.click());
+      ok(
+        toggle1mPut.res.status() === 200,
+        `1M 开关即时 PUT 200（实测 ${toggle1mPut.res.status()}）`,
+      );
+      ok(
+        JSON.stringify(toggle1mPut.reqBody) === JSON.stringify({ enable1mContext: flip1m }),
+        `1M 开关 PUT body 仅 enable1mContext（实测 ${JSON.stringify(toggle1mPut.reqBody)}）`,
+      );
+      ok(await waitAttr(switch1m, "aria-checked", String(flip1m)), `1M 开关回读翻转为 ${flip1m}`);
+      ok((await readClaudeRuntime()).enable1mContext === flip1m, "GET 回 enable1mContext 已翻转");
+      // 激活预设：选预置探针预设 → PUT { activePresetId }，再选 None 还原。
+      const presetRow = page.getByRole("button", { name: /^Active preset/ });
+      ok(
+        (await presetRow.locator(".v").textContent())?.trim() === "None (use server env)",
+        "激活预设默认值 = None (use server env)",
+      );
+      await presetRow.click();
+      ok((await h1Text()) === "Active preset", "激活预设行 → 推入页标题 = Active preset");
+      ok(
+        (await page.getByRole("button", { name: "Probe preset", exact: true }).count()) === 1,
+        "激活预设选择页含预置探针预设",
+      );
+      ok(
+        (await page
+          .getByRole("button", { name: "None (use server env)", exact: true })
+          .locator(".ar svg")
+          .count()) === 1,
+        "当前激活项 ✓ = None",
+      );
+      const presetPut = await doRuntimePut(() =>
+        page.getByRole("button", { name: "Probe preset", exact: true }).click(),
+      );
+      ok((await h1Text()) === "Claude runtime", "选预设 → 自动返回 claude detail");
+      ok(presetPut.res.status() === 200, `激活预设即时 PUT 200（实测 ${presetPut.res.status()}）`);
+      ok(
+        JSON.stringify(presetPut.reqBody) === JSON.stringify({ activePresetId: probePreset.id }),
+        `激活预设 PUT body 仅 activePresetId（实测 ${JSON.stringify(presetPut.reqBody)}）`,
+      );
+      ok(await waitRowValue(presetRow, "Probe preset"), "激活预设值行回读 = Probe preset");
+      ok(
+        (await readClaudeRuntime()).activePresetId === probePreset.id,
+        "GET 回 activePresetId = 探针预设 id",
+      );
+      await presetRow.click();
+      ok((await h1Text()) === "Active preset", "再次推入激活预设选择页");
+      const nonePut = await doRuntimePut(() =>
+        page.getByRole("button", { name: "None (use server env)", exact: true }).click(),
+      );
+      ok((await h1Text()) === "Claude runtime", "选 None → 自动返回 claude detail");
+      ok(nonePut.res.status() === 200, "选 None 即时 PUT 200");
+      ok(
+        JSON.stringify(nonePut.reqBody) === JSON.stringify({ activePresetId: "" }),
+        "选 None PUT body activePresetId = 空串",
+      );
+      ok(await waitRowValue(presetRow, "None (use server env)"), "激活预设值行回读 = None");
+      ok((await readClaudeRuntime()).activePresetId === "", "GET 回 activePresetId 还原为空");
 
-      console.log("Part 8b: 自动压缩大小（档位 + 自定义输入：live ✓ + Done/Enter 确认）");
+      console.log(
+        "Part 8b: 自动压缩大小推入页（§6.81：档位 / 自定义 / Done / Enter 选完即 PUT 落盘）",
+      );
+      ok((await readClaudeRuntime()).autoCompactWindow === "auto", "初始 autoCompactWindow = auto");
       const autoCompactRow = page.getByRole("button", { name: /^Auto-compact window/ });
       ok((await autoCompactRow.count()) === 1, "Claude runtime detail 含自动压缩大小行");
       ok((await autoCompactRow.locator(".v").textContent())?.trim() === "Auto", "默认值显示 Auto");
@@ -763,19 +935,32 @@ async function run() {
           .getAttribute("aria-pressed")) === "true",
         "Auto 档行 aria-pressed=true",
       );
-      await page.getByRole("button", { name: "500k", exact: true }).click();
-      ok((await h1Text()) === "Claude runtime", "选 500k → 自动返回 claude detail");
-      ok(
-        (await autoCompactRow.locator(".v").textContent())?.trim() === "500k",
-        "自动压缩值行同步为 500k（未保存）",
+      // 选档 500k：选中即 PUT 落盘并自动返回（无 detail 页 Save）。
+      const pickPut = await doRuntimePut(() =>
+        page.getByRole("button", { name: "500k", exact: true }).click(),
       );
+      ok((await h1Text()) === "Claude runtime", "选 500k → 自动返回 claude detail");
+      ok(pickPut.res.status() === 200, `选 500k 即时 PUT 200（实测 ${pickPut.res.status()}）`);
+      ok(
+        JSON.stringify(pickPut.reqBody) === JSON.stringify({ autoCompactWindow: 500_000 }),
+        `选 500k PUT body 仅 autoCompactWindow（实测 ${JSON.stringify(pickPut.reqBody)}）`,
+      );
+      // PUT 响应脱敏（安全回归）：不得含 presets / 明文 apiKey。
+      ok(
+        !pickPut.resText.includes("presets") && !pickPut.resText.includes("apiKey"),
+        "PUT 响应体不含 presets / apiKey",
+      );
+      ok(await waitRowValue(autoCompactRow, "500k"), "自动压缩值行回读 = 500k（服务端值）");
+      ok(
+        (await readClaudeRuntime()).autoCompactWindow === 500_000,
+        "GET 回 autoCompactWindow = 500000",
+      );
+      // 重进：初值 = 服务端值 500k；非法草稿（500k0）→ 页内报错 + Done disabled + 无 ✓；
+      // 返回不提交、不落盘，detail 值行仍 500k（无 Invalid 态）。
       await autoCompactRow.click();
       ok((await h1Text()) === "Auto-compact window", "再次推入自动压缩选择页");
-      ok(
-        (await customInput.inputValue()) === "500k",
-        `重进草稿为 500k（实测 ${await customInput.inputValue()}）`,
-      );
-      // 手填草稿追加 "0" 得 "500k0" 非法：页内即时报错 + Done disabled + 无 ✓。
+      const reenterDraft = await customInput.inputValue();
+      ok(reenterDraft === "500k", `重进草稿为 500k（实测 ${reenterDraft}）`);
       await customInput.click();
       await customInput.press("End");
       await customInput.pressSequentially("0");
@@ -803,42 +988,38 @@ async function run() {
         (await page.locator("button.setrow:visible .ar svg").count()) === 0,
         "非法草稿 → 无任何 ✓",
       );
-      await back();
-      ok((await h1Text()) === "Claude runtime", "自定义输入后返回 claude detail");
-      ok(
-        (await autoCompactRow.locator(".v").textContent())?.trim() === "Invalid",
-        "自定义非法值（500k0）值行显短状态词 Invalid",
-      );
-      ok(
-        ((await autoCompactRow.locator(".v").getAttribute("class")) ?? "").includes(
-          "text-error-text",
-        ),
-        "非法值行带错误色类 text-error-text",
-      );
-      const putRequests = [];
-      const onRequest = (req) => {
+      const backPutRequests = [];
+      const onBackRequest = (req) => {
         if (req.method() === "PUT" && req.url().includes("/api/settings/runtimes/claude")) {
-          putRequests.push(req.postData());
+          backPutRequests.push(req.postData());
         }
       };
-      page.on("request", onRequest);
-      await page.getByRole("button", { name: "Save", exact: true }).click();
+      page.on("request", onBackRequest);
+      await back();
+      await sleep(300);
+      page.off("request", onBackRequest);
+      ok((await h1Text()) === "Claude runtime", "自定义输入后返回 claude detail");
+      ok(backPutRequests.length === 0, "返回不提交（未发 PUT）");
       ok(
-        await page.getByText("Must be Auto or 100k–1M tokens", { exact: true }).first().isVisible(),
-        "非法自动压缩值保存 → 行内报错",
+        (await autoCompactRow.locator(".v").textContent())?.trim() === "500k",
+        "非法草稿未落盘：值行仍为 500k",
       );
       ok(
-        (await page
-          .getByRole("alert")
-          .filter({ hasText: "Must be Auto or 100k–1M tokens" })
-          .count()) === 1,
-        "校验错误行 role=alert",
+        !((await autoCompactRow.locator(".v").getAttribute("class")) ?? "").includes(
+          "text-error-text",
+        ),
+        "值行无错误色类（Invalid 态已随本地草稿删除）",
       );
-      await sleep(200);
-      ok(putRequests.length === 0, "非法值阻止提交（未发 PUT）");
+      // 重进：非法草稿随页销毁，初值回到服务端值 500k；填合法自定义 230k → 手填行 live ✓；
+      // 点 Done 即 PUT 落盘并返回。
       await autoCompactRow.click();
-      ok((await h1Text()) === "Auto-compact window", "再进选择页修正草稿");
-      ok(await confirmBtn.isDisabled(), "重挂后草稿仍非法（500k0）→ Done 仍 disabled");
+      ok((await h1Text()) === "Auto-compact window", "第三次推入自动压缩选择页");
+      const reenterAfterInvalid = await customInput.inputValue();
+      ok(
+        reenterAfterInvalid === "500k",
+        `非法草稿随页销毁：重进初值回 500k（实测 ${reenterAfterInvalid}）`,
+      );
+      ok(await confirmBtn.isEnabled(), "初值合法 → Done 钮 enabled");
       await customInput.fill("230k");
       ok(
         (await customInput.inputValue()) === "230k",
@@ -852,50 +1033,47 @@ async function run() {
         "合法自定义值 → 4 档 stale ✓ 消失",
       );
       ok(await confirmBtn.isEnabled(), "合法自定义值 → Done 钮 enabled");
-      await confirmBtn.click();
-      ok((await h1Text()) === "Claude runtime", "点 Done → 自动返回 claude detail");
+      const donePut = await doRuntimePut(() => confirmBtn.click());
+      ok((await h1Text()) === "Claude runtime", "点 Done → PUT 落盘并自动返回 claude detail");
+      ok(donePut.res.status() === 200, `Done 即时 PUT 200（实测 ${donePut.res.status()}）`);
       ok(
-        (await autoCompactRow.locator(".v").textContent())?.trim() === "230k",
-        "自动压缩值行同步为 230k",
+        JSON.stringify(donePut.reqBody) === JSON.stringify({ autoCompactWindow: 230_000 }),
+        `Done PUT body autoCompactWindow = 230000（实测 ${JSON.stringify(donePut.reqBody)}）`,
+      );
+      ok(await waitRowValue(autoCompactRow, "230k"), "自动压缩值行回读 = 230k（服务端值）");
+      ok(
+        (await readClaudeRuntime()).autoCompactWindow === 230_000,
+        "GET 回 autoCompactWindow = 230000",
       );
       ok(
         (await page.getByText("Must be Auto or 100k–1M tokens", { exact: true }).count()) === 0,
-        "草稿修正为合法后校验错误行自动消失",
+        "推入页销毁后校验错误行不在 detail",
       );
-      const [putRes] = await Promise.all([
-        page.waitForResponse(
-          (r) =>
-            r.request().method() === "PUT" && r.url().includes("/api/settings/runtimes/claude"),
-          { timeout: 5000 },
-        ),
-        page.getByRole("button", { name: "Save", exact: true }).click(),
-      ]);
-      ok(putRes.status() === 200, `合法值保存 PUT 200（实测 ${putRes.status()}）`);
-      page.off("request", onRequest);
-      // PUT 响应脱敏（安全回归）：不得含 presets / 明文 apiKey。
-      const putResText = await putRes.text();
-      ok(
-        !putResText.includes("presets") && !putResText.includes("apiKey"),
-        "PUT 响应体不含 presets / apiKey",
-      );
-      ok(putRequests.length === 1, "合法值保存发出 1 次 PUT");
-      const savedBody = JSON.parse(putRequests[0]);
-      ok(savedBody.autoCompactWindow === 230000, "PUT body autoCompactWindow = 230000");
-      const acSettingsRes = await fetch(`${API}/api/settings`, { headers: auth });
-      const acSettingsJson = await acSettingsRes.json();
-      ok(
-        acSettingsJson.settings.runtimes.claude.autoCompactWindow === 230000,
-        "GET /api/settings 回 autoCompactWindow = 230000",
-      );
-      // 保存后重进推入页：草稿 230k 保留、手填行 ✓ 保留。
+      // 未改动值点 Done：只返回、不发 no-op PUT。
       await autoCompactRow.click();
-      ok((await h1Text()) === "Auto-compact window", "保存后重进自动压缩选择页");
+      ok((await h1Text()) === "Auto-compact window", "第四次推入自动压缩选择页（未改动 Done）");
+      const noopDonePuts = [];
+      const onNoopDoneRequest = (req) => {
+        if (req.method() === "PUT" && req.url().includes("/api/settings/runtimes/claude")) {
+          noopDonePuts.push(req.postData());
+        }
+      };
+      page.on("request", onNoopDoneRequest);
+      await confirmBtn.click();
+      await sleep(300);
+      page.off("request", onNoopDoneRequest);
+      ok((await h1Text()) === "Claude runtime", "未改动值点 Done → 返回 claude detail");
+      ok(noopDonePuts.length === 0, "未改动值点 Done 不发 no-op PUT");
       ok(
-        (await customInput.inputValue()) === "230k",
-        `重进草稿保留 230k（实测 ${await customInput.inputValue()}）`,
+        (await autoCompactRow.locator(".v").textContent())?.trim() === "230k",
+        "no-op 返回后值行仍为 230k",
       );
+      // 重进：草稿 = 230k、手填行 ✓ 保留；清空草稿 → ✓ 仍在手填行（沿用最近合法值）；返回不落盘。
+      await autoCompactRow.click();
+      ok((await h1Text()) === "Auto-compact window", "第五次推入自动压缩选择页");
+      const reenter230 = await customInput.inputValue();
+      ok(reenter230 === "230k", `重进草稿 = 230k（实测 ${reenter230}）`);
       ok((await customField.locator(".ar svg").count()) === 1, "重进后手填行 ✓ 保留");
-      // 清空草稿 → 有效值沿用最近一次合法值（230k）：手填行 ✓ 不回落 push 快照 Auto 档。
       await customInput.fill("");
       ok(
         (await customField.locator(".ar svg").count()) === 1,
@@ -908,8 +1086,90 @@ async function run() {
           .count()) === 0,
         "清空草稿 → Auto 档行无 ✓",
       );
+      const emptyBackPuts = [];
+      const onEmptyBackRequest = (req) => {
+        if (req.method() === "PUT" && req.url().includes("/api/settings/runtimes/claude")) {
+          emptyBackPuts.push(req.postData());
+        }
+      };
+      page.on("request", onEmptyBackRequest);
       await back();
-      ok((await h1Text()) === "Claude runtime", "返回 claude detail 结束 Part 8b");
+      await sleep(300);
+      page.off("request", onEmptyBackRequest);
+      ok((await h1Text()) === "Claude runtime", "清空草稿后返回 claude detail");
+      ok(emptyBackPuts.length === 0, "返回不落盘（未发 PUT）");
+      ok(
+        (await autoCompactRow.locator(".v").textContent())?.trim() === "230k",
+        "返回后自动压缩值行仍为 230k",
+      );
+      // Enter 路径：填 600k 回车即 PUT 落盘并自动返回。
+      await autoCompactRow.click();
+      ok((await h1Text()) === "Auto-compact window", "第六次推入自动压缩选择页（Enter 路径）");
+      await customInput.fill("600k");
+      const enterPut = await doRuntimePut(() => customInput.press("Enter"));
+      ok((await h1Text()) === "Claude runtime", "回车 → PUT 落盘并自动返回 claude detail");
+      ok(enterPut.res.status() === 200, `Enter 即时 PUT 200（实测 ${enterPut.res.status()}）`);
+      ok(
+        JSON.stringify(enterPut.reqBody) === JSON.stringify({ autoCompactWindow: 600_000 }),
+        `Enter PUT body autoCompactWindow = 600000（实测 ${JSON.stringify(enterPut.reqBody)}）`,
+      );
+      ok(await waitRowValue(autoCompactRow, "600k"), "自动压缩值行回读 = 600k（服务端值）");
+      ok(
+        (await readClaudeRuntime()).autoCompactWindow === 600_000,
+        "GET 回 autoCompactWindow = 600000",
+      );
+
+      console.log("Part 8c: 保存失败段内报错（非乐观 + 重试成功清错）");
+      const switch1mRetry = page.getByRole("switch").filter({ hasText: "1M context" });
+      ok((await switch1mRetry.count()) === 1, "1M 上下文开关行在场（失败注入）");
+      const beforeFail1m = (await switch1mRetry.getAttribute("aria-checked")) === "true";
+      const failPutPattern = /\/api\/settings\/runtimes\/claude$/;
+      await page.route(failPutPattern, async (route) => {
+        if (route.request().method() === "PUT") {
+          await route.fulfill({
+            status: 500,
+            contentType: "application/json",
+            body: JSON.stringify({ error: "probe injected failure" }),
+          });
+        } else {
+          await route.continue();
+        }
+      });
+      await switch1mRetry.click();
+      const failAlert = page
+        .getByRole("alert")
+        .filter({ hasText: "Failed to update Claude runtime" });
+      await failAlert.first().waitFor({ timeout: 5000 });
+      ok((await failAlert.count()) >= 1, "PUT 500 → 段内 role=alert 错误文案出现");
+      ok(
+        (await switch1mRetry.getAttribute("aria-checked")) === String(beforeFail1m),
+        "非乐观：失败后开关 aria-checked 保持原值",
+      );
+      ok(
+        (await readClaudeRuntime()).enable1mContext === beforeFail1m,
+        "GET 回 enable1mContext 未变（未落盘）",
+      );
+      await page.unroute(failPutPattern);
+      const retryPut = await doRuntimePut(() => switch1mRetry.click());
+      ok(retryPut.res.status() === 200, `unroute 后重试 PUT 200（实测 ${retryPut.res.status()}）`);
+      ok(
+        JSON.stringify(retryPut.reqBody) === JSON.stringify({ enable1mContext: !beforeFail1m }),
+        `重试 PUT body 仅 enable1mContext（实测 ${JSON.stringify(retryPut.reqBody)}）`,
+      );
+      ok(
+        await waitAttr(switch1mRetry, "aria-checked", String(!beforeFail1m)),
+        `重试后 1M 开关回读翻转为 ${!beforeFail1m}`,
+      );
+      let alertCleared = false;
+      const tAlert = Date.now();
+      while (Date.now() - tAlert < 5000) {
+        if ((await failAlert.count()) === 0) {
+          alertCleared = true;
+          break;
+        }
+        await sleep(100);
+      }
+      ok(alertCleared, "重试成功后段内错误文案消失");
 
       console.log("Part 9: model tier 选择页（手填行镜像回编辑器）");
       await page.getByRole("button", { name: "Add preset" }).click();

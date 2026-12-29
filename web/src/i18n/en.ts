@@ -1006,7 +1006,6 @@ export const en = {
   "settings.autoCompactCustom": "Custom (token count)",
   "settings.autoCompactCustomPlaceholder": "e.g. 500k or 500000",
   "settings.autoCompactInvalid": "Must be Auto or 100k–1M tokens",
-  "settings.autoCompactInvalidValue": "Invalid",
   "settings.autoCompactConfirm": "Done",
   "settings.save": "Save",
   "settings.saving": "Saving…",

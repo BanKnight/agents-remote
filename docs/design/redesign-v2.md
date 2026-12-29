@@ -1818,7 +1818,7 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 
 ### 设置二级 UI 换代：Apple 设计语言 + v2 token（2026-10-10，原型缺位部分自行设计）
 
-用户真机反馈：设置**二级** UI（detail 段 + 预设编辑弹窗）不遵守 Apple 设计语言、不遵循 v2 token 规范——v1.5/v1.6 原型（07/07m）只画了一级分组列表，二级 detail 与预设编辑弹窗原型未覆盖。用户授权按 Apple Settings 语言 + 项目 token 自行设计（**diverge 记档**：后续用户出新原型再校准）。用户拍板**保留显式保存**（脏态提示 + 保存钮，纯视觉改造、行为零变化）。
+用户真机反馈：设置**二级** UI（detail 段 + 预设编辑弹窗）不遵守 Apple 设计语言、不遵循 v2 token 规范——v1.5/v1.6 原型（07/07m）只画了一级分组列表，二级 detail 与预设编辑弹窗原型未覆盖。用户授权按 Apple Settings 语言 + 项目 token 自行设计（**diverge 记档**：后续用户出新原型再校准）。用户拍板**保留显式保存**（脏态提示 + 保存钮，纯视觉改造、行为零变化）。**（2026-12-30 补注 §6.81：Claude 运行时段四旋钮已改整段即时保存、去保存行；本段「显式保存」对 ACP/Codex/Pi 凭据表单与预设编辑器仍成立。）**
 
 - **detail 段分组同构**（通用/Claude/Pi/ACP 全部）：Card 块状表单（v1 shadcn 面）→ `sect` + `sgroup` + `setrow` 分组语言（与一级 07 同构，单源 v2-primitives.css）。行型态三种：值选择行 = OptionMenu 整行 trigger（label + settingsHintClasses 行内 hint + `.v` + `.ar` ›，asChild 直接子为原生 button——props 直接落地）；开关行 = 整行 button role="switch" + aria-hidden toggle；输入行 = `setrow h-auto flex-col items-stretch gap-1.5 py-2.5`（label 13px ink-2 + hint + settingsInputClasses 输入框）。保存行 = sgroup 末行 setrow：左状态 span（未保存 ink-2 / ✓ 已保存 `text-success-text`）+ 右 `ml-auto` 主色实心钮（settingsPrimaryButtonClasses，disabled opacity-40）。
 - **通用段**：Card+SegmentedControl×2 → `.segc` 三态分段（role="tablist" + button role="tab" aria-selected + `.on` segmented-thumb 活动块）×2，hint 降为 kfoot 脚注（消费点补 `mx-4` 对齐 sgroup）。段级 hint 全部行内化（settingsHintClasses 12px ink-2）或 kfoot 化；`.setrow + .setrow` 行分隔对隔滚动容器的添加行失效（相邻兄弟选择器），手动 `border-t border-sep-row` 补。
@@ -2058,14 +2058,14 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 
 **决策**：
 1. **设置导航栈单源**（`settings-nav.tsx`，`useSettingsNav`）：`section / stack / depth / title / canBack / go / push / pop / back`；外壳（桌面 `SettingsMainPage` mhead / 移动 `SettingsRoute` MobileNavBar）只消费 title / back / depth——推入层级对两端是同一份真相，容器差异收敛在外壳。
-2. **保持挂载 + `hidden`**：分区体在有推入页时 `hidden`（不卸载）、非栈顶页同样 `hidden`——返回后分区局部 state（未保存的 effort / 1m / 激活预设编辑）不丢，与 Apple 保留上一屏 view controller 同语义。栈深 ≤3、页面轻量，`hidden` 不影响 a11y 焦点（无 focus trap）。
+2. **保持挂载 + `hidden`**：分区体在有推入页时 `hidden`（不卸载）、非栈顶页同样 `hidden`——返回后分区局部 state（未保存的 effort / 1m / 激活预设编辑）不丢，与 Apple 保留上一屏 view controller 同语义。栈深 ≤3、页面轻量，`hidden` 不影响 a11y 焦点（无 focus trap）。**（2026-12-30 补注 §6.81：Claude runtime 四旋钮已改即时保存、无未保存态；保持挂载仍服务预设编辑器 / 手填行 state。）**
 3. **页面自持原则**：`SettingsSubPage.node` 是 push 时刻创建的 React element——props 不随后续父级渲染更新；推入页只收「初值 + 回调」，不得在渲染时读父级活值。分区体保持挂载使父级 setter 在栈后仍有效（取值提交、手填镜像都走它）。
-4. **取值选择页单源**（`SettingsChoicePage`）：`[可选手填行] + [选项行 × N（右 ✓ = push 时刻 isActive 快照）]`；**选中即提交并返回**，页面零 state（无勾选重算面）；手填行 `defaultValue` 快照 + `onChange` 镜像父级（provider 自定义 id / tier 自定义模型）。**可勾选手填变体（§6.80，2026-12-30）**：手填值本身是合法终值且需用户可辨「已选定」的取值页（如自动压缩大小 token 数）不复用通用件，走专用页——页内 local state 让 ✓ live 移动，手填行带 Done/Enter 显式确认；手填语义仍通过回调镜像回父级。
+4. **取值选择页单源**（`SettingsChoicePage`）：`[可选手填行] + [选项行 × N（右 ✓ = push 时刻 isActive 快照）]`；**选中即提交并返回**，页面零 state（无勾选重算面；Claude runtime 四旋钮的 `onSelect` = 即 PUT 落盘，§6.81）；手填行 `defaultValue` 快照 + `onChange` 镜像父级（provider 自定义 id / tier 自定义模型）。**可勾选手填变体（§6.80，2026-12-30）**：手填值本身是合法终值且需用户可辨「已选定」的取值页（如自动压缩大小 token 数）不复用通用件，走专用页——页内 local state 让 ✓ live 移动，手填行带 Done/Enter 显式确认；手填语义仍通过回调镜像回父级（§6.81 起改为 `onCommit` 即时 PUT 落盘）。
 5. **预设编辑器 / 模型列表 = 推入页**，删除入口从列表行 ⋯ ActionMenu 收进编辑器页底红字行（Apple 二级页破坏性行惯例）→ runtime 段从此只剩 `useConfirm` 确认 alert，无任何下拉 / sheet / dialog。
 6. **边界**：行内二值开关（1M 上下文 / 通知三类）仍留清单页；`useConfirm` alert 保留（Apple 允许）。HIG `pickers.md`「Avoid switching views to show a picker」的**反向例外边界** = 设置内的多值选择 + 深层编辑（Apple 原生设置即 push 到二级选择页）；非设置的轻量取值（行内 select）不在本决策射程。
 7. **滚动语义**：push → 新页从顶部开始；pop → 恢复推入前位置；切分区 → 回顶（`useSettingsScrollOnDepth`，saved 按栈深记录）。
 
-**风险与回退**：删除入口从 ⋯ 菜单移到编辑器底部是交互变更（Apple 原生范式），如不接受可单点恢复行内 ActionMenu；页面自持原则若被破坏会表现为「编辑后页面不更新」，由「未保存编辑不丢」反向断言兜住（probe 断言：改 effort 不保存 → 进编辑器 → 返回 → effort 行仍显新值）。
+**风险与回退**：删除入口从 ⋯ 菜单移到编辑器底部是交互变更（Apple 原生范式），如不接受可单点恢复行内 ActionMenu；页面自持原则若被破坏会表现为「编辑后页面不更新」，由「未保存编辑不丢」反向断言兜住（probe 断言：改 effort 不保存 → 进编辑器 → 返回 → effort 行仍显新值——**§6.81 起 Claude runtime 四旋钮即时保存，该断言已被「选完即 PUT + 返回仍为服务端值」取代**）。
 
 **证据**：`scripts/probe-settings-pi-dialog.mjs` 重写（无 `[role=dialog]` / `.msheet`、header 标题切换、返回恢复分区、编辑器字段按 authType 适配、api 行仅 baseUrl 非空、激活预设选择页勾选 + 选中即返回、effort 选择页、model tier 手填行、删除行走确认、未保存编辑不丢）；`probe-v2-m7-settings-auth` / `probe-settings-boot` / `probe-control-metrics` 跟随。
 
@@ -4252,6 +4252,7 @@ asyncAgent）。
   值列显示 `auto`→「自动」/ `500k` / `1M`（百万档大写 `M`，与「1M 上下文」「100k–1M」口径一致），
   非法草稿值列显短状态词「无效」/「Invalid」+ 错误色（`text-error-text`），完整规则文案在
   保存错误行（`role="alert"`，与值列同源派生——草稿修正为合法即自动消失，不另存校验错误 state）。
+  **（已被 §6.81 取代：无保存行、无「无效」短态，值列直显服务端值、四旋钮即时保存；本条保留为历史记录。）**
 
 **文档**：`docs/research/claude-cli-runtime-config.md` 新增 autocompact 章节（升为四维度）；
 `docs/design/design_spec.md` §3.6 同步；`docs/research/index.md` 同步。
@@ -4289,7 +4290,8 @@ asyncAgent）。
   + 输入 `aria-invalid`/`aria-describedby`；选项行 `aria-pressed`；Enter 屏蔽 IME 组字
   （`isComposing`）。键入中途即显错误 + Done disabled 为既有 live 校验语义（与 detail 值行
   live Invalid 一致），不延迟到 blur。
-- **确认路径**：手填行尾部「完成/Done」文字钮（`settingsTextButtonClasses` + `text-primary`）
+- **确认路径**（⚠️ 已被 §6.81 取代：Claude 运行时段改整段即时保存，Done/选档即 PUT 落盘，
+  detail 无 Save 行；本条保留为历史记录）：手填行尾部「完成/Done」文字钮（`settingsTextButtonClasses` + `text-primary`）
   或输入框 Enter → `onClose()` 返回 detail（值行同步、dirty → 保存钮可点；仍须点 detail 页
   Save 持久化——显式保存语义不变）。草稿非法（非空且 parsed null）→ Done disabled +
   输入行下错误文案（`t("settings.autoCompactInvalid")`，caption + `text-error-text`）；
@@ -4299,3 +4301,42 @@ asyncAgent）。
 **证据**：`scripts/probe-settings-pi-agent.mjs` Part 8b 重写（4 档 + live ✓ 移动 + 非法
 页内错误/Done disabled + Done 确认 + 保存 PUT body/GET 回读 + PUT 响应无 `presets`/`apiKey`）；
 Part 9 tier 手填行回归保持；`api/src/settings-routes.test.ts` PUT runtime 响应防泄露断言。
+
+### §6.81 Claude 运行时段整段即时保存（去保存行，2026-12-30 用户指示）
+
+**反馈**：§6.80 落地后用户指出「操作逻辑不合理，我记得以往的不需要点击保存啊」——推入页选完返回
+detail 还要再点 Save 是双重确认。先核对历史：Claude 运行时段自 `123e4b9c`（2026-07-12）起一直是
+显式保存（§6.30 的「保留显式保存」亦然），用户记忆有误；但**当前偏好成立**，用户拍板：**Claude
+运行时段整段即时保存**（预设编辑 / ACP / Codex / Pi 凭据表单仍保留显式保存——多字段输入，避免
+输一半就发）。
+
+**决策**：
+- **范围 = runtime 四旋钮**（激活预设 / 1M 上下文 / 思考强度 / 自动压缩大小）：选择或切换即
+  `PUT /api/settings/runtimes/claude`（**partial patch**，只发变更字段——`UpdateClaudeRuntimeRequest`
+  四字段全可选，api `applyClaudeRuntimePatch` 对 undefined 保持原值）；推入页选完即生效、detail
+  去掉保存行（脏态 / Save 钮 / `justSaved` 一并删除）。
+- **非乐观 UI**：`ClaudeRuntimeContent` 不保留本地镜像 state，直接渲染服务端 query 数据；
+  `useMutation(updateClaudeRuntime)` + `onSettled: invalidateQueries(["settings"])`、`isPending`
+  时四行 disabled（与 `NotificationsSection` 同口径）；失败在段内 `role="alert"` 报错（组下方
+  `mx-4 mt-2 text-footnote text-error-text`）、值不变；成功清错误。
+- **推入页**：激活预设 / effort 仍走通用 `SettingsChoicePage`（`isActive` 来自服务端值，
+  `onSelect` → `commit(patch)`，页内自行 `onClose`）；`AutoCompactChoicePage` 改 `onCommit(value)`
+  回调（选项行点击 / Done / Enter 均提交即 PUT + 返回）；点当前已选项 / 未改动值提交只返回、
+  不发 no-op PUT（无多余 RTT 与行禁用闪烁）；非法草稿不提交、返回即弃（页内 live
+  错误 + Done disabled 保留；草稿随页销毁，重进以服务端值为初值）；detail 值行直显服务端值
+  （「Invalid」短态消失，`settings.autoCompactInvalidValue` key 清理）。
+- **无 `key` remount**：`ClaudeRuntimeContent` 已无本地镜像 state 可重置，`SettingsContent` 的
+  `key` 移除。
+- **作废/补注**：§6.30「保留显式保存（行为零变化）」、§6.79「保存行 / 非法草稿值列显 Invalid
+  短态」、§6.80「Done 只回填 detail，仍须点 Save
+  持久化」、决策 49 第 2 条「未保存的 effort / 1m / 激活预设编辑不丢」——均仅对 Claude runtime
+  四旋钮失效；推入页保持挂载机制仍服务预设编辑器 / 手填行。预设编辑器、ACP/Codex/Pi 凭据表单
+  显式保存不变。
+- **作废/补注**：§6.30「保留显式保存（行为零变化）」、§6.80「Done 只回填 detail，仍须点 Save
+  持久化」、决策 49 第 2 条「未保存的 effort / 1m / 激活预设编辑不丢」——均仅对 Claude runtime
+  四旋钮失效；推入页保持挂载机制仍服务预设编辑器 / 手填行。预设编辑器、ACP/Codex/Pi 凭据表单
+  显式保存不变。
+
+**证据**：`scripts/probe-settings-pi-agent.mjs` Part 8/8b 重写 + 新增 Part 8c（无 Save 行反向锁、
+effort/1M/激活预设/自动压缩选完即 PUT + GET 回读、partial body、非法草稿不发 PUT、500 失败段内
+alert 且值不变、PUT 响应脱敏保留）；`api/src/settings-routes.test.ts` partial PUT 保持其余旋钮断言。

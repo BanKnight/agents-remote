@@ -990,7 +990,6 @@ export const zh: Record<TranslationKey, string> = {
   "settings.autoCompactCustom": "自定义（token 数）",
   "settings.autoCompactCustomPlaceholder": "如 500k 或 500000",
   "settings.autoCompactInvalid": "需为「自动」或 100k–1M tokens",
-  "settings.autoCompactInvalidValue": "无效",
   "settings.autoCompactConfirm": "完成",
   "settings.save": "保存",
 
