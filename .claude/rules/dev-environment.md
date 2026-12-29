@@ -5,9 +5,10 @@
 ## 常驻 dev 服务
 
 - **固定端口**：API `43011`、Web `43012`；不要反复启动新端口验证问题。
-- **web 长期跑生产构建，api 跑 dev**：web 的 SW precache / navigateFallback 只在 prod build 真实存在；启动 web 用 `scripts/ar-dev-web.sh`（`vite preview` + `build --watch`），api 用 `bun run --filter @agents-remote/api dev`。
+- **web 长期跑生产构建，api 跑 dev**：web 的 SW precache / navigateFallback 只在 prod build 真实存在；启动 web 用 `scripts/ar-dev-web.sh`（`vite preview` + `build --watch`，tmux `ar-dev:web`）。
+- **api 由用户级 systemd service 托管（2026-12-28 起）**：`agents-remote-api-dev`（unit 在 `~/.config/systemd/user/agents-remote-api-dev.service`，`bun --watch src/index.ts`，`Restart=always`/`RestartSec=3`，`MemoryHigh=3.6G`/`MemoryMax=5.4G` 按物理内存 18GiB 的 20%/30%，已 `enable-linger` 开机自启）。**为什么**：同时满足「开发体验」（`bun --watch` 热重启 + 一条命令 restart）与「OOM/crash 自动复活」（`Restart=always` 3s 拉起 + cgroup 护栏，12-28 api 被 OOM killer 杀过；tmux pane 形态死了不会自己起来）；**只有 `systemctl --user stop`/`disable` 才阻止复活**。重启 = `systemctl --user restart agents-remote-api-dev`；日志 `journalctl --user -u agents-remote-api-dev -f`（tmux `ar-dev:api` window 只是 tail 日志）；改 unit 文件先 `daemon-reload` 再 restart（只改代码不用）。**不要再在 tmux 里起 api**（43011 / runtimeDir 冲突）。内存约束写绝对值不写 `%`（容器内 systemd 的 `%` 按宿主总内存 32G 折算，与 `free` 的 18G 不一致）。详见 `docs/runbooks/dev-services.md`。
 - **tmux 命名**：开发/验证用 tmux session 统一 `ar-<purpose>` 命名（如 `ar-dev`、`ar-e2e`、`ar-debug`）；不要用 `agents-remote-*`，便于 `tmux list-sessions | grep '^ar-'` 搜索复用。
-- **进程必须在 tmux 内启动**：外面跑会变孤儿（PPID=1），只能 `kill` 再在 tmux 内重启；重启前先读 `docs/runbooks/dev-services.md`（标准重启 = `respawn-pane -k`）。
+- **进程必须在 tmux 内启动**（api 例外：由上述 user service 托管）：外面跑会变孤儿（PPID=1），只能 `kill` 再在 tmux 内重启；重启前先读 `docs/runbooks/dev-services.md`（web 标准重启 = `respawn-pane -k`）。
 - **kill 前确认归属**：同机多项目跑形态相似的 dev 进程，必须确认 cwd/端口归属本项目，不能仅凭命令形态 + PPID=1 就当孤儿清理。
 
 ## 常见坑

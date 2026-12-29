@@ -56,7 +56,7 @@ relay.activate() 已在 spawn 时完成：resume 才 readHistoryFromJsonl() 定�
 2. **`claudeSessionId` 为 none 时无历史**：新会话首次连接（system.init 尚未到 / id 未回填）`historyLines` 为空，只有 `liveLines`。回放依赖 `--resume`。
 3. **全新 session 长驻丢早消息**：relay 从不重读 JSONL，`liveLines` 上限 5000，更早的消息只在磁盘 JSONL——下次 API 重启 `--resume` 才作为 history 补回。
 4. **generation 守卫**：重启 spawn 后，确认 `readStdout` 跑在新 generation；旧 generation 的 reader 会把旧进程输出灌进新 relay（已由守卫拦截，排查时先确认 generation）。
-5. **dev 进程用 tmux 管理（与 claude spawn 无关）**：API/Web 进程必须在 `ar-dev-api` tmux session 内运行，不能在外面跑；进程变孤儿（PPID=1）后只能 `kill` 再在 tmux 内重启。注意这是开发态进程管理，claude 本身**不**用 tmux 拉 CLI。
+5. **dev 进程管理（与 claude spawn 无关）**：api 由用户级 systemd service `agents-remote-api-dev` 托管（`bun --watch` + `Restart=always` + cgroup 护栏；重启 `systemctl --user restart`，日志 `journalctl --user -u agents-remote-api-dev -f`）；web 等其它 dev 进程必须在 tmux `ar-*` session 内运行，不能在外面跑，进程变孤儿（PPID=1）后只能 `kill` 再在 tmux 内重启。注意这是开发态进程管理，claude 本身**不**用 tmux 拉 CLI。
 
 ## 第一手信息核对要求
 

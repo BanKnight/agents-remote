@@ -11,7 +11,7 @@
 | `data-flow.md` | 全栈数据流设计原则：UI=f(state)、单一管道、Pass 1/Pass 2、语义优先 |
 | `claude-debugging.md` | Claude Session 数据流调试：三层管道检查点、常见陷阱、第一手信息核对 |
 | `engineering.md` | 通用工程原则：克制新增、理解机制再调参、第三方库 bug 调试顺序、参考实现研究法 |
-| `dev-environment.md` | dev 服务纪律：tmux 命名、固定端口、web=prod/api=dev、进程归属 |
+| `dev-environment.md` | dev 服务纪律：tmux 命名、固定端口、web=prod/api=dev（api 由用户级 systemd service 托管，OOM/crash 自动复活）、进程归属 |
 | `verification.md` | 验证纪律：每增量 self-check、commit 前全门禁、E2E 时机、CSS 落盘硬闸 |
 | `supply-chain.md` | 依赖供应链：发布 ≥7 天、pre-alpha 换库优先、`/check-deps` 用法 |
 
