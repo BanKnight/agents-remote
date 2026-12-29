@@ -262,7 +262,12 @@ export const handleSettingsRoutes = async (
       }
       throw error;
     }
-    const response: UpdateClaudeRuntimeResponse = { runtime: updated.runtimes.claude };
+    // 响应只回四旋钮：updated.runtimes.claude 含 presets（明文 apiKey）——原始 key 永不出
+    // api 进程（同 ACP/Codex PUT 的 masked 回应；UpdateClaudeRuntimeResponse 类型本就不含 presets）。
+    const { activePresetId, enable1mContext, effort, autoCompactWindow } = updated.runtimes.claude;
+    const response: UpdateClaudeRuntimeResponse = {
+      runtime: { activePresetId, enable1mContext, effort, autoCompactWindow },
+    };
     return Response.json(response);
   }
 

@@ -566,6 +566,27 @@ test("PUT runtimes/claude updates autoCompactWindow (number / auto) and rejects 
   }
 });
 
+test("PUT runtimes/claude 响应只回四旋钮（不含 presets / 明文 apiKey）", async () => {
+  const store = await makeStore();
+  await seedPreset(store, "p1", { apiKey: "sk-claude-secret-123456" });
+  const res = await handleSettingsRoutes(
+    makeRequest("PUT", "/api/settings/runtimes/claude", { activePresetId: "p1", effort: "max" }),
+    makeUrl("/api/settings/runtimes/claude"),
+    store,
+  );
+  expect(res?.status).toBe(200);
+  const raw = await res!.text();
+  expect(raw).not.toContain("sk-claude-secret-123456");
+  const body = JSON.parse(raw) as { runtime: Record<string, unknown> };
+  expect(body.runtime).toEqual({
+    activePresetId: "p1",
+    enable1mContext: false,
+    effort: "max",
+    autoCompactWindow: "auto",
+  });
+  expect(body.runtime).not.toHaveProperty("presets");
+});
+
 test("PUT runtimes/claude rejects invalid effort and unknown activePresetId", async () => {
   const store = await makeStore();
   const badEffort = await handleSettingsRoutes(

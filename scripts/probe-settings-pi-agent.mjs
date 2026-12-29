@@ -725,7 +725,7 @@ async function run() {
         "未保存 effort 编辑在推入/返回后不丢（仍为 low）",
       );
 
-      console.log("Part 8b: 自动压缩大小（档位 + 自定义输入）");
+      console.log("Part 8b: 自动压缩大小（档位 + 自定义输入：live ✓ + Done/Enter 确认）");
       const autoCompactRow = page.getByRole("button", { name: /^Auto-compact window/ });
       ok((await autoCompactRow.count()) === 1, "Claude runtime detail 含自动压缩大小行");
       ok((await autoCompactRow.locator(".v").textContent())?.trim() === "Auto", "默认值显示 Auto");
@@ -743,6 +743,26 @@ async function run() {
       );
       const customInput = page.getByRole("textbox", { name: "Custom (token count)" });
       ok((await customInput.count()) === 1, "自动压缩选择页含自定义输入行");
+      const confirmBtn = page.getByRole("button", { name: "Done", exact: true });
+      ok((await confirmBtn.count()) === 1, "自动压缩选择页含 Done 确认钮");
+      const confirmBox = await confirmBtn.boundingBox();
+      ok(
+        (confirmBox?.height ?? 0) >= 44,
+        `Done 钮触达高度 ≥44（实测 ${Math.round(confirmBox?.height ?? 0)}）`,
+      );
+      ok(
+        (await page
+          .getByRole("button", { name: "Auto", exact: true })
+          .locator(".ar svg")
+          .count()) === 1,
+        "初始 ✓ 落在 Auto 档行",
+      );
+      ok(
+        (await page
+          .getByRole("button", { name: "Auto", exact: true })
+          .getAttribute("aria-pressed")) === "true",
+        "Auto 档行 aria-pressed=true",
+      );
       await page.getByRole("button", { name: "500k", exact: true }).click();
       ok((await h1Text()) === "Claude runtime", "选 500k → 自动返回 claude detail");
       ok(
@@ -751,13 +771,37 @@ async function run() {
       );
       await autoCompactRow.click();
       ok((await h1Text()) === "Auto-compact window", "再次推入自动压缩选择页");
-      // 手填草稿（推入页重挂，input defaultValue = 当前草稿 "500k"）→ 追加 "0" 得 "500k0" 非法。
+      ok(
+        (await customInput.inputValue()) === "500k",
+        `重进草稿为 500k（实测 ${await customInput.inputValue()}）`,
+      );
+      // 手填草稿追加 "0" 得 "500k0" 非法：页内即时报错 + Done disabled + 无 ✓。
       await customInput.click();
       await customInput.press("End");
       await customInput.pressSequentially("0");
       ok(
         (await customInput.inputValue()) === "500k0",
         `自定义输入草稿更新（实测 ${await customInput.inputValue()}）`,
+      );
+      ok(
+        await page.getByText("Must be Auto or 100k–1M tokens", { exact: true }).first().isVisible(),
+        "非法草稿 → 页内即时错误文案",
+      );
+      ok(
+        (await page
+          .getByRole("alert")
+          .filter({ hasText: "Must be Auto or 100k–1M tokens" })
+          .count()) === 1,
+        "页内错误文案 role=alert",
+      );
+      ok(
+        (await customInput.getAttribute("aria-invalid")) === "true",
+        "非法草稿 → aria-invalid=true",
+      );
+      ok(await confirmBtn.isDisabled(), "非法草稿 → Done 钮 disabled");
+      ok(
+        (await page.locator("button.setrow:visible .ar svg").count()) === 0,
+        "非法草稿 → 无任何 ✓",
       );
       await back();
       ok((await h1Text()) === "Claude runtime", "自定义输入后返回 claude detail");
@@ -794,16 +838,26 @@ async function run() {
       ok(putRequests.length === 0, "非法值阻止提交（未发 PUT）");
       await autoCompactRow.click();
       ok((await h1Text()) === "Auto-compact window", "再进选择页修正草稿");
-      await customInput.click();
-      await customInput.press("End");
-      await customInput.press("Backspace");
+      ok(await confirmBtn.isDisabled(), "重挂后草稿仍非法（500k0）→ Done 仍 disabled");
+      await customInput.fill("230k");
       ok(
-        (await customInput.inputValue()) === "500k",
-        `删尾字符得 500k（合法）实测 ${await customInput.inputValue()}`,
+        (await customInput.inputValue()) === "230k",
+        `自定义输入改为 230k（实测 ${await customInput.inputValue()}）`,
       );
-      await page.getByRole("button", { name: "500k", exact: true }).click();
-      ok((await h1Text()) === "Claude runtime", "选 500k 档位返回 claude detail");
-      ok((await autoCompactRow.locator(".v").textContent())?.trim() === "500k", "值行回到 500k");
+      // 草稿 "230k" 合法但非预设 → 手填行 live ✓ 出现，4 档 stale ✓ 全部消失。
+      const customField = page.locator('div.setrow:has([aria-label="Custom (token count)"])');
+      ok((await customField.locator(".ar svg").count()) === 1, "合法自定义值 → 手填行 live ✓");
+      ok(
+        (await page.locator("button.setrow:visible .ar svg").count()) === 0,
+        "合法自定义值 → 4 档 stale ✓ 消失",
+      );
+      ok(await confirmBtn.isEnabled(), "合法自定义值 → Done 钮 enabled");
+      await confirmBtn.click();
+      ok((await h1Text()) === "Claude runtime", "点 Done → 自动返回 claude detail");
+      ok(
+        (await autoCompactRow.locator(".v").textContent())?.trim() === "230k",
+        "自动压缩值行同步为 230k",
+      );
       ok(
         (await page.getByText("Must be Auto or 100k–1M tokens", { exact: true }).count()) === 0,
         "草稿修正为合法后校验错误行自动消失",
@@ -818,15 +872,44 @@ async function run() {
       ]);
       ok(putRes.status() === 200, `合法值保存 PUT 200（实测 ${putRes.status()}）`);
       page.off("request", onRequest);
+      // PUT 响应脱敏（安全回归）：不得含 presets / 明文 apiKey。
+      const putResText = await putRes.text();
+      ok(
+        !putResText.includes("presets") && !putResText.includes("apiKey"),
+        "PUT 响应体不含 presets / apiKey",
+      );
       ok(putRequests.length === 1, "合法值保存发出 1 次 PUT");
       const savedBody = JSON.parse(putRequests[0]);
-      ok(savedBody.autoCompactWindow === 500000, "PUT body autoCompactWindow = 500000");
+      ok(savedBody.autoCompactWindow === 230000, "PUT body autoCompactWindow = 230000");
       const acSettingsRes = await fetch(`${API}/api/settings`, { headers: auth });
       const acSettingsJson = await acSettingsRes.json();
       ok(
-        acSettingsJson.settings.runtimes.claude.autoCompactWindow === 500000,
-        "GET /api/settings 回 autoCompactWindow = 500000",
+        acSettingsJson.settings.runtimes.claude.autoCompactWindow === 230000,
+        "GET /api/settings 回 autoCompactWindow = 230000",
       );
+      // 保存后重进推入页：草稿 230k 保留、手填行 ✓ 保留。
+      await autoCompactRow.click();
+      ok((await h1Text()) === "Auto-compact window", "保存后重进自动压缩选择页");
+      ok(
+        (await customInput.inputValue()) === "230k",
+        `重进草稿保留 230k（实测 ${await customInput.inputValue()}）`,
+      );
+      ok((await customField.locator(".ar svg").count()) === 1, "重进后手填行 ✓ 保留");
+      // 清空草稿 → 有效值沿用最近一次合法值（230k）：手填行 ✓ 不回落 push 快照 Auto 档。
+      await customInput.fill("");
+      ok(
+        (await customField.locator(".ar svg").count()) === 1,
+        "清空草稿 → 手填行 ✓ 仍沿用最近合法值（不回落 Auto 快照）",
+      );
+      ok(
+        (await page
+          .getByRole("button", { name: "Auto", exact: true })
+          .locator(".ar svg")
+          .count()) === 0,
+        "清空草稿 → Auto 档行无 ✓",
+      );
+      await back();
+      ok((await h1Text()) === "Claude runtime", "返回 claude detail 结束 Part 8b");
 
       console.log("Part 9: model tier 选择页（手填行镜像回编辑器）");
       await page.getByRole("button", { name: "Add preset" }).click();

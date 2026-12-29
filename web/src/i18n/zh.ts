@@ -991,6 +991,7 @@ export const zh: Record<TranslationKey, string> = {
   "settings.autoCompactCustomPlaceholder": "如 500k 或 500000",
   "settings.autoCompactInvalid": "需为「自动」或 100k–1M tokens",
   "settings.autoCompactInvalidValue": "无效",
+  "settings.autoCompactConfirm": "完成",
   "settings.save": "保存",
 
   // ── Settings: 项目级 Pi 运行时（~/.pi/agent） ──────────────────

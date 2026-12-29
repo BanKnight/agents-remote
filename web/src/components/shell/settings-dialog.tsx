@@ -1,4 +1,4 @@
-import { type ReactNode, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
   AUTO_RETRY_DEFAULT,
@@ -65,6 +65,7 @@ import {
   pushPermission,
 } from "../../lib/push";
 import { pushDiag } from "../../lib/push-diag";
+import { cn } from "../../lib/utils";
 import { useTheme } from "../../theme";
 import {
   RowCheck,
@@ -144,7 +145,7 @@ const EMPTY_CLAUDE: ClaudeRuntimeSettings = {
   autoCompactWindow: "auto",
 };
 
-/** 自动压缩窗口档位（推入选择页快捷项；自定义输入由 SettingsChoicePage manual 行承担）。 */
+/** 自动压缩窗口档位（推入选择页快捷项；自定义输入由 AutoCompactChoicePage 手填行承担）。 */
 const AUTO_COMPACT_PRESETS: readonly AutoCompactWindow[] = ["auto", 200_000, 500_000, 1_000_000];
 
 /** presets 列表加载骨架行数（对齐真实 PresetRow 高度，2 行传达列表结构即可）。 */
@@ -1075,30 +1076,14 @@ function ClaudeRuntimeContent({
               key: "claude-autocompact",
               title: t("settings.autoCompact"),
               node: (
-                <SettingsChoicePage
-                  items={AUTO_COMPACT_PRESETS.map((preset) => ({
-                    key: String(preset),
-                    label:
-                      preset === "auto"
-                        ? t("settings.autoCompactAuto")
-                        : formatAutoCompactWindow(preset),
-                    isActive: effectiveAutoCompact === preset,
-                    onSelect: () => {
-                      setAutoCompact(preset);
-                      setAutoCompactDraft(preset === "auto" ? "" : formatAutoCompactWindow(preset));
-                    },
-                  }))}
-                  manual={{
-                    label: t("settings.autoCompactCustom"),
-                    value: autoCompactDraft,
-                    placeholder: t("settings.autoCompactCustomPlaceholder"),
-                    onChange: (v) => {
-                      setAutoCompactDraft(v);
-                      const parsed = parseAutoCompactWindowInput(v);
-                      if (parsed !== null) setAutoCompact(parsed);
-                    },
-                  }}
+                <AutoCompactChoicePage
+                  initialDraft={autoCompactDraft}
+                  initialValue={autoCompact}
                   onClose={nav.pop}
+                  onDraftChange={(draft, parsed) => {
+                    setAutoCompactDraft(draft);
+                    if (parsed !== null) setAutoCompact(parsed);
+                  }}
                 />
               ),
             })
@@ -3569,6 +3554,133 @@ function CardField({
       <p className="text-footnote text-ink-2">{label}</p>
       {children}
       {hint && <p className="text-caption leading-5 text-ink-2">{hint}</p>}
+    </div>
+  );
+}
+
+/**
+ * 自动压缩窗口推入页（§6.80 可勾选手填变体，决策 49）：[4 档选项（live ✓）] + [自定义手填行
+ * （live ✓ + Done/Enter 确认）]。通用 `SettingsChoicePage` 的 ✓ 是 push 时刻快照、手填行无
+ * 勾选态——自动压缩的手填值本身是合法终值、用户需要「已选定」的可辨勾选与确认动作，故走
+ * 本专用页：页内 local draft 自持（页面自持原则：初值 + 回调），合法值经 onDraftChange
+ * 镜像父级；选档 / Done / Enter 即返回 detail（值行同步，仍须 detail 页 Save 持久化）。
+ */
+function AutoCompactChoicePage({
+  initialValue,
+  initialDraft,
+  onDraftChange,
+  onClose,
+}: {
+  /** 初始有效值（= 父级当前已选值）；之后页内跟随最近一次合法解析值（与父级同轨迹）。 */
+  initialValue: AutoCompactWindow;
+  /** 父级当前草稿字符串（手填值 / 档位格式），输入框初值。 */
+  initialDraft: string;
+  /** 草稿变化镜像父级：parsed = null 表示非法草稿（父级保留上次合法值，detail 值行显 Invalid）。 */
+  onDraftChange: (draft: string, parsed: AutoCompactWindow | null) => void;
+  onClose: () => void;
+}) {
+  const { t } = useT();
+  const [draft, setDraft] = useState(initialDraft);
+  // 最近一次合法值：空草稿时的有效值 = selected（与父级 autoCompact 同轨迹——父级在草稿
+  // 清空时同样沿用最近合法值，不回落 push 时刻的 initialValue 快照）。
+  const [selected, setSelected] = useState<AutoCompactWindow>(initialValue);
+  const parsed = parseAutoCompactWindowInput(draft);
+  const effective: AutoCompactWindow | null = draft.trim() === "" ? selected : parsed;
+  const invalid = draft.trim() !== "" && parsed === null;
+  // 手填行 ✓：effective 为合法自定义值（非 auto、非预设档位）；命中预设则 ✓ 只落对应选项行。
+  const customActive = effective !== null && !AUTO_COMPACT_PRESETS.includes(effective);
+  const errorId = useId();
+
+  const handleDraftChange = (value: string) => {
+    setDraft(value);
+    const nextParsed = parseAutoCompactWindowInput(value);
+    if (nextParsed !== null) setSelected(nextParsed);
+    onDraftChange(value, nextParsed);
+  };
+  const commitDraft = () => {
+    if (invalid) return;
+    onClose();
+  };
+
+  return (
+    <div className="pt-3 pb-4">
+      <div className="sgroup">
+        {AUTO_COMPACT_PRESETS.map((preset) => (
+          <button
+            aria-pressed={effective === preset}
+            className="setrow h-auto cursor-pointer py-2.5"
+            key={String(preset)}
+            onClick={() => {
+              const nextDraft = preset === "auto" ? "" : formatAutoCompactWindow(preset);
+              onDraftChange(nextDraft, preset);
+              onClose();
+            }}
+            type="button"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block">
+                {preset === "auto"
+                  ? t("settings.autoCompactAuto")
+                  : formatAutoCompactWindow(preset)}
+              </span>
+            </span>
+            {effective === preset ? (
+              <span className="ar text-primary">
+                <RowCheck />
+              </span>
+            ) : null}
+          </button>
+        ))}
+        <CardField
+          label={
+            <span className="flex items-center gap-2">
+              <span className="min-w-0 flex-1">{t("settings.autoCompactCustom")}</span>
+              {customActive ? (
+                <span className="ar text-primary">
+                  <RowCheck />
+                </span>
+              ) : null}
+            </span>
+          }
+        >
+          <span className="flex items-center gap-2">
+            <input
+              aria-describedby={invalid ? errorId : undefined}
+              aria-invalid={invalid}
+              aria-label={t("settings.autoCompactCustom")}
+              className={settingsBareInputClasses}
+              onChange={(e) => handleDraftChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  if (e.nativeEvent.isComposing) return;
+                  e.preventDefault();
+                  commitDraft();
+                }
+              }}
+              placeholder={t("settings.autoCompactCustomPlaceholder")}
+              type="text"
+              value={draft}
+            />
+            <button
+              className={cn(
+                "inline-flex min-h-11 shrink-0 items-center justify-center",
+                settingsTextButtonClasses,
+                "text-primary",
+              )}
+              disabled={invalid}
+              onClick={commitDraft}
+              type="button"
+            >
+              {t("settings.autoCompactConfirm")}
+            </button>
+          </span>
+          {invalid ? (
+            <p className="text-caption leading-5 text-error-text" id={errorId} role="alert">
+              {t("settings.autoCompactInvalid")}
+            </p>
+          ) : null}
+        </CardField>
+      </div>
     </div>
   );
 }

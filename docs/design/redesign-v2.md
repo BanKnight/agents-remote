@@ -2060,7 +2060,7 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 1. **设置导航栈单源**（`settings-nav.tsx`，`useSettingsNav`）：`section / stack / depth / title / canBack / go / push / pop / back`；外壳（桌面 `SettingsMainPage` mhead / 移动 `SettingsRoute` MobileNavBar）只消费 title / back / depth——推入层级对两端是同一份真相，容器差异收敛在外壳。
 2. **保持挂载 + `hidden`**：分区体在有推入页时 `hidden`（不卸载）、非栈顶页同样 `hidden`——返回后分区局部 state（未保存的 effort / 1m / 激活预设编辑）不丢，与 Apple 保留上一屏 view controller 同语义。栈深 ≤3、页面轻量，`hidden` 不影响 a11y 焦点（无 focus trap）。
 3. **页面自持原则**：`SettingsSubPage.node` 是 push 时刻创建的 React element——props 不随后续父级渲染更新；推入页只收「初值 + 回调」，不得在渲染时读父级活值。分区体保持挂载使父级 setter 在栈后仍有效（取值提交、手填镜像都走它）。
-4. **取值选择页单源**（`SettingsChoicePage`）：`[可选手填行] + [选项行 × N（右 ✓ = push 时刻 isActive 快照）]`；**选中即提交并返回**，页面零 state（无勾选重算面）；手填行 `defaultValue` 快照 + `onChange` 镜像父级（provider 自定义 id / tier 自定义模型）。
+4. **取值选择页单源**（`SettingsChoicePage`）：`[可选手填行] + [选项行 × N（右 ✓ = push 时刻 isActive 快照）]`；**选中即提交并返回**，页面零 state（无勾选重算面）；手填行 `defaultValue` 快照 + `onChange` 镜像父级（provider 自定义 id / tier 自定义模型）。**可勾选手填变体（§6.80，2026-12-30）**：手填值本身是合法终值且需用户可辨「已选定」的取值页（如自动压缩大小 token 数）不复用通用件，走专用页——页内 local state 让 ✓ live 移动，手填行带 Done/Enter 显式确认；手填语义仍通过回调镜像回父级。
 5. **预设编辑器 / 模型列表 = 推入页**，删除入口从列表行 ⋯ ActionMenu 收进编辑器页底红字行（Apple 二级页破坏性行惯例）→ runtime 段从此只剩 `useConfirm` 确认 alert，无任何下拉 / sheet / dialog。
 6. **边界**：行内二值开关（1M 上下文 / 通知三类）仍留清单页；`useConfirm` alert 保留（Apple 允许）。HIG `pickers.md`「Avoid switching views to show a picker」的**反向例外边界** = 设置内的多值选择 + 深层编辑（Apple 原生设置即 push 到二级选择页）；非设置的轻量取值（行内 select）不在本决策射程。
 7. **滚动语义**：push → 新页从顶部开始；pop → 恢复推入前位置；切分区 → 回顶（`useSettingsScrollOnDepth`，saved 按栈深记录）。
@@ -4255,3 +4255,47 @@ asyncAgent）。
 
 **文档**：`docs/research/claude-cli-runtime-config.md` 新增 autocompact 章节（升为四维度）；
 `docs/design/design_spec.md` §3.6 同步；`docs/research/index.md` 同步。
+
+### §6.80 自动压缩大小自定义值：live ✓ + Done/Enter 确认（2026-12-30 用户反馈）
+
+**反馈**（2026-12-29 真机）：「设置页面设置这个值，没办法成功，因为那个打钩没办法做到，毕竟
+一点就是输入了」「而且第二次再进入也确实发现设置参数还是旧的」。
+
+**根因**：
+1. 自动压缩推入页复用通用 `SettingsChoicePage`：`manual` 手填行只有 `CardField` +
+   `<input>`——无 ✓、无确认动作、无 Enter 提交；选项行 ✓ 是 push 时刻 `isActive` 快照 →
+   键入自定义值后「自动」行仍挂 stale ✓，合法自定义值无任何 ✓（用户无「打钩」路径，
+   从未走到 detail 页 Save → 服务端未落盘，二次进入从服务端旧值重挂）。
+2. 顺带修复：`PUT /api/settings/runtimes/claude` 响应原直接回 `updated.runtimes.claude`
+   （含明文 presets apiKey，违反「原始 key 永不出 api 进程」；ACP/Codex PUT 均已 masked）→
+   改为只回四旋钮 `{ activePresetId, enable1mContext, effort, autoCompactWindow }`。
+   客户端本就不消费响应体（只靠 invalidate `["settings"]`）。
+
+**决策**：
+- **自动压缩推入页改专用组件 `AutoCompactChoicePage`**（`settings-dialog.tsx` 私有）；
+  **通用 `SettingsChoicePage` 不改**——tier / provider api 手填行保持「defaultValue 快照 +
+  键入即镜像 + 返回」语义。这是决策 49 第 4 条的**可勾选手填变体**：手填行支持 live ✓ +
+  显式确认（Done/Enter），仅用于「手填值本身是合法终值」的取值页（如自动压缩 token 数）；
+  tier 模型 ID / provider 自定义 id 仍是「键入即镜像」无需勾选。
+- **live ✓**：页内 local `draft` state + `selected`（最近一次合法值，初值 = initialValue，
+  每次合法解析更新）派生 `effective`（空草稿 = `selected`，否则
+  `parseAutoCompactWindowInput(draft)`，与父级 `effectiveAutoCompact` 同口径——清空草稿
+  不回落 push 时刻快照）。4 档选项 ✓ 按 live `effective === preset` 渲染（stale ✓ 消失）；
+  自定义 `CardField` label 行右侧 live `RowCheck` ✓（accent `text-primary`）由 `effective`
+  派生（合法且非预设/auto 时显示；命中预设则 ✓ 只落在该选项行，不双 ✓）。
+  **页体顺序变体**：选项行在前、手填行置底（与通用件「手填行在前」相反，有意为之——
+  自定义取值放在预设列表之后；spec §7.10 已登记）。
+- **打磨（design-reviewer 消化）**：Done 钮 `min-h-11` 保 44px 触达；错误行 `role="alert"`
+  + 输入 `aria-invalid`/`aria-describedby`；选项行 `aria-pressed`；Enter 屏蔽 IME 组字
+  （`isComposing`）。键入中途即显错误 + Done disabled 为既有 live 校验语义（与 detail 值行
+  live Invalid 一致），不延迟到 blur。
+- **确认路径**：手填行尾部「完成/Done」文字钮（`settingsTextButtonClasses` + `text-primary`）
+  或输入框 Enter → `onClose()` 返回 detail（值行同步、dirty → 保存钮可点；仍须点 detail 页
+  Save 持久化——显式保存语义不变）。草稿非法（非空且 parsed null）→ Done disabled +
+  输入行下错误文案（`t("settings.autoCompactInvalid")`，caption + `text-error-text`）；
+  Enter 不提交；header 返回仍可带非法草稿回 detail（值行 Invalid + Save 阻止，既有行为保留）。
+- **i18n**：新增 `settings.autoCompactConfirm`（en "Done" / zh "完成"）。
+
+**证据**：`scripts/probe-settings-pi-agent.mjs` Part 8b 重写（4 档 + live ✓ 移动 + 非法
+页内错误/Done disabled + Done 确认 + 保存 PUT body/GET 回读 + PUT 响应无 `presets`/`apiKey`）；
+Part 9 tier 手填行回归保持；`api/src/settings-routes.test.ts` PUT runtime 响应防泄露断言。
