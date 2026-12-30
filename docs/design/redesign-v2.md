@@ -4340,3 +4340,43 @@ detail 还要再点 Save 是双重确认。先核对历史：Claude 运行时段
 **证据**：`scripts/probe-settings-pi-agent.mjs` Part 8/8b 重写 + 新增 Part 8c（无 Save 行反向锁、
 effort/1M/激活预设/自动压缩选完即 PUT + GET 回读、partial body、非法草稿不发 PUT、500 失败段内
 alert 且值不变、PUT 响应脱敏保留）；`api/src/settings-routes.test.ts` partial PUT 保持其余旋钮断言。
+
+### §6.82 面板级错误/空态收敛（ResourceStatePanel + 错误态重试钮，2026-12-30 用户反馈）
+
+**反馈**：用户注意到侧栏「页面」出错（如「无法获取配置」）时错误框与按钮仍是旧样式，不符合整体
+风格，「按我的理解，token 化后这种基础问题不存在才对」。
+
+**根因（为什么 token 化没拦住）**：
+1. token 化只覆盖**数值层**（`tokens.json` → `@theme inline` 的 `--text-*` / `--radius-*` 等），
+   不会把存量组件改写成语义/档位类。`ResourceStatePanel` 是 v2 换底前的共享原语，仍写着
+   `rounded-2xl`（数字档重映射后 = 28px，sheet 档）、`text-sm leading-6`（Tailwind 默认 14px，
+   不在 HIG 11 档内）、`text-error/80`（基础危险色叠透明度，非对比度校正的 `text-error-text`）、
+   标题无字号档、v1 桥接色 `text-on-surface(-muted)`。
+2. 重试钮是 `ActionButton tone="accent"`——旧渐变主钮（`from-primary to-secondary` + `shadow-lg`）、
+   `rounded-xl`(20)、`text-caption`(11px) `font-bold`。§4.10 早已把 accent 映射到 glisse
+   `Button variant="filled" tint="var(--primary)"`，但该表标注「Phase 3 分批」，错误态重试钮
+   一直没被迁到。
+3. 机检 `ar-verify-tokens.mjs` 的口径是「散落 HEX / 裸色阶 / CSS 字号与圆角字面量 / TSX 任意 px /
+   `rounded-lg`」——**TSX 里 Tailwind 默认档 `text-sm`、重映射后的数字圆角 `rounded-2xl`、
+   token 叠透明度 `text-error/80` 都不在检查面**，所以机检全绿而观感明显是旧的。
+
+**决策（先改共享原语，一处修好全部面板级错误/空态）**：
+- **`ResourceStatePanel`（`file-browser.tsx`，共享原语，22 处消费）**：容器 `rounded-2xl` →
+  **`rounded-card`**（20）；标题补档位 **`text-callout font-semibold sm:text-title-3-compact`**
+  （16/21 移动 → 15/20 桌面紧凑，对齐 03h 空态卡 16/600）；正文 `text-sm leading-6` →
+  **`mt-2 text-footnote`**（13/18）；颜色收敛到对比度校正语义 token——danger 标题/正文
+  `text-error-text`、warning `text-warning-text`、其余 标题 `text-ink-1` / 正文 `text-ink-2`
+  （替换 `text-error` / `text-error/80` / `text-warning` / v1 桥接色）。
+- **错误态重试钮（pages 面板 + wiki 面板，同构两处）**：`ActionButton tone="accent"` → glisse
+  **`Button variant="filled" tint="var(--primary)" size="lg"`**（40 高，与空态卡主 CTA 同档）、
+  `icon={<ShellIcon className="size-5" name="refresh" />}`（20px，lg 40 高档）、`loading={isFetching}` +
+  `disabled={isFetching}`（loading 只设 `aria-disabled` 不设 `disabled` attr，探针与语义都按
+  真禁用锁）。§4.10 动作按钮行注明错误态重试已迁；其余 `ActionButton` 消费点仍按 Phase 3
+  分批，本批不动（不擅自批量重做）。
+- **范围边界**：只动共享原语与两处重试钮；不全局改 `buttonToneClasses.accent`。
+
+**证据**：`scripts/probe-pages-retry.mjs` 补样式硬断言（面板圆角 20px、标题/正文字号与
+`text-error-text` 实际颜色、重试钮 `lg-button` + `data-variant="filled"` + 40px 高 +
+无 `gradient` 背景（glisse filled 钮自带 rim PNG 高光，旧 ActionButton 才是 `linear-gradient`）+
+icon 20×20）；`scripts/probe-button-press.mjs` 的 wiki 重试样本迁走后改指
+其余 `ui/button` 样本（press 过渡语义仍被锁）。

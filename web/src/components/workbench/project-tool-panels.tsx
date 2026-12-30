@@ -44,7 +44,6 @@ import { RenameDialog } from "../files/rename-dialog";
 import { useConfirm } from "../shell/confirm-dialog";
 import { CollapsibleSearchRow } from "../shell/collapsible-search";
 import {
-  ActionButton,
   CollapsibleRows,
   ListGroup,
   ListRow,
@@ -1358,17 +1357,17 @@ export function WikiToolPanel({
           tone="danger"
         >
           <div className="mt-3">
-            <ActionButton
-              compact
+            <Button
               disabled={index.isFetching}
+              icon={<ShellIcon className="size-5" name="refresh" />}
+              loading={index.isFetching}
               onClick={() => void index.refetch()}
-              tone="accent"
+              size="lg"
+              tint="var(--primary)"
+              variant="filled"
             >
-              <span className="inline-flex items-center gap-1">
-                <ShellIcon className="h-3.5 w-3.5" name="refresh" />
-                {t("retry")}
-              </span>
-            </ActionButton>
+              {t("retry")}
+            </Button>
           </div>
         </ResourceStatePanel>
       ) : (

@@ -113,22 +113,22 @@ export function ResourceStatePanel({
 }: ResourceStatePanelProps) {
   const isCompact = tone === "inset" || tone === "danger" || tone === "warning";
   const surfaceClass = shellSurfaceClasses[tone];
+  // 面板级错误/空态（§6.82）：圆角走 card 档（20）、标题 16→15 紧凑档、正文 footnote（13/18），
+  // 颜色只用对比度校正的语义 token（error/warning-text）与 v2 ink 层。
+  const toneText =
+    tone === "danger" ? "text-error-text" : tone === "warning" ? "text-warning-text" : null;
+  const titleColor = toneText ?? "text-ink-1";
+  const messageColor = toneText ?? "text-ink-2";
   return (
     <div
-      className={`min-w-0 rounded-2xl p-4 ${isCompact ? "" : "text-center sm:p-6"} ${surfaceClass}`}
+      className={`min-w-0 rounded-card p-4 ${isCompact ? "" : "text-center sm:p-6"} ${surfaceClass}`}
     >
       {title ? (
-        <p className={`font-semibold ${tone === "danger" ? "text-error" : "text-on-surface"}`}>
+        <p className={`text-callout font-semibold sm:text-title-3-compact ${titleColor}`}>
           {title}
         </p>
       ) : null}
-      {message ? (
-        <p
-          className={`mt-2 text-sm leading-6 ${tone === "danger" ? "text-error/80" : tone === "warning" ? "text-warning" : "text-on-surface-muted"}`}
-        >
-          {message}
-        </p>
-      ) : null}
+      {message ? <p className={`mt-2 text-footnote ${messageColor}`}>{message}</p> : null}
       {children}
     </div>
   );

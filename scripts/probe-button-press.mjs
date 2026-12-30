@@ -8,11 +8,10 @@
 //   ② transition 收窄为 scale/background-color/box-shadow——computed
 //     transitionProperty 精确三属性(不含 all,也不含 23 属性大表)。
 //
-// 样本 = 桌面右栏 Wiki 标签的错误态「重试」ActionButton(ui/button.tsx 的 data-slot
-// button)。2026-12-07 对话框迁 glisse 后,原「prompt Dialog 内按钮」样本不再承载
-// ui Button——改走仍由 ActionButton 渲染的 Wiki 面板错误态(mock /wiki 500 触发)。
-// 注意必须**按 tab body 作用域**取样本:Pages 面板同样有错误态「重试」且默认隐藏,
-// 全局 .first() 会命中隐藏副本(实测假 FAIL 根因)。
+// 样本 = 桌面右栏 Pages 标签 FAB「添加根」打开的 PagesRootDialog 内「取消」ActionButton
+// (ui/button.tsx 的 data-slot button)。历史：原样本是 Wiki 错误态「重试」；2026-12-30
+// §6.82 错误态重试钮迁到 glisse Button 后，改走仍由 ActionButton 渲染的 PagesRootDialog
+// 取消钮（mock pages config 200 空根 + 点 FAB 打开），按 [role="dialog"] 作用域取样本。
 // 密码自读,不进 agent 上下文、不打印值。
 // 用法:bun scripts/probe-button-press.mjs
 
@@ -57,13 +56,10 @@ async function setupMocks(page) {
   await page.route(new RegExp(`/api/projects/${PROJECT}/terminal-sessions(?:\\?.*)?$`), (r) =>
     r.fulfill(json({ sessions: [] })),
   );
-  // Wiki 索引故障 → WikiToolPanel 错误态渲染「重试」ActionButton（ui Button 样本）。
-  await page.route(new RegExp(`/api/projects/${PROJECT}/wiki(?:\\?.*)?$`), (r) =>
-    r.fulfill({
-      status: 500,
-      contentType: "application/json",
-      body: JSON.stringify({ error: "probe wiki error" }),
-    }),
+  // Pages 配置空根（200）→ 右栏 Pages 标签 FAB「添加根」可开 PagesRootDialog，
+  // 其「取消」钮仍是 ActionButton（ui/button 样本）。
+  await page.route(new RegExp(`/api/projects/${PROJECT}/pages/config$`), (r) =>
+    r.fulfill(json({ config: { schemaVersion: 1, roots: [] } })),
   );
   await page.routeWebSocket(/stream/, (ws) => ws.connectToServer());
 }
@@ -91,17 +87,18 @@ function ok(cond, msg) {
   await page.getByRole("button", { name: "登录" }).click();
   await page.waitForTimeout(700);
 
-  // 桌面右栏展开 → Wiki 标签（wiki 索引 mock 500）→ 错误态「重试」ActionButton。
+  // 桌面右栏展开 → Pages 标签 → FAB「添加根」→ PagesRootDialog 的「取消」ActionButton。
   await page.goto(`${WEB_ORIGIN}/projects/${PROJECT}`);
   await page.waitForSelector("nav[aria-label]", { timeout: 8000 });
   await page.getByRole("button", { name: "展开右栏" }).click();
   await page.waitForFunction(() => document.querySelectorAll("main > div > aside").length === 2, {
     timeout: 8000,
   });
-  await page.getByRole("tab", { name: "Wiki" }).click();
+  await page.getByRole("tab", { name: "页面" }).click();
+  await page.getByRole("button", { name: "添加根" }).click();
   const sample = page
-    .locator('[data-panel-tab-body="wiki"] [data-slot="button"]')
-    .filter({ hasText: "重试" })
+    .locator('[role="dialog"] [data-slot="button"]')
+    .filter({ hasText: "取消" })
     .first();
   await sample.waitFor({ timeout: 15000 });
 
@@ -132,7 +129,7 @@ function ok(cond, msg) {
     window.__pressSamples = [];
     window.__pressRun = false;
     const el = [...document.querySelectorAll('[data-slot="button"]')].find(
-      (b) => b.closest('[data-panel-tab-body="wiki"]') !== null && b.textContent?.includes("重试"),
+      (b) => b.closest('[role="dialog"]') !== null && b.textContent?.includes("取消"),
     );
     el?.addEventListener("transitionrun", (e) => {
       if (e.propertyName === "scale") window.__pressRun = true;
@@ -162,7 +159,7 @@ function ok(cond, msg) {
   const pressed = await sample.evaluate((el) => getComputedStyle(el).scale);
   ok(pressed === "0.97", `按住终态 scale = 0.97(实测 ${pressed})`);
   // 松手前把指针移开:down/up 异元素时 click 落最近公共祖先,避免 click 命中
-  // 「重试」清掉错误态(down 在按钮上按住 450ms 已完成断言采样)。
+  // 「取消」关掉对话框(down 在按钮上按住 450ms 已完成断言采样)。
   await page.mouse.move(box.x + box.width / 2, 10);
   await page.mouse.up();
   await page.waitForTimeout(300);
@@ -173,7 +170,7 @@ function ok(cond, msg) {
   console.log("Part 3: aria-haspopup trigger 按住不缩");
   const exempt = await page.evaluate(() => {
     const el = [...document.querySelectorAll('[data-slot="button"]')].find(
-      (b) => b.closest('[data-panel-tab-body="wiki"]') !== null && b.textContent?.includes("重试"),
+      (b) => b.closest('[role="dialog"]') !== null && b.textContent?.includes("取消"),
     );
     if (!el) return null;
     el.setAttribute("aria-haspopup", "menu"); // 纯 DOM 层验证 CSS 条件,不动 React props
@@ -192,7 +189,7 @@ function ok(cond, msg) {
     await page.mouse.move(exempt.x, 10); // 同 Part 2:移开再松手,防 click 误触按钮
     await page.mouse.up();
   } else {
-    console.error("  ✗ 右栏 Wiki 错误态无 ui Button 样本");
+    console.error("  ✗ PagesRootDialog 无 ui Button 样本");
     failCount++;
   }
 

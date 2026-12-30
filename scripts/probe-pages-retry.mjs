@@ -59,24 +59,113 @@ try {
   const retryVisible = await retryBtn.isVisible();
   record("error panel shows retry button", retryVisible);
 
+  // 1b) 样式契约（§6.82）：面板圆角 card 档 20、标题 15/600 紧凑档、正文 13、
+  //     标题/正文 = 对比度校正的 --c-danger-text；重试钮 = glisse filled 主蓝 40 高无渐变。
+  const style = await aside.evaluate((a) => {
+    const titleEl = [...a.querySelectorAll("p")].find((p) =>
+      p.textContent?.includes("加载页面配置失败"),
+    );
+    const panel = titleEl?.parentElement;
+    if (!panel) return null;
+    const msgEl = [...panel.querySelectorAll("p")].find((p) => p !== titleEl);
+    const btn = panel.querySelector("button");
+    const probeColor = document.createElement("span");
+    probeColor.style.color = "var(--c-danger-text)";
+    document.body.appendChild(probeColor);
+    const dangerText = getComputedStyle(probeColor).color;
+    probeColor.remove();
+    const probeBg = document.createElement("span");
+    probeBg.style.backgroundColor = "var(--primary)";
+    document.body.appendChild(probeBg);
+    const primaryBg = getComputedStyle(probeBg).backgroundColor;
+    probeBg.remove();
+    const ps = getComputedStyle(panel);
+    const ts = getComputedStyle(titleEl);
+    const ms = msgEl ? getComputedStyle(msgEl) : null;
+    const bs = btn ? getComputedStyle(btn) : null;
+    const br = btn?.getBoundingClientRect();
+    const ir = btn?.querySelector("[data-shell-icon]")?.getBoundingClientRect();
+    return {
+      radius: ps.borderRadius,
+      titleFontSize: ts.fontSize,
+      titleFontWeight: ts.fontWeight,
+      titleColor: ts.color,
+      msgFontSize: ms?.fontSize ?? "",
+      msgColor: ms?.color ?? "",
+      dangerText,
+      btnClass: btn?.className ?? "",
+      btnVariant: btn?.getAttribute("data-variant") ?? "",
+      btnBg: bs?.backgroundColor ?? "",
+      btnBgImage: bs?.backgroundImage ?? "",
+      btnHeight: br?.height ?? 0,
+      btnIconW: ir?.width ?? 0,
+      btnIconH: ir?.height ?? 0,
+      primaryBg,
+    };
+  });
+  record("error panel card radius 20px", style?.radius === "20px", `实测 ${style?.radius}`);
+  record(
+    "error panel title compact title tier + danger text token",
+    style?.titleFontSize === "15px" &&
+      style?.titleFontWeight === "600" &&
+      style?.titleColor === style?.dangerText,
+    `实测 ${style?.titleFontSize}/${style?.titleFontWeight} ${style?.titleColor} vs ${style?.dangerText}`,
+  );
+  record(
+    "error panel message footnote 13px + danger text token",
+    style?.msgFontSize === "13px" && style?.msgColor === style?.dangerText,
+    `实测 ${style?.msgFontSize} ${style?.msgColor} vs ${style?.dangerText}`,
+  );
+  record(
+    "retry button is glisse filled primary lg 40px (no gradient)",
+    (style?.btnClass.includes("lg-button") ?? false) &&
+      style?.btnVariant === "filled" &&
+      style?.btnHeight === 40 &&
+      // glisse filled 钮自带 rim 高光 background-image（data:image/png）——断言「无渐变」，
+      // 不断言 backgroundImage === none（旧 ActionButton 的 bg-gradient-to-r 才会出 gradient）。
+      !(style?.btnBgImage ?? "").includes("gradient") &&
+      style?.btnBg === style?.primaryBg,
+    `实测 class=${style?.btnClass} variant=${style?.btnVariant} h=${style?.btnHeight} bg=${style?.btnBg} img=${(style?.btnBgImage ?? "").slice(0, 40)}`,
+  );
+  // ShellIcon svg 无固有尺寸（WebKit 裸 svg 收缩 0×0，frontend-notes §15⑤）——锁显式 size-5=20×20。
+  record(
+    "retry button icon explicit 20px (size-5)",
+    style?.btnIconW === 20 && style?.btnIconH === 20,
+    `实测 ${style?.btnIconW}×${style?.btnIconH}`,
+  );
+
   // 2) 点击重试（仍 500）→ refetch 期短暂回骨架（isLoading），失败后错误面板回来。
-  //    轮询等「错误面板再次可见」（固定采样会撞骨架窗口，假 FAIL）。
-  await retryBtn.click();
+  //    先等 refetch 响应落地再断「错误面板 + 按钮可用」：点完立刻轮询会读到点击前的
+  //    旧 DOM（同一帧内尚未重渲染成骨架）→ 假通过后紧接着 click2 撞上卸载 = detached；
+  //    而全局 retry:1 会再等 ~1s 自动重试，期间 isLoading 为真（骨架），只有重试耗尽后
+  //    错误面板才稳定回来（按钮 enabled = refetch 结束）。
+  await Promise.all([
+    page.waitForResponse((r) => r.url().includes("/api/projects/agents-remote/pages/config")),
+    retryBtn.click(),
+  ]);
   await page.waitForFunction(
     () => {
       const a = document.querySelectorAll("main > div > aside")[1];
+      const btn = [...(a?.querySelectorAll("button") ?? [])].find((b) =>
+        b.textContent?.includes("重试"),
+      );
       return (
         (a?.textContent?.includes("加载页面配置失败") ?? false) &&
-        ![...a.querySelectorAll("button")].some((b) => b.disabled)
+        !!btn &&
+        !btn.disabled &&
+        btn.getAttribute("aria-busy") === null
       );
     },
-    { timeout: 4000 },
+    { timeout: 6000 },
   );
   record("retry with failing backend keeps error state", true);
 
-  // 3) 放行 → 点重试 → 根行恢复。
+  // 3) 放行 → 点重试 → 根行恢复（同样先等响应落地，避免点击撞上上一轮卸载）。
   failConfig = false;
-  await retryBtn.click();
+  await Promise.all([
+    page.waitForResponse((r) => r.url().includes("/api/projects/agents-remote/pages/config")),
+    retryBtn.click(),
+  ]);
   await page.waitForFunction(
     () => {
       const a = document.querySelectorAll("main > div > aside")[1];

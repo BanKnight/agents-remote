@@ -6,7 +6,8 @@ import { pagesServeUrl } from "../../api/client";
 import { PAGES_QUERY_SCOPE, usePagesConfig, useUpdatePagesConfig } from "../../hooks/pages";
 import { useCopyFeedback } from "../../hooks/use-copy-feedback";
 import { isMobileStandaloneDisplay } from "../../lib/display-mode";
-import { ActionButton, ListGroup, ListRow, ListRowSkeleton } from "../shell/shell-primitives";
+import { Button } from "glisse";
+import { ListGroup, ListRow, ListRowSkeleton } from "../shell/shell-primitives";
 import { ShellIcon } from "../shell/icons";
 import { IconTile } from "../shell/icons/icon-tile";
 import { ResourceStatePanel } from "../files/file-browser";
@@ -112,19 +113,19 @@ export function PagesPanel({ createRequest, projectName }: PagesPanelProps) {
             title={t("pages.loadFailed")}
           >
             {/* 重试（真机报障：错误态原无恢复动作，只能刷新整页）。children 槽直落，
-                refetch 复用同 query；isFetching 禁用防并发重复请求。 */}
+                refetch 复用同 query；isFetching 禁用防并发重复请求。glisse Button 主蓝档（§4.10 / §6.82）。 */}
             <div className="mt-3">
-              <ActionButton
-                compact
+              <Button
                 disabled={config.isFetching}
+                icon={<ShellIcon className="size-5" name="refresh" />}
+                loading={config.isFetching}
                 onClick={() => void config.refetch()}
-                tone="accent"
+                size="lg"
+                tint="var(--primary)"
+                variant="filled"
               >
-                <span className="inline-flex items-center gap-1">
-                  <ShellIcon className="h-3.5 w-3.5" name="refresh" />
-                  {t("retry")}
-                </span>
-              </ActionButton>
+                {t("retry")}
+              </Button>
             </div>
           </ResourceStatePanel>
         </div>
