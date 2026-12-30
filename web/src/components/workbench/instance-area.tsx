@@ -151,7 +151,7 @@ import {
 } from "../ui/action-menu";
 import { PROJECT_ROW_TRIGGER_RING, SessionRowMenu } from "./session-row-menu";
 
-import { Dialog as GlisseDialog } from "glisse";
+import { Button, Dialog as GlisseDialog } from "glisse";
 import { ShellIcon } from "../shell/icons";
 import { ProviderIcon } from "../shell/icons/provider-icon";
 import { PhosphorIcon } from "../shell/phosphor-icon";
@@ -1126,12 +1126,12 @@ function AgentPanelRouterInner({ panelRef }: { panelRef: SessionPanelRef }) {
     // 错误态（review 消化）：isLoadingError = isError 且缓存无数据——后台 refetch 失败
     // （staleTime 过期后）不顶掉已渲染面板；形态归一 ResourceStatePanel danger + 第一手 message
     // （批 3 的 inset 居中卡是第三种错误形态，review P2 归一）。原落 PlaceholderPanel 裸显
-    // sessionId 的伪装占位问题在批 2 修复。
+    // sessionId 的伪装占位问题在批 2 修复。重试 = refetch（§6.83）。
     return (
-      <ResourceStatePanel
+      <SessionLoadErrorPanel
+        isFetching={detail.isFetching}
         message={detail.error.message}
-        title={t("workbench.sessionLoadFailed")}
-        tone="danger"
+        onRetry={() => void detail.refetch()}
       />
     );
   }
@@ -1175,10 +1175,10 @@ function TerminalPanelRouter({ panelRef }: { panelRef: SessionPanelRef }) {
   if (detail.isLoadingError) {
     // 错误态（review 消化）：同 AgentPanelRouter——isLoadingError 守卫 + ResourceStatePanel danger。
     return (
-      <ResourceStatePanel
+      <SessionLoadErrorPanel
+        isFetching={detail.isFetching}
         message={detail.error.message}
-        title={t("workbench.sessionLoadFailed")}
-        tone="danger"
+        onRetry={() => void detail.refetch()}
       />
     );
   }
@@ -1186,6 +1186,45 @@ function TerminalPanelRouter({ panelRef }: { panelRef: SessionPanelRef }) {
     return <TerminalPanel projectName={panelRef.projectName} sessionId={panelRef.sessionId} />;
   }
   return <PlaceholderPanel focusId={panelRef.sessionId} />;
+}
+
+// 会话面板加载失败（Agent / Terminal 同构）：ResourceStatePanel + glisse 重试主钮
+// （§6.82 范式；retry:false 查询失败后只能靠它恢复，§6.83）。
+function SessionLoadErrorPanel({
+  message,
+  isFetching,
+  onRetry,
+}: {
+  message: string;
+  isFetching: boolean;
+  onRetry: () => void;
+}) {
+  const { t } = useT();
+  return (
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-start p-4 pt-6 lg:justify-center lg:pt-0">
+      <div className="w-full lg:w-auto">
+        <ResourceStatePanel
+          message={message}
+          title={t("workbench.sessionLoadFailed")}
+          tone="danger"
+        >
+          <div className="mt-3">
+            <Button
+              disabled={isFetching}
+              icon={<ShellIcon className="size-5" name="refresh" />}
+              loading={isFetching}
+              onClick={onRetry}
+              size="lg"
+              tint="var(--primary)"
+              variant="filled"
+            >
+              {t("retry")}
+            </Button>
+          </div>
+        </ResourceStatePanel>
+      </div>
+    </div>
+  );
 }
 
 // ── 详情查询（拆为小 hook，保持 PanelRouter 干净）─────────────────────────────
@@ -2111,7 +2150,7 @@ function AutoRetryEditorControls({
       {/* kfoot 脚注（原型 11px ink-2，上缘 sep-row 线）；保存失败行置其上。 */}
       <div className="mt-0.5 border-t border-sep-row pt-2 text-micro text-on-surface-soft">
         {saveError ? (
-          <p className="pb-1 font-medium text-error" role="alert">
+          <p className="pb-1 font-medium text-error-text" role="alert">
             {t("session.autoRetry.saveFailed")}
           </p>
         ) : null}

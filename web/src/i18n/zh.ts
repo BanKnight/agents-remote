@@ -887,6 +887,7 @@ export const zh: Record<TranslationKey, string> = {
   "workbench.historyLoading": "加载中…",
   "workbench.sessionLoading": "加载会话…",
   "workbench.sessionLoadFailed": "无法加载会话。",
+  "workbench.sessionRefreshFailed": "无法刷新会话。",
   "workbench.overviewLoadFailed": "无法加载总览。",
   "workbench.historyFoot": "恢复 = 重开同一会话 · 完整回放 · 可继续对话",
   "workbench.historySearchPlaceholder": "搜索历史会话",

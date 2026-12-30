@@ -235,7 +235,7 @@ function CheckpointRollbackBody({
         ) : null}
         {(result?.warnings ?? []).includes("conversation_rollback_failed") ? (
           <p
-            className={`rounded-xl px-3 py-2 text-caption text-error-text ${shellSurfaceClasses.danger}`}
+            className={`rounded-card px-3 py-2 text-caption text-error-text ${shellSurfaceClasses.danger}`}
             role="alert"
           >
             {t("workbench.checkpoint.conversationRollbackFailed")}
@@ -243,7 +243,7 @@ function CheckpointRollbackBody({
         ) : null}
         {busyAffected > 0 ? (
           <p
-            className={`rounded-xl px-3 py-2 text-caption text-warning-text ${shellSurfaceClasses.warning}`}
+            className={`rounded-card px-3 py-2 text-caption text-warning-text ${shellSurfaceClasses.warning}`}
             role="status"
           >
             {t("workbench.checkpoint.busySessionsAffected", { count: busyAffected })}
@@ -292,14 +292,14 @@ function CheckpointRollbackBody({
 
       {running ? (
         <p
-          className={`rounded-xl px-3 py-2 text-caption text-warning-text ${shellSurfaceClasses.warning}`}
+          className={`rounded-card px-3 py-2 text-caption text-warning-text ${shellSurfaceClasses.warning}`}
           role="status"
         >
           {t("workbench.checkpoint.busyWarning")}
         </p>
       ) : otherRunning > 0 ? (
         <p
-          className={`rounded-xl px-3 py-2 text-caption text-warning-text ${shellSurfaceClasses.warning}`}
+          className={`rounded-card px-3 py-2 text-caption text-warning-text ${shellSurfaceClasses.warning}`}
           role="status"
         >
           {t("workbench.checkpoint.otherSessionsRunning", { count: otherRunning })}
@@ -377,7 +377,7 @@ function CheckpointRollbackBody({
 
       {rollback.error ? (
         <p
-          className={`rounded-xl px-3 py-2 text-caption text-error-text ${shellSurfaceClasses.danger}`}
+          className={`rounded-card px-3 py-2 text-caption text-error-text ${shellSurfaceClasses.danger}`}
           role="alert"
         >
           {rollbackErrorText(rollback.error)}

@@ -1389,11 +1389,12 @@
   }
 
   /* ---- 流内容终态原语（v2 M3-d；03c/03d/03i「仅本页样式」随流内容落地入单源）----
-     .turn-complete 03c 完成横幅 / .errcard 03d 错误红卡 / .count 03d 自动重试倒计时条 /
-     .cap 03i 流内离线分隔。⚠️ 原类名 `done` 让位给 .dot 状态点变体（OSC 7501 状态名
-     单源化，2026-10-15）；2026-12-19 `.complete` 又被子 agent 完成行（.subrow.complete）
-     占用 → 横幅二轮让位 `.turn-complete`（裸类名撞名 §34 同族：.complete 的
-     border-radius/font-weight/.tm margin-left 会丑化完成行）。 */
+     .turn-complete 03c 完成横幅 / .cap 03i 流内离线分隔。⚠️ 原类名 `done` 让位给 .dot
+     状态点变体（OSC 7501 状态名单源化，2026-10-15）；2026-12-19 `.complete` 又被子 agent
+     完成行（.subrow.complete）占用 → 横幅二轮让位 `.turn-complete`（裸类名撞名 §34 同族：
+     .complete 的 border-radius/font-weight/.tm margin-left 会丑化完成行）。
+     原 `.errcard`（03d 错误红卡）/ `.count`（03d 自动重试条）2026-12-30 §6.83 退役：
+     ApiErrorRow 改语义 utility、重试条改共享 RetryCountBar。 */
   .turn-complete {
     border-radius: var(--radius-card);
     background: var(--tint-green);
@@ -1415,58 +1416,6 @@
     line-height: var(--line-height-ui);
     font-weight: 400;
     color: var(--ink-2);
-  }
-  .errcard {
-    border-radius: var(--radius-card);
-    background: var(--tint-red);
-    border: 1px solid color-mix(in srgb, var(--c-danger) 50%, transparent);
-    padding: 10px 12px;
-  }
-  .errcard .e1 {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 13px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    font-family: ui-monospace, "SF Mono", Consolas, monospace;
-    color: var(--c-danger);
-  }
-  .errcard .e2 {
-    font-size: 11px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    color: var(--ink-2);
-    margin-top: 4px;
-  }
-  .count {
-    border-radius: var(--radius-input);
-    background: var(--tint-red);
-    border: 1px solid color-mix(in srgb, var(--c-danger) 40%, transparent);
-    padding: 9px 12px;
-  }
-  .count .r1 {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 13px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    font-weight: 600;
-    color: var(--c-danger);
-  }
-  .count .r2 {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-top: 4px;
-    font-size: 11px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    color: var(--c-warning-text);
-  }
-  .count .r2 .tm {
-    font-family: ui-monospace, "SF Mono", Consolas, monospace;
   }
   .cap {
     font-size: 11px;
@@ -4622,25 +4571,6 @@
   }
   .xterm .xterm-viewport::-webkit-scrollbar {
     display: none;
-  }
-  /* 03d `.count` 取消/立即重试按钮组（r1 右侧）+ 蓝色主按钮。 */
-  .count .btns {
-    margin-left: auto;
-    display: flex;
-    gap: 6px;
-  }
-  .count .btns .btn {
-    border-radius: var(--radius-pill);
-    padding: 3px 10px;
-    font-size: 11px;
-    /* tokens.json typography.line-height-ui（统一 UI 行高档，纠正 preflight 1.5 继承） */
-    line-height: var(--line-height-ui);
-    cursor: pointer;
-    flex: none;
-  }
-  .btn.blue {
-    background: var(--c-primary);
-    color: var(--on-accent);
   }
   /* 03x 搜索结果计数行（行本体 = .setrow plain 原语，2026-12-05 列表单源）。横向内距
      由面档承担（容器零 padding）。 */

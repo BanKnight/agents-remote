@@ -151,7 +151,7 @@ function statusIconClass(status: ToolHeadStatus | null | undefined): string {
       return "opacity-50 text-assistant";
     case "error":
       // Dim + red tint so failures stay visible.
-      return "opacity-50 text-error";
+      return "opacity-50 text-error-text";
     default:
       return "";
   }

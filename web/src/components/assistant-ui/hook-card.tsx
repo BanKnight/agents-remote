@@ -54,7 +54,7 @@ export function HookCard({ custom }: { custom?: Record<string, unknown> }) {
           </pre>
         ) : null}
         {stderr ? (
-          <pre className="max-h-32 overflow-x-auto whitespace-pre-wrap break-all text-caption text-error/80">
+          <pre className="max-h-32 overflow-x-auto whitespace-pre-wrap break-all text-caption text-error-text">
             {stderr}
           </pre>
         ) : null}

@@ -10,6 +10,7 @@ import {
   type Unstable_SlashCommand,
 } from "@assistant-ui/react";
 import type { PiAgentSessionStats, PiRpcModelInfo, PiRpcSlashCommand } from "@agents-remote/shared";
+import { Button } from "glisse";
 import { useT } from "../i18n";
 import { useComposerKeyboardAvoidance } from "../lib/use-composer-keyboard-avoidance";
 import { useComposerDraft } from "../lib/composer-draft";
@@ -41,6 +42,7 @@ import {
 } from "../components/ui/composer-trigger";
 import { ConfigSelector, ContextUsageIndicator } from "../components/ui/composer-controls";
 import { ShellIcon } from "../components/shell/icons";
+import { RetryCountBar } from "../components/workbench/retry-count-bar";
 import { PiUiRequestDialog } from "../components/pi/pi-ui-request";
 import {
   CheckpointRollbackDialog,
@@ -91,19 +93,30 @@ function PiErrorBanner({
         {kind === "context" || showRetry ? (
           <div className="flex shrink-0 items-center gap-1.5 sm:pt-0.5">
             {kind === "context" ? (
-              <button
-                className="btn blue touch:min-h-11"
+              <Button
+                className="touch:min-h-11"
                 disabled={compactionRunning}
+                loading={compactionRunning}
                 onClick={onCompact}
+                size="md"
+                tint="var(--primary)"
                 type="button"
+                variant="filled"
               >
                 {t("pi.error.compact")}
-              </button>
+              </Button>
             ) : null}
             {showRetry ? (
-              <button className="btn blue touch:min-h-11" onClick={onRetry} type="button">
+              <Button
+                className="touch:min-h-11"
+                onClick={onRetry}
+                size="md"
+                tint="var(--primary)"
+                type="button"
+                variant="filled"
+              >
                 {t("pi.error.retry")}
-              </button>
+              </Button>
             ) : null}
           </div>
         ) : null}
@@ -130,9 +143,16 @@ function PiCompactedBanner({ canRetry, onRetry }: { canRetry: boolean; onRetry: 
           </div>
         </div>
         {canRetry ? (
-          <button className="btn blue touch:min-h-11" onClick={onRetry} type="button">
+          <Button
+            className="touch:min-h-11"
+            onClick={onRetry}
+            size="md"
+            tint="var(--primary)"
+            type="button"
+            variant="filled"
+          >
             {t("pi.error.retry")}
-          </button>
+          </Button>
         ) : null}
       </div>
     </div>
@@ -339,40 +359,44 @@ export function PiChatPanel({
                   }}
                 >
                   {retry ? (
-                    // 自动重试（auto_retry_start → end）：复用 03d `.count` 单源（与 claude/
-                    // codex 的 AutoRetryBanner 同一设计语言——重试源于上游错误，用 danger
-                    // tint 而非「健康运行」的绿点）。Pi 无倒计时，`.r2` 只放次数与原始错误。
-                    <div className="mb-1.5 count" data-pi-retry="true">
-                      <div className="r1">
-                        <ShellIcon className="h-[15px] w-[14px] shrink-0" name="warning-triangle" />
-                        {/* live region 只包标题（与 AutoRetryBanner 同口径）。 */}
-                        <span className="min-w-0 flex-1 truncate" role="status">
-                          {t("pi.retry.title")}
-                        </span>
-                        <span className="btns">
-                          <button className="btn ghost" onClick={abortRetry} type="button">
-                            {t("pi.retry.abort")}
-                          </button>
-                        </span>
-                      </div>
-                      {retry.maxAttempts > 0 || retry.errorMessage ? (
-                        <div className="r2">
-                          {retry.maxAttempts > 0 ? (
-                            <span className="tm">
-                              {t("pi.retry.attempt", {
-                                attempt: retry.attempt,
-                                maxAttempts: retry.maxAttempts,
-                              })}
-                            </span>
-                          ) : null}
-                          {retry.errorMessage ? (
-                            <span className="min-w-0 flex-1 truncate" title={retry.errorMessage}>
-                              {retry.errorMessage}
-                            </span>
-                          ) : null}
-                        </div>
-                      ) : null}
-                    </div>
+                    // 自动重试（auto_retry_start → end）：共享 `RetryCountBar`（与 claude/codex
+                    // 的 AutoRetryBanner 同一设计语言——重试源于上游错误，用 danger tint 而非
+                    // 「健康运行」的绿点）。Pi 无倒计时，次行只放次数与原始错误。
+                    <RetryCountBar
+                      actions={
+                        <Button
+                          className="touch:min-h-11"
+                          onClick={abortRetry}
+                          size="sm"
+                          type="button"
+                          variant="glass"
+                        >
+                          {t("pi.retry.abort")}
+                        </Button>
+                      }
+                      className="mb-1.5"
+                      data-pi-retry="true"
+                      meta={
+                        retry.maxAttempts > 0 || retry.errorMessage ? (
+                          <>
+                            {retry.maxAttempts > 0 ? (
+                              <span className="font-mono">
+                                {t("pi.retry.attempt", {
+                                  attempt: retry.attempt,
+                                  maxAttempts: retry.maxAttempts,
+                                })}
+                              </span>
+                            ) : null}
+                            {retry.errorMessage ? (
+                              <span className="min-w-0 flex-1 truncate" title={retry.errorMessage}>
+                                {retry.errorMessage}
+                              </span>
+                            ) : null}
+                          </>
+                        ) : undefined
+                      }
+                      title={t("pi.retry.title")}
+                    />
                   ) : null}
                   {/* TriggerPopoverRoot：slash（pi get_commands 目录）补全弹层的根上下文
                     （claude/codex composer 同款包裹层级）。 */}

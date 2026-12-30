@@ -56,6 +56,7 @@ import {
   shellSurfaceClasses,
 } from "../components/shell/shell-primitives";
 import { ShellIcon } from "../components/shell/icons";
+import { ResourceStatePanel } from "../components/workbench/resource-state-panel";
 import { PhosphorIcon } from "../components/shell/phosphor-icon";
 import { applyQuickKeyOrder, QuickKeysEditor } from "../components/workbench/quick-keys-editor";
 import {
@@ -492,26 +493,53 @@ export function SessionDetail({ projectName, sessionId, sessionType }: SessionDe
       >
         {detail.error || fatalError || isEnded || connectionStatus === "error" ? (
           <div className="flex shrink-0 flex-col gap-2 p-2 sm:p-3">
-            {connectionStatus === "error" ? (
-              <>
-                <Notice tone="danger">{t("session.connectionError")}</Notice>
-                <button
-                  className="inline-flex shrink-0 items-center self-start gap-1.5 rounded-pill border border-error/30 bg-error/10 px-3 py-1.5 text-caption font-semibold text-error transition hover:bg-error/20"
-                  onClick={() => {
-                    terminalDataRef.current = null;
-                    setReconnectKey((value) => value + 1);
-                  }}
-                  type="button"
-                >
-                  <ShellIcon className="h-3.5 w-3.5" name="refresh" />
-                  {t("session.retry")}
-                </button>
-              </>
+            {connectionStatus === "error" || fatalError ? (
+              <ResourceStatePanel
+                message={fatalError ?? undefined}
+                title={t("session.connectionError")}
+                tone="danger"
+              >
+                <div className="mt-3">
+                  <Button
+                    icon={<ShellIcon className="size-5" name="refresh" />}
+                    onClick={() => {
+                      terminalDataRef.current = null;
+                      setReconnectKey((value) => value + 1);
+                    }}
+                    size="lg"
+                    tint="var(--primary)"
+                    type="button"
+                    variant="filled"
+                  >
+                    {t("session.retry")}
+                  </Button>
+                </div>
+              </ResourceStatePanel>
             ) : null}
             {detail.error instanceof Error ? (
-              <Notice tone="danger">{detail.error.message}</Notice>
+              <ResourceStatePanel
+                message={detail.error.message}
+                title={t(
+                  detail.data ? "workbench.sessionRefreshFailed" : "workbench.sessionLoadFailed",
+                )}
+                tone="danger"
+              >
+                <div className="mt-3">
+                  <Button
+                    disabled={detail.isFetching}
+                    icon={<ShellIcon className="size-5" name="refresh" />}
+                    loading={detail.isFetching}
+                    onClick={() => void detail.refetch()}
+                    size="lg"
+                    tint="var(--primary)"
+                    type="button"
+                    variant="filled"
+                  >
+                    {t("session.retry")}
+                  </Button>
+                </div>
+              </ResourceStatePanel>
             ) : null}
-            {fatalError ? <Notice tone="danger">{fatalError}</Notice> : null}
             {isEnded ? <Notice>{t("session.runtimeEnded")}</Notice> : null}
           </div>
         ) : null}
@@ -1160,7 +1188,7 @@ export type TerminalOverlayState = {
 export function TerminalStatusOverlay({ overlay }: { overlay: TerminalOverlayState }) {
   const pillToneClasses = {
     accent: "border-primary/25 bg-primary/10 text-primary shadow-primary/20",
-    danger: "border-error/30 bg-error/10 text-error shadow-error/20",
+    danger: "border-error/30 bg-error/10 text-error-text shadow-error/20",
     muted: "border-neutral-line/40 bg-surface-inset/60 text-on-surface-soft shadow-black/20",
   } satisfies Record<TerminalOverlayState["tone"], string>;
 
@@ -1436,16 +1464,15 @@ function QuickKeyBar({ canSend, quickKeys, onQuickKey }: QuickKeyBarProps) {
 
 type NoticeProps = {
   children: string;
-  tone?: "default" | "danger";
 };
 
-function Notice({ children, tone = "default" }: NoticeProps) {
-  const classes =
-    tone === "danger"
-      ? `${shellSurfaceClasses.danger} text-error`
-      : "border border-primary/20 bg-primary/10 text-primary";
-
-  return <p className={`rounded-card px-4 py-3 text-subhead ${classes}`}>{children}</p>;
+// 中性提示（如运行已结束）；错误面走 `ResourceStatePanel`（§6.83）。
+function Notice({ children }: NoticeProps) {
+  return (
+    <p className="rounded-card border border-primary/20 bg-primary/10 px-4 py-3 text-subhead text-primary">
+      {children}
+    </p>
+  );
 }
 
 function parseStreamMessage(data: unknown) {

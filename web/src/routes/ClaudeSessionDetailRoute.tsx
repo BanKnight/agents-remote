@@ -40,6 +40,7 @@ import {
 import { MarkdownString } from "../components/markdown/MarkdownString";
 import { MarkdownText } from "../components/markdown/MarkdownText";
 import { AutoRetryBanner } from "../components/workbench/auto-retry-banner";
+import { RetryCountBar } from "../components/workbench/retry-count-bar";
 import { getAgentSession, getSkillSlashCatalog } from "../api/client";
 import { customMessageText } from "./pi-frames";
 import { useT, type TranslationKey, type TranslateFn } from "../i18n";
@@ -86,6 +87,8 @@ import {
   shellSurfaceClasses,
 } from "../components/shell/shell-primitives";
 import { ShellIcon } from "../components/shell/icons";
+import { ResourceStatePanel } from "../components/workbench/resource-state-panel";
+import { Button } from "glisse";
 import { PhosphorIcon } from "../components/shell/phosphor-icon";
 import {
   canvasContextKey,
@@ -310,7 +313,12 @@ function TaskPanel({
               />
             </svg>
           ) : task.status === "error" ? (
-            <svg className="h-3 w-3 text-error" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <svg
+              className="h-3 w-3 text-error-text"
+              viewBox="0 0 16 16"
+              fill="none"
+              aria-hidden="true"
+            >
               <path
                 d="M4 4l8 8M12 4l-8 8"
                 stroke="currentColor"
@@ -326,7 +334,7 @@ function TaskPanel({
         </span>
         <div className="min-w-0 flex-1">
           <span
-            className={`block truncate ${task.status === "completed" ? "text-on-surface-muted" : task.status === "error" ? "text-error" : task.status === "pending" ? "text-on-surface-muted" : "text-on-surface-soft"}`}
+            className={`block truncate ${task.status === "completed" ? "text-on-surface-muted" : task.status === "error" ? "text-error-text" : task.status === "pending" ? "text-on-surface-muted" : "text-on-surface-soft"}`}
           >
             <span className="text-on-surface-muted">#{task.id}</span> {title}
           </span>
@@ -626,9 +634,30 @@ export function ClaudeChat({ projectName, sessionId }: { projectName: string; se
                     >
                       {detail.error instanceof Error ? (
                         <div className="shrink-0 px-4 py-2 sm:px-5">
-                          <p className="rounded-xl bg-error/10 px-3 py-2 text-caption text-error">
-                            {detail.error.message}
-                          </p>
+                          <ResourceStatePanel
+                            message={detail.error.message}
+                            title={t(
+                              detail.data
+                                ? "workbench.sessionRefreshFailed"
+                                : "workbench.sessionLoadFailed",
+                            )}
+                            tone="danger"
+                          >
+                            <div className="mt-3">
+                              <Button
+                                disabled={detail.isFetching}
+                                icon={<ShellIcon className="size-5" name="refresh" />}
+                                loading={detail.isFetching}
+                                onClick={() => void detail.refetch()}
+                                size="lg"
+                                tint="var(--primary)"
+                                type="button"
+                                variant="filled"
+                              >
+                                {t("retry")}
+                              </Button>
+                            </div>
+                          </ResourceStatePanel>
                         </div>
                       ) : null}
 
@@ -1697,9 +1726,9 @@ function ApiErrorAttachments({ padded = false }: { padded?: boolean }) {
   return padded ? <div className={chatEntryBodyPaddingClasses}>{content}</div> : content;
 }
 
-// API 错误行（v2 M3-d，对标 03d .errcard：tint-red 卡 + e1 mono 红行 + 详情展开）。
+// API 错误行（§6.83：danger tint 卡 + mono 错误行 + 展开详情；旧 `.errcard` 已退役）。
 // 折叠交互保留（原始错误全文在展开区）；原型 e2 静态建议文案（「可降低并发或稍后重试」）
-// 无真实数据来源不画，e1 右端放真实 retry 元数据（attempt N/M · Ns）。
+// 无真实数据来源不画，标题行右端放真实 retry 元数据（attempt N/M · Ns）。
 function ApiErrorRow({ attachment }: { attachment: ApiErrorAttachment }) {
   const { t } = useT();
   const [expanded, setExpanded] = useState(false);
@@ -1708,18 +1737,15 @@ function ApiErrorRow({ attachment }: { attachment: ApiErrorAttachment }) {
   const retry = extractRetryInfo(attachment);
 
   return (
-    <div className="errcard my-1.5">
+    <div className={`my-1.5 rounded-card px-3 py-2 ${shellSurfaceClasses.danger}`}>
       <button
+        aria-expanded={expanded}
         type="button"
-        className="e1 w-full cursor-pointer text-left"
+        className="flex w-full cursor-pointer items-center gap-2 text-left text-footnote font-mono text-error-text"
         onClick={() => setExpanded(!expanded)}
       >
-        <span aria-hidden className="shrink-0">
-          {expanded ? "▾" : "▸"}
-        </span>
-        <span aria-hidden className="shrink-0">
-          ✕
-        </span>
+        <ShellIcon className="size-4 shrink-0" name={expanded ? "chevron-down" : "chevron-right"} />
+        <ShellIcon className="size-4 shrink-0" name="warning-triangle" />
         <span className="min-w-0 flex-1 truncate">{label}</span>
         <span className="shrink-0 whitespace-nowrap">
           {retry
@@ -1734,8 +1760,8 @@ function ApiErrorRow({ attachment }: { attachment: ApiErrorAttachment }) {
         </span>
       </button>
       {expanded && (
-        <div className="mt-2 pl-2 border-l-2 border-error/20">
-          <pre className="text-micro whitespace-pre-wrap break-all leading-relaxed text-error/50">
+        <div className="mt-2 border-l-2 border-error/20 pl-2">
+          <pre className="text-micro whitespace-pre-wrap break-all leading-relaxed text-on-surface-soft">
             {detail}
           </pre>
         </div>
@@ -2355,7 +2381,7 @@ function SystemChatBubble() {
           : t("codex.notice.authRecoveryStarted");
     const tone =
       notice.type === "error" && !notice.willRetry
-        ? "bg-error/10 text-error"
+        ? "bg-error/10 text-error-text"
         : notice.type === "error"
           ? // warningText 语义 token（浅底警示文字；裸 text-warning 在浅色 1.91:1）
             "bg-warning/10 text-warning-text"
@@ -2798,7 +2824,7 @@ function AgentTailBar({
             </button>
           ) : null}
           {status === "error" && !content ? (
-            <span className="text-caption text-error">Agent execution failed</span>
+            <span className="text-caption text-error-text">Agent execution failed</span>
           ) : null}
           <RawDebugTooltip custom={{ _rawMessages: tailRawMessages }} />
         </div>
@@ -3241,7 +3267,7 @@ function ExitPlanModeCard({ headIndex }: { headIndex: number }) {
                 <button
                   type="button"
                   onClick={onReject}
-                  className="cursor-pointer rounded-md bg-error/20 px-3 py-1 text-caption font-semibold text-error hover:bg-error/35 transition"
+                  className="cursor-pointer rounded-md bg-error/20 px-3 py-1 text-caption font-semibold text-error-text hover:bg-error/35 transition"
                 >
                   {t("claude.plan.send")}
                 </button>
@@ -3256,7 +3282,7 @@ function ExitPlanModeCard({ headIndex }: { headIndex: number }) {
               ⊘ {t("claude.plan.rejected")}
             </span>
           ) : (
-            <span className="text-caption text-error">{result ?? t("claude.plan.error")}</span>
+            <span className="text-caption text-error-text">{result ?? t("claude.plan.error")}</span>
           )}
           {outcome === "rejected" && result ? (
             <div className="mt-1 text-micro text-on-surface-muted">{result}</div>
@@ -3591,7 +3617,9 @@ function AskUserQuestionCard({ headIndex }: { headIndex: number }) {
               ⊘ {t("claude.ask.skipped")}
             </span>
           ) : (
-            <span className="text-caption text-error">{resultStr || t("claude.ask.error")}</span>
+            <span className="text-caption text-error-text">
+              {resultStr || t("claude.ask.error")}
+            </span>
           )}
         </div>
       ) : complete && resultStr ? (
@@ -4204,7 +4232,7 @@ function CommandOutputCard({ headIndex }: { headIndex: number }) {
                 <pre
                   className={
                     s.tone === "error"
-                      ? "max-h-60 overflow-auto rounded-md bg-error/20 p-2 text-caption text-error"
+                      ? "max-h-60 overflow-auto rounded-md bg-error/20 p-2 text-caption text-error-text"
                       : "max-h-60 overflow-auto rounded-md bg-surface-inset/40 p-2 text-caption text-on-surface-soft"
                   }
                 >
@@ -4284,7 +4312,7 @@ function CompactAbortBanner({
           icon="compact"
           status="error"
           badge={t("claude.compact.abortedBadge")}
-          badgeClassName="bg-error/15 text-error"
+          badgeClassName="bg-error/15 text-error-text"
           detail={detail}
           trailing={<RawDebugTooltip custom={custom} className="-mr-1" compact />}
         />
@@ -5108,11 +5136,11 @@ function ComposerWithInterrupt({
   );
 }
 
-// 自动重试倒计时条（v2 M3-d，对标 03d .count：tint-red 底 + r1 错误行 + r2 mono 倒计时）。
-// 挂流上方（03d 编号②位置）。M8 起待发态由下方 AutoRetryBanner（.count）承载取消/立即重试
-// 控制端点；本组件只负责错误转注入中的只读倒计时（CLI 内部 api_retry，服务端无控制面）。
-// 挂载位置由调用方决定——移动在流上方、桌面同位（共享组件流顶）。
-// ── AutoRetryBanner（M8 03d `.count` 取消/立即重试）──────────────────────────
+// 自动重试倒计时条（§6.83：共享 `RetryCountBar`——danger tint + 标题行 + mono 次行倒计时）。
+// 挂流上方（03d 编号②位置）。M8 起待发态由下方 AutoRetryBanner（同为 `RetryCountBar`）
+// 承载取消/立即重试控制端点；本组件只负责错误转注入中的只读倒计时（CLI 内部 api_retry，
+// 服务端无控制面）。挂载位置由调用方决定——移动在流上方、桌面同位（共享组件流顶）。
+// ── AutoRetryBanner（M8 03d 取消/立即重试）──────────────────────────────────
 // 自动重试待发注入条（AutoRetryBanner）已抽到 components/workbench/auto-retry-banner.tsx
 // ——claude / codex 详情页共用（provider 无关）。
 
@@ -5143,23 +5171,18 @@ function RetryIndicator({ retryInfo }: { retryInfo: RetryInfo | null }) {
   const mmss = `${String(Math.floor(countdown / 60)).padStart(2, "0")}:${String(countdown % 60).padStart(2, "0")}`;
   return (
     <div className="shrink-0 px-4 pt-1.5 sm:px-5">
-      <div className="count" role="status">
-        <div className="r1">
-          <ShellIcon className="h-[15px] w-[14px] shrink-0" name="warning-triangle" />
-          <span className="min-w-0 flex-1 truncate">
-            {t("claude.retry.countTitle", { error: errorText })}
-          </span>
-        </div>
-        <div className="r2">
-          <span className="tm">
+      <RetryCountBar
+        meta={
+          <span className="font-mono">
             {t("session.autoRetry.countSchedule", {
               time: mmss,
               attempt: retryInfo.attempt,
               max: retryInfo.maxRetries,
             })}
           </span>
-        </div>
-      </div>
+        }
+        title={t("claude.retry.countTitle", { error: errorText })}
+      />
     </div>
   );
 }

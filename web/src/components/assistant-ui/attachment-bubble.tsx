@@ -99,7 +99,7 @@ function hookStdioBody(raw: Record<string, unknown>): ReactNode | null {
         </pre>
       )}
       {stderr && (
-        <pre className="text-caption whitespace-pre-wrap break-all overflow-x-auto max-h-32 text-error/80">
+        <pre className="text-caption whitespace-pre-wrap break-all overflow-x-auto max-h-32 text-error-text">
           {stderr}
         </pre>
       )}
@@ -162,7 +162,9 @@ function diagnosticsBody(raw: Record<string, unknown>): ReactNode | null {
               >
                 {d.severity && (
                   <span
-                    className={d.severity === "Error" ? "text-error/80" : "text-assistant-soft/60"}
+                    className={
+                      d.severity === "Error" ? "text-error-text" : "text-assistant-soft/60"
+                    }
                   >
                     [{d.severity}]
                   </span>
@@ -268,7 +270,7 @@ export const ATTACHMENT_CONFIG: Record<string, AttachmentBubbleConfig> = {
   hook_non_blocking_error: {
     icon: "hook",
     labelKey: "claude.attachment.hook_non_blocking_error",
-    accent: "text-error/80",
+    accent: "text-error-text",
     badge: (raw) => {
       const a = raw.attachment as Record<string, unknown>;
       const name = (a?.hookName as string) ?? "";
@@ -497,8 +499,8 @@ export function AttachmentBubble({
   const badgeText = config.badge?.(raw) ?? null;
   const bodyContent = config.body?.(raw) ?? null;
   // accent now only signals an error subtype → badge renders red instead of cyan.
-  const isError = config.accent?.includes("red") ?? false;
-  const badgeClassName = isError ? "bg-error/15 text-error" : "bg-user/15 text-user-soft";
+  const isError = config.accent?.includes("error") ?? false;
+  const badgeClassName = isError ? "bg-error/15 text-error-text" : "bg-user/15 text-user-soft";
 
   const header = (
     <div className="flex items-center gap-1.5 text-caption min-w-0">

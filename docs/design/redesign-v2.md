@@ -4380,3 +4380,92 @@ alert 且值不变、PUT 响应脱敏保留）；`api/src/settings-routes.test.t
 无 `gradient` 背景（glisse filled 钮自带 rim PNG 高光，旧 ActionButton 才是 `linear-gradient`）+
 icon 20×20）；`scripts/probe-button-press.mjs` 的 wiki 重试样本迁走后改指
 其余 `ui/button` 样本（press 过渡语义仍被锁）。
+
+### §6.83 会话内错误提示框收敛 + 合理重试（2026-12-30 用户指示）
+
+**反馈**：§6.82 之后用户补充：「会话中也有各种错误提示框，也去看看，重要的是，可以合理提供
+重试按钮」。
+
+**盘点（会话侧错误面，比侧栏更分散）**：
+1. **会话面板加载失败**：`instance-area.tsx` `AgentPanelRouter` / `TerminalPanelRouter`
+   `detail.isLoadingError` → `ResourceStatePanel tone="danger"`，**无重试入口**（`retry:false`，
+   只能退出重进）。
+2. **终端会话页**（`SessionDetailRoute.tsx`）：连接错误是 `Notice` + 手写旧钮
+   （`border-error/30 bg-error/10 text-error`、原生 button 无 loading）；`detail.error`、
+   `fatalError` 只有红色文案无重试；`Notice` danger 用 `text-error`（基础色，非对比度校正）。
+3. **Claude 会话页**（`ClaudeSessionDetailRoute.tsx`）：`detail.error` 旧红框
+   （`rounded-xl bg-error/10 text-error`）无重试；`ApiErrorRow` 仍用旧 `.errcard` / `.e1`
+   原语 + 裸字符 `▾ / ▸ / ✕` + `text-error/50`；`RetryIndicator` 仍用旧 `.count` 原语；
+   散点（task 错误、plan / ask / command error、`CodexNotice`、`CompactAbortBanner`）用
+   `text-error` 或 `bg-error/10`。
+4. **Pi 会话页**（`PiSessionDetailRoute.tsx`）：`PiErrorBanner` / `PiCompactedBanner` 动作钮
+   是旧 `.btn blue`；pi auto-retry 条用 `.count` + `.btn ghost`。
+5. **AutoRetryBanner**（服务端排程重试，Claude / 通用）：`.count` + `.btn ghost` / `.btn blue`。
+6. 散点：`checkpoint-rollback.tsx` 错误/警示行 `rounded-xl`（数字档）；`instance-area.tsx`
+   AutoRetryEditorDialog `text-error`。
+
+**重试能力矩阵（关键决策）**：
+- **补真重试（glisse 主钮，与 §6.82 同构：`variant="filled" tint="var(--primary)" size="lg"` +
+  refresh 图标 20px + `loading` + `disabled`）**：
+  1. 会话面板加载失败（Agent / Terminal 两处）→ `detail.refetch()`（`isFetching` 作 loading）。
+  2. 终端会话页 `detail.error` → `detail.refetch()`（`isFetching` 作 loading）。
+  3. 终端会话页**连接失败**（`connectionStatus === "error"` / `fatalError`）→ 重连（清
+     `terminalDataRef` + bump `reconnectKey`）；`fatalError` 是协议错 / 服务端 error / 重连耗尽等
+     终态，同一面板里给重试即重新建立连接。`isEnded` 保留中性 Notice（运行已结束不是错误，
+     无重试语义）。
+  4. Claude 会话页 `detail.error` → `detail.refetch()`。
+- **已有重试入口迁 glisse + loading/disabled（不新增逻辑）**：
+  - `AutoRetryBanner`：取消 = glisse `Button variant="glass" size="sm"`、立即重试 =
+    `Button variant="filled" tint="var(--primary)" size="sm"`（均 `disabled={isPending}`）；
+  - `PiErrorBanner`：`kind === "context"` → 压缩上下文按钮；其余 `canRetry` → 重试按钮
+    （`variant="filled" tint="var(--primary)" size="md"` + `loading={compactionRunning}` 仅压缩钮）；
+  - `PiCompactedBanner`：保留重试入口（同上 filled）；
+  - Pi auto-retry 条：停止重试 `Button variant="glass" size="sm"`。
+  - 条内小钮带 `touch:min-h-11`（触屏 44px 热区；glisse 样式表 unlayered，`min-height` 能
+    clamp 住 `height`）。
+- **保持只读（记档理由，不画假重试）**：
+  - **Claude `RetryIndicator`**（`api_retry` 倒计时条）：CLI 内部重试，无服务端控制端点
+    （M3-d 裁决只读倒计时）；服务端层排程重试由 `AutoRetryBanner` 承担取消 / 立即重试。
+  - **Claude `ApiErrorRow`**（消息级 API 错误记录）：历史错误行（JSONL `isApiErrorMessage`）
+    与实时错误共享卡片；重发最后一条 prompt 只在 JSONL 回放可得（live 不输出 `last-prompt`），
+    且附件/图片/工具副作用不可恢复——历史行重试会重复执行工具；CLI 自身已自动重试并在最终
+    失败落此卡，用户重发走 composer。
+  - **`CodexNotice` / `CompactAbortBanner`**：系统通知 / 压缩中断结果记录，非动作面。
+  - **`ApiErrorAttachments` 所在消息气泡**：消息级组件不知是否 tail / idle / 是否带附件 → 不做。
+
+**样式契约**：
+- **面板级错误**统一 `ResourceStatePanel` + children 重试钮（§6.82 范式）；外围容器
+  `flex min-h-0 flex-1 flex-col items-center justify-start p-4 pt-6 lg:justify-center lg:pt-0` +
+  内层 `w-full lg:w-auto`（pages / wiki 同构）。
+- **条状重试/倒计时**统一新共享组件 **`RetryCountBar`**（`components/workbench/retry-count-bar.tsx`）：
+  根 `rounded-input px-3 py-2.5` + `shellSurfaceClasses.danger`（`border-error/25 bg-error/10`）；
+  首行 `flex items-center gap-2 text-footnote font-semibold text-error-text` + warning 图标
+  `size-4` + `<span className="min-w-0 flex-1 truncate" role="status">` + actions 槽；次行
+  `mt-1 flex min-w-0 items-center gap-2 text-micro text-warning-text`（时间 `font-mono`）。
+  替代旧 `.count` / `.r1` / `.r2` / `.tm` / `.btns` 原语（消费点清零后 CSS 退役）；透传
+  `className` / rest（`data-pi-retry`、`mb-1.5` 等）。
+- **`ApiErrorRow`**：`.errcard` / `.e1` → 语义 utility——`rounded-card` + `shellSurfaceClasses.danger`、
+  标题行 `text-footnote font-mono text-error-text`、展开详情 `text-micro text-on-surface-soft`、
+  左侧 `border-error/20`；裸字符 `▾/▸/✕` → Phosphor 图标（`chevron-right` / `chevron-down` +
+  `warning-triangle`，显式 `size-4`），补 `aria-expanded`。`.errcard` CSS 退役。
+- **颜色**：会话内错误文字一律 `text-error-text`（对比度校正）、警示 `text-warning-text`；
+  替换 `text-error`、`text-error/50`、`text-error/80`；`rounded-xl` → `rounded-card`。
+- **glisse 钮尺寸**：面板重试 `size="lg"`（40，§6.82）；横幅主操作 `size="md"`（32）；
+  条内动作 `size="sm"`（28）+ `touch:min-h-11`（触屏 44）。
+- **范围边界**：只动会话内错误面（终端 / Claude / Codex / Pi / 自动重试条 / 会话面板加载失败）；
+  不做 plugins / 设置 / 文件 / 项目首页等其余旧红框（后续候选，不擅自批量）。
+- **review 消化（2026-12-30）**：`ResourceStatePanel` 抽为独立轻模块
+  `components/workbench/resource-state-panel.tsx`（会话路由直接消费，不引入 file-browser
+  依赖图；`file-browser.tsx` 保留 re-export），danger 加 `role="alert"`；会话详情已有数据后
+  refetch 失败标题分流 `workbench.sessionRefreshFailed`（「无法刷新会话。」，message 仍为
+  第一手错误原文）；assistant-ui 会话流错误文本（tool-ui-registry / hook-card / tool-head /
+  attachment-bubble）同步收敛 `text-error-text`（并修正 attachment-bubble `isError` 判别
+  `includes("error")`）；AutoRetryBanner 两个 mutation 钮补 `loading={isPending}`。
+
+**证据**：`scripts/probe-v2-m8-gaps.mjs` Part 5 覆盖 AutoRetryBanner 新 DOM（`.lg-button` +
+共享 `RetryCountBar` / `[data-retry-count-bar]` 锚点）的样式与行为；新增
+`scripts/probe-session-errors.mjs`（A 会话面板加载失败重试恢复、B 终端连接错误重试重连、
+C Claude ApiErrorRow utility 化样式 + Chevron 图标换形 + `RetryCountBar` 倒计时条 +
+detail.error 重试、D Pi 错误横幅 auth/context 分流 + 压缩运行态/恢复横幅 + 自动重试条与
+user/compact/abort_retry 上行帧——全部 DOM 几何/计算样式硬数据，含 `text-error-text` /
+`text-warning-text` / `text-success-text` 颜色断言）。

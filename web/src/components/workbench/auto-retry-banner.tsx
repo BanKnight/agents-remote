@@ -1,11 +1,12 @@
-// 自动重试待发注入条（03d `.count`）：provider 无关——pending 态挂在各 provider runtime
+// 自动重试待发注入条（03d，共享 `RetryCountBar`）：provider 无关——pending 态挂在各 provider runtime
 // 自己的 AutoRetryWatch 上，HTTP 面 /auto-retry/{status,cancel,fire} 由服务端按 metadata
 // 派发。claude 与 codex 详情页共用本组件（多端同构铁律：能力在共享层单份实现）。
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button } from "glisse";
 import { useEffect, useState } from "react";
 import { cancelAutoRetry, fetchAutoRetryStatus, fireAutoRetryNow } from "../../api/client";
-import { ShellIcon } from "../shell/icons";
+import { RetryCountBar } from "./retry-count-bar";
 import { useT } from "../../i18n";
 
 // 服务端 AutoRetryWatch 的待发注入快照（GET auto-retry/status）。pending 是纯内存态且
@@ -66,42 +67,45 @@ export function AutoRetryBanner({
   const mmss = `${String(Math.floor(totalSeconds / 60)).padStart(2, "0")}:${String(totalSeconds % 60).padStart(2, "0")}`;
   return (
     <div className="shrink-0 px-4 pt-1.5 sm:px-5">
-      <div className="count">
-        <div className="r1">
-          <ShellIcon className="h-[15px] w-[14px] shrink-0" name="warning-triangle" />
-          {/* live region 只包标题：倒计时每秒刷新，放外面会被读屏逐秒朗读（design L3）。 */}
-          <span className="min-w-0 flex-1 truncate" role="status">
-            {t("session.autoRetry.title")}
-          </span>
-          <span className="btns">
-            <button
-              className="btn ghost"
+      <RetryCountBar
+        actions={
+          <>
+            <Button
+              className="touch:min-h-11"
               disabled={cancel.isPending}
+              loading={cancel.isPending}
               onClick={() => cancel.mutate()}
+              size="sm"
               type="button"
+              variant="glass"
             >
               {t("cancel")}
-            </button>
-            <button
-              className="btn blue"
+            </Button>
+            <Button
+              className="touch:min-h-11"
               disabled={fire.isPending}
+              loading={fire.isPending}
               onClick={() => fire.mutate()}
+              size="sm"
+              tint="var(--primary)"
               type="button"
+              variant="filled"
             >
               {t("session.autoRetry.retryNow")}
-            </button>
-          </span>
-        </div>
-        <div className="r2">
-          <span aria-hidden="true" className="tm">
+            </Button>
+          </>
+        }
+        meta={
+          <span aria-hidden="true" className="font-mono">
             {t("session.autoRetry.countSchedule", {
               attempt: pending.attempt ?? 1,
               max: pending.max ?? 1,
               time: mmss,
             })}
           </span>
-        </div>
-      </div>
+        }
+        title={t("session.autoRetry.title")}
+      />
     </div>
   );
 }

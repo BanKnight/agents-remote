@@ -43,6 +43,7 @@ import { IconTile } from "../shell/icons/icon-tile";
 import { IS_WEBKIT } from "../shell/mobile-nav-bar";
 import { ActionMenu, type ActionMenuItem, useRowContextMenu } from "../ui/action-menu";
 import type { CardDragStartHandler } from "../workbench/drag-source";
+import { ResourceStatePanel } from "../workbench/resource-state-panel";
 import { relativeTime } from "../workbench/history-list";
 import { ImageViewer } from "./image-viewer";
 import { FileCrumb } from "./file-crumb";
@@ -97,42 +98,8 @@ function FilesScrollArea({
 // defaultRenderMode 已下沉 use-file-editor.ts（renderMode 重置收敛 hook 单源，2026-09-30）。
 
 // ── ResourceStatePanel ────────────────────────────────────────────
-
-type ResourceStatePanelProps = {
-  children?: ReactNode;
-  message?: ReactNode;
-  title?: ReactNode;
-  tone?: "danger" | "dashed" | "inset" | "warning";
-};
-
-export function ResourceStatePanel({
-  children,
-  message,
-  title,
-  tone = "dashed",
-}: ResourceStatePanelProps) {
-  const isCompact = tone === "inset" || tone === "danger" || tone === "warning";
-  const surfaceClass = shellSurfaceClasses[tone];
-  // 面板级错误/空态（§6.82）：圆角走 card 档（20）、标题 16→15 紧凑档、正文 footnote（13/18），
-  // 颜色只用对比度校正的语义 token（error/warning-text）与 v2 ink 层。
-  const toneText =
-    tone === "danger" ? "text-error-text" : tone === "warning" ? "text-warning-text" : null;
-  const titleColor = toneText ?? "text-ink-1";
-  const messageColor = toneText ?? "text-ink-2";
-  return (
-    <div
-      className={`min-w-0 rounded-card p-4 ${isCompact ? "" : "text-center sm:p-6"} ${surfaceClass}`}
-    >
-      {title ? (
-        <p className={`text-callout font-semibold sm:text-title-3-compact ${titleColor}`}>
-          {title}
-        </p>
-      ) : null}
-      {message ? <p className={`mt-2 text-footnote ${messageColor}`}>{message}</p> : null}
-      {children}
-    </div>
-  );
-}
+// 已抽到 workbench/resource-state-panel.tsx（轻模块单源）；此处保留 re-export 兼容既有消费方。
+export { ResourceStatePanel } from "../workbench/resource-state-panel";
 
 // ── FileEntryList ─────────────────────────────────────────────────
 

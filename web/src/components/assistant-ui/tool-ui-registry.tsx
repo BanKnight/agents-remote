@@ -130,7 +130,11 @@ function makeToolRenderer(config: {
       ? "bg-assistant/15 text-assistant-soft"
       : "bg-user/15 text-user-soft";
 
-    const accentColor = isError ? "text-error" : needsPermission ? "text-assistant" : "text-user";
+    const accentColor = isError
+      ? "text-error-text"
+      : needsPermission
+        ? "text-assistant"
+        : "text-user";
     const accentDivider = isError
       ? "border-error/20"
       : needsPermission
@@ -243,7 +247,7 @@ function makeToolRenderer(config: {
                   className={`max-h-48 overflow-y-auto ${hasPrimary || hasImages || skillContent ? sectionDivider : ""}`}
                 >
                   <pre
-                    className={`whitespace-pre-wrap break-all text-micro leading-relaxed ${isError ? "text-error" : "text-on-surface-soft"}`}
+                    className={`whitespace-pre-wrap break-all text-micro leading-relaxed ${isError ? "text-error-text" : "text-on-surface-soft"}`}
                   >
                     {resultStr}
                   </pre>
@@ -335,7 +339,7 @@ function EditDiffView({ oldStr, newStr }: { oldStr: string; newStr: string }) {
           line.type === "add"
             ? "bg-success/10 text-success"
             : line.type === "del"
-              ? "bg-error/10 text-error"
+              ? "bg-error/10 text-error-text"
               : "text-on-surface-muted";
         const sign = line.type === "add" ? "+" : line.type === "del" ? "-" : " ";
         return (
@@ -393,7 +397,7 @@ function agentFooter(
           {t("claude.subagent.output")}
         </div>
         <pre
-          className={`whitespace-pre-wrap break-all text-micro leading-relaxed ${isError ? "text-error" : "text-on-surface-soft"}`}
+          className={`whitespace-pre-wrap break-all text-micro leading-relaxed ${isError ? "text-error-text" : "text-on-surface-soft"}`}
         >
           {result}
         </pre>

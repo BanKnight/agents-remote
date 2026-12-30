@@ -14,8 +14,9 @@
 //   Part 4 08 采用已有目录：03l newp 行 → 08 sheet .segc 三段 → 「采用已有目录」→ 候选 =
 //     /api/root/files 一级目录 − /api/projects 已纳管（差集）→ 勾选 → POST /api/projects
 //     逐个纳管 → sheet 关闭。
-//   Part 5 03d 自动重试 pending 条：claude 会话 mock auto-retry/status scheduled → .count 条
-//     （warning 图标 + 标题 + .btns 取消/立即重试 + .tm 倒计时文案）→ 点「立即重试」→ POST
+//   Part 5 03d 自动重试 pending 条：claude 会话 mock auto-retry/status scheduled →
+//     `RetryCountBar`（`[data-retry-count-bar]`，§6.83 共享单源：warning 图标 + 标题 +
+//     glisse 按钮取消/立即重试 + 倒计时/轮次文案）→ 点「立即重试」→ POST
 //     /auto-retry/fire 恰 1 次；点取消 → POST /auto-retry/cancel。
 //   Part 6 03e 子 agent 概览条：注入 Agent tool_use + parent_tool_use_id 子消息 → .subbar
 //     单 agent 中性卡（button.sub：bg-elevated + 44px 行高 + Phosphor chevron + 运行中 sr-only）
@@ -557,7 +558,7 @@ ok(
 );
 
 // ── Part 5: 03d 自动重试 pending 条 ──────────────────────────────────────────
-console.log("Part 5: 03d .count 自动重试 pending 条（取消/立即重试）");
+console.log("Part 5: 03d RetryCountBar 自动重试 pending 条（取消/立即重试）");
 const autoSessionId = "agent_probe-autoretry";
 const autoSession = {
   id: autoSessionId,
@@ -587,41 +588,48 @@ if (autoSocket) {
   autoSocket.send(JSON.stringify({ type: "session_init", resume: false }));
   await page.waitForTimeout(1500);
 }
-await page.waitForSelector(".count", { timeout: 10000 });
-ok((await page.locator(".count").count()) === 1, "03d .count pending 条出现（scheduled=true）");
-const countText = await page.locator(".count .r1").textContent();
+await page.waitForSelector("[data-retry-count-bar]", { timeout: 10000 });
+ok(
+  (await page.locator("[data-retry-count-bar]").count()) === 1,
+  "03d RetryCountBar pending 条出现（scheduled=true）",
+);
+const retryBar = page.locator("[data-retry-count-bar]");
+const countText = await retryBar.locator('[role="status"]').textContent();
 ok(
   countText?.includes("自动重试已排程") === true,
-  `.count 标题「自动重试已排程」（${countText?.trim()}）`,
+  `RetryCountBar 标题「自动重试已排程」（${countText?.trim()}）`,
 );
-ok((await page.locator(".count .btns button").count()) === 2, ".btns = 2 按钮（取消/立即重试）");
-// 蓝底主按钮文字 = on-accent（03d 原型 .blue；曾误写未定义的 --on-primary → 继承 r1 红字）。
-const blueColor = await page
-  .locator(".count .btn.blue")
-  .evaluate((el) => getComputedStyle(el).color);
-const onAccentRef = await page.evaluate(() => {
-  const el = document.createElement("span");
-  el.style.color = "var(--on-accent)";
-  el.style.display = "none";
-  document.body.appendChild(el);
-  const c = getComputedStyle(el).color;
-  el.remove();
-  return c;
+ok((await retryBar.locator("button").count()) === 2, "条内 = 2 按钮（取消/立即重试）");
+// 主钮 = glisse filled（data-variant=filled）+ 白字 + 触屏档 ≥44 高（本探针 390×844 hasTouch，
+// `touch:min-h-11` 生效——§6.83 条内按钮迁 glisse + §7 触屏点击区口径）。
+const retryBtn = retryBar.getByRole("button", { name: "立即重试" });
+const retryBtnStyle = await retryBtn.evaluate((el) => {
+  const s = getComputedStyle(el);
+  return {
+    cls: el.className,
+    variant: el.getAttribute("data-variant"),
+    color: s.color,
+    height: el.getBoundingClientRect().height,
+  };
 });
-ok(blueColor === onAccentRef, `.btn.blue 文字 = on-accent（${blueColor} = ref ${onAccentRef}）`);
-const countBg = await page.locator(".count").evaluate((el) => getComputedStyle(el).backgroundColor);
-ok(countBg !== "rgba(0, 0, 0, 0)", `.count 有衬底（${countBg}）`);
-const tmText = await page.locator(".count .tm").textContent();
 ok(
-  /后自动重发 · 第 2\/3 次/.test(tmText ?? "") === true,
-  `.tm 倒计时 + 轮次文案（${tmText?.trim()}）`,
+  retryBtnStyle.cls.includes("lg-button") &&
+    retryBtnStyle.cls.includes("touch:min-h-11") &&
+    retryBtnStyle.variant === "filled" &&
+    retryBtnStyle.color === "rgb(255, 255, 255)" &&
+    retryBtnStyle.height >= 43.5,
+  `立即重试 = glisse filled 白字触屏高 ≥44（${retryBtnStyle.cls} / ${retryBtnStyle.variant} / ${retryBtnStyle.color} / ${retryBtnStyle.height}）`,
 );
-await page.locator(".count .btns button", { hasText: "立即重试" }).click();
+const countBg = await retryBar.evaluate((el) => getComputedStyle(el).backgroundColor);
+ok(countBg !== "rgba(0, 0, 0, 0)", `RetryCountBar 有衬底（${countBg}）`);
+const tmText = await retryBar.locator(".font-mono").textContent();
+ok(/后自动重发 · 第 2\/3 次/.test(tmText ?? "") === true, `倒计时 + 轮次文案（${tmText?.trim()}）`);
+await retryBtn.click();
 await page.waitForTimeout(800);
 ok(autoRetryFires === 1, `点「立即重试」→ POST fire 恰 1 次（${autoRetryFires}）`);
 await page.waitForTimeout(600);
 // status 转 scheduled:false → 条消失（服务端真值驱动，不猜）。
-ok((await page.locator(".count").count()) === 0, "fire 后 status=false → .count 消失");
+ok((await page.locator("[data-retry-count-bar]").count()) === 0, "fire 后 status=false → 条消失");
 
 // ── Part 6: 03e 子 agent 概览条 ──────────────────────────────────────────────
 console.log("Part 6: 03e 子 agent 概览条（.subbar 单 agent 中性卡）");

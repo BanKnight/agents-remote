@@ -900,6 +900,7 @@ export const en = {
   "workbench.historyLoading": "Loading…",
   "workbench.sessionLoading": "Loading session…",
   "workbench.sessionLoadFailed": "Unable to load the session.",
+  "workbench.sessionRefreshFailed": "Unable to refresh the session.",
   "workbench.overviewLoadFailed": "Unable to load the overview.",
   "workbench.historyFoot": "Resume reopens the same session · full replay · keep chatting",
   "workbench.historySearchPlaceholder": "Search session history",
