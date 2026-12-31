@@ -177,6 +177,77 @@ function assertTokens(label, actual, expected) {
   }
 }
 
+// 滚动条 thumb 对比度（§6.84 2027-01-01 拍板）：token 两态名值 + 对主要背景 ≥3:1
+// （WCAG 2.1 非文本对比度）。token 是 oklch，浏览器 ComputedStyle 序列化会把 0.6 压成 60%
+// ——断言用物化后的 sRGB 像素判色值（不锁序列化文本）。
+const SCROLLBAR_THUMB_TOKENS = {
+  light: { thumb: "rgb(128, 128, 128)", hover: "rgb(99, 99, 99)" },
+  dark: { thumb: "rgb(137, 137, 137)", hover: "rgb(164, 164, 164)" },
+};
+const CONTRAST_BGS = {
+  light: ["#ffffff", "#f2f2f7", "#f6f6f8", "#e9e9eb"],
+  dark: ["#000000", "#0d0d0f", "#1c1c1e", "#2c2c2e", "#3a3a3c"],
+};
+function parseRgb(s) {
+  const m = s.match(/rgba?\((\d+(?:\.\d+)?)[ ,]+(\d+(?:\.\d+)?)[ ,]+(\d+(?:\.\d+)?)/);
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+function relLum([r, g, b]) {
+  const lin = (c) => {
+    const v = c / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+// 把 oklch 序列化值（`oklch(60% 0 0)` 或 `oklch(0.6 0 0)`）换算成 sRGB 像素：
+// L 的百分比/小数两式都认；无彩度灰（C=0）→ 各通道相等 = gamma(L³)。
+function oklchGrayToRgb(s) {
+  const m = s.match(/oklch\(\s*([\d.]+)(%?)\s+0\s+0\s*\)/);
+  if (!m) return null;
+  const L = m[2] === "%" ? Number(m[1]) / 100 : Number(m[1]);
+  const lin = Math.min(1, Math.max(0, L ** 3));
+  const g = lin <= 0.0031308 ? 12.92 * lin : 1.055 * lin ** (1 / 2.4) - 0.055;
+  const v = Math.round(g * 255);
+  return `rgb(${v}, ${v}, ${v})`;
+}
+// 浏览器 computed color 现代序列化可能保留 oklch()（不转 rgb）；两种都归一成 rgb。
+function colorToRgb(s) {
+  if (/^rgba?\(/.test(s)) return s;
+  return oklchGrayToRgb(s) ?? s;
+}
+async function assertScrollbarThumbContrast(label, expectedTokens) {
+  // token 消费面：元素 background 物化（直接走 getComputedStyle，与滚动条伪元素同源）。
+  const used = await page.evaluate(() => {
+    const el = document.createElement("div");
+    el.style.cssText = "display:none;background:var(--scrollbar-thumb)";
+    const hover = document.createElement("div");
+    hover.style.cssText = "display:none;background:var(--scrollbar-thumb-hover)";
+    document.body.append(el, hover);
+    const out = {
+      thumb: getComputedStyle(el).backgroundColor,
+      hover: getComputedStyle(hover).backgroundColor,
+    };
+    el.remove();
+    hover.remove();
+    return out;
+  });
+  const thumbRgb = colorToRgb(used.thumb);
+  const hoverRgb = colorToRgb(used.hover);
+  ok(
+    thumbRgb === expectedTokens.thumb && hoverRgb === expectedTokens.hover,
+    `${label} --scrollbar-thumb=${thumbRgb}（${used.thumb}）/ hover=${hoverRgb}（${used.hover}）命中 ${expectedTokens.thumb} / ${expectedTokens.hover}`,
+  );
+  const fg = parseRgb(thumbRgb);
+  const crs = CONTRAST_BGS[label].map((h) => {
+    const bg = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+    const a = relLum(fg);
+    const b = relLum(bg);
+    return [h, (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)];
+  });
+  const [minBg, minCr] = crs.reduce((a, b) => (b[1] < a[1] ? b : a));
+  ok(minCr >= 3, `${label} thumb 对全部主要背景 ≥3:1（最低 ${minBg} ${minCr.toFixed(2)}:1）`);
+}
+
 await gotoWithTheme("light", "light");
 let s = await snapshot();
 ok(s.dataTheme === "light", "light:html data-theme=light");
@@ -184,6 +255,7 @@ ok(!s.dark, "light:html 无 .dark");
 ok(s.bg === LIGHT_BG, `light:html bg=${s.bg} 命中 ${LIGHT_BG}`);
 assertTokens("light", await readTokenSnapshot(), LIGHT_TOKENS);
 const bridgeLight = await bridgeSnapshot();
+await assertScrollbarThumbContrast("light", SCROLLBAR_THUMB_TOKENS.light);
 
 await gotoWithTheme("dark", "dark");
 s = await snapshot();
@@ -192,6 +264,7 @@ ok(s.dark, "dark:html 有 .dark");
 ok(s.bg === DARK_BG, `dark:html bg=${s.bg} 命中 ${DARK_BG}`);
 assertTokens("dark", await readTokenSnapshot(), DARK_TOKENS);
 const bridgeDark = await bridgeSnapshot();
+await assertScrollbarThumbContrast("dark", SCROLLBAR_THUMB_TOKENS.dark);
 ok(
   bridgeLight === "rgb(255, 255, 255)" && bridgeDark === "rgb(28, 28, 30)",
   `桥接 bg-surface-raised 两态换值（light ${bridgeLight} / dark ${bridgeDark} = var(--bg-elevated)）`,
@@ -234,7 +307,9 @@ await page.waitForSelector("nav[aria-label]", { timeout: 10000 });
 // Dialog 两层结构（决策 48）：root view = 设置行列表，点「Appearance」行进外观 detail。
 await page.getByRole("button", { name: "Settings", exact: true }).click();
 await page.getByRole("button", { name: /^Appearance/ }).click();
-const seg = page.getByRole("tablist", { name: "Appearance" });
+// 2026-12-04 起外观 detail = Apple 设置勾选行列表（ChoiceListDetail：role=radiogroup + radio 行），
+// 不再是 .segc / tablist（旧断言过期，按当前契约改）。
+const seg = page.getByRole("radiogroup", { name: "Appearance" });
 await seg.waitFor({ timeout: 5000 });
 
 const dualTrack = () =>
@@ -243,16 +318,16 @@ const dualTrack = () =>
     dark: document.documentElement.classList.contains("dark"),
   }));
 
-await seg.getByRole("tab", { name: "Light" }).click();
+await seg.getByRole("radio", { name: "Light" }).click();
 await page.waitForFunction(() => document.documentElement.dataset.theme === "light");
 ok(!(await dualTrack()).dark, "设置点 Light → data-theme=light 且无 .dark");
 
-await seg.getByRole("tab", { name: "Dark" }).click();
+await seg.getByRole("radio", { name: "Dark" }).click();
 await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
 ok((await dualTrack()).dark, "设置点 Dark → data-theme=dark 且有 .dark");
 
 // System：切系统偏好（emulateMedia colorScheme）→ 双轨实时跟随（matchMedia change）。
-await seg.getByRole("tab", { name: "System" }).click();
+await seg.getByRole("radio", { name: "System" }).click();
 await page.emulateMedia({ colorScheme: "dark" });
 await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
 ok((await dualTrack()).dark, "设置点 System + 系统切 dark → 双轨实时 dark");

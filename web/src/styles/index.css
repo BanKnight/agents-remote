@@ -301,8 +301,10 @@
   --active-overlay: rgb(255 255 255 / 0.08);
   --shimmer-base: rgb(255 255 255 / 0.04);
   --shimmer-sweep: rgb(255 255 255 / 0.09);
-  --scrollbar-thumb: oklch(0.3 0 0);
-  --scrollbar-thumb-hover: oklch(0.4 0 0);
+  /* thumb 对比度 ≥3:1（WCAG 非文本）对深色主要背景：0.63 对 #3a3a3c 3.24 / #1c1c1e 4.86 /
+     #000 6.00；hover 0.72 更亮（§6.84 2027-01-01 拍板） */
+  --scrollbar-thumb: oklch(0.63 0 0);
+  --scrollbar-thumb-hover: oklch(0.72 0 0);
 
   /* ===== shadcn theme vars（引用 v2 语义 var，一份映射两态自动跟随）===== */
   --background: var(--bg-base);
@@ -461,8 +463,9 @@ html[data-theme="light"] {
   --active-overlay: rgb(0 0 0 / 0.08);
   --shimmer-base: rgb(0 0 0 / 0.04);
   --shimmer-sweep: rgb(255 255 255 / 0.55);
-  --scrollbar-thumb: oklch(0.7 0 0);
-  --scrollbar-thumb-hover: oklch(0.55 0 0);
+  /* 浅色 thumb ≥3:1：0.6 对 #e9e9eb 3.26 / #f2f2f7 3.54 / #fff 3.95；hover 0.5 更暗 */
+  --scrollbar-thumb: oklch(0.6 0 0);
+  --scrollbar-thumb-hover: oklch(0.5 0 0);
 }
 
 /* PWA standalone 下 100dvh 会扣 home indicator chin (~34px), 100vh 不扣;

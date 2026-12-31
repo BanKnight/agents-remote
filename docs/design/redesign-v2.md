@@ -4540,10 +4540,15 @@ wide8（8 列 × 40 字符）332 容器 `wrapSw=2049`、单元格 256×16；smal
   `pan-y` 下子容器仍可横滚；WebKit 真机横滑（移动会话/Files 预览）列真机移交清单。
 - P3 已修：`@theme inline` 措辞（index.css 注释 / tokens.json 描述）、`.mdtable` 文档统一、
   「token 同源、窄屏同样显示」措辞、`touch-action` 说明；探针补 Files 宽表断言。
-- 记档待用户拍板：① `component.markdownTableCellMax` 为 component 组唯一 `rem`（其余 px；
-  浏览器默认字号变化会让 cap px 值漂移）——保留 `16rem`（跟随用户字号）或改 `256px`；
-  ② `--scrollbar-thumb` 对比度低于 WCAG 非文本 3:1（深色 `oklch(0.3 0 0)` 对 `/1c1c1e`
-  ≈1.25:1，浅色 `oklch(0.7 0 0)` 对 `/f2f2f7` ≈2.40:1，既有全局 token）——调需 token 级
-  改动，不擅自改。
+- 用户拍板（2027-01-01，「两个我都赞成」+ 追问为何用 px）：
+  ① **`component.markdownTableCellMax` 保留 `16rem`**——单元格上限是内容相关尺寸（「放多少字」），
+  应随用户默认字号缩放；component 组其余 px 是几何（圆角/命中区/控件度量，与 glisse/HIG 逐值
+  对齐），unit 政策见 `design_spec.md §7.1`「单位政策」条。
+  ② **`--scrollbar-thumb` 对比度调档**（实现侧 token，不入 tokens.json，附录「保留实现侧补充」）：
+  深色 `oklch(0.3 0 0)` → `oklch(0.63 0 0)`、hover `0.4` → `0.72`；浅色 `0.7` → `0.6`、hover
+  `0.55` → `0.5`——对全部主要背景 token 均 ≥3:1（WCAG 2.1 非文本；深色最紧 0.63 对 `#3a3a3c`
+  3.24:1，浅色最紧 0.6 对 `#e9e9eb` 3.26:1）；全局 html/body 滚动条与 `.mdtable-scroll` 同 token
+  同步生效。`design_spec.md §7.14` 同步；探针 `probe-theme-switch.mjs` 锁两态 token 值与对比度
+  ≥3:1（防回潮）。
 - 未修（Know issue）：桌面 hover-capable 下 `ExpandControl` `opacity-0` 仅视觉隐藏，仍可
   被点（既有 §6.73 行为，属独立交互 polish，本批不动）。
