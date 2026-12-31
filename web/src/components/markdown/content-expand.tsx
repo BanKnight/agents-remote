@@ -116,8 +116,10 @@ function observeElementResize(element: Element, callback: () => void): () => voi
   };
 }
 
-// 放大按钮占右侧留白（不占流内高度/不压正文）：段落/表格预留同宽 gutter，按钮 absolute
-// 贴右上角；触屏常显 44px 命中区，桌面 hover 显隐。gutter 宽度与 ExpandControl 命中区同档。
+// 放大按钮占右侧留白（不占流内高度/不压正文）：段落预留同宽 gutter（pr-7 touch:pr-11，
+// 按钮 absolute 贴右上）；表格用滚动容器外侧的独立 gutter 列（见 ExpandableTable——
+// 宽表滚动位置任意都不遮挡可见表头，redesign-v2 §6.84 P1-2），同宽 w-7 touch:w-11。
+// 触屏常显 44px 命中区，桌面 hover 显隐。gutter 宽度与 ExpandControl 命中区同档。
 const EXPAND_CONTROL_GUTTER_CLASS = "pr-7 touch:pr-11";
 const EXPAND_CONTROL_POSITION_CLASS = "absolute right-0 top-0 z-10";
 
@@ -208,23 +210,23 @@ export function ExpandableTable({ children }: { children?: ReactNode }) {
 
   if (expand === null) {
     return (
-      <div className="my-2 overflow-x-auto rounded-input border border-neutral-line/50">
-        <table className="w-full border-collapse text-caption">{children}</table>
+      <div className="mdtable-scroll my-2 rounded-input border border-neutral-line/50">
+        <table className="mdtable border-collapse text-caption">{children}</table>
       </div>
     );
   }
 
   return (
-    <div className="group/expand relative my-2" data-content-expand-block="table">
-      {/* 首行末格预留按钮 gutter（表头不被图标压住），按钮 absolute 贴右上角不占流高。 */}
-      <div className="overflow-x-auto rounded-input border border-neutral-line/50 [&_tr:first-child>*:last-child]:pr-7 touch:[&_tr:first-child>*:last-child]:pr-11">
-        <table className="w-full border-collapse text-caption">{children}</table>
+    <div className="group/expand my-2 flex items-start" data-content-expand-block="table">
+      {/* 放大按钮在滚动容器外侧的独立 gutter 列（不浮在可见表头/单元格上——宽表滚动位置
+          任意都不遮挡正文；滚动容器 flex-1 让出同宽）。块高 = max(表格高, 按钮命中区)：
+          多行表不增流高；触屏单行表由 44px 命中区定行高（不压下一段）。 */}
+      <div className="mdtable-scroll min-w-0 flex-1 rounded-input border border-neutral-line/50">
+        <table className="mdtable border-collapse text-caption">{children}</table>
       </div>
-      <ExpandControl
-        className={EXPAND_CONTROL_POSITION_CLASS}
-        label={t("markdown.expandContent")}
-        onClick={() => setViewerOpen(true)}
-      />
+      <div className="flex w-7 shrink-0 justify-end touch:w-11">
+        <ExpandControl label={t("markdown.expandContent")} onClick={() => setViewerOpen(true)} />
+      </div>
       {viewerOpen ? (
         <ContentZoomDialog
           kind="table"
@@ -235,7 +237,7 @@ export function ExpandableTable({ children }: { children?: ReactNode }) {
         >
           <ContentExpandContext.Provider value={null}>
             <div className={cn(expand.markdownClassName, "w-max p-4 sm:p-6")}>
-              <table className="border-collapse text-caption">{children}</table>
+              <table className="mdtable border-collapse text-caption">{children}</table>
             </div>
           </ContentExpandContext.Provider>
         </ContentZoomDialog>

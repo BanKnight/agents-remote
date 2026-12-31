@@ -126,12 +126,14 @@ export const MARKDOWN_COMPONENTS: Components = {
   p: ({ children }) => <ExpandableParagraph>{children}</ExpandableParagraph>,
   table: ({ children }) => <ExpandableTable>{children}</ExpandableTable>,
   th: ({ children }) => (
-    <th className="border border-neutral-line bg-surface/50 px-2 py-1 text-left font-medium text-on-surface-soft">
+    <th className="max-w-[var(--markdown-table-cell-max)] border border-neutral-line bg-surface/50 px-2 py-1 text-left font-medium text-on-surface-soft">
       {children}
     </th>
   ),
   td: ({ children }) => (
-    <td className="border border-neutral-line px-2 py-1 text-on-surface-soft">{children}</td>
+    <td className="max-w-[var(--markdown-table-cell-max)] border border-neutral-line px-2 py-1 text-on-surface-soft">
+      {children}
+    </td>
   ),
   img: ({ src, alt }) =>
     typeof src === "string" ? <MarkdownImage alt={alt ?? ""} src={src} /> : null,

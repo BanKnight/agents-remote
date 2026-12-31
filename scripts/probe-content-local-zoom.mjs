@@ -3,8 +3,13 @@
 // 覆盖面：
 //   M1 气泡无整条放大按钮（「展开」已删），双击不出现全屏阅读器。
 //   M2 块内显式放大按钮：表格 / 代码块 / Mermaid / 超阈值长段落各一个；短段落无；
-//      触屏命中区 ≥44px；按钮 absolute 不占流高、段落/表格预留 gutter（无空白控制行）；
-//      长段落 <p> 恒为首子（结构稳定）。
+//      触屏命中区 ≥44px；段落按钮 absolute 不占流高 + 44px gutter；表格按钮在滚动容器外侧
+//      独立 gutter 列（不压可见表头/单元格）且块高 = max(表格, 按钮)；长段落 <p> 恒为首子。
+//   M2t 表格列宽与横向滚动（2027-01-01 §6.84）：宽表 scroller.scrollWidth > clientWidth 且可滚到最右；
+//      滚动条走自绘分支（scrollbar-color:auto 断全局继承 + ::-webkit-scrollbar 8px/圆角/thumb 色
+//      computed + @supports not selector(::-webkit-scrollbar) 落盘 + touch-action pan-x）；
+//      单元格受 16rem cap 约束不被压扁；M2t-d 桌面实体滚动条厚度 = 8px（ignoreDefaultArgs
+//      hide-scrollbars）。
 //   M3 表格查看器：全屏覆盖视口、safe-area 内距、表格初始 80% 缩放、sizer 撑出滚动范围、
 //      可滚到横纵两端、按钮放大至 100% / 重置回 80% 且滚动归零 / 缩小至 64%、Esc 关闭；
 //      查看器内触屏长按不开气泡菜单。
@@ -15,6 +20,8 @@
 //   D2 桌面长段落查看器阅读列居中。
 //   I1 用户气泡图片点击打开 ImageLightbox（全屏），Esc 关闭。
 //   F1 Files 预览（无 ContentExpandProvider）：表格/代码正常渲染但零放大按钮。
+//   F1t Files 窄表 min-width:100% 铺满容器不溢出（scrollWidth == clientWidth，td max-width 256px）；
+//      Files 宽表同样走 .mdtable-scroll 溢出可横滚。
 //
 // 验证边界：Chromium 无法模拟双指捏合 / iOS 原生选区；真机项见交付清单。
 // 用法：bun scripts/probe-content-local-zoom.mjs
@@ -98,12 +105,22 @@ async function setupMocks(page) {
 }
 
 async function setupFileMocks(page) {
+  const wideCols = Array.from({ length: 8 }, (_, i) => `FHEAD-${i + 1}`);
+  const wideRow = (r) =>
+    `| ${wideCols.map((_, c) => `FCELL_${r}_${c + 1}_${"W".repeat(36)}`).join(" | ")} |`;
+  const wideTable = [
+    `| ${wideCols.join(" | ")} |`,
+    `| ${wideCols.map(() => "---").join(" | ")} |`,
+    ...Array.from({ length: 3 }, (_, r) => wideRow(r + 1)),
+  ].join("\n");
   const content = [
     "# Local Zoom Docs",
     "",
     "| Head A | Head B | Head C |",
     "| --- | --- | --- |",
     "| CELL-ALPHA | CELL-BETA | CELL-GAMMA |",
+    "",
+    wideTable,
     "",
     "```ts",
     "const filePreviewCode = 1;",
@@ -554,7 +571,8 @@ async function mobileChat(browser) {
   });
   check(hit && hit.width >= 43.5 && hit.height >= 43.5, "M2 触屏放大按钮命中区 ≥44×44", hit);
 
-  // 按钮绝对定位贴右上：不占流内控制行（无空白带），段落/表格预留 44px 右侧 gutter。
+  // 按钮布局（§6.84 P1-2）：段落按钮 absolute 贴右上 + 段落预留 44px gutter；表格按钮在
+  // 滚动容器「外侧」独立 gutter 列（不浮在可见表头/单元格上——宽表滚动到任意位置都不遮挡）。
   const blockLayout = await page.evaluate(() => {
     const pBlock = [...document.querySelectorAll('[data-content-expand-block="paragraph"]')].find(
       (el) => el.textContent.includes("长段落标记"),
@@ -564,23 +582,50 @@ async function mobileChat(browser) {
     const tBlock = document.querySelector('[data-content-expand-block="table"]');
     const table = tBlock?.querySelector("table");
     const tScroll = table?.parentElement;
-    const lastCell = tBlock?.querySelector("tr:first-child > *:last-child");
-    if (!pBlock || !p || !pBtn || !tBlock || !tScroll || !lastCell) return null;
+    const tBtn = tBlock?.querySelector("[data-content-expand]");
+    if (!pBlock || !p || !pBtn || !tBlock || !tScroll || !tBtn) return null;
     const pr = p.getBoundingClientRect();
     const br = pBlock.getBoundingClientRect();
     const btnR = pBtn.getBoundingClientRect();
     const tbr = tBlock.getBoundingClientRect();
     const tsr = tScroll.getBoundingClientRect();
+    const tBtnR = tBtn.getBoundingClientRect();
+    // 表格按钮命中区与「可见」首行单元格/表头格的几何重叠采样：单元格先按滚动容器视口
+    // 裁剪（overflow 裁剪掉的部分不可见，其 rect 仍可伸进 gutter 区，不能算重叠）。
+    const overlap = [];
+    const cells = [...tBlock.querySelectorAll("tr:first-child > *")];
+    for (const cell of cells) {
+      const r = cell.getBoundingClientRect();
+      const vx0 = Math.max(r.left, tsr.left);
+      const vx1 = Math.min(r.right, tsr.right);
+      const vy0 = Math.max(r.top, tsr.top);
+      const vy1 = Math.min(r.bottom, tsr.bottom);
+      if (vx1 - vx0 <= 0.5 || vy1 - vy0 <= 0.5) continue;
+      const x0 = Math.max(vx0, tBtnR.left);
+      const x1 = Math.min(vx1, tBtnR.right);
+      const y0 = Math.max(vy0, tBtnR.top);
+      const y1 = Math.min(vy1, tBtnR.bottom);
+      if (x1 - x0 > 0.5 && y1 - y0 > 0.5) {
+        overlap.push({
+          text: cell.textContent.slice(0, 10),
+          l: Math.round(vx0),
+          r: Math.round(vx1),
+        });
+      }
+    }
     return {
       pFirstChild: pBlock.firstElementChild === p,
       pCount: pBlock.querySelectorAll("p").length,
       btnPosition: getComputedStyle(pBtn).position,
       pBlockHeightMinusText: br.height - pr.height,
-      tableBlockHeightMinusScroll: tbr.height - tsr.height,
+      tableBlockHeightMinusScroll: tbr.height - Math.max(tsr.height, tBtnR.height),
       btnRightGap: br.right - btnR.right,
       btnTopGap: btnR.top - br.top,
       pPadRight: parseFloat(getComputedStyle(p).paddingRight),
-      cellPadRight: parseFloat(getComputedStyle(lastCell).paddingRight),
+      tableBtnOutsideScroll: tBtnR.left >= tsr.right - 0.5 || tBtnR.right <= tsr.left + 0.5,
+      tableBtnRightGap: tbr.right - tBtnR.right,
+      tableBtnTopGap: tBtnR.top - tbr.top,
+      tableBtnOverlapCells: overlap,
     };
   });
   check(
@@ -592,17 +637,117 @@ async function mobileChat(browser) {
     blockLayout &&
       Math.abs(blockLayout.pBlockHeightMinusText) <= 1.5 &&
       Math.abs(blockLayout.tableBlockHeightMinusScroll) <= 1.5,
-    "M2 段落/表格块无额外控制行高度（absolute 不占流高）",
+    "M2 段落/表格块无额外控制行高度（段落 absolute 不占流高；表格块高 = max(表格, 按钮)）",
     blockLayout,
   );
   check(
     blockLayout &&
       blockLayout.btnRightGap >= 0 &&
       blockLayout.btnTopGap >= 0 &&
-      blockLayout.pPadRight >= 43.5 &&
-      blockLayout.cellPadRight >= 43.5,
-    "M2 触屏段落/表格预留 44px gutter，按钮贴右上不压正文",
+      blockLayout.pPadRight >= 43.5,
+    "M2 触屏长段落预留 44px gutter，按钮贴右上不压正文",
     blockLayout,
+  );
+  check(
+    blockLayout &&
+      blockLayout.tableBtnOutsideScroll &&
+      blockLayout.tableBtnRightGap >= 0 &&
+      blockLayout.tableBtnRightGap < 1 &&
+      blockLayout.tableBtnTopGap >= 0 &&
+      blockLayout.tableBtnOverlapCells.length === 0,
+    "M2t 宽表放大按钮在滚动容器外右侧 gutter 列，不压任何可见表头/单元格（§6.84 P1-2）",
+    blockLayout,
+  );
+
+  // M2t 表格列宽与横向滚动（redesign-v2 §6.84）：宽表按内容撑开并经 .mdtable-scroll
+  // 横向滚动；滚动条分支（reviewer P1-1）computed 断：基础 scrollbar-color:auto（断全局
+  // html scrollbar-color 继承）+ ::-webkit-scrollbar 伪元素 8px 生效（自绘不被标准属性压掉）
+  // + 样式表落盘 @supports not selector(::-webkit-scrollbar) 分支（Firefox 标准属性）+ 真厚度
+  // （desktop 上下文 ignoreDefaultArgs: ["--hide-scrollbars"] 下量 offsetHeight-clientHeight）。
+  const tableScroll = await page.evaluate(() => {
+    const tBlock = document.querySelector('[data-content-expand-block="table"]');
+    const table = tBlock?.querySelector("table");
+    const scroller = table?.parentElement;
+    if (!tBlock || !table || !scroller) return null;
+    const scs = getComputedStyle(scroller);
+    const tcs = getComputedStyle(table);
+    const firstRow = [...(table.querySelector("tr")?.children ?? [])];
+    const cells = firstRow.map((c) => Math.round(c.getBoundingClientRect().width));
+    const tdMax = getComputedStyle(table.querySelector("td")).maxWidth;
+    const before = scroller.scrollLeft;
+    scroller.scrollLeft = 999999;
+    const maxScrollLeft = scroller.scrollLeft;
+    scroller.scrollLeft = 0;
+    return {
+      hasScrollerClass: scroller.classList.contains("mdtable-scroll"),
+      overflowX: scs.overflowX,
+      touchAction: scs.touchAction,
+      scrollbarWidth: scs.scrollbarWidth,
+      scrollbarColor: scs.scrollbarColor,
+      supportsWebkitSelector: CSS.supports("selector(::-webkit-scrollbar)"),
+      pseudoHeight: getComputedStyle(scroller, "::-webkit-scrollbar").height,
+      thumbBg: getComputedStyle(scroller, "::-webkit-scrollbar-thumb").backgroundColor,
+      thumbRadius: getComputedStyle(scroller, "::-webkit-scrollbar-thumb").borderRadius,
+      clientWidth: scroller.clientWidth,
+      scrollWidth: scroller.scrollWidth,
+      before,
+      maxScrollLeft,
+      tableWidth: Math.round(table.getBoundingClientRect().width),
+      widthCss: tcs.width,
+      cellCount: cells.length,
+      cellMin: Math.min(...cells),
+      cellMax: Math.max(...cells),
+      tdMaxWidth: tdMax,
+      tdMaxWidthPx: parseFloat(tdMax),
+    };
+  });
+  check(
+    tableScroll?.hasScrollerClass &&
+      tableScroll.overflowX === "auto" &&
+      tableScroll.scrollWidth > tableScroll.clientWidth,
+    "M2t 宽表横向溢出（scrollWidth > clientWidth）且经 .mdtable-scroll 横滚",
+    tableScroll,
+  );
+  check(
+    tableScroll &&
+      tableScroll.maxScrollLeft > 0 &&
+      tableScroll.maxScrollLeft + tableScroll.clientWidth >= tableScroll.scrollWidth - 2,
+    "M2t 宽表可横向滚到最右端",
+    tableScroll,
+  );
+  // ::-webkit-scrollbar 伪元素规则不暴露在 Chromium CSSOM（cssRules 里读不到），
+  // 规则正文改为直接核 stylesheet 文本（静态规则落盘 + computed 伪元素双证）。
+  const cssHref = await page.evaluate(
+    () =>
+      [...document.querySelectorAll('link[rel="stylesheet"]')]
+        .map((link) => link.getAttribute("href"))
+        .find(Boolean) ?? null,
+  );
+  const cssText = cssHref ? await (await fetch(new URL(cssHref, WEB_ORIGIN))).text() : "";
+  const webkitScrollbarRule = /\.mdtable-scroll::-webkit-scrollbar\s*\{[^}]*height:\s*8px/.test(
+    cssText,
+  );
+  const supportsFirefoxBranch = /@supports\s+not\s+selector\(::-webkit-scrollbar\)/.test(cssText);
+  check(
+    tableScroll?.scrollbarColor === "auto" &&
+      tableScroll.supportsWebkitSelector &&
+      tableScroll.pseudoHeight === "8px" &&
+      tableScroll.thumbRadius === "999px" &&
+      tableScroll.thumbBg !== "rgba(0, 0, 0, 0)" &&
+      tableScroll.touchAction.includes("pan-x") &&
+      webkitScrollbarRule &&
+      supportsFirefoxBranch,
+    "M2t 表格滚动条走自绘分支（scrollbar-color:auto 断继承 + 伪元素 8px/圆角/thumb 色 + @supports not selector 落盘 + touch-action pan-x）",
+    { ...tableScroll, webkitScrollbarRule, supportsFirefoxBranch },
+  );
+  check(
+    tableScroll &&
+      tableScroll.tdMaxWidthPx === 256 &&
+      tableScroll.cellCount === 8 &&
+      tableScroll.cellMin >= 200 &&
+      tableScroll.cellMax <= 258,
+    "M2t 宽表单元格不被压扁且受 16rem cap 约束（200 ≤ 列宽 ≤ 258，td max-width 256px）",
+    tableScroll,
   );
 
   // I1 用户气泡图片点击打开全屏 ImageLightbox。
@@ -815,6 +960,32 @@ async function desktopChat(browser) {
   sendFixture(socket);
   await waitChatBlocks(page);
 
+  // M2t-d 实体滚动条厚度（reviewer P1-1 真厚度断言）：launch 关闭 --hide-scrollbars 后，
+  // 宽表 scroller 的 offsetHeight - clientHeight = 上下边框 2 + 横向滚动条 8（自绘 8px）。
+  // ::-webkit-scrollbar 被标准属性压掉时会变成原生 thin（10px）或 15px → 断言失败。
+  const scrollbarThickness = await page.evaluate(() => {
+    const tBlock = document.querySelector('[data-content-expand-block="table"]');
+    const scroller = tBlock?.querySelector("table")?.parentElement;
+    if (!scroller) return null;
+    const cs = getComputedStyle(scroller);
+    return {
+      offsetHeight: scroller.offsetHeight,
+      clientHeight: scroller.clientHeight,
+      borderTop: parseFloat(cs.borderTopWidth),
+      borderBottom: parseFloat(cs.borderBottomWidth),
+      barHeight:
+        scroller.offsetHeight -
+        scroller.clientHeight -
+        parseFloat(cs.borderTopWidth) -
+        parseFloat(cs.borderBottomWidth),
+    };
+  });
+  check(
+    scrollbarThickness && Math.abs(scrollbarThickness.barHeight - 8) <= 1,
+    "M2t-d 宽表横向滚动条实体厚度 = 8px（自绘分支生效，非原生 thin 10px / 默认 15px）",
+    scrollbarThickness,
+  );
+
   await page.locator('[data-content-expand-block="code"] [data-content-expand]').click();
   await waitViewer(page);
   await waitPercent(page, "100%");
@@ -1012,6 +1183,7 @@ async function filesPreview(browser) {
   await page.waitForSelector(".tb", { timeout: 8000 });
   await page.waitForSelector("text=Local Zoom Docs", { timeout: 8000 });
   await page.waitForSelector("text=CELL-ALPHA", { timeout: 8000 });
+  await page.waitForSelector("text=FCELL_1_1", { timeout: 8000 });
   await page.waitForTimeout(300);
   const state = await page.evaluate(() => ({
     tables: document.querySelectorAll("table").length,
@@ -1025,19 +1197,66 @@ async function filesPreview(browser) {
     "F1 Files 预览零局部放大按钮/块容器",
     state,
   );
+  // F1t 窄表满宽不溢（expand === null 分支同样走 .mdtable-scroll + .mdtable，§6.84）。
+  const filesTables = await page.evaluate(() => {
+    const tables = [...document.querySelectorAll("table")];
+    return tables.map((table) => {
+      const scroller = table.parentElement;
+      const firstText = table.querySelector("tr:first-child > *")?.textContent ?? "";
+      return {
+        kind: firstText.startsWith("FHEAD") ? "wide" : "narrow",
+        hasScrollerClass: scroller?.classList.contains("mdtable-scroll"),
+        hasTableClass: table.classList.contains("mdtable"),
+        clientWidth: scroller?.clientWidth ?? 0,
+        scrollWidth: scroller?.scrollWidth ?? 0,
+        tableWidth: Math.round(table.getBoundingClientRect().width),
+        tdMaxWidth: getComputedStyle(table.querySelector("td")).maxWidth,
+        overflowX: scroller ? getComputedStyle(scroller).overflowX : "",
+      };
+    });
+  });
+  const narrowTable = filesTables.find((t) => t.kind === "narrow");
+  const wideFileTable = filesTables.find((t) => t.kind === "wide");
+  check(
+    narrowTable?.hasScrollerClass &&
+      narrowTable.hasTableClass &&
+      narrowTable.overflowX === "auto" &&
+      narrowTable.scrollWidth === narrowTable.clientWidth &&
+      Math.abs(narrowTable.tableWidth - narrowTable.clientWidth) <= 1 &&
+      narrowTable.tdMaxWidth === "256px",
+    "F1t 窄表 min-width:100% 铺满容器不溢出（scrollWidth == clientWidth，td max-width 256px）",
+    narrowTable,
+  );
+  check(
+    wideFileTable?.hasScrollerClass &&
+      wideFileTable.hasTableClass &&
+      wideFileTable.overflowX === "auto" &&
+      wideFileTable.scrollWidth > wideFileTable.clientWidth + 200 &&
+      wideFileTable.tdMaxWidth === "256px",
+    "F1t Files 宽表同样走 .mdtable-scroll 溢出可横滚（td max-width 256px，§6.84）",
+    wideFileTable,
+  );
   await ctx.close();
 }
 
 (async () => {
   const css = await verifyCssFlushed({
     origin: WEB_ORIGIN,
-    expectClasses: ["select-text", "cursor-zoom-in"],
+    expectClasses: [
+      "select-text",
+      "cursor-zoom-in",
+      "mdtable-scroll",
+      "mdtable",
+      "max-w-[var(--markdown-table-cell-max)]",
+    ],
   });
   if (!css.pass) {
     console.error(css.details.join("\n"));
     process.exit(1);
   }
-  const browser = await chromium.launch();
+  // ignoreDefaultArgs 关闭 Playwright 默认注入的 --hide-scrollbars：M2t-d 需要量实体滚动条
+  // 厚度（隐藏滚动条时 offsetHeight - clientHeight 恒等于边框、厚度不可测）。
+  const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
   try {
     await mobileChat(browser);
     await desktopChat(browser);

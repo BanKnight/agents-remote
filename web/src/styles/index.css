@@ -931,6 +931,12 @@ body {
      不属于 surface 圆角阶梯，单列一档避免被机检误判为离档散值。 */
   --radius-glyph: 4px;
 
+  /* markdown 表格单元格最大宽度（tokens.json component.markdownTableCellMax，16rem）：
+     长文 / 长 URL 在单元格内换行，表格不被无限撑宽；消费点 markdown-components.tsx
+     th/td max-w-[var(--markdown-table-cell-max)]（@theme inline 物化，构建产物输出
+     --markdown-table-cell-max；redesign-v2 §6.84 / design_spec §7.14）。 */
+  --markdown-table-cell-max: 16rem;
+
   /* 层次与间距语义档（tokens.json space）— 段节奏单源：sectionGap 24 / titleTop 24 /
      titleBottom 8。消费点 = SectionTitle（shell-primitives）+ 各页段。 */
   --spacing-section-gap: 1.5rem;

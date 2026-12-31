@@ -4845,3 +4845,59 @@
     height: 15px;
   }
 }
+
+/* ---- markdown 表格列宽与横向滚动（redesign-v2 §6.84 / design_spec §7.14）----
+   根因：markdown 容器级 [overflow-wrap:anywhere]（MARKDOWN_CLASS / CHAT_MARKDOWN_CLASS）
+   可继承进单元格 → min-content 只剩单字宽，table w-full auto 布局把列压扁（scrollWidth
+   == clientWidth 永不出现横条）。修复只落表格层：
+   - .mdtable-scroll：横向滚动容器 + 显式可见滚动条。滚动条分支（reviewer P1-1）：
+     标准 scrollbar-width/color 非 auto 会覆盖 ::-webkit-scrollbar*（MDN），而全局
+     index.css 的 html { scrollbar-width: thin; scrollbar-color } 里 scrollbar-color 可继承、
+     scrollbar-width 不继承 → 不 reset 则继承来的 scrollbar-color 让 webkit 自绘失效。
+     所以：基础规则 scrollbar-color: auto 断继承 + ::-webkit-scrollbar* 自绘（Chromium /
+     WebKit 均支持 selector(::-webkit-scrollbar)）；标准属性只放进
+     @supports not selector(::-webkit-scrollbar)（Firefox 分支）。token 同源
+     --scrollbar-thumb / --scrollbar-thumb-hover、双主题自动跟随；窄屏同样显示（全局
+     html/body 滚动条规则在 min-width:640px 内，本容器全视口生效）。不套 .hfade——
+     .hfade 是隐藏滚动条 + 渐隐 mask 的横向标签条原语，与「出现横向条」相反。
+   - touch-action: pan-x pan-y：useSwipeBack 给挂载根设 pan-y，显式声明本容器可横/纵滚
+     （Chromium 实测祖先 pan-y 下子容器仍可横滚；此声明兼作 WebKit 保险，§6.84 P2-1）。
+   - .mdtable：表格本体按内容撑开（max-content），窄表 min-width:100% 铺满容器。
+   - th/td 上限 = tokens.json component.markdownTableCellMax（--markdown-table-cell-max，
+     16rem），在 markdown-components.tsx 上声明；长文 / 长 URL 在格内换行。 */
+@layer components {
+  .mdtable-scroll {
+    overflow-x: auto;
+    scrollbar-color: auto;
+    touch-action: pan-x pan-y;
+  }
+  .mdtable-scroll::-webkit-scrollbar {
+    height: 8px;
+  }
+  .mdtable-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .mdtable-scroll::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: var(--radius-pill);
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  .mdtable-scroll::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+    background-clip: content-box;
+  }
+  .mdtable-scroll::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    .mdtable-scroll {
+      scrollbar-width: thin;
+      scrollbar-color: var(--scrollbar-thumb) transparent;
+    }
+  }
+  .mdtable {
+    width: max-content;
+    min-width: 100%;
+  }
+}

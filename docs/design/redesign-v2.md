@@ -4469,3 +4469,81 @@ C Claude ApiErrorRow utility 化样式 + Chevron 图标换形 + `RetryCountBar` 
 detail.error 重试、D Pi 错误横幅 auth/context 分流 + 压缩运行态/恢复横幅 + 自动重试条与
 user/compact/abort_retry 上行帧——全部 DOM 几何/计算样式硬数据，含 `text-error-text` /
 `text-warning-text` / `text-success-text` 颜色断言）。
+
+### §6.84 markdown 表格列宽与横向滚动（2027-01-01 用户反馈）
+
+**反馈**：「消息流中，表格的呈现有问题，总是挤在一起，不出现横向条，请优化。」
+
+**根因（双引擎隔离实测实锤）**：markdown 容器级 `[overflow-wrap:anywhere]`（`MARKDOWN_CLASS` /
+`CHAT_MARKDOWN_CLASS`）可继承到 `th`/`td`，`anywhere` 把软换行点计入 min-content → 每列
+min-content 只剩单字宽；`table w-full` auto 布局把列压到 41–87px 逐字换行，`scrollWidth ==
+clientWidth` **永不出现横向滚动条**（外层 `overflow-x-auto` 形同虚设）。容器级 `anywhere`
+不能删（无空格长 URL 仍需断行），修复只落表格层。
+
+**样式契约（`ExpandableTable` 三处 table + Files 预览同源）**：
+- 滚动容器统一新原语 **`.mdtable-scroll`**（`v2-primitives.css` `@layer components`）：
+  `overflow-x: auto` + 显式可见横向滚动条。**滚动条分支（reviewer P1-1）**：标准
+  `scrollbar-width/color` 非 auto 会覆盖 `::-webkit-scrollbar*`（MDN），而全局
+  `index.css` 的 `html { scrollbar-width: thin; scrollbar-color }` 里 `scrollbar-color`
+  可继承、`scrollbar-width` 不继承 → `.mdtable-scroll` 基础规则 `scrollbar-color: auto`
+  断继承 + `::-webkit-scrollbar` 自绘（8px 高 / track 透明 / thumb `--scrollbar-thumb`
+  + `--radius-pill` + 2px 透明边框 content-box 内缩 / hover `--scrollbar-thumb-hover`；
+  Chromium / WebKit 均支持 `selector(::-webkit-scrollbar)`，实测自绘 8px 生效）；标准属性
+  `scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb) transparent` 只放进
+  `@supports not selector(::-webkit-scrollbar)`（Firefox 分支）。token 与全局 html/body
+  滚动条同源、双主题自动跟随；窄屏同样显示（全局规则在 `@media (min-width:640px)` 内，
+  本容器全视口生效）。`touch-action: pan-x pan-y` 显式声明横纵可滚（`useSwipeBack` 给挂载
+  根设 `pan-y`；Chromium CDP touch 实测祖先 `pan-y` 下子滚动容器仍能横滚，声明兼作 WebKit
+  保险，P2-1 真机确认横滑）。
+- **不套 `.hfade`**：`.hfade` 是 `scrollbar-width: none`（渐隐 mask 替代滚动条的标签条原语），
+  与「出现横向条」诉求相反；表格滚动容器不消费 `useHScroll`。
+- 表格本体 `.mdtable`：`width: max-content; min-width: 100%`——内容窄时铺满容器宽度（保留
+  既有满宽观感），内容宽时按内容撑开、由滚动容器承接横向滚动。
+- 单元格上限：`th, td { max-width: var(--markdown-table-cell-max) }`——`tokens.json`
+  `component.markdownTableCellMax = 16rem`（256px），`index.css @theme inline` 物化
+  （构建产物输出 `--markdown-table-cell-max`）；长文/长 URL 在单元格内换行、不会把表格
+  无限撑宽（`overflow-wrap: anywhere` 继续兜底无空格长串）。已知行为：窄表被
+  `min-width:100%` 拉伸时列可超过 cap（满宽小表列宽随容器分配，合理观感），cap 只在
+  max-content 计算时约束固有宽度。
+- **放大按钮布局（reviewer P1-2）**：原「首行末格预留 gutter + 按钮 absolute 贴右上」在宽表
+  scrollLeft=0 时视口右缘是中间列 → 按钮压在可见表头文字上（旧前提 `table w-full` 已不成立）。
+  改为按钮放在滚动容器**外侧**的独立 gutter 列：块容器 `flex items-start`，scroller
+  `min-w-0 flex-1 rounded-input border`，按钮列 `flex w-7 shrink-0 justify-end touch:w-11`
+  （桌面 28 / 触屏 44 命中区）；按钮不浮在内容上、任何滚动位置都不遮挡。块高 =
+  max(表格高, 按钮高)——多行表不增流高（M2 `tableBlockHeightMinusScroll` 口径改
+  `tbr.height - max(tsr.height, tBtn.height)`），触屏单行表由 44px 命中区定行高。
+- **三处渲染点同改**：`ExpandableTable` 的 Provider 分支（可放大）、`expand === null` 分支
+  （Files / Wiki / Plan / 插件预览）、查看器内裸 table（`w-max` 内层；`th`/`td` cap 来自
+  `MARKDOWN_COMPONENTS` 同一渲染，查看器内自然生效）。单元格 `th`/`td` 的 cap 写在
+  `markdown-components.tsx`（`max-w-[var(--markdown-table-cell-max)]`），table 布局约束在
+  `.mdtable` 类集中，不改容器级 `MARKDOWN_CLASS` / `CHAT_MARKDOWN_CLASS`。
+- 几何契约：宽表 `scroller.scrollWidth > clientWidth` 且 `scrollLeft` 可滚到右端；窄表
+  `scroller.scrollWidth == clientWidth`（满宽不溢）；单元格宽不再被压到 41–87px；宽表
+  滚动条实体厚度 8px（desktop `ignoreDefaultArgs: ["--hide-scrollbars"]` 实测
+  `offsetHeight - clientHeight - 边框`）。
+
+**证据**：隔离双引擎（Chromium + WebKit）实测（容器 332/620/900 + 查看器 stage=360 嵌套结构）：
+wide8（8 列 × 40 字符）332 容器 `wrapSw=2049`、单元格 256×16；small3 332 容器 `wrapSw=332`
+（满宽）、cells [79,162,90]；longProse cells 在 cap 内换行；查看器 wide8 `innerW=tableW=2049`
+（初始 80% clamp 仍成立）。真页面回归由 `probe-content-local-zoom.mjs` 适配 + 新增表格断言
+锁定（宽表横溢可滚、窄表满宽、滚动条自绘分支 computed + 实体厚度 8px、单元格宽下限、cap
+生效、按钮不压可见表头、Files 宽表）。
+
+**review 消化（2026-01-01，design-reviewer 无 P0）**：
+- P1-1 已修：滚动条改「`scrollbar-color: auto` 断继承 + `::-webkit-scrollbar` 自绘 +
+  `@supports not selector(::-webkit-scrollbar)` 标准属性分支」（Chromium/WebKit 实测自绘
+  8px 生效、`selector` 支持）；探针由「样式表文本正则」升级为 computed 伪元素（8px / 圆角
+  999 / thumb 色）+ 规则落盘双证 + desktop 实体厚度 8px。
+- P1-2 已修：表格放大按钮移到滚动容器外侧独立 gutter 列（见上「放大按钮布局」）；探针增
+  按钮矩形与首行表头格几何重叠采样（须 0）+ 按钮在 scroller 右侧外 + 块高 = max(表格, 按钮)。
+- P2-1：`.mdtable-scroll { touch-action: pan-x pan-y }` 已加；Chromium CDP touch 实测祖先
+  `pan-y` 下子容器仍可横滚；WebKit 真机横滑（移动会话/Files 预览）列真机移交清单。
+- P3 已修：`@theme inline` 措辞（index.css 注释 / tokens.json 描述）、`.mdtable` 文档统一、
+  「token 同源、窄屏同样显示」措辞、`touch-action` 说明；探针补 Files 宽表断言。
+- 记档待用户拍板：① `component.markdownTableCellMax` 为 component 组唯一 `rem`（其余 px；
+  浏览器默认字号变化会让 cap px 值漂移）——保留 `16rem`（跟随用户字号）或改 `256px`；
+  ② `--scrollbar-thumb` 对比度低于 WCAG 非文本 3:1（深色 `oklch(0.3 0 0)` 对 `/1c1c1e`
+  ≈1.25:1，浅色 `oklch(0.7 0 0)` 对 `/f2f2f7` ≈2.40:1，既有全局 token）——调需 token 级
+  改动，不擅自改。
+- 未修（Know issue）：桌面 hover-capable 下 `ExpandControl` `opacity-0` 仅视觉隐藏，仍可
+  被点（既有 §6.73 行为，属独立交互 polish，本批不动）。

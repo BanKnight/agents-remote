@@ -608,6 +608,17 @@ Apple 设置页每行以「彩色圆角方块 + 白色实心字形」起头，�
 
 证据：`scripts/probe-glisse-menu-card.mjs`（top layer 命中 / 行度量 / 三种关闭 / 滚动容器不裁剪 / 坐标展开 / 触屏 44 / OptionMenu ✓ 副行 / 对话框内菜单）；`scripts/probe-long-press-selection.mjs`（长按行禁选 computed/规则落盘 + 气泡块级/段落选区 + 无手势清空自动补写 + 窗口内手势优先 + 选区模式进出，23 断言）。
 
+### 7.14 Markdown 表格列宽与横向滚动（2027-01-01）
+
+**适用**：聊天流（`MarkdownText`）、Files / Wiki / 插件 / Plan 预览（`MarkdownString`）共用 `MARKDOWN_COMPONENTS` 的 `table/th/td`（`ExpandableTable` 三处渲染 + 查看器内裸 table）。
+
+- **滚动容器原语 `.mdtable-scroll`**（`v2-primitives.css` `@layer components`）：`overflow-x: auto` + **显式可见横向滚动条**。滚动条分支：基础规则 `scrollbar-color: auto`（断掉全局 `html { scrollbar-color }` 的继承——该属性可继承，不 reset 会让标准属性压掉 webkit 自绘）；自绘走 `::-webkit-scrollbar` 8px 高、track 透明、thumb `var(--scrollbar-thumb)` + `--radius-pill` + 内缩 2px、hover `--scrollbar-thumb-hover`（Chromium / WebKit 均支持 `selector(::-webkit-scrollbar)`）；标准属性 `scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb) transparent` 只放进 `@supports not selector(::-webkit-scrollbar)`（Firefox 分支）。token 与全局 html/body 滚动条同源、双主题自动跟随；窄屏同样显示（全局 html/body 规则在 `min-width:640px` 内，本容器全视口）。`touch-action: pan-x pan-y`（显式声明横纵都可滚——`useSwipeBack` 给挂载根设 `pan-y`，Chromium 实测不阻断，声明兼作 WebKit 保险）。**不套 `.hfade`**（`.hfade` 隐藏滚动条用于渐隐提示的横向标签条，§7.2；表格要的是可见横条）。
+- **表格本体**：`.mdtable { width: max-content; min-width: 100% }`——内容窄铺满容器（满宽观感），内容宽按内容撑开交给滚动容器横滚（`scrollWidth > clientWidth` 才出现横条）。
+- **单元格上限**：`th, td { max-width: var(--markdown-table-cell-max) }` = `tokens.json component.markdownTableCellMax` **16rem**（256px）——长文/长 URL 在格内换行、表格不被无限撑宽；窄表被 `min-width:100%` 拉伸时列宽可超 cap（拉伸分配，接受）。
+- **放大按钮（聊天流）**：在滚动容器**外侧**的独立 gutter 列（`flex items-start`：scroller `min-w-0 flex-1` + 按钮列 `w-7 touch:w-11`），不浮在可见表头/单元格上——宽表滚动位置任意都不遮挡正文（§6.84 P1-2）；块高 = max(表格高, 按钮命中区)（多行表不增流高，触屏单行表由 44px 命中区定行高）。
+- **禁止**：不改容器级 `MARKDOWN_CLASS` / `CHAT_MARKDOWN_CLASS` 的 `[overflow-wrap:anywhere]`（无空格长 URL 仍需断行；根因是它可继承进单元格压扁 min-content，修复只落表格层）；不把 table 改回 `w-full`（auto 布局必压列）。
+- 证据：`redesign-v2.md §6.84` 双引擎（Chromium + WebKit）隔离实测 + `scripts/probe-content-local-zoom.mjs` 表格断言（含实体滚动条厚度 8px、按钮重叠采样、Files 宽表）。
+
 ## 8. 数据模型与实现要点
 
 ```
