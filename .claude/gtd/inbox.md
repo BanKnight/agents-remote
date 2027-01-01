@@ -72,9 +72,14 @@ settle 批（学习点②）v1 的「已了结」会话在本地筛选（移动�
 3. **files 写/删**（`project-files`：saveFile/deleteFile；listFiles 也没进 hub，hub 只有 read_file）——对有 shell 的 provider 边际价值低，对无 shell provider 有价值。低优先候选。
 4. **明确不做**：checkpoint/settle/pin（会话生命周期 UI 语义）、审批卡 respond（审批是人的通道）、全局 settings/provider profiles（含密钥）、push（系统内部）。
 
-## 2026-12-01 iOS 顶部导航质感（用户提出，待当前 glisse 底部导航收口后提案）
+## 2026-12-01 iOS 顶部导航质感 ✅ 已完成（2026-12-02 顶部导航批，非本条目直接记录）
 
 用户观察：iOS 下顶部同样有自己的系统风格——返回按钮（‹ 背字 + 手势返回）、胶囊体按钮（导航栏内的玻璃 pill 按钮组）等。与底部 glisse TabBar 同一诉求：PWA 拿不到 iOS 原生控件，但要呈现 iOS 质感。下一步优化 = 移动端顶部导航（工作台行 1 的 ‹ 项目 返回、右端图标按钮组、大标题行等）对齐 iOS 风格。待拍板：复用 glisse（其有 Glass/Button 组件面）还是自绘；范围（全部顶部行 vs 先工作台行 1）；导航栏滚动收缩（large title → inline）是否要。**前置：等底部 TabBar 收口提交后再提案**（design-docs-before-code：先写设计文档再动）。
+
+**收口（2026-12-15 核实）**：已由 2026-12-02 顶部导航批落地并合并进 redesign-v2——`MobileNavBar`
+（44px 行 + 统一玻璃胶囊返回 + 1–3 动作共享胶囊 + 滚动浮现材质）与 `LargeTitleHeading`
+统一全部顶栏，5 种顶栏形态收敛为 1 个 primitive；证据 `probe-mobile-nav-header.mjs`、
+spec §7.6、frontend-notes §40/§51。本条由 GTD 移出待办。
 
 ## 2026-12-04 真机反馈三点（用户布置，批⑤ push 后开）✅ 当天完成（批⑥，`8072e2a0` `343c725b` `5b019d7d` `87875f4a` 已 push；门禁/单测 1124/探针/e2e 全绿；真机清单见 handoff）
 
@@ -85,6 +90,92 @@ settle 批（学习点②）v1 的「已了结」会话在本地筛选（移动�
 3. **push 页滑入动画**：很多页面是 push 进入的，但缺乏类似苹果的滑入动画（从右滑入 +
    前页微移视差）。
 
+## 2026-12-16 探针迁移发现：＋ 菜单在可滚动 tab 条上「瞬开瞬关」（glisse scroll dismiss）
+
+m10 探针 G2 实抓事件链：点「＋」→ glisse 卡入场并把焦点移入卡片 → Chromium 对 `.ptabs`
+（横向可滚动：scrollWidth 443 > clientWidth 361）补派一次 scroll → glisse ContextMenu 的
+document 级 `scroll` capture 监听**一律 dismiss** → 菜单 open→leaving 约 20ms 内关闭（探针
+表现为 menuitem 永远不可点）。真实点击同样走该路径（探针复现），溢出 tab 的桌面工作台即
+风险面。迁移批按 surgical **不修产品**，探针改用 `dispatchEvent("click")` 绕开（无指针/焦点
+序列）。产品侧候选修复 = glisse 侧重载：忽略「由焦点/布局调整引发」的 scroll（或打开时不把
+焦点移入卡），待用户拍板后单独立项。
+
+**2026-12-16 更新（真机证伪）**：用户在桌面端真机点测 ＋ 菜单「测试下来没发现有问题」
+（菜单开在中栏、真机无浏览器补派 scroll 的路径）。引用上一条「真实点击同样走该路径」的估计
+作废——风险面仅限 Chromium 探针语境。本条降级为「产品无问题，一致性留作背景」：不再作真实
+风险面引用；如后续真机复现再重启立项。
+
+## 2026-12-16 平板两 bug（用户与「间距全局 token 化」条目一并布置，同日已修复）
+
+✅ 已修复 `1b6b2525`，构建号 `1b6b2525 · 12-16 17:26`，待真机验收：
+1. **平板接硬件键盘 composer 无法换行**：触屏判定按设备（`maxTouchPoints > 0 &&
+   (pointer|any-pointer: coarse)`）与视口宽度解耦；触屏模式显式接管 Enter
+   （`handleTouchEnter`：Enter/Shift+Enter 换行、⌘/Ctrl+Enter 发送），四 route 单源。
+2. **平板宽屏中栏 tab 拖不动、只出菜单**：`TabChip` 开 `allowTouch` +
+   `touchIntent="any"`（横拖跨窗格 / 纵拖入内容区）；静止长按仍出 TabContextMenu。
+
+## 2026-12-16 composer 第三方输入法「前面已输入内容会变」（取证通道已落地，待用户偶发复现）
+
+> ✅ 2026-12-16 被动取证通道 + 草稿落盘防抖已落地（`0f731aa9`）：`composer-ime-watch.ts`
+> 组合期比对前缀 / preedit 丢失，经 `recordDiag("ime", …)` 进诊断悬浮球（agent 四 route +
+> 终端 composer 共用）；`useComposerDraft` 改 300ms 防抖（清空立即生效）。仍未修根因——
+> 等用户开诊断开关偶发复现后拿 `[ime]` 行再定位（§22 证据纪律：勿先推理修）。
+
+**现象**：中文等第三方输入法在 composer 连续输入到后段时，**前面已经提交的字符会被改写**。
+
+**代码层定位（静态核对）**：`@assistant-ui/react@0.15.27` 的 `ComposerPrimitive.Input`
+（`dist/primitives/composer/ComposerInput.js`）onChange 里**组合期也写受控值**——
+`flushTapSync(() => aui.composer.setText(e.target.value))` 之后才 `if (isComposing) return`；
+textarea 是受控的（`value = s.composer.text`），React 19 每次 re-render 强制
+`node.value === props.value`。组合串若不在 `target.value` 内 / 与 React 提交时序错位
+（iOS 第三方 IME 常见），写回的旧值会把「已提交前缀 + preedit」整体挪位 → 用户看到
+「前面的字变了」。**最新 0.15.40 同一段逻辑未变**（已下载比对），升级不解。
+
+**注意**：不能简单「组合期跳过 setText」——state 落后 DOM 后，任何父级 re-render
+（流式消息 / isRunning / 草稿 effect）都会让 React 把旧值写回 DOM，组合破坏更重。
+
+**下一步（需用户拍板）**：① 真机取证——composer 埋 compositionstart/update/end +
+`textarea.value`/selectionStart 快照（§22 证据纪律，勿先改）；② 修复候选 = `bun patch`
+让组合期 textarea 临时非受控、compositionend 再交还控制权；或自封装 input 组件。
+
+**用户补充（2026-12-16）**：偶发、按需取证难；印象里 **agent 类 composer 出问题最多，
+terminal 类不确定**。代码核对：终端 composer（`SessionDetailRoute.tsx:1331`
+`SessionInputDrawer`）同样是受控 textarea（本地 `useState` + `value`/`onChange`），
+**结构上不免疫**；差异 = ①agent 侧走 assistant-ui 外部 store（`flushTapSync` + 
+`useAuiState` 订阅，多个组件订阅 composer.text，草稿 hook 每次按键同步写 localStorage）
+→ 每次按键牵动的重渲染面比终端大；②终端中文输入场景天然少。低成本判别实验 = 桌面端
+在终端输入框连续打一段中文做 A/B；若同样出问题 → 通用受控回写面，若不出 → 聚焦 agent
+侧额外重渲染源（草稿落盘 debounce / 订阅面收缩）。取证做成**常开轻量异常检测**（组合期
+检测值异常改写即 dump 环形缓冲），不依赖「当场复现」。
+
+## 2026-12-11 rounded-lg 全仓语义类收口（UI Review P2，用户拍板「记 GTD 独立批次」）
+
+## 2026-12-16 间距全局 token 化收口（用户引用「4 倍数全局间距体系 + 格式塔按关系赋值」后拍板进 GTD）
+
+**现状核查结论（2026-12-16 实测）**：我们是 HIG 锚定体系，不完全守 4 网格——
+`tokens.json space` 13 条其中 7 条物化 `--spacing-*` 单源（段节奏 24/8、卡间距 12、
+卡内距 16）；但 TSX 1762 处间距全走裸 Tailwind 数字档（16 个取值），CSS 486 处含 px
+（28 个取值），机检
+`ar-verify-tokens` 不覆盖间距→散写无人管、不跟随 token 变化（与圆角 §44
+「字面量绕过 token」同族，圆角已治、间距未治）。24.3% 用半步 2/6/10/14px，
+CSS 15% 奇数 px。
+
+**要建立的规则**（待拍板细节，未实现）：
+1. 全局间距 token 化：以 4 为基数建关系阶梯（如组内小间距 / 组间 / 段间按嵌套层级
+   赋值），spec 新增成文的阶梯表；
+2. TSX/CSS 散写间距收口到 token 类（类 `rounded-lg` 收口批手法：先零视觉机械替换，
+   值修正逐处判角色）；
+3. 机检补间距规则（`border-radius` strict 同法，先 report 再硬闸）。
+
+**有意例外（不强迫 4 倍数，锚 HIG 度量）**：`rowPaddingY` 11（44 = 22 + 2×11 派生）、
+compact 行高 31/pad 7（行高 18 派生）、`floatingBottomInset` 21（iOS 26 浮动 tab bar
+实测）。Apple 本身不用纯 4 网格，锚点是字阶（17-22/15-20/13-18）与控件尺寸
+（44/36/28）——强迫 4 倍数会与系统设置列表对不齐。
+
+**用户拍板了「先进 inbox 立项」（2026-12-16），未定优先级**——按真机清单之外的后续项
+排，与「遗留批次」（上一轮：触屏图标钮变圆 / 幽灵 chip / 悬浮面板 20 / ℹ 浮层下钻 /
+菜单动效 / 长按禁选与选区 settle）同队排候选，择一或合并拍板。
+
 ## 2026-12-11 rounded-lg 全仓语义类收口（UI Review P2，用户拍板「记 GTD 独立批次」）
 
 > 全仓 100+ 处 `rounded-lg`（数字档，@theme inline 重映射后 = 14px = input 档值，走 token
@@ -94,3 +185,22 @@ settle 批（学习点②）v1 的「已了结」会话在本地筛选（移动�
 > 其余须逐处判断角色。② **值档修正**——菜单项/卡片位（现 14px vs 语义档 menu/card 20px）
 > 改语义类会**变渲染值**，属设计决策，逐处判断 + 全量视觉回归。来源：`/ui-review a2533c14`
 > 首轮实审 P2-2。
+
+## 2026-12-18 Pi M2 review 挂起项（shared 债，未本批修）
+
+> 来源：M2 的 code-reviewer + design-reviewer 报告（PI provider 配置/命令批）。已修：横幅反馈面（design P1）、
+> 措辞统一（design P2-1）、选择器第三次手抄收敛（design P2-2，`ConfigSelector` 入 `ui/composer-controls`）、
+> 探针断言质量（design P2-4 / code P1-1/P2-2/P2-3/P2-4/P3-10）、Enter 提交时间窗（code P2-5 pi 侧）。
+
+1. **slash 弹层行密度（design P2-3，共享债）**：`composer-trigger.tsx` label+description 同行 flex-wrap +
+   面板 `max-h-56`，pi 的 skill 描述是整句散文（行高 32–96px），19 条目录只能看到 2–3 条。claude/codex 同病。
+   候选修：description `line-clamp-2` / 只取首句 / 「仅高亮行显示描述」。
+2. **`ToolIcon` 未走 Phosphor 单轨（design P2-5，存量共享债）**：`tool-head.tsx` `skill`/`command` 是手绘
+   24 网格 stroke-1.5 路径；选择器图标已走 Phosphor。同屏两套字形。附带 `ToolIcon` className 纯拼接非 `cn()`
+   （frontend-notes §11 家族，当前未踩中）。同批 slash 弹层把两套字形放进同屏。
+3. **`lastKeyRef` 残留缺陷（code P2-5，claude/codex 同病）**：claude/codex composer 的 slash 项仍用
+   「keydown 置 key、onExecute 消费」裸 ref——Shift+Enter 换行 / IME 上屏 / 粘贴 / 草稿回填后无 keydown
+   即点项 → 误发送。pi 已改时间窗方案（`slashEnterAtRef` + 400ms），建议照抄两处。
+4. **`chat-idle-recycler > 定时扫描…下轮重试` 全量并行下时序 flaky**（2026-12-18 实测：全仓 test 并行 +
+   web 同时跑时 1 fail；api 包单跑 / 单文件 5 连跑稳定绿）。60ms 睡眠窗口在负载下错过第二轮扫描，与代码回归无关；
+   若后续频繁复现再调窗口。

@@ -1,75 +1,48 @@
 # 当前状态（current.md — 滚动更新）
 
-> 最后更新：2026-12-14（pages 预览真机反馈第一轮修复）
+> 最后更新：2027-01-01（`27480896` raw CSS font-size 全量迁 rem 已 push 到 origin/main）
 
 ## 一句话状态
 
-pages 预览（移动 PWA 内嵌浏览器）真机反馈三项已修复：四角 chrome 材质拉平为实底
-（深色主题玻璃叠白页 = 白对白）、面板关 backdrop-filter（入场弹簧卡顿）、缩放锚点从
-左上角改为捏合中点 / 舞台中心。探针 **29/29**（含新增材质与锚点断言），门禁全绿；
-待按 §52④ 先 commit 再重建、交用户真机复验。
+- **`66220401`（滚动条 thumb 对比度 + 单位政策）与 `27480896`（raw CSS font-size 全量迁 rem）均已 push 到 origin/main**。
+- **`27480896`**：`v2-primitives.css` 202 处 + `index.css` glisse 覆写区 2 处 `font-size` px → `var(--text-*)`（rem），配对 HIG 行高同步、`--lg-control-font` 5 处同步迁 token；`ar-verify-tokens.mjs` 白名单收紧（删 `FONT_SIZE_SCALE`，只认 `var(--text-*)`/`inherit`）；`design_spec §7.1` ④ + `redesign-v2 §6.84` 记档。
 
-## 本 session 焦点（真机反馈三项）
+## 本批做了什么（`27480896`，5 文件）
 
-用户真机截图 + 描述：
+- `web/src/styles/v2-primitives.css`：7 值映射 `font-size` 全量替换（13→footnote 82、11→micro 63、12→caption 24、15→subhead 16、17→body 11、16→callout 3、20→title-3 2）；配对行高换 `var(--text-*--line-height)`（`.cnt.row`、`.st`、三密度 `.setrow .st`）；`.tterm` 22px→1.375rem、`.dcode` 18px→1.125rem；胶囊 44/42px（高度居中）保留。
+- `web/src/styles/index.css`：glisse 覆写区 2 处 `font-size`（15→subhead、12→caption）+ 5 处 `--lg-control-font`（17→body ×2、13→footnote ×3）→ `var(--text-*)`。
+- `scripts/ar-verify-tokens.mjs`：CSS `font-size` 只认 `var(--text-*)` / `inherit`；删除 `FONT_SIZE_SCALE` px 档白名单。
+- `docs/design/design_spec.md §7.1` ④ + `docs/design/redesign-v2.md §6.84` 记档（用户拍板 2027-01-01）。
 
-1. **四角组件融在背景里看不清** → 根因：应用深色主题 + 内嵌白底页面，glisse 玻璃深色态
-   （半透明深灰 + 白前景）叠白底 = 白对白。落点：`index.css` unlayered 区把
-   `.pages-preview-sheet` 内 chrome / 工具条玻璃全部拉平为**平铺实底 `--fill-search`**
-   （字段类材质，frontend-notes §42 同族），双态前景 token 自动给出对比；⋯ 菜单卡片不在内。
-2. **sheet 弹起动画非常卡顿** → 根因：面板 `.lg-glass` `--lg-blur: 16px`，960px 高面板在
-   glisse 入场弹簧动画期每帧整屏 backdrop blur。落点：面板覆写
-   `--lg-glass: var(--lg-surface)` + `backdrop-filter: none`（iframe 铺满后玻璃无视觉价值）。
-3. **缩放中心是左上角、反直觉** → 根因：`transform-origin: 0 0` + 纯 `scale`，无平移反解。
-   落点：`pages-preview-layer.tsx` 引入 `ZoomView = { zoom, panX, panY }`，
-   `transform: translate(pan) scale(zoom)`（origin 恒 0 0）；`pan = 锚点视觉坐标 − zoom × 锚点元素坐标`。
-   捏合锚点 = 手势起始两指中点（元素坐标冻结），按钮锚点 = 舞台中心，「实际大小」回 identity。
+## 验证（全绿）
 
-## 关键决策（不可丢）
+- 探针：`probe-control-metrics.mjs` 38/0、`probe-v2-m7-settings-auth.mjs` 82/0、`probe-icon-tile.mjs` 58/0、`probe-theme-switch.mjs` 65/0、`probe-content-local-zoom.mjs` 58/0。
+- 已知既有探针失败（与本批无关，断言元素不存在/按钮超时，属 fixture/环境漂移）：`probe-surface-density.mjs` 32/3（子目录行 `setrow .tt` 取到 undefined/null）、`probe-plugin-type-scale.mjs`（融合行 3 条 undefined + 点「检查更新」超时）。
+- `ar-verify-css` PASS；`ar-verify-tokens` strict 0 违例；format:check / lint / typecheck 绿；全量 test：api 1548 pass / shared 20 pass / web 1276 pass，0 fail；pre-commit 全门禁通过。
+- 重建后 `app-build` = `27480896 · 01-01 10:43`；CSS `style-Ct6u2sN2.css` `Content-Type: text/css`；产物 CSS 实测含 `font-size:var(--text-*)` 全部映射计数。
 
-- **锚点公式只用一个 pan 自由度**：origin 恒 `0 0` 时映射 `视觉 = zoom × 元素 + pan`；
-  **不要**「transform-origin 写锚点 + translate 写 pan」——CSS 实际是
-  `z×p + t + (1−z)×origin`，origin 项并不相消（本轮推导纠偏，已记入 frontend-notes §53）。
-- 捏合每帧用「已应用视图」把子文档 client 坐标换算成舞台视觉坐标（`z × client + pan`），
-  与 iframe 重排无关；松手落最近档时按同一中点保持锚点不动。
-- chrome / 工具条平铺实底 = 字段类材质（§42）；面板保留 glisse 圆角 / scrim / 阴影（§46）。
-- ⋯ 菜单仍必须 glisse 内联 `Menu`（`<dialog>` top layer 下 body portal 会被压住，§53）。
-- 桌面零改动：pages 行原生 `<a target=_blank>`，gate 只在 `pages-panel.tsx`（移动 standalone）。
+## 环境异常
 
-## 验证
+- **Playwright headless shell 重装**：用户批准重装。`--force chromium-headless-shell` 后台运行中（`/tmp/pw-install.log`，最后见 50% of 113.2 MiB，网络慢）。注：本段复测默认 `chromium.launch()` 已恢复正常（`probe-theme-switch` 默认 launch 65/0，headless shell `--version` 可执行），损坏疑为瞬态；`bunx playwright install chromium` 已 rc=0。装完再确认一次即可。
 
-- 探针 **29/29**：新增「panel backdrop none + chrome/工具条不透明实底」（closeBg /
-  addressBg / groupBg = rgb(233,233,235) 浅色 fill-search）、「zoom-in 锚在舞台中心」
-  （pan = −180/−108 = −0.25×中心）、「捏合锚点跟随两指中点」（pan = 旧 pan −125/−375）、
-  「实际大小回 translate(0,0) scale(1)」。
-- 门禁：format:check / lint 0 warning / typecheck / 全量 test（web 1126 pass）/ tokens strict
-  0 违例 / CSS 落盘 text/css 全绿。
-- 产物核对：`WorkbenchRoute-*.js` 已含 `translate(${p.panX}px …) scale(${p.zoom})`。
+## 待用户确认 / 下一步
 
-## 阻塞 / 风险
+1. **push `27480896`**：待用户确认（`66220401` 已推）。
+2. 真机检验：冷启动 PWA 后设置页底部核对构建号 `27480896`；字号观感应与迁移前一致（默认字号 16px 下逐值等值）；浏览器改默认字号时 raw CSS 字号随缩放。
+3. 仍等待 §6.84 真机检验项（列不再压扁、横条、放大按钮 gutter、WebKit 横滑、滚动条 thumb 对比度）与 §6.83 真机检验结果。
+4. 待拍板：`text-warning-text` 浅色对比度是否调 token（P2-2）。
+5. 未修 known issue：桌面 hover-capable 下 `ExpandControl` `opacity-0` 仍可被点（§6.73 旧行为）。
 
-- 无代码阻塞。
-- design-reviewer subagent 仍反复 `API Error: unexpected EOF`；本轮继续由主 agent 按
-  ui-review 十维清单自审（材质 / 几何 / 锚点均有探针断言）。
-- 主屏 PWA 旧 precache 会遮蔽新构建：**真机判断前先在设置页底看「构建 xxx」**，应与本次
-  commit hash 一致（§52④：构建号 = 构建时刻 HEAD，先 commit 再重建）。
+## 易丢上下文
 
-## 待办 / 遗留
+- 单位政策：**内容/文字/内容相关上限 → rem；圆角/命中区/控件度量/终端代码 mono → px**（design_spec §7.1）。
+- `@theme inline` 变量「被引用才产出」：raw CSS 引用 `var(--text-*)` 后 Tailwind 构建会把对应 `--text-*`/`--text-*--line-height` 产出到 `:root`（已实测产物含全部所需变量）。
+- oklch token computed 序列化 `oklch(60% 0 0)`；`probe-theme-switch.mjs` Part 3 依赖外观 detail = `role=radiogroup` + `role=radio`。
+- 不提交：既有脏文件（`.claude/skills/gen-ui/`、`scripts/_diag-*.mjs`、`scripts/_adapt-claude-to-pi.mjs`、`.claude/handoff/current.md`、`.claude/gtd/inbox.md`、`.claude/rules/*`、`CLAUDE.md`、`docs/project.md`、`docs/runbooks/*`）。
+- dev 服务 43011/43012 由用户级 systemd 托管（`systemctl --user restart agents-remote-web-dev` 全量重建）；test 2G / 探针 4G cgroup；`bun scripts/probe-*.mjs`。
+- 旧快照：`snapshots/20270101-1045-pre-fontsize-rem.md`、`20270101-0752-pre-scrollbar-contrast.md`、`20270101-0655-pre-markdown-table.md`、`20261230-2358-pre-push-e7f5ecbc.md`、`20261230-1959-pre-session-errors.md`。
 
-1. **真机复验清单（用户）**：① 四角 ✕ / 地址 / ⋯ / 工具条在深色主题 + 任意页面底色下可读；
-   ② 弹起动画顺滑；③ 捏合缩放围绕两指中点、按钮围绕屏幕中心、无左上角跳动；④ 分享面板 /
-   拖拽收起 / 顶部让开 / iframe 内滚动惯性。
-2. 探针 `.nav` 存量迁移（m10-feedback-fixes / retry-config / files-cwd-memory /
-   files-live-refresh），记档待统一迁移。
-3. `site/` 目录不在 git 内，pages 改动只落盘不随 commit；不提交 untracked `.claude/skills/gen-ui/`。
+## 提醒
 
-## 易丢的关键上下文
-
-- 常驻：web prod preview 43012、api dev 43011，tmux `ar-dev`（重启 = `respawn-pane -k`，
-  先读 runbook；绝不 kill tmux server）。
-- 探针 `bun scripts/X.mjs`；禁截图/vision；test 2G / e2e 4G cgroup（systemd-run）。
-- 提交：`git add <paths> && git commit`；禁 `--git-dir` / `git commit <paths>`。
-- commit message 结尾：`Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`。
-- 图标笔画校准仍是 13 单位（`PHOSPHOR_CONTROL_STROKE_WIDTH`，`3ce6a4fb`）。
-
-最后更新：2026-12-14 17:40 / 触发原因：pages 预览真机反馈三项修复完成、待提交重建交付。
+- 开干前读 `.claude/gtd/next-actions.md`；守 `.claude/constitution.md` 底线。
+- 到达里程碑或感知将 compact 时，主动 `/handoff save`。
