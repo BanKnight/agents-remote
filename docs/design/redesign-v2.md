@@ -4550,5 +4550,14 @@ wide8（8 列 × 40 字符）332 容器 `wrapSw=2049`、单元格 256×16；smal
   3.24:1，浅色最紧 0.6 对 `#e9e9eb` 3.26:1）；全局 html/body 滚动条与 `.mdtable-scroll` 同 token
   同步生效。`design_spec.md §7.14` 同步；探针 `probe-theme-switch.mjs` 锁两态 token 值与对比度
   ≥3:1（防回潮）。
+- 用户拍板（2027-01-01 追加，赞成建议）：**raw CSS `font-size` 全量迁 rem**——
+  `web/src/styles/v2-primitives.css`（202 处）与 `index.css` glisse 覆写区（2 处）的
+  `font-size: NNpx` 全部替换为语义 token `var(--text-*)`（11→micro / 12→caption /
+  13→footnote / 15→subhead / 16→callout / 17→body / 20→title-3；token 值本就是 rem，
+  默认字号 16px 下逐值等值、零观感变化；用户改浏览器默认字号时随字号缩放）；配对的 HIG
+  行高 px 同步换 `var(--text-*--line-height)`（13/18、12/16、11/13 档；`.tterm` 22px /
+  `.dcode` 18px 换 1.375rem / 1.125rem；胶囊 44/42px 是高度居中不是字行高，保留）。
+  `scripts/ar-verify-tokens.mjs` 的 CSS `font-size` 白名单收紧：只认 `var(--text-*)` /
+  `inherit`，px 字面量不再放行（防回潮；`design_spec.md §7.1` 单位政策条 ④ 同步）。
 - 未修（Know issue）：桌面 hover-capable 下 `ExpandControl` `opacity-0` 仅视觉隐藏，仍可
   被点（既有 §6.73 行为，属独立交互 polish，本批不动）。

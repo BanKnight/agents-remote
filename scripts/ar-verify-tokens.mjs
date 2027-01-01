@@ -8,8 +8,9 @@
 // 检查四类违例：
 //   1. 散落 HEX：源码里的 #RGB/#RRGGBB(AA)（组件类名、样式字符串、svg fill 等）；
 //   2. 裸 Tailwind 色阶：{bg,text,border,...}-{色名}-{档位}（含 /透明度 后缀）；
-//   3. 字阶/圆角散值（2026-12-02 iOS 26 字阶与圆角重建）：
-//      - web/src 全部 CSS 的 font-size 必须 ∈ 11/12/13/15/16/17/20/22/28/34 档；
+//   3. 字阶/圆角散值（2026-12-02 iOS 26 字阶与圆角重建；2027-01-01 字阶全量迁 rem 收紧）：
+//      - web/src 全部 CSS 的 font-size 只认 var(--text-*) / inherit（px 字面量不再放行——
+//        raw CSS 204 处 px 已迁 var(--text-*)，见 design_spec §7.1 单位政策 / redesign-v2 §6.84）；
 //      - border-radius 必须是 var(--radius-*)，只额外放行 {0, 50%, inherit}
 //        （**不留 px 字面量白名单**——2026-12-03 搜索框圆角漏网教训，frontend-notes §44）；
 //        （--radius-glyph 专供 ≤20px 内嵌字形，不属 surface 阶梯）；
@@ -49,19 +50,9 @@ const HEX_RE = /#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{8}\b|#[0-9a-fA-F]{3,4}\b/g;
 const SCALE_RE =
   /\b(?:bg|text|fill|stroke|from|to|via|shadow|decoration|accent|caret|placeholder|border(?:-[trblxyse])?|divide(?:-[xy])?|ring(?:-offset)?|outline)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)(?:-\d{2,3})?(?:\/\d{1,3})?(?![\w-])/g;
 
-// 2026-12-02 iOS 26 字阶 / 圆角档（tokens.json typography / radius）。
-const FONT_SIZE_SCALE = new Set([
-  "11px",
-  "12px",
-  "13px",
-  "15px",
-  "16px",
-  "17px",
-  "20px",
-  "22px",
-  "28px",
-  "34px",
-]);
+// 字阶 / 圆角散值检查（tokens.json typography / radius）。
+// 2027-01-01 起 CSS font-size 只认 var(--text-*) / inherit（rem token）；原 px 档白名单
+// （11/12/13/15/16/17/20/22/28/34px）随 raw CSS 全量迁 rem 一并删除，px 字面量不再放行。
 /** border-radius 只接受变量与真中性值——**不留 px 档白名单**。
  *
  * 2026-12-03 教训（frontend-notes §44）：上一版把 10/12/14/18/20/28/999px 当合法档，
@@ -112,14 +103,13 @@ function scanScaleValues(file, rel, violations) {
     for (const m of line.matchAll(FONT_SIZE_RE)) {
       const v = m[1].trim();
       if (v.startsWith("var(--text-") || v === "inherit") continue;
-      if (!FONT_SIZE_SCALE.has(v))
-        violations.push({
-          file: rel,
-          line: i + 1,
-          kind: "字号散值",
-          text: `font-size: ${v}`,
-          snippet: t.slice(0, 100),
-        });
+      violations.push({
+        file: rel,
+        line: i + 1,
+        kind: "字号散值",
+        text: `font-size: ${v}`,
+        snippet: t.slice(0, 100),
+      });
     }
     for (const m of line.matchAll(RADIUS_RE)) {
       const v = m[1].trim();

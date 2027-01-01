@@ -531,7 +531,7 @@ body {
 .lg-input.app-search {
   --lg-control-size: 36px;
   --lg-control-pad: 12px;
-  --lg-control-font: 17px;
+  --lg-control-font: var(--text-body);
   border-radius: var(--radius-input);
   max-width: none;
   /* glisse 基础态 width:100%(unlayered)与 margin 并存会溢出容器(width 100% 不减
@@ -563,7 +563,7 @@ body {
 }
 .lg-input.app-search[data-size="sm"] {
   --lg-control-size: 28px;
-  --lg-control-font: 13px;
+  --lg-control-font: var(--text-footnote);
 }
 /* 程序化 focus(autoFocus / ⌘F)glisse 会挂 [data-focus-ring] 2px outline(旧 input
    outline-none 零环)——搜索框的聚焦指示由 caret + 展开动画承担,消环保持替换前行为
@@ -574,7 +574,7 @@ body {
 @media (min-width: 1024px) {
   .lg-input.app-search {
     --lg-control-size: 32px;
-    --lg-control-font: 13px;
+    --lg-control-font: var(--text-footnote);
   }
 }
 
@@ -676,7 +676,7 @@ body {
   .lg-menu-card .lg-menu-item {
     min-height: 44px;
     padding-block: 10px;
-    font-size: 15px;
+    font-size: var(--text-subhead);
   }
 }
 
@@ -692,7 +692,7 @@ body {
   --lg-control-pad: 12px;
   border-radius: var(--radius-tile);
   font-family: var(--font-mono, ui-monospace, "SF Mono", Consolas, monospace);
-  font-size: 12px;
+  font-size: var(--text-caption);
   font-weight: 500;
   line-height: var(--line-height-ui);
 }
@@ -705,7 +705,7 @@ body {
 .lg-button.git-commit-btn,
 .lg-button.git-push-btn,
 .lg-button.git-push-confirm-btn {
-  --lg-control-font: 17px;
+  --lg-control-font: var(--text-body);
   /* 关键操作给 prominent 字重（HIG buttons）；glisse `.lg-button { font: inherit }`
      不设字重，不覆写会继承 body 400，与普通行同重。 */
   font-weight: 600;
@@ -713,7 +713,7 @@ body {
 [data-desktop-inspector] .lg-button.git-commit-btn,
 [data-desktop-inspector] .lg-button.git-push-btn,
 [data-desktop-inspector] .lg-button.git-push-confirm-btn {
-  --lg-control-font: 13px;
+  --lg-control-font: var(--text-footnote);
 }
 /* 命中下限：视觉高 40（glisse size=lg），上下各外扩 2px = 44（HIG 44×44）。用
    ::before（::after 被 glisse 玻璃按压高光占用）；按钮上方 mt-3 = 12px 余量，不会
