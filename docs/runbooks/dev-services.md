@@ -4,11 +4,17 @@ ar-dev 服务的启动、重启与关闭流程。**web 长期跑生产构建（`
 
 > **2026-12-28 起 api 由用户级 systemd service 托管**（`agents-remote-api-dev`，unit 在
 > `~/.config/systemd/user/agents-remote-api-dev.service`）：`bun --watch src/index.ts` 开发体验不变，
-> 另获 `Restart=always`（OOM/crash 后 3s 自动拉起，起因见 12-28 api 被 OOM killer 杀）与 cgroup 护栏
-> `MemoryHigh=3.6G` / `MemoryMax=5.4G`（按物理内存 18GiB 的 20% / 30%；写绝对值——容器内
-> systemd 的 `%` 按宿主总内存折算，与 `free` 看到的 18G 不一致）。已 `enable-linger`（开机自启）。
+> 另获 `Restart=always`（OOM/crash 后 3s 自动拉起，起因见 12-28 api 被 OOM killer 杀）与 cgroup 硬限
+> `MemoryMax=15G`（18GiB 开发机从宽；写绝对值——容器内 systemd 的 `%` 按宿主总内存折算，与 `free`
+> 看到的 18G 不一致）。**不设 `MemoryHigh`**：12-30 实证本机虚拟 swap 仅 512M，匿名内存超软限换不出去
+> → 内核无限 direct reclaim 抖动、整组进程卡 D 态、API 2h 无响应（详见下文「MemoryHigh 抖动事故」）。
+> 已 `enable-linger`（开机自启）。
 > 日志：`journalctl --user -u agents-remote-api-dev -f`；tmux `ar-dev:api` window 只是 tail 日志。
-> **不要再在 tmux 里起 api**（43011 / runtimeDir 冲突）。web 仍在 tmux `ar-dev:web`。
+> **2026-12-30 起 web 同样托管**（`agents-remote-web-dev`）：服务器重启后 tmux server 不会自己
+> 回来 → `ar-dev:web` 消失 → 43012 无监听 → tunnel 全断（api 虽有 linger 自启但没人接 43012）。
+> 改为用户级 service 托管 `scripts/ar-dev-web.sh`，`Restart=always` + 同 linger，内存硬限
+> `MemoryMax=4G`（同样不设 MemoryHigh）。日志：`journalctl --user -u agents-remote-web-dev -f`；
+> tmux `ar-dev:web` 也只是 tail 日志。**不要再在 tmux / 手动跑 api 或 web 本体**（端口/runDir 冲突）。
 >
 > 改 unit 文件后：`systemctl --user daemon-reload` 再 `restart`（只改代码不用 reload，`bun --watch` 自己热重启）。
 
@@ -23,8 +29,15 @@ systemd 用户级 service 同时兜住两条：
 
 - `ExecStart=bun --watch src/index.ts` —— 热重启开发体验不变；工作目录 `api/`，`PATH` 前置 `node_modules/.bin` + `~/.bun/bin`（与 `deploy/agents-remote.service` 同源，裸名 spawn claude/tmux 要走 PATH）。
 - `Restart=always` + `RestartSec=3` —— 进程退出（OOM 被杀 / crash / 正常退出）3s 后自动拉起。**只有显式 `systemctl --user stop`（或 `disable`）才阻止复活**。
-- `MemoryHigh=3.6G`（软限，超出开始回收） / `MemoryMax=5.4G`（硬限，撞上 OOM 只发生在自家 cgroup：api + 全部 agent 子进程树）—— 主进程被杀后由 `Restart=always` 拉起，不拖垮整机。
+- `MemoryMax=15G`（硬限；18GiB 开发机从宽。撞上 OOM 只发生在自家 cgroup：api + 全部 agent 子进程树，杀组内最大进程；主进程被杀后由 `Restart=always` 拉起，不拖垮整机）。**不设 `MemoryHigh`**（原因见下节事故）。
 - `enable-linger`（`loginctl enable-linger`）—— 用户 manager 在未登录时也常驻，配合 `WantedBy=default.target` 开机自启。
+
+### 2026-12-30 MemoryHigh 抖动事故（为什么不设 MemoryHigh + 限值调整历史）
+
+- **现象**：16:00 左右用户反馈「连不上」——web 静态页 200，但 `43011` 只 listen 不响应（health 超时 25s）。api 服务 `active`、未重启过，journal 最后一条 14:09:53（静默 2h）。
+- **根因**：api cgroup 内存 4.1G 越过 `MemoryHigh=3.6G`，而本机虚拟 swap 仅 512M 且已满 → 匿名内存**换不出去**，内核在 high 上做无限 direct reclaim：`memory.events high` 2880 万次、`pgscan_direct` 70 亿页、`full` 压力 99%；bun + 两个 claude 全部卡 `D` 态、wchan=`mem_cgroup_handle_over_high`。**宿主 `free` 还有 11G——不是整机 OOM，是 cgroup 软限自锁**。吃满内存的是 claude 会话派生的进程：`python3 -` 把一个 28 万行 JSONL 转写 `open().read().split("\n")` 读进内存（RSS 2.3G）+ 同 cgroup 的 22router `vite dev`（0.9G）+ workerd（0.3G）。
+- **恢复**：不需要 kill/重启——**上调 limits 即解锁**：`systemctl --user set-property agents-remote-api-dev MemoryHigh=infinity MemoryMax=15G`（热应用，不杀会话），cgroup 压力解除、API 立即 200。若在 `set-property` 前进程已卡 D 态很久，被卡住的 claude（Bun standalone）恢复瞬间可能 SIGSEGV 退出（本次两个会话 exit 139，interrupted 可在 UI resume）。
+- **限值历史**：12-28 初设 `MemoryHigh=3.6G`/`MemoryMax=5.4G`（18GiB 的 20%/30%）→ 12-30 事故后**删 MemoryHigh**，`MemoryMax` 12G →（用户拍板「开发机从宽」）**15G**；web 同步删 `MemoryHigh=1.5G`、`MemoryMax` 3G → **4G**。教训：**swap 极小（512M）的机器上，对含大量不可换出匿名内存的 cgroup 设 `MemoryHigh` 是陷阱**——要么从宽设 high，要么干脆只留 `MemoryMax`（撞硬限 = cgroup OOM 杀最大进程 + `Restart=always`，不会整组锁死）。
 
 与生产形态的关系：生产部署（裸机自托管）用**系统级** service `deploy/agents-remote.service`（同样 `Restart=always` / `RestartSec=3`，`MemoryMax=4G`），见 [Deployment Runbook](./deployment.md) 形态三。这里的用户级 service 是同一思路的本地 dev 版（不需要 root，unit 在 `~/.config/systemd/user/`）。
 
@@ -49,11 +62,12 @@ web 的 service worker（precache、`navigateFallback`、`registerSW`）**只在
 ```bash
 # api —— 用户级 systemd service（bun --watch，Restart=always，cgroup 内存护栏）
 systemctl --user enable --now agents-remote-api-dev
-# 日志窗口（不托管进程）：tmux ar-dev:api window 跑 journalctl --user -u agents-remote-api-dev -f
-
-# web —— tmux session ar-dev 的 web window
-scripts/ar-dev-web.sh
+# web —— 用户级 systemd service（scripts/ar-dev-web.sh，Restart=always，cgroup 内存护栏）
+systemctl --user enable --now agents-remote-web-dev
+# 日志窗口（不托管进程）：tmux ar-dev 的 api / web window 各跑一条 journalctl --user -u … -f
 ```
+
+开机自启依赖 `loginctl enable-linger deploy`（两服务均 `WantedBy=default.target`）；tmux 只是人看的日志窗口，不托管任何服务进程。
 
 无需设置目录环境变量：api 默认持久状态落 `~/.local/share/agents-remote/state`、易失运行时落
 `$XDG_RUNTIME_DIR/agents-remote`——dev 与 systemd 形态同源（启动日志分别打印 state/runtime 两行）。
@@ -69,52 +83,33 @@ scripts/ar-dev-web.sh
 
 ## 重启
 
-### 人在 tmux 内手动重启
+### 手动重启（api / web 都走 systemctl）
 
-- **api**：不在 tmux 里——`systemctl --user restart agents-remote-api-dev`（OOM/crash 也会被 `Restart=always` 3s 自动拉起）。
-- **web**：window 的 pane 进程**无 shell 包裹**（创建 window 时命令直接作为 pane 进程跑），`C-c` 杀掉进程后 pane 变 dead——里面没有 shell 可以再输入命令。因此人工重启同样走 `respawn-pane`（在任意 tmux 提示符，或 `C-b :` 命令提示符内执行）：`respawn-pane -k -t ar-dev:web 'scripts/ar-dev-web.sh'`。强制重建 web 也是 respawn web（脚本首步就是全量 build）。
+- **api**：`systemctl --user restart agents-remote-api-dev`（OOM/crash 也会被 `Restart=always` 3s 自动拉起）。
+- **web**：`systemctl --user restart agents-remote-web-dev`（脚本首步就是全量 build，等同强制重建；`vite build --watch` 与 `vite preview` 整个 cgroup 一起重启）。
+- 改 unit 文件后先 `systemctl --user daemon-reload` 再 `restart`；只改代码不用 reload（api `bun --watch` 自己热重启，web `build --watch` 自己重建）。
 
-### 从外部通过 tmux 重启（脚本 / agent）
+### tmux 只是日志窗口（不再托管进程）
 
-> 🔴 **红线：只重启目标 window 内的服务进程，绝不杀 tmux 本身。**
-> 禁止 `tmux kill-server`、`tmux kill-session -t ar-dev`、`kill <tmux-server-pid>`，也不要把 `tmux kill-window` 当作重启手段——它只该用于清理已 dead 的堆积 window（见第 5 步）。**重启 = 让目标进程重新跑起来，不是 = 摧毁 window/session。**
+tmux `ar-dev` 的 `api` / `web` 两个 window 现在只跑 `journalctl --user -u <unit> -f`：
+服务进程由 systemd 用户 manager 管，**tmux server 重启/消失不影响服务**。
 
-背景（2026-09-08 起）：`~/.tmux.conf` 已持久化 `set -g remain-on-exit on`——服务进程退出后 window **保留为 dead pane**（`dead=1`，可继续 `capture-pane` 看退出前日志），不再自动关闭。此前「进程退出 → window 自动关闭」是 `remain-on-exit off`（tmux 默认）时代的行为，runbook 曾据此以 `send-keys C-c` 为标准重启方式；**现已废弃**——dead pane 里没有 shell，`send-keys` 无处落地，必须 `respawn-pane`。
+- 若 tmux session 整个没了（如机器重启后），随时重建日志窗口（不要 kill 任何东西）：
 
-脆弱点（踩过的坑）：window **index 会变**（增删 window、renumber），硬编码 `ar-dev:0` 作 target 会在「list 完到 respawn 之间」的任意时刻失效，报 `can't find window: 0`。因此：
+  ```bash
+  tmux new-session -d -s ar-dev -n api -c /home/deploy/workspace/agents-remote \
+    'journalctl --user -u agents-remote-api-dev -f -n 80'
+  tmux new-window -t ar-dev -n web -c /home/deploy/workspace/agents-remote \
+    'journalctl --user -u agents-remote-web-dev -f -n 80'
+  ```
 
-1. **用 window name 作 target，不用 index**。name（`api`/`web`）稳定；启动 window 时务必用 `tmux new-window -n api` / `-n web` 固定 name。
-
-2. **操作前即时确认 target 状态**，不要复用几步之前的旧 list 结果（中间隔真实等待时间，状态可能已变）。`dead=0` 活、`dead=1` 死，两者都可 `respawn-pane`：
-
-   ```bash
-   tmux list-windows -t ar-dev -F '#{window_name} #{pane_current_command} dead=#{pane_dead}'
-   # 应能看到 api / web
-   ```
-
-3. **标准重启**：api 走 `systemctl --user restart agents-remote-api-dev`（unit 重载后先 `daemon-reload`）；web 走 `respawn-pane -k`（一步完成：杀旧进程 + 同 window 重跑新命令；cwd 继承 window 创建时的 `-c`）：
-
-   ```bash
-   systemctl --user restart agents-remote-api-dev
-   tmux respawn-pane -k -t ar-dev:web 'scripts/ar-dev-web.sh'
-   ```
-
-4. **target window 不存在时**（tmux server 重启过 / session 整个没了）→ `new-session` / `new-window` 重建，不要 kill 任何东西（api window 只是 journal tail，api 进程本身由 systemd 管）：
-
-   ```bash
-   tmux new-session -d -s ar-dev -n api -c /home/deploy/workspace/agents-remote \
-     'journalctl --user -u agents-remote-api-dev -f -n 80'
-   tmux new-window -t ar-dev -n web -c /home/deploy/workspace/agents-remote 'scripts/ar-dev-web.sh'
-   ```
-
-   `respawn-pane`/`send-keys` 报 `can't find window: api` 本身是无害信号——它说明 tmux 找不到 target 而拒绝执行，**没有**真正发出；此时按本步重建即可。
-
-5. **dead window 堆积清理**：`remain-on-exit on` 的代价是死 window 会保留堆积。确认 pane 已 dead（`dead=1`）后才可 `tmux kill-window -t ar-dev:<name>` 清理；活 window 仍走第 3 步 respawn。
+- 若某次临时在 tmux 里手动起了 `scripts/ar-dev-web.sh` 或 api 本体，先停掉（`respawn-pane -k` 成日志命令或 `kill`）再让 systemd 服务接管，避免 43011/43012 端口冲突。
+- 🔴 **红线（仍有效）：绝不杀 tmux 本身**——禁止 `tmux kill-server`、`tmux kill-session -t ar-dev`、`kill <tmux-server-pid>` 当作重启手段（那只影响日志窗口，重启服务用 systemctl）。
 
 ## 关闭 / 清理孤儿
 
-- **api**：`systemctl --user stop agents-remote-api-dev`（停止后 `Restart=always` 不再拉起；需要再起来时 `start`）。
-- **web / 临时验证进程**：必须在 tmux 内管理。如果某进程变孤儿（`PPID=1`，tmux 外残留），只能 `kill <pid>` 清理后再在 tmux 内重启：
+- **api / web**：`systemctl --user stop agents-remote-api-dev` / `agents-remote-web-dev`（停止后 `Restart=always` 不再拉起；需要再起来时 `start`）。
+- **临时验证进程**：必须在 tmux 内管理。如果某进程变孤儿（`PPID=1`，tmux 外残留），只能 `kill <pid>` 清理后再在 tmux 内重启：
 
 ```bash
 ps -ef | grep -E 'vite|bun' | grep -v grep

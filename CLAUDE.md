@@ -39,5 +39,5 @@
 - **供应链**：新增/升级依赖前先 `/check-deps`——发布 <7 天降级到次新，pre-alpha 换库优先（见 `rules/supply-chain.md`）。
 - **安全边界**：Project-scoped 输入必须过 Project-safe resolver；系统命令一律 argv 数组；密钥不入库、不回显。
 - **工具优先**：理解代码用 codegraph（`codegraph_explore`）；调研用 tvly；库文档用 Context7；验证用 DOM 几何硬数据（禁截图/vision 验证 UI）。
-- **dev 服务**：web=prod build（tmux `ar-dev:web`）、api=dev（用户级 systemd service `agents-remote-api-dev`，`bun --watch` + `Restart=always` + cgroup 护栏，OOM/crash 自动复活；重启 `systemctl --user restart`），固定端口 43011/43012，tmux `ar-*` 命名（见 `rules/dev-environment.md`）。
+- **dev 服务**：api=dev（`bun --watch`）、web=prod build（`scripts/ar-dev-web.sh`）；两者均由用户级 systemd service 托管（`agents-remote-api-dev` 43011 / `agents-remote-web-dev` 43012，`Restart=always` + cgroup 内存护栏 + `enable-linger` 开机自启，OOM/crash/机器重启后自动拉起；重启 `systemctl --user restart <unit>`，日志 `journalctl --user -u <unit> -f`；tmux `ar-dev` 的 api/web window 只是 journal tail 日志窗口，不托管进程），固定端口 43011/43012，tmux `ar-*` 命名（见 `rules/dev-environment.md`）。
 - **文档沉淀**：工程教训 → `.claude/rules/`；产品/规格/设计知识 → `docs/`（遵循 `docs/AGENTS.md` 治理与索引规则）。
