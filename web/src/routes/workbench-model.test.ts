@@ -43,6 +43,7 @@ import {
   splitLeafWithActiveTab,
   stickyWorkbenchSearch,
   tabIdOf,
+  tabProjectName,
   validateLayoutV3,
   validateWorkbenchSearch,
   withBasePanelTabs,
@@ -1312,4 +1313,47 @@ test("withBasePanelTabs: file/wikiread 标签保持相对序后置、幂等引�
     { id: "file:p1/x.ts", kind: "file", path: "p1/x.ts" },
   ];
   expect(withBasePanelTabs(full)).toBe(full);
+});
+
+test("tabProjectName: 各 kind 取所属项目名（§6.86 侧栏跟随活动 tab 的项目 scope）", () => {
+  // session / git / skill / wikiread 直接取 projectName。
+  expect(tabProjectName({ kind: "session", projectName: "proj1", sessionId: "s1" })).toBe("proj1");
+  expect(
+    tabProjectName({
+      kind: "git",
+      mode: "scope",
+      projectName: "proj2",
+      scope: "worktree",
+      path: "a.ts",
+    }),
+  ).toBe("proj2");
+  expect(
+    tabProjectName({
+      kind: "git",
+      mode: "compare",
+      projectName: "proj2",
+      base: "main",
+      compare: "feat",
+      path: "a.ts",
+    }),
+  ).toBe("proj2");
+  expect(tabProjectName({ kind: "skill", projectName: "proj1", name: "ui" })).toBe("proj1");
+  expect(tabProjectName({ kind: "wikiread", projectName: "proj2", slug: "home" })).toBe("proj2");
+  // file ref path=全路径 → 首段项目名（含嵌套目录）。
+  expect(tabProjectName({ kind: "file", path: "proj1/src/index.ts" })).toBe("proj1");
+  expect(tabProjectName({ kind: "file", path: "proj2/README.md" })).toBe("proj2");
+  // render 无项目语义 → null（调用方保持当前 scope）。
+  expect(tabProjectName({ kind: "render", id: "r1" })).toBeNull();
+  // 空 projectName / 空 path / 无 `/` / 前导 `/` / 缺项目内路径的畸形全路径降级 null。
+  expect(tabProjectName({ kind: "session", projectName: "", sessionId: "s1" })).toBeNull();
+  expect(
+    tabProjectName({ kind: "git", mode: "scope", projectName: "", scope: "staged", path: "a.ts" }),
+  ).toBeNull();
+  expect(tabProjectName({ kind: "skill", projectName: "", name: "ui" })).toBeNull();
+  expect(tabProjectName({ kind: "wikiread", projectName: "", slug: "home" })).toBeNull();
+  expect(tabProjectName({ kind: "file", path: "" })).toBeNull();
+  expect(tabProjectName({ kind: "file", path: "/" })).toBeNull();
+  expect(tabProjectName({ kind: "file", path: "/src/a.ts" })).toBeNull();
+  expect(tabProjectName({ kind: "file", path: "proj1" })).toBeNull();
+  expect(tabProjectName({ kind: "file", path: "proj1/" })).toBeNull();
 });

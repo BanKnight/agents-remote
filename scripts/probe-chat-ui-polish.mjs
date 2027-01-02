@@ -50,6 +50,14 @@ const SESSIONS = {
     status: "running",
     createdAt: "2026-12-26T00:00:00.000Z",
   },
+  activityAbsorbed: {
+    id: "agent_polish-activity-absorbed",
+    projectName,
+    provider: "claude",
+    displayName: "Polish Activity Absorbed",
+    status: "running",
+    createdAt: "2026-12-26T00:00:00.000Z",
+  },
 };
 
 const json = (body) => ({
@@ -656,6 +664,139 @@ async function feedActivity(page, s) {
     },
   });
   await page.waitForTimeout(30);
+}
+
+// §6.85 回归夹具：顶层思考+工具活动与子 agent body 子消息（parent_tool_use_id →
+// absorbed，留在顶层 thread.messages 但由 AgentContainer 按 bodyIndices 渲染）交错。
+// 旧逻辑 absorbed 行会切断 groupable run → 3 个「2 项」碎片组；修复后 hidden 透明 →
+// 顶层活动合并为 1 个「6 项」组（短组「2 项」仍独立，Agent 卡本身非活动）。
+async function feedActivityAbsorbed(page, s) {
+  const send = (d) => s.send(JSON.stringify(d));
+  send({ type: "session_init", resume: false });
+  sendUser(send, "u-abs", "m-u-abs", "后台起一个子 agent，同时继续主线程检查。");
+  await page.waitForTimeout(40);
+
+  // 短组：2 项（思考 + 工具），位于 Agent 之前
+  sendThinkingTokens(send, 49);
+  sendAssistantThinkingToolUse(
+    send,
+    "a-abs-short",
+    "m-abs-short",
+    ACTIVITY_SHORT_REASONING,
+    "toolu-abs-short",
+    "Bash",
+    { command: "pwd", description: "PWD" },
+  );
+  await page.waitForTimeout(30);
+  sendToolResult(send, "r-abs-short", "m-r-abs-short", "toolu-abs-short", "/repo\n");
+  await page.waitForTimeout(30);
+
+  // 子 agent 启动（非 groupable，AgentContainer）
+  sendToolUse(send, "a-abs-agent", "m-abs-agent", "toolu-abs-agent", "Agent", {
+    subagent_type: "Explore",
+    description: "后台扫描",
+  });
+  await page.waitForTimeout(30);
+  // 子 agent body 子消息（absorbed）
+  send({
+    type: "assistant",
+    uuid: "a-abs-body-text-1",
+    parent_tool_use_id: "toolu-abs-agent",
+    message: {
+      id: "m-abs-body-text-1",
+      role: "assistant",
+      content: [{ type: "text", text: "子 agent 工作中" }],
+    },
+  });
+  await page.waitForTimeout(30);
+
+  // 主线程顶层活动 1（思考 + 工具）
+  sendThinkingTokens(send, 120);
+  sendAssistantThinkingToolUse(
+    send,
+    "a-abs-top-1",
+    "m-abs-top-1",
+    "主线程第一段思考。",
+    "toolu-abs-top-1",
+    "Bash",
+    { command: "bun test", description: "Run tests" },
+  );
+  await page.waitForTimeout(30);
+  sendToolResult(send, "r-abs-top-1", "m-r-abs-top-1", "toolu-abs-top-1", "ok");
+  await page.waitForTimeout(20);
+
+  // 子 agent body 子消息（absorbed tool-card + result）
+  send({
+    type: "assistant",
+    uuid: "a-abs-body-tool",
+    parent_tool_use_id: "toolu-abs-agent",
+    message: {
+      id: "m-abs-body-tool",
+      role: "assistant",
+      content: [
+        {
+          type: "tool_use",
+          id: "toolu-abs-body-1",
+          name: "Read",
+          input: { file_path: "/repo/body.ts" },
+        },
+      ],
+    },
+  });
+  send({
+    type: "user",
+    uuid: "r-abs-body-tool",
+    parent_tool_use_id: "toolu-abs-agent",
+    message: {
+      id: "m-r-abs-body-tool",
+      role: "user",
+      content: [{ type: "tool_result", tool_use_id: "toolu-abs-body-1", content: "body content" }],
+    },
+  });
+  await page.waitForTimeout(30);
+
+  // 主线程顶层活动 2
+  sendThinkingTokens(send, 130);
+  sendAssistantThinkingToolUse(
+    send,
+    "a-abs-top-2",
+    "m-abs-top-2",
+    "主线程第二段思考。",
+    "toolu-abs-top-2",
+    "Read",
+    { file_path: "/repo/top.ts" },
+  );
+  await page.waitForTimeout(30);
+  sendToolResult(send, "r-abs-top-2", "m-r-abs-top-2", "toolu-abs-top-2", "top");
+  await page.waitForTimeout(20);
+
+  // 子 agent body 子消息（absorbed 文本）
+  send({
+    type: "assistant",
+    uuid: "a-abs-body-text-2",
+    parent_tool_use_id: "toolu-abs-agent",
+    message: {
+      id: "m-abs-body-text-2",
+      role: "assistant",
+      content: [{ type: "text", text: "子 agent 继续" }],
+    },
+  });
+  await page.waitForTimeout(30);
+
+  // 主线程顶层活动 3
+  sendThinkingTokens(send, 140);
+  sendAssistantThinkingToolUse(
+    send,
+    "a-abs-top-3",
+    "m-abs-top-3",
+    "主线程第三段思考。",
+    "toolu-abs-top-3",
+    "Grep",
+    { pattern: "TODO", path: "src" },
+  );
+  await page.waitForTimeout(30);
+  sendToolResult(send, "r-abs-top-3", "m-r-abs-top-3", "toolu-abs-top-3", "src/a.ts:1");
+  await page.waitForTimeout(60);
 }
 
 async function feedMulti(page, s) {
@@ -1513,6 +1654,86 @@ try {
         longEx,
       );
 
+      await ctx.close();
+    }
+
+    // ---- live absorbed 透明（§6.85：absorbed 子 agent body 不切断活动组）----
+    {
+      const ctx = await browser.newContext(opts);
+      const page = await ctx.newPage();
+      const s = await openSession(page, SESSIONS.activityAbsorbed);
+      await feedActivityAbsorbed(page, s);
+      // 按结构等组与 Agent body 就绪（不依赖计数文案/固定等待）：
+      // 短组 = reasoning+tool 2 项；主组 = 3 思考 + 3 工具（首份 ticker 条目，不数滚动副本）。
+      const ready = await page
+        .waitForFunction(
+          () => {
+            const groups = [...document.querySelectorAll("[data-activity-group]")];
+            const firstCopyKinds = (g) => {
+              const first = g.querySelector("[data-ticker-track]")?.children[0];
+              return first
+                ? [...first.querySelectorAll("[data-ticker-entry]")].map((e) =>
+                    e.getAttribute("data-ticker-entry"),
+                  )
+                : [];
+            };
+            const kinds = groups.map(firstCopyKinds);
+            const hasAgentBody = Boolean(document.querySelector("[data-agent-body]"));
+            return (
+              groups.length === 2 &&
+              hasAgentBody &&
+              kinds.some((k) => k.join(",") === "reasoning,tool") &&
+              kinds.some(
+                (k) =>
+                  k.filter((x) => x === "reasoning").length === 3 &&
+                  k.filter((x) => x === "tool").length === 3,
+              )
+            );
+          },
+          null,
+          { timeout: 8000 },
+        )
+        .then(() => true)
+        .catch(() => false);
+      const g = await geomOf(page);
+      const shortGroup = g.groups.find((x) => x.entryKinds?.join(",") === "reasoning,tool");
+      const mainGroup = g.groups.find(
+        (x) =>
+          x.entryKinds?.filter((k) => k === "reasoning").length === 3 &&
+          x.entryKinds?.filter((k) => k === "tool").length === 3,
+      );
+      check(
+        `${label}: absorbed 交错下顶层活动合并为 2 组（1 短组 + 1 个 6 成员大组，非碎片×3）`,
+        ready && g.groups.length === 2 && Boolean(shortGroup) && Boolean(mainGroup),
+        g.groups.map((x) => x.btnText),
+      );
+      check(
+        `${label}: 大组 = 3 思考 + 3 工具（成员只有顶层活动，不含 absorbed 子消息）`,
+        mainGroup?.entryKinds?.filter((k) => k === "reasoning").length === 3 &&
+          mainGroup?.entryKinds?.filter((k) => k === "tool").length === 3,
+        { kinds: mainGroup?.entryKinds },
+      );
+      check(
+        `${label}: 活动组不含 absorbed 子消息的 Read（top.ts 在组内、body.ts 不在）`,
+        (mainGroup?.entryTexts ?? []).some((t) => t.includes("top.ts")) &&
+          (mainGroup?.entryTexts ?? []).every((t) => !t.includes("body.ts")),
+        mainGroup?.entryTexts,
+      );
+      const agentBody = await page.evaluate(() => {
+        const bodies = [...document.querySelectorAll("[data-agent-body]")];
+        const text = bodies.map((b) => b.innerText).join("\n");
+        return {
+          bodyCount: bodies.length,
+          hasBodyText: text.includes("子 agent 工作中") && text.includes("子 agent 继续"),
+          // 折叠态 tool card 只显示 detail（ReadToolUI.detail = path basename）。
+          hasBodyCard: text.includes("body.ts"),
+        };
+      });
+      check(
+        `${label}: absorbed 子消息仍在 AgentContainer body 内渲染（顶层不计入活动组）`,
+        agentBody.bodyCount === 1 && agentBody.hasBodyText && agentBody.hasBodyCard,
+        agentBody,
+      );
       await ctx.close();
     }
 

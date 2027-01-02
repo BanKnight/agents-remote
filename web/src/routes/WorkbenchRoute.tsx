@@ -46,6 +46,7 @@ import {
   type WorkbenchMiddleTab,
   type WorkbenchPanelRef,
   type WorkbenchInspectionTab,
+  type WorkbenchLayoutV3,
   type WorkbenchScope,
   type PanelTab,
   type FilePanelRef,
@@ -54,6 +55,7 @@ import {
   dropIntoLeaf,
   ensureTabOpenLeaf,
   findLeafBySessionId,
+  findLeafNode,
   findTabRefLeaf,
   isFilePushPreview,
   parseFileTabId,
@@ -67,6 +69,8 @@ import {
   stickyWorkbenchSearch,
   splitFilePath,
   splitLeafWithActiveTab,
+  tabIdOf,
+  tabProjectName,
   useIsDesktopViewport,
   useWorkbenchLayout,
   useWorkbenchNavigate,
@@ -144,7 +148,7 @@ function WorkbenchContent({
   //——"files" → 全局文件整页（10m），"plugins" → 插件 mainPage（§6.12j 批次 4 起 = 09m 单页
   // MobilePluginsOverview），"settings" → 设置整页（07m），"auto" → 一级会话页。project scope
   // 下不派生 UI（仅作 sticky 透传值）。是 URL search 维度（见 workbench-model.ts
-  // deriveWorkbenchRouteContext），由各 navigate 粘性透传，中栏 tab focus 透传不改（VSCode 式）。
+  // deriveWorkbenchRouteContext），由各 navigate 粘性透传；leftMode 只由活动栏控制（§6.86）。
   leftMode?: "auto" | "files" | "plugins" | "settings";
   // 插件深度页维度（v2 M6，redesign-v2.md §3.5）：/plugins/market、/plugins/sources、
   // /plugins/skill/$、/plugins/mcp/$ 派生非 home 值，移动端 MobileWorkbench 与桌面 mainPage
@@ -335,7 +339,21 @@ function WorkbenchContent({
     if (isFilePushPreview({ scope, leftMode, focusId, view })) return;
     update((prev) => {
       const found = findLeafBySessionId(prev, focusId);
-      if (found) return setActiveTabInLeaf(prev, found.leafId, focusId);
+      if (found) {
+        // 分屏同 tabId 双挂（§6.86）：优先在**活动 leaf** 内激活——焦点 tab 就在活动 leaf
+        // （已是 active → 保留 activeGroupId 不动；是别的 tab → 在该 leaf 内切活动），
+        // 仅当活动 leaf 不含该 tab 才回退到 collectLeaves 首个含它的 leaf。否则 tab 激活引起
+        // 的 scope 变化（focus effect 重跑）会把 activeGroupId 回写到首 leaf，第二窗格失去
+        // 活动状态（code review §6.86 P1）。
+        const activeLeaf =
+          prev.activeGroupId !== null ? findLeafNode(prev.root, prev.activeGroupId) : null;
+        if (activeLeaf?.tabs.some((t) => tabIdOf(t) === focusId)) {
+          return activeLeaf.activeTabId === focusId
+            ? prev
+            : setActiveTabInLeaf(prev, activeLeaf.id, focusId);
+        }
+        return setActiveTabInLeaf(prev, found.leafId, focusId);
+      }
       const filePath = parseFileTabId(focusId);
       if (filePath !== null) {
         return ensureTabOpenLeaf(prev, { kind: "file", path: filePath });
@@ -382,60 +400,6 @@ function WorkbenchContent({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusId, scopeKey, refs.length, view]);
 
-  // stale-tab prune（设计 §7.1）：kill session 后该 session 的 tab 不会自动从 layout 消失。
-  // refsLoaded gate 防刷新后 refs 还空把全部持久化 tab 误判 stale 清光。
-  useEffect(() => {
-    if (layout.root === null) return;
-    // 桌面用全局 refs（单一 layout 跨项目 tab 共存，2a 铺路 / 2b 单一化）；移动端用 scope refs。
-    const pruneRefs = isDesktop ? globalRefs : refs;
-    const pruneLoaded = isDesktop ? globalRefsLoaded : refsLoaded;
-    if (!pruneLoaded) return;
-    const activeIds = new Set(pruneRefs.map((r) => r.sessionId));
-    const stale: { leafId: string; tabId: string }[] = [];
-    for (const leaf of collectLeaves(layout.root)) {
-      for (const t of leaf.tabs) {
-        // file/git tab 不参与 stale prune（无生命周期，刷新保留，设计 §6 决策 19 / 阶段 3）；
-        // session tab 用 sessionId 判定。render tab 瞬态（normalizeRef 恢复时已剔除，运行期不可能
-        // 出现在 layout 之外的位置），同跳过防御。
-        if (
-          t.kind === "file" ||
-          t.kind === "git" ||
-          t.kind === "skill" ||
-          t.kind === "wikiread" ||
-          t.kind === "render"
-        )
-          continue;
-        // 当前聚焦 session tab 不 prune：create/resume navigate 先行时 globalRefs（overview）
-        // 尚未追上新 session，focus effect 刚开的 tab 会被误判 stale 删掉。focusId 是「用户正在看」
-        // 的语义边界——它在 refs 之外只是暂态（overview 后台刷新会追上），不该据此清 tab。
-        if (t.sessionId === focusId) continue;
-        if (!activeIds.has(t.sessionId)) stale.push({ leafId: leaf.id, tabId: t.sessionId });
-      }
-    }
-    if (stale.length === 0) return;
-    let next = layout;
-    for (const { leafId, tabId } of stale) {
-      next = removeTabFromLeaf(next, leafId, tabId);
-    }
-    if (next === layout) return;
-    update(() => next);
-    if (focusId && stale.some((s) => s.tabId === focusId)) {
-      // 与 onCloseTab 同：切 focus 时保持当前 scope，不用 next tab 的 projectName 重写左栏。
-      const active = activeTabRefLeaf(next);
-      const search = {
-        rightTab,
-        tab: tabFromUrl,
-        ...(leftMode !== "auto" ? { leftMode } : {}),
-      };
-      if (active?.kind === "session") {
-        void navigateWorkbench(scope, active.sessionId, search);
-      } else {
-        void navigateWorkbench(scope, undefined, search);
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopeKey, focusId, layout, isDesktop, refs, refsLoaded, globalRefs, globalRefsLoaded]);
-
   // grid 回调用 projectName 解析：global scope 从 candidates 查，project scope = scope.key。
   const resolveProjectName = (sessionId: string): string =>
     scope.kind === "project"
@@ -444,22 +408,21 @@ function WorkbenchContent({
   // 单一 layout（VSCode 式，阶段 2b）：session tab 跨项目共存于中栏。聚焦 session 的 URL 必须
   // 用 session 自身 projectName 构造（project scope），而非当前 scope.key —— 否则点项目 B 的 tab
   // 在项目 A scope 下生成错乱 URL（/projects/A/session/B-id），focus effect 在错误 scope 找不到它。
-  // global scope 保持 global focus URL（/projects/session/$id，focus effect 从 global refs 解析 projectName）。
+  // §6.86（redesign-v2）：恒 project scope——global 语境（/projects、/projects/session/$id）激活
+  // 项目会话 tab 也切到项目 scope，侧栏随之选中该项目（与单屏点侧栏会话行一致）。
   const navigateSession = useCallback(
     (ref: WorkbenchPanelRef) => {
       if (ref.kind !== "session") return;
-      const navScope: WorkbenchScope =
-        scope.kind === "project" ? { kind: "project", key: ref.projectName } : scope;
       // 粘性透传全部正交 search 维（rightTab/tab/leftMode，stickyWorkbenchSearch 统一
       // 合并）——navigateWorkbench 整体替换 search 对象，漏带任一维即从 URL 丢状态（曾
       // 因手抄合并漏掉，点中栏 tab 后 chat 模式丢失、左栏语境被打掉）。
       void navigateWorkbench(
-        navScope,
+        { kind: "project", key: ref.projectName },
         ref.sessionId,
         stickyWorkbenchSearch({ rightTab, tab: tabFromUrl, leftMode }),
       );
     },
-    [navigateWorkbench, scope, rightTab, tabFromUrl, leftMode],
+    [navigateWorkbench, rightTab, tabFromUrl, leftMode],
   );
   const onResizeSplit = useCallback(
     (splitId: string, leftChildId: string, rightChildId: string, deltaFlex: number) => {
@@ -467,28 +430,18 @@ function WorkbenchContent({
     },
     [update],
   );
-  // 分屏按钮（§6.10-3）：一键分屏 = 复制当前激活 tab 到新窗格（VSCode 复制语义，批 13
-  // 反馈⑥ 用户拍板「分屏仅分屏」，取代旧「分屏并新建终端」）——splitLeafWithActiveTab
-  // 纯函数从 layout 复制激活 tab 开右侧水平 split（同 ref 双窗格视图，源 leaf 不动）；
-  // leaf 不在树 → null → 保持原 layout。
-  const onSplitLeaf = useCallback(
-    (leafId: string) => {
-      update((prev) => splitLeafWithActiveTab(prev, leafId) ?? prev);
-    },
-    [update],
-  );
-  // file tab focus URL（设计 §6 决策 2 / workbench-stable-refactor Phase 3）：
-  // - 项目文件（projectName === scope.key，scope=project）→ /projects/$key/file/$，splat=项目相对路径
-  //   （保持在项目 URL，key=项目名，focus effect 拼全路径 tabId）。
-  // - 全局/跨项目文件（scope=global 或 projectName≠scope.key）→ /files/file/$，splat=全路径
-  //   （含项目名前缀，focus effect 直接 file_${fullPath}）。全局/项目点同一文件 → 同一 tabId 去重。
-  // search 传 URL 原始值（rightTab/tab/view，与 navigateWorkbench 同模式，避免把 atom 回退值写进 URL）。
+  // file tab focus URL（设计 §6 决策 2 / workbench-stable-refactor Phase 3）：恒 /projects/$key/file/$，
+  // splat=项目相对路径（key=项目名，focus effect 拼全路径 tabId）。§6.86：global scope 激活 file tab
+  // 也切到 tab 所属项目 scope（侧栏跟随）；推入预览（view=preview）与裸深链直接导航不经本函数。
+  // search 传 URL 原始值（rightTab/leftMode，与 navigateWorkbench 同模式）。
+  //
   // 桌面 main 整页态（09m/10m，§6.10-9）：global scope + leftMode≠auto。内容行点击（file/skill/
-  // mcp）= 跳回工作台开 tab，navigate sticky search 据此把 leftMode 重置 auto（见各 navigate）。
-  // mainPage 激活判定必须**正面枚举**（leftMode 可选，undefined 语义 = auto；若写
-  // `leftMode !== "auto"` 则 undefined 也判真——窄态被误判成 mainPage）。focusId 优先于
-  // mainPage：中栏 tab focus（/files/file/$ 等继承 leftMode 透传）必须回工作台渲染 tab
-  //（推入态是同形 URL 的例外，由 view=preview 显式声明——见 isFilePushPreview）。
+  // mcp）= 跳回工作台开 tab（§6.86 起恒走项目 scope URL，mainPageActive 因 scope=project 不再
+  // 命中——leftMode 仍粘性透传但不派发 UI）；mainPage 激活判定必须**正面枚举**（leftMode 可选，
+  // undefined 语义 = auto；若写 `leftMode !== "auto"` 则 undefined 也判真——窄态被误判成
+  // mainPage）。focusId 优先于 mainPage：中栏 tab focus（/files/file/$ 等继承 leftMode 透传）
+  // 必须回工作台渲染 tab（推入态是同形 URL 的例外，由 view=preview 显式声明——见
+  // isFilePushPreview）。
   const mainPageActive =
     scope.kind === "global" &&
     (leftMode === "files" || leftMode === "plugins" || leftMode === "settings") &&
@@ -500,28 +453,16 @@ function WorkbenchContent({
   const filesPushActive = mainPageActive && !!focusId;
   const navigateToFile = useCallback(
     (projectName: string, path: string) => {
-      const fullPath = `${projectName}/${path}`;
-      if (scope.kind === "project" && projectName === scope.key) {
-        void navigate({
-          to: "/projects/$key/file/$",
-          params: { key: projectName, _splat: path },
-          // focus 与工具互斥（H1）：focus 导航剔除 tab 维度——否则 URL 残留 ?tab 由 H1
-          // effect 兜底二次导航，一次点击历史栈 +2（第十一轮复验）。桌面 URL 无 ?tab 键，
-          // 本改动对桌面 no-op。
-          search: stickyWorkbenchSearch({ rightTab, leftMode }),
-        });
-        return;
-      }
       void navigate({
-        to: "/files/file/$",
-        params: { _splat: fullPath },
-        // leftMode 原值透传（sticky）：消费方 = 工作台内开 tab（leftMode=auto）/ 推入态
-        //「在工作台打开」走 openPushInWorkbench（显式无 leftMode = 退出 mainPage）。10m2 起
-        // mainPage 列表点文件走 pushToFilePreview（保留 files = 推入），不再经本函数。
-        search: stickyWorkbenchSearch({ leftMode, rightTab }),
+        to: "/projects/$key/file/$",
+        params: { key: projectName, _splat: path },
+        // focus 与工具互斥（H1）：focus 导航剔除 tab 维度——否则 URL 残留 ?tab 由 H1
+        // effect 兜底二次导航，一次点击历史栈 +2（第十一轮复验）。桌面 URL 无 ?tab 键，
+        // 本改动对桌面 no-op。
+        search: stickyWorkbenchSearch({ rightTab, leftMode }),
       });
     },
-    [navigate, scope, rightTab, leftMode],
+    [navigate, rightTab, leftMode],
   );
   // 左栏文件树点文件 → 中栏开/激活 file tab + focus 到该文件（设计 §6 决策 16）。file ref 用全路径
   //（kind:"file", path=全路径，无 projectName 字段），全局/项目点同一文件复用同一 tab。复用已测纯函数
@@ -553,15 +494,16 @@ function WorkbenchContent({
     },
     [navigate, rightTab],
   );
-  // 推入态 ⋯「在工作台打开」（原型②）：开中栏 file tab + 退 mainPage（无 leftMode = auto），
+  // 推入态 ⋯「在工作台打开」（原型②）：开中栏 file tab + 退 mainPage（§6.86：navigateToFile 恒
+  // 走 /projects/$key/file/$ 项目 scope，自然退出 global mainPage，侧栏跟随 tab 所属项目），
   // 大面积切换唯一入口。focusId 不变（file_ 前缀已一致），focus effect 不重复开。
   const openPushInWorkbench = useCallback(
     (projectName: string, path: string) => {
       const fullPath = `${projectName}/${path}`;
       update((prev) => ensureTabOpenLeaf(prev, { kind: "file", path: fullPath }));
-      void navigateWorkbench(scope, focusId, { rightTab, tab: tabFromUrl });
+      void navigateToFile(projectName, path);
     },
-    [update, navigateWorkbench, scope, focusId, rightTab, tabFromUrl],
+    [update, navigateToFile],
   );
   // git diff tab focus URL = /projects/$key/git/$ splat + ?gitScope search（设计 workbench-layout-fix
   // 阶段 3）。scope 走 search param（splat 不便编码 staged/worktree），与 tabIdOf 的 `git_${scope}/${path}` 一致。
@@ -635,87 +577,165 @@ function WorkbenchContent({
     },
     [navigate, rightTab, leftMode],
   );
-  // tab ✕ = 最小化（设计 §7.2）：removeTabFromLeaf 从 leaf 移除 tab，session 存活；file tab
-  // 移除（file 无生命周期，✕ 即从布局消失）。focusId 被关后回退到新 active tab 的 focus URL。
-  //
-  // 关键：切 focus 时**保持当前 scope / leftMode / middle tab**——左栏与中栏 tab 正交，关 tab
-  // 不应改左栏。旧实现走 navigateSession(next) 会用 next.projectName 重写 scope，跨项目 tab
-  // 场景下左栏跟着跳项目。session 一律 navigateWorkbench(当前 scope, nextId)；file/git 仅当
-  // 属于当前 project scope 时走对应 URL，否则只清 focus 保 scope（中栏靠 layout.activeTabId
-  // 显示，不把 scope 拽去 next tab 的项目 /global）。
-  const onCloseTab = useCallback(
-    (groupId: string, tabId: string) => {
-      const next = removeTabFromLeaf(layout, groupId, tabId);
-      update(() => next);
-      if (focusId !== tabId) return;
-      const active = activeTabRefLeaf(next);
-      const search = stickyWorkbenchSearch({ rightTab, tab: tabFromUrl, leftMode });
-      if (!active) {
-        // 无剩余 tab：清 focus，保 scope（避免 focus effect 把刚关的 tab 再 ensure 回来）。
-        void navigateWorkbench(scope, undefined, search);
+  // tab 激活统一分发（redesign-v2 §6.86：侧栏跟随活动 tab 的项目 scope）：按 ref 所属项目
+  // 构造 focus URL——session/file（/projects/$key/file/$）/git/skill/wikiread 都带项目 → 切到
+  // 该项目 scope（侧栏选中跟随）；render 无项目语义 / null（无剩余 tab）→ 清 focus 保当前 scope。
+  // leftMode 仍粘性透传、只由活动栏控制（project scope 下侧栏不消费）。
+  const followTabRef = useCallback(
+    (ref: WorkbenchPanelRef | null) => {
+      const clearFocus = () => {
+        // 已无 focus（URL 已在 scope 根页）时无需导航，避免同 URL 重复 push。
+        if (!focusId) return;
+        void navigateWorkbench(
+          scope,
+          undefined,
+          stickyWorkbenchSearch({ rightTab, tab: tabFromUrl, leftMode }),
+        );
+      };
+      if (!ref) {
+        clearFocus();
         return;
       }
-      if (active.kind === "session") {
-        void navigateWorkbench(scope, active.sessionId, search);
+      // render 无 URL 语义（瞬态、内容内存 atom）：清 focus 保当前 scope。
+      if (ref.kind === "render") {
+        clearFocus();
         return;
       }
-      if (active.kind === "file") {
-        const { projectName, path } = splitFilePath(active.path);
-        // 同 scope 才走 file URL；跨项目 file 无法在当前 project URL 下表达，清 focus 保 scope。
-        if (scope.kind === "global" || (scope.kind === "project" && projectName === scope.key)) {
-          void navigateToFile(projectName, path);
+      // atTarget 守卫（chip / split / close / drop 统一）：激活的就是当前聚焦 tab 且目标项目
+      // scope 已匹配 → 不重复导航（同 tabId 双挂 / 同项目重复点击零 history push）。
+      const targetProject = tabProjectName(ref);
+      // 畸形 ref（损坏的持久化 layout：空 projectName / file 全路径无 `/` 或缺段）无项目语义
+      // → 与 render 同口径：清 focus 保当前 scope（防构造 /projects//session/... 坏 URL）。
+      if (!targetProject) {
+        clearFocus();
+        return;
+      }
+      const atTarget =
+        tabIdOf(ref) === focusId && scope.kind === "project" && scope.key === targetProject;
+      if (atTarget) return;
+      if (ref.kind === "session") {
+        navigateSession(ref);
+        return;
+      }
+      if (ref.kind === "file") {
+        const { path } = splitFilePath(ref.path);
+        navigateToFile(targetProject, path);
+        return;
+      }
+      if (ref.kind === "git") {
+        if (ref.mode === "compare") {
+          navigateToGitCompareFile(ref.projectName, ref.base, ref.compare, ref.path);
         } else {
-          void navigateWorkbench(scope, undefined, search);
+          navigateToGitFile(ref.projectName, ref.scope, ref.path);
         }
         return;
       }
-      if (active.kind === "git") {
-        if (scope.kind === "project" && active.projectName === scope.key) {
-          if (active.mode === "compare") {
-            void navigateToGitCompareFile(
-              active.projectName,
-              active.base,
-              active.compare,
-              active.path,
-            );
-          } else {
-            void navigateToGitFile(active.projectName, active.scope, active.path);
-          }
-        } else {
-          void navigateWorkbench(scope, undefined, search);
-        }
+      if (ref.kind === "skill") {
+        navigateToSkill(ref.projectName, ref.name);
         return;
       }
-      if (active.kind === "skill") {
-        // skill tab 固定项目 URL：当前 scope 就是该 tab 的项目才导航，否则清 focus 保 scope。
-        if (scope.kind === "project" && active.projectName === scope.key) {
-          void navigateToSkill(active.projectName, active.name);
-        } else {
-          void navigateWorkbench(scope, undefined, search);
-        }
-        return;
-      }
-      if (active.kind === "render") {
-        // render tab 无 URL 语义（瞬态、内容内存 atom）：清 focus 保 scope，避免 focus effect
-        // 把旧 session tab 又 ensure 回来抢占活动位。
-        void navigateWorkbench(scope, undefined, search);
-      }
+      navigateToWiki(ref.projectName, ref.slug);
     },
     [
-      layout,
-      update,
       focusId,
       navigateWorkbench,
+      navigateSession,
       navigateToFile,
       navigateToGitFile,
       navigateToGitCompareFile,
       navigateToSkill,
+      navigateToWiki,
       scope,
       rightTab,
       tabFromUrl,
       leftMode,
     ],
   );
+  // 分屏按钮 / ⌘\（§6.10-3）：一键分屏 = 复制当前激活 tab 到新窗格（VSCode 复制语义，批 13
+  // 反馈⑥ 用户拍板「分屏仅分屏」，取代旧「分屏并新建终端」）——splitLeafWithActiveTab
+  // 纯函数从 layout 复制激活 tab 开右侧水平 split（同 ref 双窗格视图，源 leaf 不动）；
+  // leaf 不在树 → null → 保持原 layout。§6.86：分屏后新窗格的激活 tab 即复制源——跟随其项目
+  // scope（导航副作用移到 updater 外；updater 用函数式 prev 防连续触发覆盖，computed 同步
+  // 写入，供 updater 外取 next）。
+  const onSplitLeaf = useCallback(
+    (leafId: string) => {
+      let computed: WorkbenchLayoutV3 | null = null;
+      update((prev) => {
+        computed = splitLeafWithActiveTab(prev, leafId);
+        return computed ?? prev;
+      });
+      const next = computed as WorkbenchLayoutV3 | null;
+      if (!next) return;
+      followTabRef(activeTabRefLeaf(next));
+    },
+    [update, followTabRef],
+  );
+  // tab ✕ = 最小化（设计 §7.2）：removeTabFromLeaf 从 leaf 移除 tab，session 存活；file tab
+  // 移除（file 无生命周期，✕ 即从布局消失）。被关的是**活动 tab**（含 URL 无 focus 的 scope
+  // 根页状态、render tab 等非 URL tab——判据看 layout 的活动 leaf activeTabId，不只看
+  // focusId）→ 回退到新活动 tab 的 focus URL 并跟随其项目 scope（§6.86 修订 d420506e「关 tab
+  // 保持当前 scope」）；无剩余 tab 时清 focus 保 scope（避免 focus effect 把刚关的 tab 再
+  // ensure 回来）。非活动 tab 关闭不动 focus/scope。
+  const onCloseTab = useCallback(
+    (groupId: string, tabId: string) => {
+      let computed: WorkbenchLayoutV3 | null = null;
+      let wasActive = false;
+      update((prev) => {
+        const activeLeaf =
+          prev.activeGroupId !== null ? findLeafNode(prev.root, prev.activeGroupId) : null;
+        wasActive = activeLeaf?.activeTabId === tabId;
+        computed = removeTabFromLeaf(prev, groupId, tabId);
+        return computed;
+      });
+      const next = computed as WorkbenchLayoutV3 | null;
+      if (!next) return;
+      if (focusId !== tabId && !wasActive) return;
+      followTabRef(activeTabRefLeaf(next));
+    },
+    [update, focusId, followTabRef],
+  );
+  // stale-tab prune（设计 §7.1）：kill session 后该 session 的 tab 不会自动从 layout 消失。
+  // refsLoaded gate 防刷新后 refs 还空把全部持久化 tab 误判 stale 清光。只移除非聚焦 stale
+  // session tab、不改 focus/scope（§6.86）：聚焦 session tab 有 `t.sessionId === focusId`
+  // 保护（create/resume navigate 先行时 overview 尚未追上新 session，去掉保护会误删刚开的
+  // tab），故被 prune 的 tab 不可能是 focus tab——「prune 后跟随」不可达，不做。
+  useEffect(() => {
+    if (layout.root === null) return;
+    // 桌面用全局 refs（单一 layout 跨项目 tab 共存，2a 铺路 / 2b 单一化）；移动端用 scope refs。
+    const pruneRefs = isDesktop ? globalRefs : refs;
+    const pruneLoaded = isDesktop ? globalRefsLoaded : refsLoaded;
+    if (!pruneLoaded) return;
+    const activeIds = new Set(pruneRefs.map((r) => r.sessionId));
+    const stale: { leafId: string; tabId: string }[] = [];
+    for (const leaf of collectLeaves(layout.root)) {
+      for (const t of leaf.tabs) {
+        // file/git tab 不参与 stale prune（无生命周期，刷新保留，设计 §6 决策 19 / 阶段 3）；
+        // session tab 用 sessionId 判定。render tab 瞬态（normalizeRef 恢复时已剔除，运行期不可能
+        // 出现在 layout 之外的位置），同跳过防御。
+        if (
+          t.kind === "file" ||
+          t.kind === "git" ||
+          t.kind === "skill" ||
+          t.kind === "wikiread" ||
+          t.kind === "render"
+        )
+          continue;
+        // 当前聚焦 session tab 不 prune：create/resume navigate 先行时 globalRefs（overview）
+        // 尚未追上新 session，focus effect 刚开的 tab 会被误判 stale 删掉。focusId 是「用户正在看」
+        // 的语义边界——它在 refs 之外只是暂态（overview 后台刷新会追上），不该据此清 tab。
+        if (t.sessionId === focusId) continue;
+        if (!activeIds.has(t.sessionId)) stale.push({ leafId: leaf.id, tabId: t.sessionId });
+      }
+    }
+    if (stale.length === 0) return;
+    let next = layout;
+    for (const { leafId, tabId } of stale) {
+      next = removeTabFromLeaf(next, leafId, tabId);
+    }
+    if (next === layout) return;
+    update(() => next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scopeKey, focusId, layout, isDesktop, refs, refsLoaded, globalRefs, globalRefsLoaded]);
   // 重命名跟随（2026-12-09 文件批第二轮）：file tab 身份 = path（tabIdOf = file_${path}），
   // 改名后旧 tabId 必须整体消失。同一 file tab 可被分屏复制到多个 leaf（splitLeafWithActiveTab
   // 同 ref 双挂），onCloseTab 只删一个 leaf 会留指向旧路径的死 tab——这里从所有 leaf 移除。
@@ -745,62 +765,19 @@ function WorkbenchContent({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [scope, candidates, close, layout, onCloseTab],
   );
+  // 点 tab 切换（含 ⌘1..9 经 useWorkbenchShortcuts）：setActiveTabInLeaf 后按 tab ref 跟随其
+  // 项目 scope（§6.86）。atTarget 守卫在 followTabRef 内统一（同 tabId 同项目重复点击零导航；
+  // **分屏同 ref 同 tabId 双挂**时点第二窗格 tab 仍跟随——旧 `if (tabId === focusId) return`
+  // 早退导致多窗格不跟）。ref 查不到保守不导航。
   const onSelectTab = useCallback(
     (groupId: string, tabId: string) => {
       update((prev) => setActiveTabInLeaf(prev, groupId, tabId));
-      // 单一 layout（阶段 2b）：tab 可能跨项目。从 layout 查 ref 构造 focus URL（session→
-      // navigateSession / file→navigateToFile / git→navigateToGitFile），避免 scope.key 与 tab 项目
-      // 不一致时 URL 错乱（/projects/A/session/B-id）。file ref path=全路径，navigateToFile 内部按
-      // scope + projectName 分流项目/全局 URL。tabId === focusId 不重复导航。
-      // ref 查不到（layout 尚未更新）保守不导航，等 layout 同步后由 focus effect 兜底。
-      if (tabId === focusId) return;
       const ref = findTabRefLeaf(layout, tabId);
-      if (ref?.kind === "file") {
-        const { projectName, path } = splitFilePath(ref.path);
-        void navigateToFile(projectName, path);
-        return;
-      }
-      if (ref?.kind === "git") {
-        if (ref.mode === "compare")
-          void navigateToGitCompareFile(ref.projectName, ref.base, ref.compare, ref.path);
-        else void navigateToGitFile(ref.projectName, ref.scope, ref.path);
-        return;
-      }
-      if (ref?.kind === "skill") {
-        void navigateToSkill(ref.projectName, ref.name);
-        return;
-      }
-      if (ref?.kind === "wikiread") {
-        void navigateToWiki(ref.projectName, ref.slug);
-        return;
-      }
-      if (ref?.kind === "render") {
-        // render tab 无 URL 语义：清 focus 保 scope（与 onCloseTab render 分支同模式）。
-        void navigateWorkbench(
-          scope,
-          undefined,
-          stickyWorkbenchSearch({ rightTab, tab: tabFromUrl, leftMode }),
-        );
-        return;
-      }
-      if (ref) navigateSession(ref);
+      // ref 查不到（layout 尚未更新）保守不导航，等 layout 同步后由 focus effect 兜底。
+      if (!ref) return;
+      followTabRef(ref);
     },
-    [
-      update,
-      focusId,
-      layout,
-      scope,
-      navigateWorkbench,
-      rightTab,
-      tabFromUrl,
-      leftMode,
-      navigateToFile,
-      navigateToGitFile,
-      navigateToGitCompareFile,
-      navigateToSkill,
-      navigateToWiki,
-      navigateSession,
-    ],
+    [update, layout, followTabRef],
   );
 
   // 桌面快捷键（spec §10.2）：⌘N/⌘1..9/⌘\/⌘R（⌘F 随批次 d 10m 接线，Esc 交 Radix）。
@@ -841,44 +818,20 @@ function WorkbenchContent({
     setDragState(null);
     setActiveZone(null);
     if (!drag || !zone) return;
-    const prev = layout;
-    const next = dropIntoLeaf(prev, drag.ref, zone.targetGroupId, zone.zone);
-    if (next === prev) return;
-    update(() => next);
-    // drop 后 focus 到 dropped tab（与 onSelectTab/onCloseTab 同源 navigate 分发，设计 §7.2 拖动源泛化）。
-    const ref = drag.ref;
-    if (ref.kind === "session") navigateSession(ref);
-    else if (ref.kind === "file") {
-      const { projectName, path } = splitFilePath(ref.path);
-      void navigateToFile(projectName, path);
-    } else if (ref.kind === "git") {
-      if (ref.mode === "compare")
-        void navigateToGitCompareFile(ref.projectName, ref.base, ref.compare, ref.path);
-      else void navigateToGitFile(ref.projectName, ref.scope, ref.path);
-    } else if (ref.kind === "skill") void navigateToSkill(ref.projectName, ref.name);
-    else if (ref.kind === "render")
-      // render tab 无 URL 语义：清 focus 保 scope（与 onSelectTab render 分支同模式）。
-      void navigateWorkbench(
-        scope,
-        undefined,
-        stickyWorkbenchSearch({ rightTab, tab: tabFromUrl, leftMode }),
-      );
-  }, [
-    dragState,
-    activeZone,
-    layout,
-    update,
-    navigateSession,
-    navigateToFile,
-    navigateToGitFile,
-    navigateToGitCompareFile,
-    navigateToSkill,
-    navigateWorkbench,
-    scope,
-    rightTab,
-    tabFromUrl,
-    leftMode,
-  ]);
+    // 函数式 updater + computed 同步捕获（同 onSplitLeaf/onCloseTab）：拖拽期间 layout 若被
+    // prune 等并发更新，不以闭包里的旧 layout 覆盖丢变更。
+    let computed: WorkbenchLayoutV3 | null = null;
+    let changed = false;
+    update((prev) => {
+      computed = dropIntoLeaf(prev, drag.ref, zone.targetGroupId, zone.zone);
+      changed = computed !== prev;
+      return computed;
+    });
+    if (!changed) return;
+    // drop 后 focus 到 dropped tab（与 onSelectTab/onCloseTab 同源分发，设计 §7.2 拖动源泛化；
+    // §6.86：拖入分屏激活的 tab 也跟随其项目 scope）。
+    followTabRef(drag.ref);
+  }, [dragState, activeZone, update, followTabRef]);
   const cancelDrag = useCallback(() => {
     setDragState(null);
     setActiveZone(null);

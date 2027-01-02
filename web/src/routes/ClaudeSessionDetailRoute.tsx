@@ -2612,6 +2612,37 @@ function isGroupableActivityMessage(m: {
   return isGroupableToolMessage(m) || isReasoningOnlyAssistantMessage(m);
 }
 
+type MessageLike = {
+  role?: string;
+  content?: unknown;
+  metadata?: { custom?: Record<string, unknown> };
+};
+
+// 顶层不渲染、对顶层活动分组透明的行（单一来源：MessageRouter 的 null 分支与
+// messageSignature 的 hidden 列共用）。涵盖：
+// - absorbed（子 agent body 子消息；只在顶层隐藏，AgentContainer 内 renderAbsorbed 时渲染）
+// - SessionStart:compact hook-card（语义已由 CompactProgress + CompactBlock 承载）
+// - 空内容的 informational / bash-background / 缺 notice 的 codex-notice（组件自身返回 null）
+export function isTopLevelHiddenMessage(
+  m: MessageLike | undefined,
+  renderAbsorbed = false,
+): boolean {
+  const custom = m?.metadata?.custom;
+  if (!custom) return false;
+  const systemMessageType = custom.systemMessageType;
+  if (
+    systemMessageType === "hook-card" &&
+    typeof custom.hookName === "string" &&
+    custom.hookName.startsWith("SessionStart:compact")
+  ) {
+    return true;
+  }
+  if (systemMessageType === "informational" && !custom.text) return true;
+  if (systemMessageType === "bash-background" && !customMessageText(m?.content)) return true;
+  if (systemMessageType === "codex-notice" && !custom.notice) return true;
+  return !renderAbsorbed && custom.absorbed === true;
+}
+
 type TurnUnit = { kind: "message"; index: number } | { kind: "activity-group"; indices: number[] };
 type ToolGroupPos = "solo" | "first" | "middle" | "last";
 type Turn = {
@@ -2626,19 +2657,33 @@ type Turn = {
   toolPositions: Record<number, ToolGroupPos>;
 };
 
-type SignatureRow = { role: string; groupable: boolean; toolMessageId: string | null };
+export type SignatureRow = {
+  role: string;
+  groupable: boolean;
+  toolMessageId: string | null;
+  /** absorbed = 子 agent body 子消息（留在 thread.messages 供 AgentContainer 按
+   * bodyIndices 渲染，顶层不渲染）。对顶层分组透明：不产出 unit，也不切段。 */
+  hidden: boolean;
+};
 
-function parseSignature(signature: string): SignatureRow[] {
+export function parseSignature(signature: string): SignatureRow[] {
   if (!signature) return [];
   try {
     const raw = JSON.parse(signature) as unknown;
     if (!Array.isArray(raw)) return [];
     return raw.map((row) => {
-      const [role, , groupable, toolMessageId] = row as [unknown, unknown, unknown, unknown];
+      const [role, , groupable, toolMessageId, hidden] = row as [
+        unknown,
+        unknown,
+        unknown,
+        unknown,
+        unknown,
+      ];
       return {
         role: typeof role === "string" ? role : "",
         groupable: groupable === true,
         toolMessageId: typeof toolMessageId === "string" ? toolMessageId : null,
+        hidden: hidden === true,
       };
     });
   } catch {
@@ -2646,21 +2691,38 @@ function parseSignature(signature: string): SignatureRow[] {
   }
 }
 
-// 连续 ≥2 个 groupable 活动 → 一个 activity-group unit；单个活动仍是普通消息。
-function buildTurnUnits(startIndex: number, endIndex: number, groupable: boolean[]): TurnUnit[] {
+// 连续 ≥2 个可见 groupable 活动 → 一个 activity-group unit；单个活动仍是普通消息。
+// hidden（absorbed）行跳过：不产出 unit、不进入 activity-group 的 indices、也不切断
+// 连续 groupable run——否则 live 流里交错落地的子 agent body 子消息会把主 agent 的
+// 可聚合活动切成碎片小组（退出重进走 JSONL 回放不含 body 子消息，因而能正常合并）。
+function buildTurnUnits(startIndex: number, endIndex: number, rows: SignatureRow[]): TurnUnit[] {
   const units: TurnUnit[] = [];
   let i = startIndex;
   while (i < endIndex) {
-    if (groupable[i]) {
+    if (rows[i]?.hidden) {
+      i += 1;
+      continue;
+    }
+    if (rows[i]?.groupable) {
+      // 单次推进收集可见 groupable；hidden 行透明（跳过但不切段）。i 本身非 hidden
+      // 且 groupable → indices 至少含 i，不会为空。
+      const indices: number[] = [];
       let j = i;
-      while (j < endIndex && groupable[j]) j += 1;
-      if (j - i >= 2) {
-        const indices: number[] = [];
-        for (let k = i; k < j; k += 1) indices.push(k);
-        units.push({ kind: "activity-group", indices });
-      } else {
-        units.push({ kind: "message", index: i });
+      while (j < endIndex) {
+        const row = rows[j];
+        if (row?.hidden === true) {
+          j += 1;
+          continue;
+        }
+        if (row?.groupable !== true) break;
+        indices.push(j);
+        j += 1;
       }
+      units.push(
+        indices.length >= 2
+          ? { kind: "activity-group", indices }
+          : { kind: "message", index: indices[0]! },
+      );
       i = j;
     } else {
       units.push({ kind: "message", index: i });
@@ -2701,29 +2763,32 @@ function computeToolPositions(
   return positions;
 }
 
-function buildTurns(signature: string): Turn[] {
+export function buildTurns(signature: string): Turn[] {
   const rows = parseSignature(signature);
   if (rows.length === 0) return [];
-  const groupable = rows.map((row) => row.groupable);
-  const makeTurn = (startIndex: number, endIndex: number): Turn => {
-    const units = buildTurnUnits(startIndex, endIndex, groupable);
-    return {
+  const turns: Turn[] = [];
+  const pushTurn = (startIndex: number, endIndex: number) => {
+    const units = buildTurnUnits(startIndex, endIndex, rows);
+    // 全 hidden 的 turn（无可见 unit）不产出空容器——虚拟列表 / turns.length 空态判定
+    // / deltaEnter / scrollToMessage 索引口径都按「有可见内容的 turn」为准。
+    if (units.length === 0) return;
+    turns.push({
       startIndex,
       endIndex,
       key: `turn-${startIndex}`,
       units,
       toolPositions: computeToolPositions(units, rows),
-    };
+    });
   };
-  const turns: Turn[] = [];
   let currentTurnStart = 0;
   for (let i = 0; i < rows.length; i++) {
-    if (rows[i].role === "user" && i !== currentTurnStart) {
-      turns.push(makeTurn(currentTurnStart, i));
+    // hidden 行不切 turn（即使其原始 role 是 user，如 absorbed tool_result 子消息）。
+    if (!rows[i].hidden && rows[i].role === "user" && i !== currentTurnStart) {
+      pushTurn(currentTurnStart, i);
       currentTurnStart = i;
     }
   }
-  turns.push(makeTurn(currentTurnStart, rows.length));
+  pushTurn(currentTurnStart, rows.length);
   return turns;
 }
 
@@ -2956,7 +3021,7 @@ function AgentContainer({ headIndex }: { headIndex: number }) {
         </span>
       </div>
       {bodyIndices.length > 0 && bodyExpanded ? (
-        <div ref={bodyRef} className="max-h-96 overflow-y-auto px-3 sm:px-5">
+        <div ref={bodyRef} data-agent-body className="max-h-96 overflow-y-auto px-3 sm:px-5">
           {bodyIndices.map((i) => (
             <MessageRouter key={i} index={i} renderAbsorbed />
           ))}
@@ -4328,9 +4393,11 @@ function MessageRouter({
   index: number;
   renderAbsorbed?: boolean;
 }) {
-  const custom = useAuiState(
-    (s) => s.thread.messages[index]?.metadata?.custom as Record<string, unknown> | undefined,
-  );
+  const message = useAuiState((s) => s.thread.messages[index]);
+  const custom = message?.metadata?.custom as Record<string, unknown> | undefined;
+  // 顶层不渲染的行（absorbed / SessionStart:compact hook-card / 空通知）与
+  // messageSignature 的 hidden 共用同一判定（§6.85）。
+  if (isTopLevelHiddenMessage(message, renderAbsorbed)) return null;
   if (custom?.systemMessageType === "agent-container") return <AgentContainer headIndex={index} />;
   if (custom?.systemMessageType === "exit-plan-mode") return <ExitPlanModeCard headIndex={index} />;
   if (custom?.systemMessageType === "ask-user-question")
@@ -4349,16 +4416,6 @@ function MessageRouter({
     return (
       <CompactAbortBanner source={(custom.source as "live" | "replay") ?? "live"} custom={custom} />
     );
-  // Absorb the SessionStart:compact hook card — its semantics are carried by
-  // CompactProgress (in flight) + CompactBlock (result), so it never renders as
-  // a standalone HookCard, in both live streaming and history replay.
-  if (
-    custom?.systemMessageType === "hook-card" &&
-    (custom?.hookName as string | undefined)?.startsWith("SessionStart:compact")
-  ) {
-    return null;
-  }
-  if (!renderAbsorbed && custom?.absorbed === true) return null;
   return <ThreadPrimitive.MessageByIndex index={index} components={MESSAGE_COMPONENTS} />;
 }
 
@@ -4412,18 +4469,21 @@ export function VirtualizedThreadContent({
   const { t } = useT();
   // ── Turn builder ──────────────────────────────────────────────────
   // Absorbed Agent body children report a non-user role so they never split
-  // a turn (they belong to their parent Agent's turn, rendered inside it).
+  // a turn (they belong to their parent Agent's turn, rendered inside it);
+  // they are also flagged hidden so buildTurnUnits skips them — they must not
+  // break a run of groupable top-level activities (§6.85).
   const messageSignature = useAuiState((s) => {
     const compute = () =>
       JSON.stringify(
         s.thread.messages.map((m) => {
           const custom = (m.metadata?.custom ?? {}) as Record<string, unknown>;
-          const role = custom.absorbed === true ? "assistant" : m.role;
+          const hidden = isTopLevelHiddenMessage(m);
+          const role = hidden ? "assistant" : m.role;
           const toolMessageId =
             custom.systemMessageType === "tool-card" && typeof custom.toolMessageId === "string"
               ? custom.toolMessageId
               : null;
-          return [role, m.id, isGroupableActivityMessage(m), toolMessageId];
+          return [role, m.id, isGroupableActivityMessage(m), toolMessageId, hidden];
         }),
       );
     return isPerfTraceEnabled()

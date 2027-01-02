@@ -442,34 +442,39 @@ export function useWorkbenchNavigate() {
   const onSessionRoute = useRouterState({
     select: (state) => state.location.pathname.includes("/session/"),
   });
-  return (
-    scope: WorkbenchScope,
-    focusId?: string,
-    search?: {
-      rightTab?: WorkbenchInspectionTab;
-      tab?: WorkbenchMiddleTab;
-      leftMode?: "auto" | "files" | "plugins" | "settings";
-    },
-  ) => {
-    const replace = onSessionRoute;
-    if (scope.kind === "global") {
+  // useCallback：返回值被下游 useCallback/useEffect deps 依赖（followTabRef 等，§6.86），
+  // 内联箭头每次 render 换身份会让 effect/快捷键失败重绑。
+  return useCallback(
+    (
+      scope: WorkbenchScope,
+      focusId?: string,
+      search?: {
+        rightTab?: WorkbenchInspectionTab;
+        tab?: WorkbenchMiddleTab;
+        leftMode?: "auto" | "files" | "plugins" | "settings";
+      },
+    ) => {
+      const replace = onSessionRoute;
+      if (scope.kind === "global") {
+        return navigate(
+          focusId === undefined
+            ? { to: "/projects", search, replace }
+            : { to: "/projects/session/$id", params: { id: focusId }, search, replace },
+        );
+      }
       return navigate(
         focusId === undefined
-          ? { to: "/projects", search, replace }
-          : { to: "/projects/session/$id", params: { id: focusId }, search, replace },
+          ? { to: "/projects/$key", params: { key: scope.key }, search, replace }
+          : {
+              to: "/projects/$key/session/$id",
+              params: { key: scope.key, id: focusId },
+              search,
+              replace,
+            },
       );
-    }
-    return navigate(
-      focusId === undefined
-        ? { to: "/projects/$key", params: { key: scope.key }, search, replace }
-        : {
-            to: "/projects/$key/session/$id",
-            params: { key: scope.key, id: focusId },
-            search,
-            replace,
-          },
-    );
-  };
+    },
+    [navigate, onSessionRoute],
+  );
 }
 
 /**
@@ -672,8 +677,8 @@ export type WorkbenchRouteContext = {
    * `leftMode="files"` → 左栏 GlobalFilesOverview（全局文件树，Phase 4 抽出），`"auto"` →
    * ProjectLeftPanel(global overview)。project scope 无视 leftMode 恒走 ProjectLeftPanel。
    * leftMode 是 URL search 维度（非路由段派生），由 navigate 粘性透传：活动栏入口 `/files` 强制
-   * "files"、`/projects` 强制 "auto"；中栏 tab focus（`/files/file/$`、`/projects/session/$id`）
-   * 继承透传值——中栏 tab 切换不改左栏（VSCode 式，左栏模式只由活动栏控制）。
+   * "files"、`/projects` 强制 "auto"；中栏 tab focus URL 继承透传值——leftMode 仍只由活动栏
+   * 控制（§6.86 起 tab 激活/关闭跟随该 tab 项目 scope，改的是 scope 不是 leftMode）。
    */
   leftMode?: "auto" | "files" | "plugins" | "settings";
   /**
@@ -859,9 +864,9 @@ export function deriveWorkbenchRouteContext(leaf: AnyRouteMatch): WorkbenchRoute
     }
     case "/files/file/$": {
       // 全局文件 focus（Phase 3，leftMode 粘性化修订）：_splat = 全路径（含项目名前缀如
-      // "demo/src/index.ts"）。scope=global；leftMode **不强制**，继承 ...s 透传值——中栏点 file
-      // tab 透传当前 leftMode（从 /files 进来=files 保文件树；从 /projects 进来=auto 保项目列表），
-      // 中栏 tab 切换不改左栏（VSCode 式，左栏模式只由活动栏控制）。
+      // "demo/src/index.ts"）。scope=global；leftMode **不强制**，继承 ...s 透传值——/files 进
+      // 来=files 保文件树、/projects 进来=auto 保项目列表。本 URL 现在只承载推入预览（view=preview）
+      // 与裸深链（§6.86 起 tab 激活/关闭跟随项目 scope，走 /projects/$key/file/$）。
       // 同 URL 承载两态（中栏 file tab / 推入预览），`view=preview` 显式标记后者（见 isFilePushPreview）。
       const fullPath = p._splat ? decodeURIComponent(p._splat) : "";
       return {
@@ -967,7 +972,7 @@ export function isSessionFocusId(focusId: string): boolean {
  * 时发生」，原型②）。判据 = `leftMode=files` + global scope + `file_` focusId + `view=preview`。
  *
  * 末项（`view=preview`）不可省：**推入态与「中栏 file tab 激活」的 URL 完全同形**
- *（`/files/file/$?leftMode=files`）——leftMode 粘性透传是设计使然（中栏 tab 切换不改左栏），
+ *（`/files/file/$?leftMode=files`）——leftMode 粘性透传是设计使然（leftMode 只由活动栏控制），
  * 纯 URL 形状无从区分。曾按「layout 活动 tab 是否即该文件」当区分信号，实测不成立（文件 tab
  * 恰为活动 tab 时，列表点行也命中该判据 → 推入态被误判掉）；故改为**推入入口显式声明**：
  * `pushToFilePreview` 单点写 `view=preview`，其余一切路径（中栏 tab 激活 / 列表以外的导航）
@@ -1186,14 +1191,36 @@ export function parseSkillTabId(tabId: string): { projectName: string; name: str
 /**
  * 拆分 file 全路径（`"projectName/relativePath"`）为 projectName + 项目相对路径（设计
  * workbench-stable-refactor Phase 3）。file ref 的 path 是全路径（去 projectName 字段后，FileTabPreview
- * 内部用 resolveRootBrowseTarget 解析）；但 navigateToFile/onSelectTab 仍需 (projectName, rel) 两参
- * 来按 scope 分流项目/全局 focus URL，故从全路径拆回。全路径首段 = projectName（与
- * resolveRootBrowseTarget 同语义）；无 `/` 时 relativePath 为空（理论上文件总有项目前缀，空属异常降级）。
+ * 内部用 resolveRootBrowseTarget 解析）；但 navigateToFile / tabProjectName 仍需 projectName +
+ * 项目相对路径两段，故从全路径拆回。全路径首段 = projectName（与 resolveRootBrowseTarget 同语义）；
+ * 无 `/` 时 relativePath 为空（理论上文件总有项目前缀，空属异常降级）。
  */
 export function splitFilePath(fullPath: string): { projectName: string; path: string } {
   const slashIdx = fullPath.indexOf("/");
   if (slashIdx === -1) return { projectName: fullPath, path: "" };
   return { projectName: fullPath.slice(0, slashIdx), path: fullPath.slice(slashIdx + 1) };
+}
+
+/**
+ * tab 所属项目名（侧栏跟随活动 tab 的项目 scope，redesign-v2 §6.86）。session / git / skill /
+ * wikiread 直接取 ref.projectName；file ref 的 path 是全路径（含项目名前缀）→ splitFilePath
+ * 首段（空串/无 `/` 降级 → null）；render 无项目语义 → null（调用方保持当前 scope）。
+ */
+export function tabProjectName(ref: WorkbenchPanelRef): string | null {
+  if (
+    ref.kind === "session" ||
+    ref.kind === "git" ||
+    ref.kind === "skill" ||
+    ref.kind === "wikiread"
+  ) {
+    return ref.projectName || null;
+  }
+  if (ref.kind === "file") {
+    const { projectName, path } = splitFilePath(ref.path);
+    // 全路径须含 `/`（project 段 + 项目内路径）：无 `/` 的畸形 ref 无法判定项目归属 → null。
+    return ref.path.includes("/") && projectName && path ? projectName : null;
+  }
+  return null;
 }
 
 /** 从 git tab id 反解（路由 git focus 用）。scope 模式 id = `git_${scope}/${path}`（scope 段 staged/worktree）；
@@ -2425,7 +2452,11 @@ export const workbenchFilesSearchFocusRequestAtom = atom(0);
  */
 export function useWorkbenchLayout() {
   const [layout, setState] = useAtom(workbenchLayoutAtom);
-  const update = (fn: (layout: WorkbenchLayoutV3) => WorkbenchLayoutV3) => setState(fn);
+  // useCallback：update 被大量 useCallback/effect deps 依赖（§6.86），Jotai setState 引用稳定。
+  const update = useCallback(
+    (fn: (layout: WorkbenchLayoutV3) => WorkbenchLayoutV3) => setState(fn),
+    [setState],
+  );
   return [layout, update] as const;
 }
 

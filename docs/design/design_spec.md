@@ -230,6 +230,7 @@ L3 深层详情（移动端顶部返回式；桌面 = 右栏对应分段）
 - **置顶组 / 已了结组 / 行菜单**：分组逻辑与行形不变（§4.8）；置顶组无项目归属，不挂组头动作。
 - **历史视图**：组头 `clock` → 实例区切为 `HistoryList projectName`；标题行「会话历史 · {{name}}」+ 右侧同款 20×20 箭头按钮（`aria-label` = 返回分组列表）。**跨项目历史入口随 seg4 一并退役**——本项目历史从该项目组头进入；全局历史如需，另立设计。
 - **侧栏不加分组卡（2026-12-07 用户拍板「最贴合苹果」）**：项目列表与各组会话列表（含置顶 / 已了结）**直接铺在侧栏材质上**（`--bg-sidebar`），不包 `ListGroup variant="grouped"` 圆角卡、不加行间分隔线——依据 HIG `sidebars.md`：侧栏以**组小标题 + 组间留白**分组，选中态为**持久胶囊高亮**（`.selrow` = `--fill-selected` + `--radius-tile`），层级靠缩进与 chevron；分组卡（grouped list）属于内容区，侧栏不是内容区。同日二次复看曾按「带父容器」实现分组卡（`--bg-sidebar-card` token + 卡内分隔线/按压规则），经用户确认改回本方案，相关 CSS/token 已全部移除（避免与内容区 grouped 卡混淆）。
+- **侧栏跟随活动 tab 的项目（2027-01-02，`redesign-v2.md §6.86`）**：桌面多窗格下，**tab 激活的全部入口**（tab chip 点击 / ⌘1..9 / 拖入分屏 / 分屏按钮 / ⌘\，以及「开 tab 即激活」的左栏/右栏文件树打开文件、wiki 行、推入态「在工作台打开」）与**关活动 tab**（关 tab ✕ / 关实例；被关的是活动 leaf 的 active tab 或 focus tab 时）后的新活动 tab 都会把 URL scope 切到该 tab 所属项目（session / file / git / skill / wikiread 跟随；render 无项目语义保持当前 scope，打开 render tab 不改 URL、点 render chip 才清 focus）；global 语境（`/projects`、`/projects/session/$id`）激活项目 tab 也切到项目 scope。prune 只移除非聚焦 stale session tab、不改 scope（聚焦 tab 有 `t.sessionId === focusId` 保护）。侧栏选中/内容仍完全由 URL `scope` 驱动（零改动）；**点击内容区/面板不改侧栏**；`leftMode` 仍粘性透传、project scope 下不派生侧栏 UI。
 
 ### 4.10 控件选型：glisse 优先（2026-12-07）
 

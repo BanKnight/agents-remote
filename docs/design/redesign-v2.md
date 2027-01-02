@@ -298,7 +298,7 @@ M6 = 插件 Tab + 市场体系（原型 09/12/13/14/15/16/17/18）。基于现�
 
 - **A（bug③）**：`mobile-plugins-market.tsx` tabseg 两处 `navigate` 加 `replace: true`（tab=同页视图状态不进历史栈；仓库已有 replace 先例）。back 原走 `useWorkbenchBack()` pop 不变。
 - **B（bug①②）**：项目技能详情改走插件域深度页 `/plugins/skill/$?pluginProject=<key>`（与 global 同范式，返回 pop 自然回插件页）。`workbench-model.ts` 加 `pluginProject` 搜索维度（validate 白名单非空才收 + derive 显式返回）；透传链 WorkbenchRoute→MobileWorkbench→MobileSkillDetail / 桌面 `SkillTabPreview`；`MobileSkillDetail` project 化（hooks 全传 projectName、`hasUpdate` 加 `!projectName` 守卫——项目无 updates 数据源防全局缓存同名误报、dmeta 作用域行「本项目 · <名>」新 i18n 键 `plugins.scopeProjectValue`）；`mobile-plugins-home` 技能卡点击/键盘/长按菜单项目分支改道（一处改两端生效——该组件兼桌面 home）。
-- **C（bug① 根因闭环）**：工作台内 skill tab 自带 scope——`SkillPanelRef` 加必填 `projectName`，tabId 复合编码 `skill_${projectName}/${name}`（wikiread 先例），`parseSkillTabId` 反解旧格式返 null；focus effect 仅 project scope 开 tab；`navigateToSkill(projectName, name)` 恒走项目 URL（删已无入口的 global 分支）；`onCloseTab` skill 分支统一「清 focus 保 scope」；`projectTabStrip` skill 并入按项目过滤（skill 不再跨项目泄漏进别的项目 tab 带）；`normalizeRef` 旧无 projectName 的持久化 skill tab **丢弃**（用户拍板接受丢一次旧坏 tab——那些 tab 本来就打不开/读错数据）。
+- **C（bug① 根因闭环）**：工作台内 skill tab 自带 scope——`SkillPanelRef` 加必填 `projectName`，tabId 复合编码 `skill_${projectName}/${name}`（wikiread 先例），`parseSkillTabId` 反解旧格式返 null；focus effect 仅 project scope 开 tab；`navigateToSkill(projectName, name)` 恒走项目 URL（删已无入口的 global 分支）；`onCloseTab` skill 分支统一「清 focus 保 scope」（〔2027-01-02 §6.86 修订：关 tab 后统一跟随新活动 tab 的项目 scope〕）；`projectTabStrip` skill 并入按项目过滤（skill 不再跨项目泄漏进别的项目 tab 带）；`normalizeRef` 旧无 projectName 的持久化 skill tab **丢弃**（用户拍板接受丢一次旧坏 tab——那些 tab 本来就打不开/读错数据）。
 
 **验证**：单测 `workbench-model.test.ts` 105 全绿（复合 tabId/旧格式 null/project focusId/projectTabStrip 过滤/normalizeRef 丢弃/pluginProject 派生含空串不收）；探针 `probe-project-plugins.mjs` 27/27（新增 C 段 8 断言：点卡→URL `?pluginProject`、项目 preview 被调且**全局 preview 零调用**、正文 mock 内容、dmeta「本项目 · test」、无更新 chip/CTA、‹ 返回一次直达 /plugins、项目段记忆保持、`/projects/$key/skill/$` tab 也走项目 API）；`probe-v2-m6-plugins.mjs` 96/96（新增市场 tab 切换零历史增长 + sources/market 两层返回各一层）；全门禁（api 1104/shared 11/web 907）+ CSS 硬闸。
 
@@ -1597,7 +1597,7 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 - **tabstrip 右端（05h4）**：`GroupHeader` 结构钮后追加 `[FileTabStripActions]`（file tab 激活时）= [pencil][⋯]；session tab 激活 = [SessionTabStripActions] = [⋯]。**⋯ 跟随激活标签**：会话菜单 = 实例信息/重命名/置顶/关闭会话；文件菜单 = 复制内容/复制路径/查看 diff（图片容器 = 复制路径/另存为，既有）。**编辑态只剩结构钮**（pencil/⋯ 消失，05h4 原型实证）；最大化钮为既有结构钮保留不动。**TabChip ℹ 信息钮退役**（实例信息入口收敛进 ⋯ 菜单，与批 1 移动端 ℹ→⋯ 同构收口）。
 - **「查看 diff」→ 中栏 git 标签**（diff = 中栏标签，非检视器详情态）：`onOpenGitDiff` 通路ensureTabOpenLeaf git tab。**根作用域无 Git** → `FilesPushPreview` 不传 `onOpenDiff` → ⋯ 菜单无「查看 diff」项（口径核查落定）。
 - **wikiread 进中栏（§4.6）**：检视器 wiki 页行点入 → `onOpenWiki(slug)` → 中栏 `wikiread_<projectName>/<slug>` 标签（`L3WikiReader` 复用，含 .actbtn「让 Agent 读这篇」——桌面补齐对齐移动 readByAgent）。**管道闭环**：tab 激活 → `onSelectTab` → `navigateToWiki`（URL `/projects/$key/wiki/$` splat，可含 `/`）→ focus effect（isDesktop + project scope）→ `ensureTabOpenLeaf` 幂等激活（同 slug 一 tab）；focus effect `wiki_` 前缀分流 + stale prune 含 wikiread。
-- **10m2 全局文件推入态（`FilesPushPreview`，WorkbenchRoute 新组件）**：判定 `filesPushActive = mainPageActive && !!focusId`；列表点文件 → `pushToFilePreview`（URL `/files/file/$` + leftMode=files sticky，**不写中栏 layout**）；header = mback「‹ 全局文件」（蓝字 14px/600 + chevron-left 15px）+ h1 文件名（mono 17/700 truncate，ml-34px 对齐原型）+ [pencil][⋯]；「在工作台打开」= `openPushInWorkbench`（ensureTabOpenLeaf + navigateWorkbench，**大面积切换唯一入口**）→ 中栏 file tab + 退推入态；‹ 返回 = navigate `/files`（derive leftMode=files 天然）。focus effect 加**推入 gate**（leftMode=files + global + `file_` 前缀 → return，防推入态误开中栏 tab）。
+- **10m2 全局文件推入态（`FilesPushPreview`，WorkbenchRoute 新组件）**：判定 `filesPushActive = mainPageActive && !!focusId`；列表点文件 → `pushToFilePreview`（URL `/files/file/$` + leftMode=files sticky，**不写中栏 layout**）；header = mback「‹ 全局文件」（蓝字 14px/600 + chevron-left 15px）+ h1 文件名（mono 17/700 truncate，ml-34px 对齐原型）+ [pencil][⋯]；「在工作台打开」= `openPushInWorkbench`（ensureTabOpenLeaf + navigateWorkbench〔2027-01-02 §6.86 修订：改为 `navigateToFile` 跟随项目 scope〕，**大面积切换唯一入口**）→ 中栏 file tab + 退推入态；‹ 返回 = navigate `/files`（derive leftMode=files 天然）。focus effect 加**推入 gate**（leftMode=files + global + `file_` 前缀 → return，防推入态误开中栏 tab）。
 - **编辑受控 atom 共享**：推入态与中栏 file tab 共用 `workbenchFileTabEditingAtom`（值 = tabId `file_<fullPath>`，同命名空间同屏单编辑）；`FileTabPreview` 卸载 cleanup 清 atom。
 - **契约缺口沿用**：unsupported/image/too_large 无 `mtimeMs`（批 3 记档），桌面 `.fmeta` 同样省略更新段不伪造。
 - **Diverge 记档**：①中栏 file tab 切走（非关闭）丢编辑草稿（编辑态受控于激活标签，keepalive 不跨标签保活）——原型无对应规格，留真机反馈定夺；②桌面 /files 推入态无视口断点（桌面专属容器，移动 push 仍走批 3 移动容器）；③最大化钮 diverge 保留（05h4 有、既有实现已有，语义不变）。
@@ -1702,7 +1702,7 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 - **反馈③（crumb 对齐）**：FilesPanel 头部行 `px-2` 删除（:1294）——行内容起止 = 父容器 16px 侧距，与 .psearch 搜索框/卡片对齐（dx=dr=0 实测）。
 - **反馈④（④a toggle 偏下 + ④b CodeMirror 统一 + ④c 遗留形制）**：**④a ④+⑦ 同根破案**——v2-primitives.css 存在两个 `.segc` 块（预览区基础块 :2270 无 margin 与 M6 插件区 :3058 `margin:14px 16px 0`），同 specificity 源序 M6 区赢 → margin 泄漏给所有 .segc 消费点 → fmeta mini toggle 偏下 6.5px 且底部越界。修 = 合并为唯一基础块（无 margin），margin 语境化到消费点 `segc mx-4 mt-3.5`（new-item-sheet / project-setup / mobile-sheets 三处，14/16 原值等值）。**CSS 层序发现**：`@import "tailwindcss"` 在前、v2-primitives unlayered 在后 → unlayered 恒赢 utilities → mobile-sheets 原utility `mx-0 mt-2.5` 从未生效过（实际视觉一直是 14/16）→ 语境化对齐实际视觉而非字面旧值。**④b**：非编辑非渲染态 CodeWithLineNumbers（手写 .code/.ln/.no/.tx 行号 DOM）退役，两处消费换 `<CodeEditor editable={false}>`（readOnly + 行号 gutter 内建），渲染⇄源码⇄编辑三态同一编辑器家族；CodeEditor onChange 可选化。**④c**：桌面编辑链 7 层 0 圆角实测通过，无遗留形制残留。
 - **反馈⑤（md 内链）**：`MarkdownLinkContext = createContext<((href) => void) | null>(null)`（HtmlRenderContext 同款）；a 组件三分支：外链 `_blank` → 相对 .md 且有 handler → preventDefault + handler（未 resolve href）→ 默认行为（wiki/插件详情无 Provider 优雅降级）。resolve 责任在 Provider 侧：`resolveRelativeFilePath(currentPath, href)`（dirname 基准归一 ./ ../、/ 开头=根相对、越根钳制）+ `isRelativeMdHref`（剥 hash/query 后 .md 结尾且无 scheme）。接线 4 处：中栏（读激活 file tab → resolveRootBrowseTarget → onOpenFile）、mainPage push、移动检视面板（基准=当前预览文件）、移动 MobileFileFocus。
-- **反馈⑥（分屏语义）**：onSplitLeaf 从「createTerminalSession → navigate → dropIntoLeaf」重写为 VSCode 复制语义：`splitLeafWithActiveTab(layout, leafId)` 纯函数（findLeafNode 守卫 → 取激活 tab → createLeaf → splitLeafInTree horizontal、newLeafFirst=false；返回含 `maximized: null` 不变式——不清空则源 leaf 独占时新窗格被最大化态隐藏）。⌘\ 快捷键同函数自动生效。语义说明：分屏产物 = 当前激活 tab 的副本（会话 tab = 同一会话双窗格视图）。
+- **反馈⑥（分屏语义）**：onSplitLeaf 从「createTerminalSession → navigate → dropIntoLeaf」重写为 VSCode 复制语义：`splitLeafWithActiveTab(layout, leafId)` 纯函数（findLeafNode 守卫 → 取激活 tab → createLeaf → splitLeafInTree horizontal、newLeafFirst=false；返回含 `maximized: null` 不变式——不清空则源 leaf 独占时新窗格被最大化态隐藏）。⌘\ 快捷键同函数自动生效。语义说明：分屏产物 = 当前激活 tab 的副本（会话 tab = 同一会话双窗格视图）。〔2027-01-02 §6.86：分屏后新窗格激活 tab 也跟随其项目 scope〕
 - **反馈⑦（插件作用域）**：**7a** 抽 `PluginsScopeSegmented` 单源组件（useIsMobile 分流：移动 sheet / 桌面 ScopeSwitchPopover），桌面 mainPage 传 `MainPageShell actions` 槽（h1 flex-1 自然推右，对齐 09m 原型 seg4 标题行内右端 max-w-[290px]）；移动一级页正文顶部满宽。**7b** `.segc span, .segc button` → `.segc > span, .segc > button` 子代化（后代选择器把 flex:1 泄漏给按钮内嵌套 truncate span 与 caret → 长名过早截断+caret 错位；v2-primitives + components.css 设计包双改）。**7c** caret ▾ 文字 → Lucide chevron-down（size-3.5 显式尺寸 §15⑤），`.caret` CSS 三处退役（与批 12 .sw 同族收口）。**路由发现**：`deriveWorkbenchRouteContext` 对 /files 硬编码 leftMode="files"（放 …s 后覆盖 URL）→ /files?leftMode=plugins 是死参数，桌面插件页正确入口 = /plugins 直达。
 - **附记**：MobileL3FilePreview 的 mseg full toggle 无活消费点（唯一调用方 previewPath 分支被 right-panel-tabs 恒传 onOpenFile 短路成死代码），不修，留待后续批次。
 - **探针**：`probe-v15-batch13.mjs`（新，15 断言：① .tm 在场 / ② FAB 在场+「＋」缺席 / ③ crumb dx=dr=0 / ④a segc fmeta 居中 ±1.5px / ④b 源码 .cm-editor+行号 gutter+手写行号退役 / ⑤ 点内链 tab+1 / ⑦ 桌面 sameRow+nearRight+截断+caret svg / 移动满宽截断）15/15；⑥ 由 workbench-model.test.ts 3 新测试覆盖（单 tab 复制含 maximized 清空 / 多 tab 源不变 / 不存在 leafId → null）。
@@ -1830,7 +1830,7 @@ perf：P0-1 motion 摘除 / P1-2 blur 4px / P1-3 history-list 撤 stagger / P2-4
 
 ### 桌面中栏 file tab 切回被全局文件推入预览抢占：`view` 维度消歧同形 URL（2026-10-11）
 
-用户真机反馈：「中栏中打开的文件，点击其他标签，然后又点击回文件标签，会整个变成全局文件中的预览，非常不协调，整个页面发生变化，非常突然」。**根因 = 同形 URL 两态歧义**：10m2 推入态（`FilesPushPreview`）与「中栏 file tab 激活」的 URL 完全相同（`/files/file/$?leftMode=files`）——leftMode 粘性透传是设计使然（中栏 tab 切换不改左栏），故 leftMode=files 残留（全局文件页/推入态左栏点会话回工作台等路径）+ 点回 file 标签（`onSelectTab → navigateToFile` 全局分支）→ `mainPageActive` 判推入态 → tabstrip 与全部 tab 消失、整页突变。
+用户真机反馈：「中栏中打开的文件，点击其他标签，然后又点击回文件标签，会整个变成全局文件中的预览，非常不协调，整个页面发生变化，非常突然」。**根因 = 同形 URL 两态歧义**：10m2 推入态（`FilesPushPreview`）与「中栏 file tab 激活」的 URL 完全相同（`/files/file/$?leftMode=files`）——leftMode 粘性透传是设计使然（中栏 tab 切换不改左栏），故 leftMode=files 残留（全局文件页/推入态左栏点会话回工作台等路径）+ 点回 file 标签（`onSelectTab → navigateToFile` 全局分支）→ `mainPageActive` 判推入态 → tabstrip 与全部 tab 消失、整页突变。〔2027-01-02 §6.86 修订：`navigateToFile` 恒走项目 URL、tab 激活/关闭跟随项目 scope，本条「不改左栏 / 全局分支」为历史描述〕
 
 - **修复 = 推入入口显式声明，其余默认工作台**：新增 URL search 维度 `view`（validator 白名单 `preview`；`WorkbenchRouteContext.view`）。`pushToFilePreview`（列表/树点行 + 推入态内换文件，单点）写 `view=preview`；中栏 tab 激活等其余导航不带 `view` 即默认工作台。推入态判定收敛 `isFilePushPreview`（workbench-model 导出纯函数），focus effect gate 与 `mainPageActive` 两处消费共用——旧 `leftMode=files && file_ 前缀` 判据退役。**行为变更记档**：裸 `/files/file/$?leftMode=files`（旧推入态书签/历史）现按「中栏 file tab（工作台）」解释，聚焦 effect 自动开 tab；推入态只能经列表/树点行进入。
 - **否定方案记档（两轮迭代）**：①`activeTabId` 判据（focusId 是否 layout 活动 tab）——探针 Part 5 实抓否定：文件 tab 恰为活动 tab 时列表点行同样命中 → 推入态被误判掉（list 点行必须仍出推入预览）；②同形分歧的根源是「一个 URL 承两态」，故正确修法是给 exceptional 态（推入）显式标记，而非再找间接信号。
@@ -3689,7 +3689,8 @@ adapter/工具卡单件范式）**：
   `isMcpAppTool`，别名经 `getToolRenderer` 同口径解析）~~（**2026-12-26 废止**：`isMcpAppTool` /
   `mcpAppToolRenderers` 已移除，见 §6.74）。
 - **分组**：`messageSignature` 每行 JSON `[role, id, groupable, toolMessageId|null]`（用
-  JSON 避免 ID 内分隔符歧义）；`buildTurns` 产物加 `units`（单消息 / 连续 ≥2 groupable
+  JSON 避免 ID 内分隔符歧义；**2027-01-01 修订**：增第 5 列 `hidden`（absorbed 子 agent
+  body 子消息），见 §6.85）；`buildTurns` 产物加 `units`（单消息 / 连续 ≥2 groupable
   tool-card 的 run）与 `toolPositions`（按**渲染后可见 units 邻接**重算的独立工具卡位置：
   tool-group 视为分隔符，仅相邻独立 tool-card unit 且 `toolMessageId` 相同才连成
   first/middle/last，其余 solo；`ToolGroupPositionContext` 逐消息传给 `SystemChatBubble`
@@ -3697,7 +3698,9 @@ adapter/工具卡单件范式）**：
   groupable 保持原单卡**（护既有探针）；状态变化（result/错误/待审批）改 signature → group
   自动拆合，待审批一出现即退出聚合、原卡金框可见。
 - **边界（已确认，不在本批治理）**：① AgentContainer 的 absorbed 子 agent body 不走
-  turn.units，**不参与聚合**（body 内仍按 adapter 原位置拼接）；② 待审批卡解决后变
+  turn.units，**不参与聚合**（body 内仍按 adapter 原位置拼接；**2027-01-01 修订**：它们
+  留在顶层 thread.messages 数组中对分组必须**透明**——不产出 unit、不进入 activity-group
+  indices、不切断连续 groupable run，见 §6.85）；② 待审批卡解决后变
   groupable 会并入相邻组（group 按首 index 作 key，成员变化会重置为默认折叠）——按需披露
   语义可接受，未做持久展开态；③ `NON_GROUPABLE_TOOL_NAMES` 暂为 route 内名单，后续可收进
   registry 元数据。
@@ -3779,7 +3782,8 @@ assistant 气泡**，tool_use 各自成为 system `tool-card`；§6.68 的聚合
   `buildTurnUnits` 连续 ≥2 个 groupable 合并（单个活动仍走原单卡/原思考气泡，不改变
   既有单条呈现）；`computeToolPositions` 逻辑不变——activity-group 视为分隔符，仅相邻
   独立 `tool-card` 且同 `toolMessageId` 连 first/middle/last。重要文本、待审批、错误等非活动
-  消息都会切断活动组（**2026-12-26 修订**：MCP 不再切断，见 §6.74）。
+  消息都会切断活动组（**2026-12-26 修订**：MCP 不再切断，见 §6.74；**2027-01-01 修订**：
+  absorbed 子 agent body 子消息不切断，见 §6.85）。
 - **折叠态 = 单行横向滚动摘要（`ActivityGroup`，默认折叠）**：
   - 外框沿用 §6.68 轻量卡 `rounded-input border border-neutral-line/60
     bg-surface-raised/30`，高度单行（移动 `touch:min-h-11`、桌面 `sm:py-1.5`，与旧摘要行
@@ -4561,3 +4565,108 @@ wide8（8 列 × 40 字符）332 容器 `wrapSw=2049`、单元格 256×16；smal
   `inherit`，px 字面量不再放行（防回潮；`design_spec.md §7.1` 单位政策条 ④ 同步）。
 - 未修（Know issue）：桌面 hover-capable 下 `ExpandControl` `opacity-0` 仅视觉隐藏，仍可
   被点（既有 §6.73 行为，属独立交互 polish，本批不动）。
+
+### §6.85 聊天流活动组：live 流 absorbed 子 agent body 子消息切断合并（2027-01-01 用户截图反馈）
+
+**用户反馈**（截图：会话 scaneline 实时流 20:21）：实时流里出现大量各占一行的「2 项 /
+2 个工具 / 2 个子 agent 已完成」碎片折叠卡（连续多行），**退出再进入**（走 JSONL 历史
+回放）同一段却正确合并成大组。
+
+**根因（live vs JSONL replay 两路数据面差异）**：
+- **live 流**：CLI 子 agent 的 body 子消息（`parent_tool_use_id` 指向主 agent 的 Agent
+  tool_use id）作为顶层帧送达；`renderChatStream` 的 Agent 分支给它们标 `custom.absorbed
+  = true` + `absorbedBy = toolCallId`，**仍留在 `thread.messages` 顶层数组**（AgentContainer
+  按 `bodyIndices` 单独渲染；`MessageRouter` 顶层 `renderAbsorbed=false` 时渲染返回 null）。
+  子 agent 体里的 assistant 气泡、tool-card（Read/Bash 等）都被 absorbed，且与主 agent 的
+  活动**交错**落地：`main activity → absorbed body card → main activity → …`。
+- **JSONL 回放**：主会话 JSONL 不含 `parent_tool_use_id` 行（subagent body 在
+  `subagents/*.jsonl` sidechain，`readHistoryFromJsonl` 不重放）→ 回放流里**没有** absorbed
+  行，主 agent 的连续 groupable 活动相邻 → 正确合并成一个 `activity-group`。
+- **切碎机制**：`messageSignature` 旧 4 列 `[role, id, groupable, toolMessageId]` 的
+  `groupable` 列对 absorbed 消息为 false（`isGroupableActivityMessage` 对 `custom.absorbed`
+  返回 false）；`buildTurnUnits` 只把 `groupable === true` 的连续 run 合并，absorbed 行
+  **既不是 groupable、又被当成普通可见消息** → 每个 absorbed 行都切断 run。主 agent 每
+  被夹在两枚活动之间就断成 `[活动]`、`[absorbed]`、`[活动]` 碎组（≥2 连续可见活动才成组，
+  于是大量「2 项」碎片 + 单项原卡）。
+
+**修复（hidden 透明语义，最小面）**：
+- `messageSignature` 增第 5 列 `hidden`（`custom.absorbed === true`）；`SignatureRow` 增
+  `hidden: boolean`，`parseSignature` 缺列按 false（旧签名兼容）。
+- `buildTurnUnits` 对 hidden 行**透明**：不产出 unit、不进入 `activity-group.indices`、
+  不切断连续 groupable run（`while (j < end && (rows[j].hidden || rows[j].groupable))`，
+  indices 只收非 hidden）；「单个可见 groupable 仍是 message unit」不变。hidden 行也不影响
+  turn 边界（原本 role 已按 assistant 处理）。
+- `computeToolPositions` **不改**：units 中已无 hidden 行；相邻独立 tool-card 跨 hidden 行
+  仍按同 `toolMessageId` 连 first/middle/last（结构关系透明，与回放一致）。
+- 未动 adapter 的 absorbed 判定 / AgentContainer 渲染（absorbed 子消息仍按 bodyIndices 渲染
+  在自己的 agent 卡内）。
+
+**真实数据验证**（用户截图对应会话 journal 1205–1223 窗口，`normalizeChatStream` +
+`renderChatStream` 实跑）：257 条消息、151 条 absorbed（种类分布 assistant bubble 56 /
+Bash tool-card 91 / Read tool-card 4）；旧分组 25 组（大量 `prevAbs=true nextAbs=true` 夹心
+碎片）；新逻辑 106 可见行（257 − 151 absorbed，含非活动消息）收拢为 3 个大组（3 / 33 /
+64 项）+ 6 个 solo。
+
+**保护**：`web/src/routes/claude-activity-group.test.ts`（16 断言：交错合成大组 / hidden 不进
+indices / 单独 hidden 不产 unit 不切 turn / 单可见 groupable 不成组 / 非 groupable 可见仍
+切段 / user 切 turn / hidden-user 不切 turn / 全 hidden 不产空 turn / toolPositions 跨 hidden
+/ 不同 toolMessageId 各自 solo / hidden-groupable 防御组合 / 旧 4 列签名兼容 + `isTopLevelHiddenMessage`
+单源判定 6 项）；探针 `scripts/probe-chat-ui-polish.mjs` 新增 `feedActivityAbsorbed` 夹具
+（顶层思考+工具活动与 `parent_tool_use_id` body 子消息交错 → 断言仍合成一个大组、成员计数
+正确、组内不含 absorbed 子工具/body 文本，且 absorbed 子消息仍在 AgentContainer body
+`[data-agent-body]` 锚点容器内渲染）。
+
+**2027-01-02 code-review 消化**（P2×2 + P3×5）：
+- P2-1 探针：给 AgentContainer body 容器加稳定锚点 `data-agent-body`，断言改为锚点容器
+  作用域内查文本/工具（不再用全局 `document.body.innerText`）；删 `/repo/body.ts` 死分支
+  （折叠态 ReadToolUI 只显示 basename `body.ts`）。
+- P2-2 探针：按结构定位组（`data-ticker-entry` 首份 kinds：短组 = reasoning+tool；大组
+  = 3 reasoning + 3 tool）而非 `startsWith("6 项")` 计数文案；`waitForFunction` 等组节点与
+  `[data-agent-body]` 就绪替代固定 `waitForTimeout(1000)`。
+- P3-3 `buildTurns` 切 turn 条件增 `!rows[i].hidden`（原始 role 为 user 的 absorbed
+  tool_result 子消息不再切 turn）；用例覆盖。
+- P3-4 整 turn 全 hidden（`units: []`）不产出空 turn；新增用例。
+- P3-5 抽 `isTopLevelHiddenMessage(m, renderAbsorbed)` 单源谓词（MessageRouter 的 null 分支
+  与 `messageSignature` 的 hidden 列共用）：覆盖 absorbed、`SessionStart:compact` hook-card、
+  空文本 informational / bash-background、缺 notice 的 codex-notice。
+- P3-6 补 5 条用例（hidden-user / 全 hidden / 不同 toolMessageId solo / turn 尾 hidden /
+  hidden+groupable 防御组合）。
+- P3-7 `buildTurnUnits` 合并为单次推进收集 indices，去掉不可达的 `indices.length === 0` 分支。
+
+### §6.86 桌面多窗格：激活 tab → 侧栏跟随该 tab 的项目 scope（2027-01-02 用户反馈）
+
+**用户反馈**：
+
+> 「在桌面端，如果是单屏，那么在激活会话 tab 时，侧边栏对应的就是 tab 对应的项目，而在多屏时，激活第二个屏的 tab 时，侧边栏却不跟着显示成对应项目的内容。」
+
+**单屏为什么跟**：侧栏项目选中/内容完全由 URL `scope` 驱动（`workbench-side.tsx` `selected = isProject && scope.key === row.name`，`aria-current="page"` + `.selrow`；`createMenuTarget`、`historyProject` 重置、footnav `.on`、global 标题同源于此）。单屏侧栏会话行点击 `AllSessionsGroupedList.focusRow` 恒导航到 `{kind:"project", key: c.ref.projectName}` → URL 进项目 scope → 侧栏跟随。
+
+**多屏为什么不跟**（`WorkbenchRoute.tsx`）：
+
+1. `onSelectTab` 先 `setActiveTabInLeaf` 后 `if (tabId === focusId) return;` 早退——分屏复制 `splitLeafWithActiveTab` 是**同 ref 同 tabId 双挂**（两窗格 active tab 同 id、`focusId` 恒等于两头），点第二窗格 tab 必命中早退：只改聚焦 leaf，不导航、不改 scope。
+2. `navigateSession` 在 `scope.kind === "global"` 时保持 global（`/projects/session/$id`）→ 从 `/projects` 或 `/projects/session/$id` 激活项目会话 tab，侧栏不选中任何项目。
+3. `navigateToFile` 仅 `projectName === scope.key` 走 `/projects/$key/file/$`，否则走 `/files/file/$`（global）→ global 下激活 file tab 不切项目。
+4. `onSplitLeaf` 只 `update` 不导航；`onCloseTab` 与 prune effect 刻意「切 focus 保持当前 scope，不按 next tab 的项目重写左栏」（旧决策 `d420506e`）。
+5. `activeGroupId` 从未接入侧栏 scope。
+
+**用户拍板（AskUserQuestion 四问全选推荐项）**：
+
+1. **激活入口** = tab 激活全部入口（tab chip 点击 / ⌘1..9 / 拖入分屏 / 分屏按钮 / ⌘\）；**点击内容区/面板不改侧栏**（不加 group/panel pointerdown 聚焦）。
+2. **全局列表语境**（`/projects` 或 `/projects/session/$id`）激活项目会话 tab → **切到项目 scope**（`/projects/<项目>/session/<id>`），与单屏点侧栏会话行一致。
+3. **非会话 tab**：**带项目的都跟随**——file / git / skill / wikiread 切到 tab 所属项目 scope；**render 无项目语义保持当前 scope**（清 focus）。
+4. **关 tab / prune 后**：**跟随新活动 tab 的项目**（**修订旧决策 `d420506e`「关 tab 不改左栏」**）；无剩余 tab 时清 focus 保持当前 scope。
+
+**实现（URL scope 仍是单一真相，侧栏零改动）**：
+
+- `workbench-model.ts` 新增纯函数 `tabProjectName(ref)`：session / git / skill / wikiread → `ref.projectName`（空串 → null）；file → `splitFilePath(ref.path)` 要求全路径含 `/` 且 project 段与项目内路径两段非空（无 `/` 或 `"proj1/"` 降级 → null）；render → null。**不用副作用 state 从 `activeGroupId` 派生侧栏**（避免两套真相）。
+- `WorkbenchRoute.tsx` 新增统一分发器 `followTabRef(ref | null)`：session → 恒项目 scope `navigateSession`；file → 恒项目 URL `navigateToFile`（`/projects/$key/file/$`；`/files/file/$` 仅剩 `pushToFilePreview` 与裸深链直接 `navigate` 不经本函数）；git → compare/scope 对应项目 URL；skill → `navigateToSkill`；wikiread → `navigateToWiki`；render / null / 畸形 ref（`tabProjectName` 为 null）→ 清 focus 保 scope。
+- 接入：`onSelectTab`（去掉 `tabId === focusId` 早退——仅「同 tabId + 同项目 scope」才跳过，覆盖分屏同 tabId 双挂与 global→project）；`onCloseTab`（**被关的是活动 leaf 的 active tab**（判据看 layout 活动 leaf 的 `activeTabId`，不只看 `focusId`——URL 无 focus 的 scope 根页或 render 等非 URL tab 被关时同样跟随）或 focus tab → `followTabRef(activeTabRefLeaf(next))`；非活动 tab 关闭不动 focus/scope）；`onDrop` 收敛到分发器；`onSplitLeaf` / `onCloseTab` / `onDrop` 统一为函数式 updater 同步捕获 `computed`（不在 setState updater 内做导航副作用，也不以闭包旧 layout 覆盖并发更新）；`openPushInWorkbench`（「在工作台打开」是一次带项目 tab 激活）→ 打开后 `navigateToFile` 跟随项目 scope。`pushToFilePreview`（mainPage 点行推入预览 `view=preview`）与裸深链 `/files/file/$`、`MobileWorkbench` 均不变。`useWorkbenchNavigate` 返回函数与 `useWorkbenchLayout.update` 均 `useCallback` 稳定引用（下游 `followTabRef` / prune effect / 快捷键 effect deps 的前置条件）。
+- **prune 与关 tab 的区别**：关 tab（✕ 最小化、关实例 `closeInstance` → `onCloseTab`）后跟随新活动 tab 的项目；prune effect 只移除非聚焦的 stale session tab——聚焦 session tab 有 `t.sessionId === focusId` 保护（create/resume 时序：navigate 先行时 overview 尚未追上，去掉保护会把刚开的 tab 误删），因此被 prune 的 tab 不可能是 focus tab，prune 不改变 focus/scope（effect 内无 followTabRef 分支）。
+- focus effect `found` 分支：分屏同 tabId 双挂时 `findLeafBySessionId` 返首 leaf，但**优先在活动 leaf 内激活**（活动 leaf 含该 tab → 已是 active 则保留 `activeGroupId` 不动，是其它 tab 则在该 leaf 内切换；仅活动 leaf 不含它才回退首 leaf）——否则 scope 变化使 focus effect 重跑时会把 `activeGroupId` 回写到首 leaf，第二窗格失去活动状态。
+- 修订旧表述：`d420506e` / 代码注释中「中栏 tab 切换不改左栏（VSCode 式）」→ 改为「tab 激活/关闭跟随该 tab 项目 scope；`leftMode` 仍只由活动栏控制、project scope 下不派生侧栏 UI」（`design_spec.md §4.9` 补条、`workbench-model.ts` L676/L864/L970、`WorkbenchRoute.tsx` 相关注释；引用旧行为的旧条目见下「旧条目修订指针」）。
+
+**边界**：只动 tab 激活类入口——含「开 tab 即激活」的入口（左栏/右栏文件树 `onOpenFile`、检视器 wiki 行 `onOpenWiki`、推入态「在工作台打开」`openPushInWorkbench`）在 global scope 下同样切到项目 scope（与拍板③一致；`openPushInWorkbench` 经 `navigateToFile` 携带 sticky `leftMode`——project scope 下不派生 UI，无害残留）。点内容区不改侧栏；render 保持当前 scope（**打开 render tab 仅激活 layout、不改 URL；点击 render chip 才清 focus**，为拍板③「保持当前 scope」的显式例外）；推入态（`view=preview`）不跟随；移动端不变。leftMode 仍粘性透传。
+
+**保护**：`workbench-model.test.ts` `tabProjectName` 单测；新探针 `scripts/probe-desktop-split-sidebar-scope.mjs`（mock 两项目 proj1/proj2 + 同源 sessions-stream WS 帧）覆盖：分屏同 tabId 双挂点第二窗格 tab → URL+侧栏选中 proj2；global scope 激活会话 tab → 切项目；file tab 跟随 / render 保 scope；关活动 tab 跟随新活动 tab（含无 focus 状态）/ prune 删 stale 非聚焦 tab 不跟随；⌘1/⌘2 聚焦；同项目重复点不重复导航；`/files` 推入预览与侧栏行点击回归。
+
+**旧条目修订指针（2027-01-02 §6.86）**：§6.7b-C（skill tab 关闭「清 focus 保 scope」）、10m2（`openPushInWorkbench` 走 `navigateWorkbench`）、批 13 反馈⑥（`onSplitLeaf` 仅复制语义）、2026-10-11 `view` 维度消歧（`navigateToFile` 全局分支 / 不改左栏）均为旧行为记录，读现状以 §6.86 为准。
