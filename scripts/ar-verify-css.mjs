@@ -31,9 +31,11 @@ const DEFAULT_ORIGIN = "http://localhost:43012";
 // 项目 shell 根基 utility，任何页面都该生成——缺任一即说明 CSS 整体没落盘。
 const CORE_UTILITIES = ["bg-surface", "text-on-surface"];
 
-// Tailwind 选择器转义：utility 名作 CSS 选择器时 / : . [ ] 等需转义。
+// Tailwind 选择器转义：utility 名作 CSS 选择器时 / : . [ ] 等需转义；任意值里的
+// `, + ~ * &` 也会被 Tailwind 以反斜杠转义（如 `pt-[calc(1rem+...)]` → `\+`、
+// `[&:not(:empty)~*]` → `\&` `\~` `\*`），一并转义才能匹配落盘正文。
 function escapeForSelector(cls) {
-  return cls.replace(/[/:.()[\]]/g, (c) => `\\${c}`);
+  return cls.replace(/[/:.()[\],+~*&]/g, (c) => `\\${c}`);
 }
 
 /**

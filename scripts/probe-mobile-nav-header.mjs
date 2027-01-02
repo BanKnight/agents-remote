@@ -611,13 +611,26 @@ await page.evaluate(() => {
   el.scrollTop = 20;
   el.dispatchEvent(new Event("scroll", { bubbles: true }));
 });
+// ensureScrollable 的 toggle.click() 可能已把容器滚过 52px（material 早已是 1），
+// 所以下面等「opacity === 1」会立刻返回——必须等两帧 rAF 让 scroll handler 消费新的
+// scrollTop 并提交 collapsed=false（rAF 节流 + setState 重渲染），否则读到旧 collapsed。
+await page.evaluate(
+  () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+);
 await page.waitForFunction(
   () => {
     const header = [...document.querySelectorAll("header[data-nav-bar]")].find(
       (h) => h.getBoundingClientRect().height > 0,
     );
     const layer = header?.querySelector(":scope > div[aria-hidden]");
-    return layer && getComputedStyle(layer).opacity === "1";
+    // 状态型 wait（消时序竞态）：小滚 20px 只该让 material=1（玻璃浮现）、不该切 inline 标题，
+    // 必须同时等 collapsed 提交为 false 再采样（否则读旧 state 假 FAIL）。
+    return (
+      header &&
+      !header.hasAttribute("data-collapsed") &&
+      layer &&
+      getComputedStyle(layer).opacity === "1"
+    );
   },
   { timeout: 3000 },
 );

@@ -115,6 +115,8 @@ import {
   instanceDot2,
   isSettledView,
   LoadingBlock,
+  MOBILE_NAV_OVERLAY_CONSUMED,
+  MOBILE_NAV_OVERLAY_GAP,
   sessionMarker,
   shellSurfaceClasses,
   statusToTone,
@@ -1053,7 +1055,13 @@ function AgentPanelRouter({ panelRef }: { panelRef: SessionPanelRef }) {
     <>
       {switching ? (
         // role="status"（design review P2-2）：切换反馈对读屏可感知。
-        <div className="flex shrink-0 items-center gap-1.5 px-3 py-1.5" role="status">
+        // 让位（§6.88）：本条是 AgentPanelRouterInner 的兄弟节点（flex 流，外露 margin 顺延下方内容），
+        // 带 GAP 让到导航行（+ 置顶条）下沿，CONSUMED 归零变量 → 下方会话面板顶部条 / 滚动器
+        // 继承 0px 不再二次让位（让位只消费一次）。
+        <div
+          className={`flex shrink-0 items-center gap-1.5 px-3 py-1.5 ${MOBILE_NAV_OVERLAY_GAP} ${MOBILE_NAV_OVERLAY_CONSUMED}`}
+          role="status"
+        >
           <span className="inline-block h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-assistant/40 border-t-assistant" />
           <span className="text-caption text-on-surface-soft">
             {t("session.modeSwitch.pending")}
@@ -1209,7 +1217,11 @@ function SessionLoadErrorPanel({
 }) {
   const { t } = useT();
   return (
-    <div className="flex min-h-0 flex-1 flex-col items-center justify-start p-4 pt-6 lg:justify-center lg:pt-0">
+    // 顶部让位：移动端穿透页导航行（+ 置顶条）浮层下让到行底（§7.6 / redesign-v2 §6.88）；
+    // 桌面变量未声明 = 0px，lg:pt-0 保持垂直居中。面板面 = runtimeBody（让位区露根面）。
+    <div
+      className={`flex min-h-0 flex-1 flex-col items-center justify-start p-4 pt-[calc(1.5rem+var(--shell-nav-overlay-inset,0px))] lg:justify-center lg:pt-0 ${shellSurfaceClasses.runtimeBody}`}
+    >
       <div className="w-full lg:w-auto">
         <ResourceStatePanel
           message={message}
@@ -1218,6 +1230,7 @@ function SessionLoadErrorPanel({
         >
           <div className="mt-3">
             <Button
+              className="touch:min-h-11"
               disabled={isFetching}
               icon={<ShellIcon className="size-5" name="refresh" />}
               loading={isFetching}

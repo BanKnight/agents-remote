@@ -4454,8 +4454,8 @@ icon 20×20）；`scripts/probe-button-press.mjs` 的 wiki 重试样本迁走后
   `warning-triangle`，显式 `size-4`），补 `aria-expanded`。`.errcard` CSS 退役。
 - **颜色**：会话内错误文字一律 `text-error-text`（对比度校正）、警示 `text-warning-text`；
   替换 `text-error`、`text-error/50`、`text-error/80`；`rounded-xl` → `rounded-card`。
-- **glisse 钮尺寸**：面板重试 `size="lg"`（40，§6.82）；横幅主操作 `size="md"`（32）；
-  条内动作 `size="sm"`（28）+ `touch:min-h-11`（触屏 44）。
+- **glisse 钮尺寸**：面板重试桌面 `size="lg"`（40，§6.82）、触屏 `touch:min-h-11`（44，§6.88
+  review 消化补）；横幅主操作 `size="md"`（32）；条内动作 `size="sm"`（28）+ `touch:min-h-11`（触屏 44）。
 - **范围边界**：只动会话内错误面（终端 / Claude / Codex / Pi / 自动重试条 / 会话面板加载失败）；
   不做 plugins / 设置 / 文件 / 项目首页等其余旧红框（后续候选，不擅自批量）。
 - **review 消化（2026-12-30）**：`ResourceStatePanel` 抽为独立轻模块
@@ -4707,3 +4707,40 @@ indices / 单独 hidden 不产 unit 不切 turn / 单可见 groupable 不成组 
 
 - design-reviewer：P1 字重 500 不合 spec §7.1 且致 tab 宽抖动 → 保持 600；P1 裸 `--ink-2`（浅色 2.77:1）与 40% 主色下划线（浅色 1.64:1）对比度不达标 → 改 `ink-1` 65% 文字（4.95:1 / 7.43:1）+ `ink-1` 55% 下划线（3.65:1 / 5.64:1），探针按 WCAG 算对比度并补浅色 H6；P2 tab chip 键盘焦点无 ring → 补 `.tabstrip .tb button:focus-visible`。
 - code-reviewer：P1 `onActivateGroup` 闭包旧 layout + `next === layout` 早退会漏「焦点 leaf 未变但 scope 被侧栏改走」→ 改函数式 updater + 未知 groupId 用 `findLeafNode` 守卫、已 active 也走 `followTabRef`；P2 `focusedGroupId` 缺 maximized fallback → 补 +2 单测；P2 `activateGroup` 先校验 leaf 存在再判 active；P2 iframe 程序化 focus 误激活 → tagName IFRAME 守卫；P3 `focusedGroupId` 每渲染重算 → useMemo；P3 `contains` 前 `target instanceof Node` 守卫；P3 探针硬编码坐标 / 硬编码 hex / reload 后 spy 丢失 → 运行时网格采样非交互点 + 运行时 token 算对比度 + `addInitScript`。
+
+### §6.88 移动端会话顶部非滚动错误/状态条让位（2027-01-02 用户反馈）
+
+**用户反馈**：
+
+> 「接下来优化另外一个东西。我注意到在iphone端，会话中出现的错误框，有些会在顶部，被组件遮挡，导致没办法操作。」
+
+**根因（诊断实测，iPhone 390×844 视口）**：移动工作台根从屏顶起、导航行（z-30，高 52 + safe-area）与置顶条（z-20，24）是 `absolute` 浮层，内容靠 `--shell-nav-overlay-inset` 让位。滚动器与流顶条带（`VirtualizedThreadContent`）已有让位，但**面板根首部的 `shrink-0` 顶部条 / 非滚动错误面板没有**，直接落在浮层背后：
+
+| 面 | 改前 rect.top | 遮挡 |
+| --- | --- | --- |
+| Pi 错误横幅 `PiErrorBanner`（auth/context + 压缩/重试钮） | 0（高 123） | 顶部 52px（标题/原文/建议）被导航行盖住，`elementFromPoint` 命中 HEADER |
+| Pi 压缩恢复横幅 / notice / status / compaction 细条 | 0 起 | 同上（无让位） |
+| Claude `detail.error` 顶部 `ResourceStatePanel`（「无法刷新会话。」+ 重试） | 8 | 标题落在导航行下 |
+| `SessionLoadErrorPanel`（「无法加载会话。」+ 重试） | 24（仅 `pt-6`） | 标题被导航行盖住 |
+| `AgentPanelRouter` 模式切换 pending 细条 | 0 | 被导航行盖住 |
+
+**修复（`design_spec.md §7.6` 新条款；2027-01-02 review 消化定稿 = 「让位只消费一次」）**：
+
+- **常量（`shell-primitives.tsx`）**：`MOBILE_NAV_OVERLAY_PAD`（`pt-[var(--shell-nav-overlay-inset,0px)]`，既有）、`MOBILE_NAV_OVERLAY_GAP`（`mt-[var(--shell-nav-overlay-inset,0px)]`，既有）、**新增 `MOBILE_NAV_OVERLAY_CONSUMED`**（`[&:not(:empty)~*]:[--shell-nav-overlay-inset:0px]`）——顶部让位元素在 GAP 外露 margin 后把变量归零传给后续兄弟，下游滚动器（`pt-[calc(1rem+inset)]`）与嵌套顶部条继承 0px 不再二次叠加；空态（`empty:hidden`）`:not(:empty)` 不匹配 → 不归零、下游自让位。
+- **5 个消费点（均同时带 GAP + CONSUMED）**：
+  1. `PiSessionDetailRoute.tsx`（`PiChatPanel`）：PiErrorBanner / PiCompactedBanner / notice / statusLines / compaction 全部顶部条包进**单一让位容器** `<div className={\`shrink-0 empty:hidden ${GAP} ${CONSUMED}\`}>`——多条内部正常堆叠、让位只发生一次；`margin-top` 属容器外 → 让位区露 `runtimeBody` 根面，不被 `bg-error/5` 铺色（§7.6「让位区面连续」）。`data-pi-error` / `data-pi-compacted` / `data-pi-notice` / `data-pi-status` / `data-pi-compaction` 锚点不动。
+  2. `ClaudeSessionDetailRoute.tsx`：`detail.error` 顶部块 `shrink-0 px-4 py-2 sm:px-5` → 追加 `GAP + CONSUMED`；`VirtualizedThreadContent` 流顶条带（既有 `GAP`）补 `CONSUMED`——外层 `detail.error` 非空归零后，条带 GAP 消费 0px、条带非空时再归零（同值幂等），保证嵌套链路一致。
+  3. `instance-area.tsx`：`AgentPanelRouter` 模式切换 pending 细条（`role="status"`）`GAP + CONSUMED`——它是 `AgentPanelRouterInner` 的兄弟节点（flex 流，外露 margin 顺延后续内容），下方会话面板顶部条 / 滚动器继承 0px。
+  4. `instance-area.tsx`：`SessionLoadErrorPanel` `pt-6` → `pt-[calc(1.5rem+var(--shell-nav-overlay-inset,0px))]`（对齐 `PlaceholderPanel` / `git-diff-viewer` 先例；`lg:pt-0` 桌面档不叠），根面 = `shellSurfaceClasses.runtimeBody`（让位区露面板面）。
+  5. `mobile-workbench.tsx`：`MobileWikiRefBar`（`.wikiref` 根，条件渲染）`GAP + CONSUMED`——非空时下游 `PanelRouter`（pending 条 / 会话面板）继承 0px。
+- **滚动器不改**（`ClaudeSessionDetailRoute.tsx` scroller `pt-[calc(1rem+var(--shell-nav-overlay-inset,0px))]`）：有顶部条时继承 0px → 16px；无顶部条时 16 + inset。
+- **错误面板重试钮触屏高度 = 44**（4 处 glisse `Button` 加 `className="touch:min-h-11"`）：Claude `detail.error`、`SessionLoadErrorPanel`、终端 `SessionDetailRoute` 两处；桌面 `size="lg"` 40 不变（glisse `.lg-button` 高度 unlayered，只有 `min-height` 能 clamp；`touch:` = `(hover:none) and (pointer:coarse)`）。
+- 桌面工作台不声明 `--shell-nav-overlay-inset` → 全部 0px，零回归。
+- 探针：`scripts/probe-session-errors.mjs` Part E（iPhone 390×844，`elementFromPoint` 命中标题/按钮、rect.top ≥ 导航行 bottom、置顶条可见时叠加 + safe-area 模拟 40px；**新增** scroller paddingTop（有顶部条 16px / 无顶部条 16+inset）、首内容距顶部条、兄弟节点 `--shell-nav-overlay-inset` 继承 0px、wikiRef 场景、pending 条场景、触屏重试钮 ≥44）。
+
+**边界更正（2027-01-02 review 消化）**：旧实现稿写「pending 条不加 GAP——外露 margin 与下方已让位的会话面板顶部条重叠」——**该机制结论有误**：`AgentPanelRouter` 的 pending 条与 `AgentPanelRouterInner` 是 flex 流中的兄弟，外露 margin 在流内顺延后续内容、不与下方重叠；真问题是会与下方顶部条/滚动器**双让位**（各让一次 = 空旷断层）。最终 pending 条纳入 GAP + CONSUMED（让位只消费一次）。**已知边界**：模式切换进行中若 Pi/Claude/终端内部再出现错误条 / 顶部条，它们继承的 inset 已是 0px（pending 条已消费）——切换瞬态、短暂且由 pending 条自身占位补偿，真机复核后按需再议。**其余边界**：只治「面板根流顶非滚动条」；滚动器内部内容（消息内 `ApiErrorRow` 等）随内容滚、不涉及。终端根已有 `MOBILE_NAV_OVERLAY_PAD`；Codex/ACP 无顶部错误条。`statusLines` 不做条数上限 / 折叠（通常 1–3 条；如真机长期占用再议）。
+
+**review 消化（2027-01-02）**：
+
+- **design-reviewer**：P1-1 双让位（顶部条 GAP + 滚动器 `pt-[calc(1rem+inset)]` 各让一次 → 双倍 52px 空旷断层）→ `MOBILE_NAV_OVERLAY_CONSUMED` 兄弟归零（「让位只消费一次」）；P1-2 触屏重试钮 40 < HIG 44 → 4 处 `touch:min-h-11`；P2-1 `statusLines` 无 cap → 文档化取舍；P2-2 `SessionLoadErrorPanel` 根无面板面（让位区露白）→ 补 `shellSurfaceClasses.runtimeBody`；P2-3 pending 条措辞 → 纳入规则并更正旧机制结论；P2-4 `design_spec.md` 引用已退役 `/chat/$id` / `ChatSessionDetailBody`（`cb8dab61` 2026-12-19 删除）→ 标退役、保留终端不穿透规则。
+- **code-reviewer**：P1-1 双消费（Claude `detail.error` GAP + 流顶条带 GAP + scroller pt 三重叠加）→ CONSUMED 链；P1-2 四处 `Button` 补 `touch:min-h-11`；P2-1 `MobileWikiRefBar` 非空把下游顶下去（未消费）→ GAP + CONSUMED；P2-2 `detail.error` + band 双 GAP → 同归 CONSUMED（空态不归零、幂等）；P2-3 pending 条同 P1-1；P3-1 探针 E2 `pi_notify` 8s 自动隐藏竞态 → 采样前重发；P3-2 E4 `waitForTimeout(150)` → `waitForFunction` 等 nav top === 40；P3-3 `probe-mobile-nav-header` 状态型 wait（两帧 rAF 后等 layer opacity 的同时等 `!data-collapsed`）；P3-4 `probe-pinned-bar` `/stream/` 正则过宽（误伤 `/api/approvals/stream`）→ 收窄 `/\/api\/sessions\/stream(?:\?|$)/`；P3-5 Part E 硬编码 / 覆盖 / mock 注释（`LOAD_ERROR_BASE_PAD_PX` 常量、E5 `[session, dummy]` 与 REST 不同源为触发 refetch 的意图注释）；P3-6 `MOBILE_CTX` Safari iPhone UA 注释（`IS_WEBKIT` 仅影响 `MobileNavScrollArea` / `file-browser.tsx`，会话面板路径不受影响）。

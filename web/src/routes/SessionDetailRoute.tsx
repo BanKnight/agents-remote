@@ -501,6 +501,7 @@ export function SessionDetail({ projectName, sessionId, sessionType }: SessionDe
               >
                 <div className="mt-3">
                   <Button
+                    className="touch:min-h-11"
                     icon={<ShellIcon className="size-5" name="refresh" />}
                     onClick={() => {
                       terminalDataRef.current = null;
@@ -526,6 +527,7 @@ export function SessionDetail({ projectName, sessionId, sessionType }: SessionDe
               >
                 <div className="mt-3">
                   <Button
+                    className="touch:min-h-11"
                     disabled={detail.isFetching}
                     icon={<ShellIcon className="size-5" name="refresh" />}
                     loading={detail.isFetching}

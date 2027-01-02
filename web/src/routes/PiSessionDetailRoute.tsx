@@ -33,7 +33,12 @@ import type { PiQueueState } from "./pi-agent-adapter";
 import { classifyPiError, PI_ERROR_COPY } from "./pi-error";
 import { VirtualizedThreadContent } from "./ClaudeSessionDetailRoute";
 import { ClaudeBridgeContext } from "./claude-adapter";
-import { ComposerCard, shellSurfaceClasses } from "../components/shell/shell-primitives";
+import {
+  ComposerCard,
+  MOBILE_NAV_OVERLAY_CONSUMED,
+  MOBILE_NAV_OVERLAY_GAP,
+  shellSurfaceClasses,
+} from "../components/shell/shell-primitives";
 import {
   plainTextFormatter,
   triggerPopoverPanelClasses,
@@ -287,58 +292,66 @@ export function PiChatPanel({
           <div
             className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${shellSurfaceClasses.runtimeBody}`}
           >
-            {streamError ? (
-              // 会话错误条（批次 12.3 错误分类）：按错误文本分流标题/建议 + 处置动作
-              // （上下文超限 → 压缩；有上一条 prompt 且空闲 → 手动重试）。原始 message
-              // 保留（第一手错误信息），非终态（重连 session_init / 新 prompt 会清）。
-              <PiErrorBanner
-                canRetry={canRetry}
-                compactionRunning={compaction !== null}
-                message={streamError}
-                onCompact={compact}
-                onRetry={manualRetry}
-              />
-            ) : compactionRecovered ? (
-              <PiCompactedBanner canRetry={canRetry} onRetry={manualRetry} />
-            ) : null}
-            {notice && hiddenNoticeSeq !== notice.seq ? (
-              // pi notify 横幅（design review P1）：extension 命令在 RPC 下可能只发 notice
-              // （如 `/llama` 的交互模式提示）；此前 adapter 有状态而 UI 零消费，点菜单项后
-              // 完全无回声。消息是 pi 原文（不翻译）。
-              <div
-                className="shrink-0 border-b border-on-surface/10 bg-surface-raised/70 px-4 py-1.5 text-center text-caption text-on-surface-soft"
-                role="status"
-                data-pi-notice="true"
-              >
-                {notice.message}
-              </div>
-            ) : null}
-            {Object.entries(statusLines).map(([key, text]) => (
-              // 扩展 setStatus（如 rewind 进度、pi-keeper 模式、background-bash 后台计数）：
-              // 按 statusKey 分行的细状态行，多扩展并存互不覆盖；setStatus(key, undefined)
-              // 或重连重置清除。
-              <div
-                key={key}
-                className="shrink-0 truncate border-b border-on-surface/10 px-4 py-1 text-center text-caption text-on-surface-muted"
-                data-pi-status={key}
-                role="status"
-                title={text || key}
-              >
-                {text || key}
-              </div>
-            ))}
-            {compaction ? (
-              // 压缩运行态 = 纯状态（不可中止、无动作）：走既有顶部细状态条通道，与
-              // notice/statusLines 同形态；不再在 composer 上方叠第二张浮动卡（design
-              // review P2-1）。reason 是机器枚举，不直接露给用户（P2-3）。
-              <div
-                className="shrink-0 truncate border-b border-on-surface/10 px-4 py-1 text-center text-caption text-on-surface-muted"
-                data-pi-compaction={compaction.reason}
-                role="status"
-              >
-                {t("pi.compaction.running")}
-              </div>
-            ) : null}
+            {/* 顶部非滚动条带（错误横幅 / 压缩恢复 / notice / statusLines / compaction）：
+                穿透页导航行（+ 置顶条）浮层下让到行底（empty:hidden = 全条件为假时不占位、
+                不留边距）；让位只发生一次（GAP 在容器外，margin 让位区露 runtimeBody 根面；
+                CONSUMED 归零变量 → 下游 ThreadPrimitive / VirtualizedThreadContent 不再叠让位）。 */}
+            <div
+              className={`shrink-0 empty:hidden ${MOBILE_NAV_OVERLAY_GAP} ${MOBILE_NAV_OVERLAY_CONSUMED}`}
+            >
+              {streamError ? (
+                // 会话错误条（批次 12.3 错误分类）：按错误文本分流标题/建议 + 处置动作
+                // （上下文超限 → 压缩；有上一条 prompt 且空闲 → 手动重试）。原始 message
+                // 保留（第一手错误信息），非终态（重连 session_init / 新 prompt 会清）。
+                <PiErrorBanner
+                  canRetry={canRetry}
+                  compactionRunning={compaction !== null}
+                  message={streamError}
+                  onCompact={compact}
+                  onRetry={manualRetry}
+                />
+              ) : compactionRecovered ? (
+                <PiCompactedBanner canRetry={canRetry} onRetry={manualRetry} />
+              ) : null}
+              {notice && hiddenNoticeSeq !== notice.seq ? (
+                // pi notify 横幅（design review P1）：extension 命令在 RPC 下可能只发 notice
+                // （如 `/llama` 的交互模式提示）；此前 adapter 有状态而 UI 零消费，点菜单项后
+                // 完全无回声。消息是 pi 原文（不翻译）。
+                <div
+                  className="shrink-0 border-b border-on-surface/10 bg-surface-raised/70 px-4 py-1.5 text-center text-caption text-on-surface-soft"
+                  role="status"
+                  data-pi-notice="true"
+                >
+                  {notice.message}
+                </div>
+              ) : null}
+              {Object.entries(statusLines).map(([key, text]) => (
+                // 扩展 setStatus（如 rewind 进度、pi-keeper 模式、background-bash 后台计数）：
+                // 按 statusKey 分行的细状态行，多扩展并存互不覆盖；setStatus(key, undefined)
+                // 或重连重置清除。
+                <div
+                  key={key}
+                  className="shrink-0 truncate border-b border-on-surface/10 px-4 py-1 text-center text-caption text-on-surface-muted"
+                  data-pi-status={key}
+                  role="status"
+                  title={text || key}
+                >
+                  {text || key}
+                </div>
+              ))}
+              {compaction ? (
+                // 压缩运行态 = 纯状态（不可中止、无动作）：走既有顶部细状态条通道，与
+                // notice/statusLines 同形态；不再在 composer 上方叠第二张浮动卡（design
+                // review P2-1）。reason 是机器枚举，不直接露给用户（P2-3）。
+                <div
+                  className="shrink-0 truncate border-b border-on-surface/10 px-4 py-1 text-center text-caption text-on-surface-muted"
+                  data-pi-compaction={compaction.reason}
+                  role="status"
+                >
+                  {t("pi.compaction.running")}
+                </div>
+              ) : null}
+            </div>
             <ThreadPrimitive.Root className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
               <VirtualizedThreadContent
                 loading={loading}

@@ -31,6 +31,7 @@ import { PagesPanel } from "../pages/pages-panel";
 import {
   countsAsRunning,
   LoadingBlock,
+  MOBILE_NAV_OVERLAY_CONSUMED,
   MOBILE_NAV_OVERLAY_GAP,
   MOBILE_NAV_OVERLAY_PAD,
   shellSurfaceClasses,
@@ -1935,7 +1936,10 @@ function MobileWikiRefBar({ projectName, sessionId }: { projectName: string; ses
   const perSession = refs[projectName]?.[sessionId] ?? [];
   if (perSession.length === 0) return null;
   return (
-    <div className={`wikiref ${MOBILE_NAV_OVERLAY_GAP}`} data-role="wiki-ref-bar">
+    <div
+      className={`wikiref ${MOBILE_NAV_OVERLAY_GAP} ${MOBILE_NAV_OVERLAY_CONSUMED}`}
+      data-role="wiki-ref-bar"
+    >
       <div className="wr-t">{t("wiki.refCardTitle")}</div>
       {perSession.map((r) => (
         <div className="wr-r" key={r.slug}>

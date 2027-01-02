@@ -95,6 +95,9 @@ async function setup(page, pinned) {
       }),
     ),
   );
+  // WS 阻断（verification.md「mock 完备性」）：/api/sessions/stream 不透传真实后端——
+  // 真实空壳帧会把 ["overview"] 缓存整体覆盖成空，置顶条算不出活跃交集就不渲染。
+  await page.routeWebSocket(/\/api\/sessions\/stream(?:\?|$)/, () => {});
 }
 
 async function login(page) {

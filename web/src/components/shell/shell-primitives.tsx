@@ -126,6 +126,13 @@ export const chatEntryFooterBottomGapClasses = "mb-1";
  */
 export const MOBILE_NAV_OVERLAY_PAD = "pt-[var(--shell-nav-overlay-inset,0px)]";
 export const MOBILE_NAV_OVERLAY_GAP = "mt-[var(--shell-nav-overlay-inset,0px)]";
+/**
+ * 让位只消费一次（2027-01-02 §6.88 review 消化）：顶部让位容器（`MOBILE_NAV_OVERLAY_GAP`）
+ * 外露 margin 后，把 `--shell-nav-overlay-inset` 归零传给后续兄弟——下游滚动器 /
+ * 嵌套顶部条（`pt-[calc(1rem+var(--shell-nav-overlay-inset,0px))]` / GAP）继承 0px，
+ * 不再二次叠加让位。空态（`empty:hidden`）`:not(:empty)` 不匹配 → 不归零、下游自让位。
+ */
+export const MOBILE_NAV_OVERLAY_CONSUMED = "[&:not(:empty)~*]:[--shell-nav-overlay-inset:0px]";
 
 /**
  * 会话输入卡单源（2026-12-10）：agent 四路由（Claude / Codex / Chat / ACP）+ 终端展开态共用。

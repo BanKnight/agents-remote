@@ -83,6 +83,7 @@ import {
   ChatSkeleton,
   ComposerCard,
   isTurnActive,
+  MOBILE_NAV_OVERLAY_CONSUMED,
   MOBILE_NAV_OVERLAY_GAP,
   shellSurfaceClasses,
 } from "../components/shell/shell-primitives";
@@ -633,7 +634,12 @@ export function ClaudeChat({ projectName, sessionId }: { projectName: string; se
                       className={`flex min-h-0 flex-1 min-w-0 flex-col overflow-hidden ${shellSurfaceClasses.runtimeBody}`}
                     >
                       {detail.error instanceof Error ? (
-                        <div className="shrink-0 px-4 py-2 sm:px-5">
+                        // 顶部非滚动错误面板：穿透页导航行（+ 置顶条）浮层下让到行底
+                        // （§7.6 / redesign-v2 §6.88；桌面变量未声明 = 0px；CONSUMED 归零变量
+                        // → 下游 ThreadPrimitive / VirtualizedThreadContent 不再叠让位）。
+                        <div
+                          className={`shrink-0 px-4 py-2 sm:px-5 ${MOBILE_NAV_OVERLAY_GAP} ${MOBILE_NAV_OVERLAY_CONSUMED}`}
+                        >
                           <ResourceStatePanel
                             message={detail.error.message}
                             title={t(
@@ -647,6 +653,7 @@ export function ClaudeChat({ projectName, sessionId }: { projectName: string; se
                               <Button
                                 disabled={detail.isFetching}
                                 icon={<ShellIcon className="size-5" name="refresh" />}
+                                className="touch:min-h-11"
                                 loading={detail.isFetching}
                                 onClick={() => void detail.refetch()}
                                 size="lg"
@@ -4658,8 +4665,11 @@ export function VirtualizedThreadContent({
   return (
     <div className="relative flex flex-1 min-h-0 flex-col overflow-hidden">
       {/* 流顶非滚动条带（重试倒计时 / 自动重试条 / 子 agent 概览）：穿透页导航行浮层下
-          让到行底（empty:hidden = 全部条件为假时不占位、不留边距）。 */}
-      <div className={`shrink-0 empty:hidden ${MOBILE_NAV_OVERLAY_GAP}`}>
+          让到行底（empty:hidden = 全部条件为假时不占位、不留边距）；CONSUMED 归零变量
+          → 下游滚动器 pt 不再二次叠让位。 */}
+      <div
+        className={`shrink-0 empty:hidden ${MOBILE_NAV_OVERLAY_GAP} ${MOBILE_NAV_OVERLAY_CONSUMED}`}
+      >
         {/* 03d 自动重试倒计时条：流上方（编号②位置），不随滚动（sticky 语义——瞬态、一眼可见）。
           RetryIndicator = CLI 内部 api_retry（只读倒计时）；AutoRetryBanner = 服务端 auto-retry
           pending 状态机（可取消/立即重试，M8 §6.9 双语义厘清）。v1.5 批1：03b 收敛迷你条退役

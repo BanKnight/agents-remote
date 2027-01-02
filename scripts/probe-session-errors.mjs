@@ -14,7 +14,14 @@
 //   D. Pi 会话三态：错误横幅（auth：认证失败 + 重试主钮 md 32 / context：压缩上下文钮无重试）、
 //      压缩运行态状态行 + 压缩恢复横幅（上下文已压缩 + check 图标 + 重试）、
 //      自动重试条（共享 RetryCountBar + glass sm 停止重试钮）与对应上行帧（user / compact /
-//      abort_retry）。
+//      abort_retry）；
+//   E. 移动端（iPhone 390×844）会话面板顶部非滚动条让位（redesign-v2 §6.88）：Pi 错误横幅 /
+//      notice / status / compaction 共用单一让位容器（margin-top = 导航行底，不倍数叠加），
+//      Claude detail.error 顶部错误面板、会话加载失败面板均落在导航行（+ 置顶条 24px）下沿
+//      之下，标题与按钮 elementFromPoint 命中自身；**让位只消费一次**（顶部条 CONSUMED 归零
+//      变量 → 下游滚动器 padding-top = 16px / 无顶部条 = 16 + inset；嵌套场景不二次叠加）；
+//      wikiRef 条、模式切换 pending 条纳入同规则；触屏重试钮 ≥44；safe-area 40px 模拟下
+//      让位量跟随；桌面（A/C/D）变量未声明 = 0px 零回归。
 //
 // AutoRetryBanner 的样式/行为由 `probe-v2-m8-gaps.mjs` Part 5 覆盖（同共享 RetryCountBar）。
 // mock 纪律（verification.md）：REST /api/overview 与 /api/sessions/stream 同源。
@@ -27,6 +34,25 @@ import { verifyCssFlushed } from "./ar-verify-css.mjs";
 
 const WEB_ORIGIN = process.env.WEB_ORIGIN ?? "http://127.0.0.1:43012";
 const T0 = "2026-12-30T00:00:00.000Z";
+/** 移动视口上下文（iPhone 390×844，hasTouch → pointer: coarse，touch: variant 生效）。
+ *  UA 为 Safari iPhone：会命中的 `IS_WEBKIT` 分支只有 `MobileNavScrollArea`（§39 回退原生滚动）
+ *  与 `file-browser.tsx`，会话面板（Pi / Claude / 终端 / pending 条 / wikiRef）路径不受影响，
+ *  DOM 几何断言与 UA 无关。 */
+const MOBILE_CTX = {
+  viewport: { width: 390, height: 844 },
+  deviceScaleFactor: 3,
+  isMobile: true,
+  hasTouch: true,
+  locale: "zh-CN",
+  userAgent:
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+};
+/** SessionLoadErrorPanel 错误面板上方的固定基距（`pt-[calc(1.5rem+var(--shell-nav-overlay-inset,0px))]`）。 */
+const LOAD_ERROR_BASE_PAD_PX = 24;
+/** 移动根让位（--shell-nav-overlay-inset）的导航行高：safe-area 0 + 52（置顶条可见时探针按运行时实测 navBottom）。 */
+const NAV_BAR_PX = 52;
+/** Claude 滚动器固定基距（`pt-[calc(1rem+var(--shell-nav-overlay-inset,0px))]`）。 */
+const SCROLLER_BASE_PAD_PX = 16;
 
 let allPass = true;
 function check(name, cond, detail = "") {
@@ -257,6 +283,32 @@ const claudeAssistantMsg = (uuid, id, text) => ({
   session_id: "s1",
 });
 
+/** §6.88 桌面零回归量度：目标元素自身 + 祖先的 `--shell-nav-overlay-inset` / padding-top。 */
+function auditDesktopOverlay(page, selector, titleText) {
+  return page.evaluate(
+    ({ sel, title }) => {
+      const titleEl = [...document.querySelectorAll("p, div, span")].find(
+        (n) => n.children.length === 0 && n.textContent.trim() === title,
+      );
+      const el = titleEl?.closest(sel) ?? document.querySelector(sel);
+      if (!el) return null;
+      const walk = (node, n) => {
+        let cur = node;
+        for (let i = 0; i < n && cur; i += 1) cur = cur.parentElement;
+        return cur;
+      };
+      const root = walk(el, 2); // 面板 → wrapper → 根容器（SessionLoadErrorPanel / 外层 wrapper）
+      const target = root ?? el.parentElement;
+      return {
+        inset: getComputedStyle(el).getPropertyValue("--shell-nav-overlay-inset").trim(),
+        parentMarginTop: el.parentElement ? getComputedStyle(el.parentElement).marginTop : null,
+        grandPaddingTop: getComputedStyle(target).paddingTop,
+      };
+    },
+    { sel: selector, title: titleText },
+  );
+}
+
 // ── Part A：会话面板加载失败 + 重试恢复 ─────────────────────────────────────
 async function runPartA(browser) {
   section("Part A — 会话面板加载失败（SessionLoadErrorPanel）+ 重试恢复");
@@ -325,6 +377,14 @@ async function runPartA(browser) {
   );
   check("A3 重试钮文案「重试」", panel?.btnText === "重试", panel?.btnText ?? "null");
   if (panel) checkPanel(panel, "A4");
+  // §6.88 桌面零回归：`--shell-nav-overlay-inset` 仅移动工作台根声明；桌面未声明（""，
+  // 变量回退 0px）且 lg:pt-0 使根容器 padding-top=0（垂直居中不变）。
+  const desktopA = await auditDesktopOverlay(page, '[role="alert"]', "无法加载会话。");
+  check(
+    "A4b 桌面零回归：变量未声明 + 根容器 padding-top=0（lg:pt-0 垂直居中不变）",
+    desktopA !== null && desktopA.inset === "" && desktopA.grandPaddingTop === "0px",
+    JSON.stringify(desktopA),
+  );
 
   // 点击重试（仍 500）→ 错误面板保持，按钮恢复可用。
   const retryBtn = page
@@ -746,6 +806,14 @@ async function runPartC(browser) {
   );
   check("C20 内联错误面板重试钮「重试」", panel?.btnText === "重试", panel?.btnText ?? "null");
   if (panel) checkPanel(panel, "C21");
+  // §6.88 桌面零回归：wrapper margin-top=0（变量未声明 → `mt-[var(--shell-nav-overlay-inset,0px)]`
+  // 回退 0px），布局与改前一致。
+  const desktopC = await auditDesktopOverlay(page, '[role="alert"]', "无法刷新会话。");
+  check(
+    "C21b 桌面零回归：变量未声明 + wrapper margin-top=0",
+    desktopC !== null && desktopC.inset === "" && desktopC.parentMarginTop === "0px",
+    JSON.stringify(desktopC),
+  );
   check(
     "C22 重试条不受 detail.error 影响（仍 1 条）",
     (await page.locator("[data-retry-count-bar]").count()) === 1,
@@ -958,6 +1026,13 @@ async function runPartD(browser) {
         authBanner.buttons[0].bg === authBanner.primaryBg &&
         authBanner.buttons[0].color === authBanner.onAccent,
       JSON.stringify(authBanner.buttons),
+    );
+    // §6.88 桌面零回归：错误横幅外层单一让位容器桌面 margin-top=0（变量未声明回退 0px）。
+    const desktopD = await auditDesktopOverlay(page, '[data-pi-error="auth"]', "认证失败");
+    check(
+      "D5b 桌面零回归：变量未声明 + 顶部条外层 margin-top=0",
+      desktopD !== null && desktopD.inset === "" && desktopD.parentMarginTop === "0px",
+      JSON.stringify(desktopD),
     );
   }
 
@@ -1200,6 +1275,972 @@ async function runPartD(browser) {
   await context.close();
 }
 
+// ── Part E：移动端（iPhone 390×844）会话顶部非滚动条让位（redesign-v2 §6.88）──
+//
+// 移动工作台根从屏顶起，导航行（52 + safe-area）与置顶条（24）是 absolute 浮层；面板根
+// 首部的非滚动条 / 错误面板必须按 `--shell-nav-overlay-inset` 让到行底。断言只用 DOM 几何
+// 硬数据：rect.top ≥ 浮层 bottom、外层容器 margin-top = 浮层 bottom、标题与按钮
+// elementFromPoint 命中自身（剔除 glisse 按钮的 inert understudy 克隆）。
+function auditMobileTop(page, selector, titleText = null) {
+  return page.evaluate(
+    ({ sel, title }) => {
+      const r2 = (b) =>
+        b
+          ? {
+              x: Math.round(b.x),
+              y: Math.round(b.y),
+              w: Math.round(b.width),
+              h: Math.round(b.height),
+              top: Math.round(b.top),
+              bottom: Math.round(b.bottom),
+            }
+          : null;
+      const titleEl = title
+        ? ([...document.querySelectorAll("p, div, span")].find(
+            (n) => n.children.length === 0 && n.textContent.trim() === title,
+          ) ?? null)
+        : null;
+      const el = titleEl?.closest(sel) ?? document.querySelector(sel);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      const nav = [...document.querySelectorAll("[data-nav-bar]")].find(
+        (h) => h.getBoundingClientRect().height > 0,
+      );
+      const pinned = document.querySelector('[role="toolbar"][aria-label="置顶会话"]');
+      const navR = nav?.getBoundingClientRect();
+      const pinnedR = pinned?.getBoundingClientRect();
+      const hitAt = (node, x, y) => {
+        const t = document.elementFromPoint(x, y);
+        if (!t) return null;
+        return {
+          tag: t.tagName,
+          inEl: el.contains(t),
+          inNode: node.contains(t),
+          inert: !!t.closest("[inert]"),
+        };
+      };
+      const pointOf = (b) => ({ x: b.left + b.width / 2, y: b.top + b.height / 2 });
+      const labelOf = (b) => {
+        const c = b.cloneNode(true);
+        c.querySelectorAll("[inert]").forEach((n) => n.remove());
+        return c.textContent.trim();
+      };
+      const titleR = titleEl?.getBoundingClientRect();
+      const tp = titleR ? pointOf(titleR) : null;
+      const ps = el.parentElement ? getComputedStyle(el.parentElement) : null;
+      const gps = el.parentElement?.parentElement
+        ? getComputedStyle(el.parentElement.parentElement)
+        : null;
+      return {
+        rect: r2(r),
+        navRect: r2(navR),
+        pinnedRect: r2(pinnedR),
+        overlapNav: navR
+          ? Math.max(0, Math.min(r.bottom, navR.bottom) - Math.max(r.top, navR.top))
+          : 0,
+        overlapPinned: pinnedR
+          ? Math.max(0, Math.min(r.bottom, pinnedR.bottom) - Math.max(r.top, pinnedR.top))
+          : 0,
+        insetRaw: getComputedStyle(el).getPropertyValue("--shell-nav-overlay-inset").trim(),
+        parentMarginTop: ps?.marginTop ?? null,
+        parentPaddingTop: ps?.paddingTop ?? null,
+        grandParentPaddingTop: gps?.paddingTop ?? null,
+        title: titleEl ? { rect: r2(titleR), centerHit: hitAt(titleEl, tp.x, tp.y) } : null,
+        buttons: [...el.querySelectorAll("button:not([inert])")].map((b) => {
+          const br = b.getBoundingClientRect();
+          const c = pointOf(br);
+          return { text: labelOf(b), rect: r2(br), centerHit: hitAt(b, c.x, c.y) };
+        }),
+      };
+    },
+    { sel: selector, title: titleText },
+  );
+}
+
+/**
+ * 「让位只消费一次」审计：从顶部条元素（或其让位容器）出发，量
+ *   - 让位容器（`wrapper`）的 class / 外露 margin-top / padding-top / 是否为空态；
+ *   - 后续兄弟（`wrapper.nextElementSibling`）继承到的 `--shell-nav-overlay-inset`
+ *     与 computed margin-top（CONSUMED 生效时应为 `0px`）；
+ *   - 会话滚动器（`pt-[calc(1rem+var(--shell-nav-overlay-inset,0px))]`）的 computed
+ *     padding-top 与首条虚拟消息距滚动器顶的距离（应 = paddingTop）。
+ */
+function auditConsumed(page, topSel, wrapperSel = null) {
+  return page.evaluate(
+    ({ sel, wrapSel }) => {
+      const topEl = document.querySelector(sel);
+      const wrapper = wrapSel
+        ? (topEl?.closest(wrapSel) ?? document.querySelector(wrapSel))
+        : (topEl?.parentElement ?? null);
+      if (!wrapper) return null;
+      const ws = getComputedStyle(wrapper);
+      const sib = wrapper.nextElementSibling;
+      const ss = sib ? getComputedStyle(sib) : null;
+      const scroller = document.querySelector(
+        '[class~="pt-[calc(1rem+var(--shell-nav-overlay-inset,0px))]"]',
+      );
+      const scs = scroller ? getComputedStyle(scroller) : null;
+      const firstTurn = scroller?.querySelector("[data-turn-message-ids]");
+      const sr = scroller?.getBoundingClientRect();
+      const fr = firstTurn?.getBoundingClientRect();
+      const nav = [...document.querySelectorAll("[data-nav-bar]")].find(
+        (h) => h.getBoundingClientRect().height > 0,
+      );
+      return {
+        navBottom: Math.round(nav?.getBoundingClientRect().bottom ?? -1),
+        wrapper: {
+          className: typeof wrapper.className === "string" ? wrapper.className : "",
+          marginTop: ws.marginTop,
+          paddingTop: ws.paddingTop,
+          empty: wrapper.children.length === 0,
+          display: ws.display,
+        },
+        sibling: sib
+          ? {
+              tag: sib.tagName,
+              inset: ss.getPropertyValue("--shell-nav-overlay-inset").trim(),
+              marginTop: ss.marginTop,
+            }
+          : null,
+        scroller: scroller
+          ? {
+              paddingTop: Math.round(parseFloat(scs.paddingTop) * 100) / 100,
+              inset: scs.getPropertyValue("--shell-nav-overlay-inset").trim(),
+              firstTurnOffsetY: sr && fr ? Math.round(fr.top - sr.top) : null,
+            }
+          : null,
+      };
+    },
+    { sel: topSel, wrapSel: wrapperSel },
+  );
+}
+
+async function runPartE(browser) {
+  section("Part E — 移动端（iPhone 390×844）会话顶部非滚动条让位");
+
+  // ── E1/E2：Pi 错误横幅 + notice / status / compaction 细条组（单一让位容器） ──
+  {
+    const project = "proj-sess-err-e-pi";
+    const session = makeSession(project, "agent_pi_sess_err_e", {
+      provider: "pi",
+      piSessionId: "pi-sess-err-e",
+      status: "done",
+      mode: "chat",
+      modelAlias: "mock-model",
+    });
+    const state = { sessionsWs: null, piWs: null };
+    const context = await browser.newContext(MOBILE_CTX);
+    const page = await context.newPage();
+    await installBase(page, { project, sessions: [session], state });
+    await page.route(
+      new RegExp(`/api/projects/${project}/agent-sessions/${session.id}(?:\\?.*)?$`),
+      (r) => r.fulfill(json({ session, availableModels: [], availablePermissionModes: [] })),
+    );
+    await page.routeWebSocket(
+      new RegExp(`/api/projects/${project}/agent-sessions/${session.id}/pi-agent-stream`),
+      (ws) => {
+        state.piWs = ws;
+        ws.onMessage((data) => {
+          try {
+            const msg = JSON.parse(String(data));
+            if (msg.type === "ping") safeSend(ws, { type: "pong" });
+          } catch {
+            /* ignore */
+          }
+        });
+        setTimeout(() => {
+          for (const frame of [
+            {
+              type: "session_init",
+              replay: "full",
+              epoch: "ep-probe-err-e",
+              piSessionId: session.piSessionId,
+            },
+            { type: "pi_state", state: { sessionId: session.piSessionId }, status: "done" },
+            { type: "history_start", count: 1 },
+            { type: "pi_user_echo", text: "上次的提示", uuid: "u-echo-e" },
+            { type: "history_end" },
+            { type: "live_start", count: 0 },
+            { type: "live_end" },
+          ]) {
+            safeSend(ws, frame);
+          }
+        }, 60);
+      },
+    );
+    await login(page);
+    await page.goto(`${WEB_ORIGIN}/projects/${project}/session/${session.id}`);
+    const ready = await until(async () => (await page.getByText("上次的提示").count()) > 0, 15000);
+    check("E0 移动端 Pi 会话回放渲染（echo 气泡）", ready);
+    const wsReady = await until(() => !!state.piWs, 5000);
+    if (!wsReady || !state.piWs) {
+      check("E0b pi-agent-stream 已连接", false);
+      await context.close();
+    } else {
+      // 空态：让位容器无子节点 → :empty → display:none（不占位、不留边距）。
+      const emptyWrapper = await page.evaluate(() => {
+        const w = document.querySelector('[class~="empty:hidden"][class~="shrink-0"]');
+        return w ? { display: getComputedStyle(w).display, children: w.children.length } : null;
+      });
+      check(
+        "E0b 无顶部条时让位容器为空且 display:none（不占位不留边距）",
+        emptyWrapper?.children === 0 && emptyWrapper?.display === "none",
+        JSON.stringify(emptyWrapper),
+      );
+      // 空态不消费归零（`:not(:empty)` 不匹配）→ 滚动器保持 16 + inset（= 16 + 导航行高）。
+      const noBars = await page.evaluate(() => {
+        const scroller = document.querySelector(
+          '[class~="pt-[calc(1rem+var(--shell-nav-overlay-inset,0px))]"]',
+        );
+        if (!scroller) return null;
+        const nav = [...document.querySelectorAll("[data-nav-bar]")].find(
+          (h) => h.getBoundingClientRect().height > 0,
+        );
+        const s = getComputedStyle(scroller);
+        // 探针测量技巧：自定义属性值可能是 calc(...) 表达式或 var() 引用（inset 在移动根是
+        // `calc(0px + 3.25rem)`），直接比字符串不靠谱——写进临时 span 让引擎把它解析成 px。
+        const resolveVar = (v) => {
+          const span = document.createElement("span");
+          span.style.width = `var(--probe-inset)`;
+          span.style.setProperty("--probe-inset", v);
+          document.body.appendChild(span);
+          const px = parseFloat(getComputedStyle(span).width);
+          span.remove();
+          return px;
+        };
+        return {
+          paddingTop: Math.round(parseFloat(s.paddingTop) * 100) / 100,
+          insetExpr: s.getPropertyValue("--shell-nav-overlay-inset").trim(),
+          insetPx: resolveVar(s.getPropertyValue("--shell-nav-overlay-inset").trim() || "0px"),
+          navBottom: Math.round(nav?.getBoundingClientRect().bottom ?? -1),
+        };
+      });
+      check(
+        "E0c 无顶部条时滚动器 padding-top = 16 + inset（空态不归零，不丢让位）",
+        noBars !== null &&
+          noBars.insetPx === NAV_BAR_PX &&
+          noBars.paddingTop === noBars.navBottom + SCROLLER_BASE_PAD_PX,
+        JSON.stringify(noBars),
+      );
+
+      // ── E1：auth 错误横幅 ──
+      safeSend(state.piWs, { type: "pi_error", message: "401 Unauthorized" });
+      await until(async () => (await page.locator('[data-pi-error="auth"]').count()) > 0, 8000);
+      const auth = await auditMobileTop(page, '[data-pi-error="auth"]', "认证失败");
+      check("E1a 移动端 Pi auth 错误横幅出现", auth !== null);
+      if (auth) {
+        check(
+          "E1b 横幅落在导航行下沿之下（rect.top ≥ nav.bottom，无重叠）",
+          auth.rect.top >= auth.navRect.bottom && auth.overlapNav === 0,
+          `top=${auth.rect.top} navBottom=${auth.navRect.bottom} overlap=${auth.overlapNav}`,
+        );
+        check(
+          "E1c 让位由容器外 margin-top 承担（= 导航行底，容器内 padding 0）",
+          auth.parentMarginTop === `${auth.navRect.bottom}px` && auth.parentPaddingTop === "0px",
+          `wrapper marginTop=${auth.parentMarginTop} paddingTop=${auth.parentPaddingTop}`,
+        );
+        check(
+          "E1d 标题「认证失败」中心命中自身（不被导航行/浮层遮盖）",
+          auth.title?.centerHit?.inNode === true && auth.title?.centerHit?.inert === false,
+          JSON.stringify(auth.title?.centerHit),
+        );
+        const retryBtn = auth.buttons.find((b) => b.text === "重试");
+        check(
+          "E1e 触屏「重试」钮高 ≥44（touch:min-h-11）且整钮在导航行下沿之下",
+          retryBtn !== undefined &&
+            retryBtn.rect.h >= 44 &&
+            retryBtn.rect.top >= auth.navRect.bottom,
+          JSON.stringify(retryBtn?.rect),
+        );
+        check(
+          "E1f 「重试」钮中心命中自身",
+          retryBtn?.centerHit?.inNode === true && retryBtn?.centerHit?.inert === false,
+          JSON.stringify(retryBtn?.centerHit),
+        );
+        // 让位只消费一次：容器非空 → 变量归零传给兄弟；滚动器 padding-top = 16（不再叠 inset）。
+        const consumed = await auditConsumed(page, '[data-pi-error="auth"]');
+        check(
+          "E1g 顶部条归零变量：后续兄弟继承 --shell-nav-overlay-inset=0px，滚动器 padding-top=16px 且首条消息距顶=16",
+          consumed !== null &&
+            consumed.sibling?.inset === "0px" &&
+            consumed.sibling?.marginTop === "0px" &&
+            consumed.scroller?.inset === "0px" &&
+            consumed.scroller?.paddingTop === SCROLLER_BASE_PAD_PX &&
+            consumed.scroller?.firstTurnOffsetY === SCROLLER_BASE_PAD_PX,
+          JSON.stringify(consumed),
+        );
+      }
+
+      // ── E2：notice / status / compaction 与错误横幅共用单一让位容器 ──
+      safeSend(state.piWs, { type: "pi_notify", message: "probe-notice" });
+      safeSend(state.piWs, { type: "pi_status", statusKey: "k1", statusText: "状态一" });
+      safeSend(state.piWs, {
+        type: "pi_event",
+        seq: 2,
+        event: { type: "compaction_start", reason: "manual" },
+      });
+      const barsReady = await until(
+        async () =>
+          (await page.locator('[data-pi-notice="true"]').count()) > 0 &&
+          (await page.locator('[data-pi-status="k1"]').count()) > 0 &&
+          (await page.locator('[data-pi-compaction="manual"]').count()) > 0,
+        5000,
+      );
+      check("E2a Pi 细条组（notice / status / compaction）出现", barsReady);
+      // notice 8s 自动隐藏（NOTICE_VISIBLE_MS）是墙钟计时：barsReady 之后若耗时接近 8s，
+      // 采样前 notice 可能先隐藏。采样前重发一条新文案（adapter 自增 seq 重置 8s 计时）。
+      safeSend(state.piWs, { type: "pi_notify", message: "probe-notice-refresh" });
+      const noticeRefreshed = await until(
+        async () =>
+          (await page
+            .locator('[data-pi-notice="true"]')
+            .filter({ hasText: "probe-notice-refresh" })
+            .count()) > 0,
+        5000,
+      );
+      check("E2a2 采样前重发 notice 生效（消 8s 自动隐藏竞态）", noticeRefreshed);
+      const group = await page.evaluate(() => {
+        const err = document.querySelector('[data-pi-error="auth"]');
+        const notice = document.querySelector('[data-pi-notice="true"]');
+        const status = document.querySelector('[data-pi-status="k1"]');
+        const comp = document.querySelector('[data-pi-compaction="manual"]');
+        const items = [err, notice, status, comp].filter(Boolean);
+        const w = items[0]?.parentElement ?? null;
+        const rr = (b) => ({
+          top: Math.round(b.top),
+          bottom: Math.round(b.bottom),
+          h: Math.round(b.height),
+        });
+        const nav = [...document.querySelectorAll("[data-nav-bar]")].find(
+          (h) => h.getBoundingClientRect().height > 0,
+        );
+        const navBottom = Math.round(nav?.getBoundingClientRect().bottom ?? -1);
+        const hit = (el) => {
+          const r = el.getBoundingClientRect();
+          const t = document.elementFromPoint(
+            r.left + r.width / 2,
+            r.top + Math.min(4, r.height / 2),
+          );
+          return {
+            inEl: !!t && el.contains(t),
+            inert: !!t?.closest("[inert]"),
+            tag: t?.tagName ?? null,
+          };
+        };
+        return {
+          count: items.length,
+          sameWrapper: !!w && items.every((el) => el.parentElement === w),
+          wrapperClass: typeof w?.className === "string" ? w.className : "",
+          wrapperMarginTop: w ? getComputedStyle(w).marginTop : null,
+          wrapperPaddingTop: w ? getComputedStyle(w).paddingTop : null,
+          navBottom,
+          items: items.map((el) => ({
+            id:
+              el.getAttribute("data-pi-error") ||
+              el.getAttribute("data-pi-status") ||
+              el.getAttribute("data-pi-compaction") ||
+              el.getAttribute("data-pi-notice"),
+            rect: rr(el.getBoundingClientRect()),
+            marginTop: getComputedStyle(el).marginTop,
+            topHit: hit(el),
+          })),
+        };
+      });
+      check(
+        "E2b 四条顶部条同属单一让位容器（让位只发生一次）",
+        group.count === 4 && group.sameWrapper,
+        `${group.count}/${group.sameWrapper}`,
+      );
+      check(
+        "E2c 容器外 margin-top = 导航行底、容器内 padding 0；各条自身 margin-top=0（不倍数叠加）",
+        group.wrapperMarginTop === `${group.navBottom}px` &&
+          group.wrapperPaddingTop === "0px" &&
+          group.items.length === 4 &&
+          group.items.every((it) => it.marginTop === "0px"),
+        `${group.wrapperMarginTop}/${group.wrapperPaddingTop}/${group.items.map((i) => i.marginTop).join(",")}`,
+      );
+      check(
+        "E2d 首条 top = 导航行底，其后各条紧贴上一条 bottom（正常堆叠）",
+        group.items.length === 4 &&
+          group.items[0].rect.top === group.navBottom &&
+          group.items.every(
+            (it, i) => i === 0 || Math.abs(it.rect.top - group.items[i - 1].rect.bottom) <= 1,
+          ),
+        JSON.stringify(group.items.map((i) => [i.id, i.rect.top, i.rect.bottom])),
+      );
+      check(
+        "E2e 各顶部条顶部命中自身（不被导航行/置顶条遮盖）",
+        group.items.length === 4 && group.items.every((it) => it.topHit.inEl && !it.topHit.inert),
+        JSON.stringify(group.items.map((i) => i.topHit)),
+      );
+      // 四条堆叠时让位仍只消费一次：滚动器 padding-top 不随条数增长（恒 16）。
+      const consumed2 = await auditConsumed(page, '[data-pi-error="auth"]');
+      check(
+        "E2f 四条堆叠时滚动器 padding-top 仍为 16（让位不随条数倍数叠加）",
+        consumed2 !== null &&
+          consumed2.sibling?.inset === "0px" &&
+          consumed2.scroller?.inset === "0px" &&
+          consumed2.scroller?.paddingTop === SCROLLER_BASE_PAD_PX,
+        JSON.stringify({ sibling: consumed2?.sibling, scroller: consumed2?.scroller }),
+      );
+
+      await context.close();
+    }
+  }
+
+  // ── E3/E4：置顶条叠加（24px）+ safe-area 模拟 40px ──
+  {
+    const project = "proj-sess-err-e-pin";
+    const session = makeSession(project, "agent_pi_sess_err_e_pin", {
+      provider: "pi",
+      piSessionId: "pi-sess-err-e-pin",
+      status: "done",
+      mode: "chat",
+      modelAlias: "mock-model",
+    });
+    const state = { sessionsWs: null, piWs: null };
+    const context = await browser.newContext(MOBILE_CTX);
+    const page = await context.newPage();
+    await installBase(page, { project, sessions: [session], state });
+    // 后注册优先：置顶条可见（pinned ∩ 活跃候选）。
+    await page.route(/\/api\/state\/overview\/pinned-sessions$/, (r) =>
+      r.fulfill(json({ sessions: [session.id] })),
+    );
+    await page.route(
+      new RegExp(`/api/projects/${project}/agent-sessions/${session.id}(?:\\?.*)?$`),
+      (r) => r.fulfill(json({ session, availableModels: [], availablePermissionModes: [] })),
+    );
+    await page.routeWebSocket(
+      new RegExp(`/api/projects/${project}/agent-sessions/${session.id}/pi-agent-stream`),
+      (ws) => {
+        state.piWs = ws;
+        ws.onMessage((data) => {
+          try {
+            const msg = JSON.parse(String(data));
+            if (msg.type === "ping") safeSend(ws, { type: "pong" });
+          } catch {
+            /* ignore */
+          }
+        });
+        setTimeout(() => {
+          for (const frame of [
+            {
+              type: "session_init",
+              replay: "full",
+              epoch: "ep-probe-err-e-pin",
+              piSessionId: session.piSessionId,
+            },
+            { type: "pi_state", state: { sessionId: session.piSessionId }, status: "done" },
+            { type: "history_start", count: 1 },
+            { type: "pi_user_echo", text: "上次的提示", uuid: "u-echo-e-pin" },
+            { type: "history_end" },
+            { type: "live_start", count: 0 },
+            { type: "live_end" },
+          ]) {
+            safeSend(ws, frame);
+          }
+        }, 60);
+      },
+    );
+    await login(page);
+    await page.goto(`${WEB_ORIGIN}/projects/${project}/session/${session.id}`);
+    await until(async () => (await page.getByText("上次的提示").count()) > 0, 15000);
+    await until(() => !!state.piWs, 5000);
+    const pinnedShown = await until(
+      async () => (await page.locator('[role="toolbar"][aria-label="置顶会话"]').count()) > 0,
+      15000,
+    );
+    check("E3a 置顶条可见（pinned ∩ 活跃候选）", pinnedShown);
+    if (pinnedShown && state.piWs) {
+      const pinnedGeo = await page.evaluate(() => {
+        const bar = document.querySelector('[role="toolbar"][aria-label="置顶会话"]');
+        const nav = [...document.querySelectorAll("[data-nav-bar]")].find(
+          (h) => h.getBoundingClientRect().height > 0,
+        );
+        const b = bar?.getBoundingClientRect();
+        const n = nav?.getBoundingClientRect();
+        return b && n
+          ? {
+              pinnedTop: Math.round(b.top),
+              pinnedBottom: Math.round(b.bottom),
+              navTop: Math.round(n.top),
+              navBottom: Math.round(n.bottom),
+            }
+          : null;
+      });
+      check(
+        "E3b 置顶条紧贴导航行下沿，高 24（--shell-pinned-bar-height）",
+        pinnedGeo !== null &&
+          pinnedGeo.pinnedTop === pinnedGeo.navBottom &&
+          pinnedGeo.pinnedBottom - pinnedGeo.pinnedTop === 24,
+        JSON.stringify(pinnedGeo),
+      );
+
+      safeSend(state.piWs, { type: "pi_error", message: "401 Unauthorized" });
+      await until(async () => (await page.locator('[data-pi-error="auth"]').count()) > 0, 8000);
+      const auth = await auditMobileTop(page, '[data-pi-error="auth"]', "认证失败");
+      check("E3c 置顶条存在时 Pi 错误横幅出现", auth !== null && auth.pinnedRect !== null);
+      if (auth && auth.pinnedRect) {
+        check(
+          "E3d 横幅落在置顶条下沿之下（rect.top ≥ pinned.bottom，与 nav/pinned 均无重叠）",
+          auth.rect.top >= auth.pinnedRect.bottom &&
+            auth.overlapNav === 0 &&
+            auth.overlapPinned === 0,
+          `top=${auth.rect.top} pinnedBottom=${auth.pinnedRect.bottom}`,
+        );
+        check(
+          "E3e 让位容器 margin-top = 置顶条底（导航行 52 + 置顶条 24）",
+          auth.parentMarginTop === `${auth.pinnedRect.bottom}px`,
+          `marginTop=${auth.parentMarginTop} pinnedBottom=${auth.pinnedRect.bottom}`,
+        );
+        check(
+          "E3f 标题与「重试」钮均命中自身",
+          auth.title?.centerHit?.inNode === true &&
+            auth.title?.centerHit?.inert === false &&
+            auth.buttons.find((b) => b.text === "重试")?.centerHit?.inNode === true,
+          JSON.stringify({ title: auth.title?.centerHit, buttons: auth.buttons }),
+        );
+
+        // ── E4：safe-area 40px 模拟（内侧验证接线，真机形态交用户）──
+        await page.evaluate(() => {
+          document.documentElement.style.setProperty("--shell-safe-area-top", "40px");
+        });
+        // 状态型等待（消固定 sleep）：导航行落到安全区下缘（top=40）即变量已生效、布局已重算。
+        const saApplied = await until(
+          () =>
+            page.evaluate(() => {
+              const nav = [...document.querySelectorAll("[data-nav-bar]")].find(
+                (h) => h.getBoundingClientRect().height > 0,
+              );
+              return Math.round(nav?.getBoundingClientRect().top ?? -1) === 40;
+            }),
+          3000,
+        );
+        check("E4-sa safe-area 40px 变量生效（导航行 top=40）", saApplied);
+        const sa = await auditMobileTop(page, '[data-pi-error="auth"]', "认证失败");
+        check("E4a safe-area 40px 下横幅仍在场", sa !== null && sa.pinnedRect !== null);
+        if (sa && sa.pinnedRect) {
+          check(
+            "E4b 导航行落到安全区下缘（top=40 / bottom=92），置顶条紧随其下（top=92 / bottom=116）",
+            sa.navRect.top === 40 &&
+              sa.pinnedRect.top === sa.navRect.bottom &&
+              sa.pinnedRect.bottom - sa.pinnedRect.top === 24,
+            JSON.stringify({ nav: sa.navRect, pinned: sa.pinnedRect }),
+          );
+          check(
+            "E4c 横幅 rect.top = pinned.bottom（116）且让位容器 margin-top = 116px（让位随安全区联动）",
+            sa.rect.top === sa.pinnedRect.bottom &&
+              sa.parentMarginTop === `${sa.pinnedRect.bottom}px`,
+            `top=${sa.rect.top} marginTop=${sa.parentMarginTop}`,
+          );
+          check(
+            "E4d 标题与「重试」钮仍命中自身",
+            sa.title?.centerHit?.inNode === true &&
+              sa.title?.centerHit?.inert === false &&
+              sa.buttons.find((b) => b.text === "重试")?.centerHit?.inNode === true,
+            JSON.stringify({ title: sa.title?.centerHit }),
+          );
+        }
+        await page.evaluate(() => {
+          document.documentElement.style.removeProperty("--shell-safe-area-top");
+        });
+      }
+    }
+    await context.close();
+  }
+
+  // ── E5：Claude detail.error 顶部错误面板（200 → 推壳帧 → refetch 500）──
+  {
+    const project = "proj-sess-err-e-cl";
+    const session = makeSession(project, "agent_probe_sess_err_e_cl");
+    const dummy = makeSession(project, "agent_probe_sess_err_e_dummy", { displayName: "Dummy E" });
+    const state = { sessionsWs: null };
+    let failDetail = false;
+    const context = await browser.newContext(MOBILE_CTX);
+    const page = await context.newPage();
+    const detailRe = new RegExp(`/api/projects/${project}/agent-sessions/${session.id}(?:\\?.*)?$`);
+    await installBase(page, { project, sessions: [session], state });
+    await page.route(detailRe, (r) =>
+      failDetail
+        ? r.fulfill(json({ error: { code: "PROBE", message: "injected" } }, 500))
+        : r.fulfill(
+            json({ session, availableModels: ["sonnet"], availablePermissionModes: ["default"] }),
+          ),
+    );
+    await page.routeWebSocket(/claude-stream/, (ws) => {
+      ws.onMessage((data) => {
+        try {
+          const msg = JSON.parse(String(data));
+          if (msg.type === "ping") ws.send(JSON.stringify({ type: "pong" }));
+        } catch {
+          /* ignore */
+        }
+      });
+      setTimeout(() => {
+        for (const frame of [
+          { type: "session_init", resume: false, replay: "full" },
+          { type: "history_start", count: 2 },
+          claudeUserMsg("uuid-u-e", "请回复"),
+          claudeAssistantMsg("uuid-a-e", "ae1", "这是 claude 的回复"),
+          { type: "history_end" },
+          { type: "live_start", count: 0 },
+          { type: "live_end" },
+        ]) {
+          safeSend(ws, frame);
+        }
+      }, 60);
+    });
+    await login(page);
+    await page.goto(`${WEB_ORIGIN}/projects/${project}/session/${session.id}`);
+    await until(async () => (await page.getByText("这是 claude 的回复").count()) > 0, 15000);
+    failDetail = true;
+    await until(() => !!state.sessionsWs, 5000);
+    if (state.sessionsWs) {
+      // 有意与 REST /api/overview mock 的 `[session]` 不同源：本步要触发「详情 query 因
+      // shell 帧变化重新拉取 → detailRe 返回 500」路径（§6.88 E5 refetch 失败场景），
+      // 所以壳帧额外塞一条 dummy 候选让缓存失效；同一测试内的后续断言不依赖该帧的候选集。
+      safeSend(state.sessionsWs, {
+        type: "sessions",
+        sessions: [session, dummy].map((s) => candidateOf(project, s)),
+      });
+    }
+    const shown = await until(
+      async () => (await page.getByText("无法刷新会话。", { exact: true }).count()) > 0,
+      15000,
+    );
+    const cl = await auditMobileTop(page, '[role="alert"]', "无法刷新会话。");
+    check("E5a 移动端 Claude detail.error「无法刷新会话。」面板出现", shown && cl !== null);
+    if (cl) {
+      check(
+        "E5b 错误面板落在导航行下沿之下（rect.top ≥ nav.bottom，无重叠）",
+        cl.rect.top >= cl.navRect.bottom && cl.overlapNav === 0,
+        `top=${cl.rect.top} navBottom=${cl.navRect.bottom} overlap=${cl.overlapNav}`,
+      );
+      check(
+        "E5c 外层让位容器 margin-top = 导航行底",
+        cl.parentMarginTop === `${cl.navRect.bottom}px`,
+        `marginTop=${cl.parentMarginTop}`,
+      );
+      check(
+        "E5d 标题「无法刷新会话。」中心命中自身",
+        cl.title?.centerHit?.inNode === true && cl.title?.centerHit?.inert === false,
+        JSON.stringify(cl.title?.centerHit),
+      );
+      const retry = cl.buttons.find((b) => b.text === "重试");
+      check(
+        "E5e 触屏「重试」钮 ≥44（touch:min-h-11）在导航行下沿之下且中心命中自身",
+        retry !== undefined &&
+          retry.rect.h >= 44 &&
+          retry.rect.top >= cl.navRect.bottom &&
+          retry.centerHit?.inNode === true &&
+          retry.centerHit?.inert === false,
+        JSON.stringify(retry),
+      );
+      // detail.error 归零变量 → 下游流顶条带（空态不归零，但继承已 0px）与滚动器 padding-top=16。
+      const consumedCl = await auditConsumed(page, '[role="alert"]');
+      check(
+        "E5f detail.error 归零变量：滚动器 --shell-nav-overlay-inset=0px 且 padding-top=16（不双让位）",
+        consumedCl !== null &&
+          consumedCl.sibling?.inset === "0px" &&
+          consumedCl.sibling?.marginTop === "0px" &&
+          consumedCl.scroller?.inset === "0px" &&
+          consumedCl.scroller?.paddingTop === SCROLLER_BASE_PAD_PX &&
+          consumedCl.scroller?.firstTurnOffsetY === SCROLLER_BASE_PAD_PX,
+        JSON.stringify(consumedCl),
+      );
+    }
+    await context.close();
+  }
+
+  // ── E6：SessionLoadErrorPanel（detail 500 首载）──
+  {
+    const project = "proj-sess-err-e-load";
+    const session = makeSession(project, "agent_probe_sess_err_e_load");
+    const state = { sessionsWs: null };
+    const context = await browser.newContext(MOBILE_CTX);
+    const page = await context.newPage();
+    await installBase(page, { project, sessions: [session], state });
+    await page.route(
+      new RegExp(`/api/projects/${project}/agent-sessions/${session.id}(?:\\?.*)?$`),
+      (r) => r.fulfill(json({ error: { code: "PROBE", message: "injected" } }, 500)),
+    );
+    await login(page);
+    await page.goto(`${WEB_ORIGIN}/projects/${project}/session/${session.id}`);
+    const shown = await until(
+      async () => (await page.getByText("无法加载会话。", { exact: true }).count()) > 0,
+      15000,
+    );
+    const load = await auditMobileTop(page, '[role="alert"]', "无法加载会话。");
+    check("E6a 移动端会话加载失败面板出现（无法加载会话。）", shown && load !== null);
+    if (load) {
+      check(
+        "E6b 面板落在导航行下沿之下（rect.top ≥ nav.bottom，无重叠）",
+        load.rect.top >= load.navRect.bottom && load.overlapNav === 0,
+        `top=${load.rect.top} navBottom=${load.navRect.bottom} overlap=${load.overlapNav}`,
+      );
+      check(
+        "E6c 根容器 padding-top = 1.5rem 基距 + 导航行底（让位并入流内 padding）",
+        load.grandParentPaddingTop === `${load.navRect.bottom + LOAD_ERROR_BASE_PAD_PX}px` &&
+          load.rect.top === load.navRect.bottom + LOAD_ERROR_BASE_PAD_PX,
+        `paddingTop=${load.grandParentPaddingTop} top=${load.rect.top}`,
+      );
+      check(
+        "E6d 标题「无法加载会话。」中心命中自身",
+        load.title?.centerHit?.inNode === true && load.title?.centerHit?.inert === false,
+        JSON.stringify(load.title?.centerHit),
+      );
+      const retry = load.buttons.find((b) => b.text === "重试");
+      check(
+        "E6e 触屏「重试」钮 ≥44（touch:min-h-11）在导航行下沿之下且中心命中自身",
+        retry !== undefined &&
+          retry.rect.h >= 44 &&
+          retry.rect.top >= load.navRect.bottom &&
+          retry.centerHit?.inNode === true &&
+          retry.centerHit?.inert === false,
+        JSON.stringify(retry),
+      );
+    }
+    await context.close();
+  }
+
+  // ── E7：wikiRef 顶部条（.wikiref）非空 → 让位 + CONSUMED 归零下游 ──
+  {
+    const project = "proj-sess-err-e-wiki";
+    const session = makeSession(project, "agent_pi_sess_err_e_wiki", {
+      provider: "pi",
+      piSessionId: "pi-sess-err-e-wiki",
+      status: "done",
+      mode: "chat",
+      modelAlias: "mock-model",
+    });
+    const state = { sessionsWs: null, piWs: null };
+    const context = await browser.newContext(MOBILE_CTX);
+    const page = await context.newPage();
+    // 预置客户端引用记忆（localStorage key = workbenchWikiRefs）：Pi 会话面板顶部 wikiRef 卡非空。
+    await page.addInitScript(
+      ({ p, sid }) => {
+        localStorage.setItem(
+          "workbenchWikiRefs",
+          JSON.stringify({ [p]: { [sid]: [{ slug: "probe-wiki", title: "Wiki Ref Probe" }] } }),
+        );
+      },
+      { p: project, sid: session.id },
+    );
+    await installBase(page, { project, sessions: [session], state });
+    await page.route(
+      new RegExp(`/api/projects/${project}/agent-sessions/${session.id}(?:\\?.*)?$`),
+      (r) => r.fulfill(json({ session, availableModels: [], availablePermissionModes: [] })),
+    );
+    await page.routeWebSocket(
+      new RegExp(`/api/projects/${project}/agent-sessions/${session.id}/pi-agent-stream`),
+      (ws) => {
+        state.piWs = ws;
+        ws.onMessage((data) => {
+          try {
+            const msg = JSON.parse(String(data));
+            if (msg.type === "ping") safeSend(ws, { type: "pong" });
+          } catch {
+            /* ignore */
+          }
+        });
+        setTimeout(() => {
+          for (const frame of [
+            {
+              type: "session_init",
+              replay: "full",
+              epoch: "ep-probe-err-e-wiki",
+              piSessionId: session.piSessionId,
+            },
+            { type: "pi_state", state: { sessionId: session.piSessionId }, status: "done" },
+            { type: "history_start", count: 1 },
+            { type: "pi_user_echo", text: "上次的提示", uuid: "u-echo-e-wiki" },
+            { type: "history_end" },
+            { type: "live_start", count: 0 },
+            { type: "live_end" },
+          ]) {
+            safeSend(ws, frame);
+          }
+        }, 60);
+      },
+    );
+    await login(page);
+    await page.goto(`${WEB_ORIGIN}/projects/${project}/session/${session.id}`);
+    const ready = await until(async () => (await page.getByText("上次的提示").count()) > 0, 15000);
+    await until(() => !!state.piWs, 5000);
+    check("E7a 预置 wikiRef 场景会话就绪", ready && !!state.piWs);
+    if (state.piWs) {
+      safeSend(state.piWs, { type: "pi_error", message: "401 Unauthorized" });
+      await until(async () => (await page.locator('[data-pi-error="auth"]').count()) > 0, 8000);
+      const wiki = await page.evaluate(() => {
+        const bar = document.querySelector(".wikiref");
+        if (!bar) return null;
+        const r = bar.getBoundingClientRect();
+        const nav = [...document.querySelectorAll("[data-nav-bar]")].find(
+          (h) => h.getBoundingClientRect().height > 0,
+        );
+        const ws = getComputedStyle(bar);
+        return {
+          top: Math.round(r.top),
+          navBottom: Math.round(nav?.getBoundingClientRect().bottom ?? -1),
+          marginTop: ws.marginTop,
+          paddingTop: ws.paddingTop,
+          inset: ws.getPropertyValue("--shell-nav-overlay-inset").trim(),
+        };
+      });
+      check(
+        "E7b wikiRef 条落在导航行下沿（margin-top 让位 = nav.bottom；条内 8px 为自身内距，不承担让位）",
+        wiki !== null &&
+          wiki.top === wiki.navBottom &&
+          wiki.marginTop === `${wiki.navBottom}px` &&
+          wiki.paddingTop === "8px",
+        JSON.stringify(wiki),
+      );
+      const wikiConsumed = await auditConsumed(page, ".wikiref", ".wikiref");
+      check(
+        "E7c wikiRef 归零变量 → 下游 Pi 顶部容器继承 0px（GAP=0，不双让位）+ 滚动器 padding-top=16",
+        wikiConsumed !== null &&
+          wikiConsumed.sibling?.inset === "0px" &&
+          wikiConsumed.sibling?.marginTop === "0px" &&
+          wikiConsumed.scroller?.inset === "0px" &&
+          wikiConsumed.scroller?.paddingTop === SCROLLER_BASE_PAD_PX,
+        JSON.stringify({
+          sibling: wikiConsumed?.sibling,
+          scroller: wikiConsumed?.scroller,
+        }),
+      );
+      const wikiBanner = await auditMobileTop(page, '[data-pi-error="auth"]', "认证失败");
+      check(
+        "E7d wikiRef 非空时 Pi 错误横幅紧跟 wikiRef 下沿（不叠加第二段让位，标题仍命中自身）",
+        wikiBanner !== null &&
+          wikiBanner.rect.top >= wikiBanner.navRect.bottom &&
+          wikiBanner.overlapNav === 0 &&
+          wikiBanner.title?.centerHit?.inNode === true,
+        JSON.stringify({ top: wikiBanner?.rect.top, hit: wikiBanner?.title?.centerHit }),
+      );
+    }
+    await context.close();
+  }
+
+  // ── E8：AgentPanelRouter 模式切换 pending 细条让位（POST /mode 挂起）──
+  {
+    const project = "proj-sess-err-e-pend";
+    const session = makeSession(project, "agent_probe_sess_err_e_pend", {
+      status: "done",
+      claudeSessionId: "claude-probe-err-pend",
+    });
+    const state = { sessionsWs: null };
+    let releaseMode = null;
+    const context = await browser.newContext(MOBILE_CTX);
+    const page = await context.newPage();
+    await installBase(page, { project, sessions: [session], state });
+    await page.route(
+      new RegExp(`/api/projects/${project}/agent-sessions/${session.id}(?:\\?.*)?$`),
+      (r) =>
+        r.fulfill(
+          json({ session, availableModels: ["sonnet"], availablePermissionModes: ["default"] }),
+        ),
+    );
+    await page.route(
+      new RegExp(`/api/projects/${project}/agent-sessions/${session.id}/mode$`),
+      (r) =>
+        new Promise((resolve) => {
+          releaseMode = () =>
+            resolve(r.fulfill(json({ session: { ...session, mode: "terminal" } })));
+        }),
+    );
+    await page.routeWebSocket(/claude-stream/, (ws) => {
+      ws.onMessage((data) => {
+        try {
+          const msg = JSON.parse(String(data));
+          if (msg.type === "ping") ws.send(JSON.stringify({ type: "pong" }));
+        } catch {
+          /* ignore */
+        }
+      });
+      setTimeout(() => {
+        for (const frame of [
+          { type: "session_init", resume: false, replay: "full" },
+          { type: "history_start", count: 2 },
+          claudeUserMsg("uuid-u-e-pend", "请回复"),
+          claudeAssistantMsg("uuid-a-e-pend", "ae-pend", "这是 claude 的回复"),
+          { type: "history_end" },
+          { type: "live_start", count: 0 },
+          { type: "live_end" },
+        ]) {
+          safeSend(ws, frame);
+        }
+      }, 60);
+    });
+    await login(page);
+    await page.goto(`${WEB_ORIGIN}/projects/${project}/session/${session.id}`);
+    const ready = await until(
+      async () => (await page.getByText("这是 claude 的回复").count()) > 0,
+      15000,
+    );
+    check("E8a 模式切换场景会话就绪", ready);
+    // 打开 ⋯ 菜单 → 点「在终端打开」（dispatchevent：锚定 glisse 卡片菜单项走 click 语义）。
+    await page.locator('[data-nav-bar] button[aria-label="更多操作"]').click({ timeout: 5000 });
+    await page.getByRole("menuitem").first().waitFor({ timeout: 5000 });
+    await page.getByRole("menuitem", { name: "在终端打开" }).dispatchEvent("click");
+    const pendingReady = await until(
+      async () =>
+        (await page.locator('[role="status"]').filter({ hasText: "正在切换运行形态…" }).count()) >
+        0,
+      8000,
+    );
+    check("E8b 模式切换 pending 细条出现", pendingReady);
+    if (pendingReady) {
+      const pend = await auditMobileTop(page, '[role="status"]', "正在切换运行形态…");
+      const pendOwn = await page.evaluate(() => {
+        const ps = [...document.querySelectorAll('[role="status"]')].find((el) =>
+          (el.textContent ?? "").includes("正在切换运行形态…"),
+        );
+        return ps ? { marginTop: getComputedStyle(ps).marginTop } : null;
+      });
+      check(
+        "E8c pending 条落在导航行下沿（rect.top = nav.bottom；margin-top 在条自身 = nav.bottom）",
+        pend !== null &&
+          pend.rect.top === pend.navRect.bottom &&
+          pendOwn?.marginTop === `${pend.navRect.bottom}px`,
+        JSON.stringify({ rect: pend?.rect, marginTop: pendOwn?.marginTop, nav: pend?.navRect }),
+      );
+      const pendConsumed = await page.evaluate(() => {
+        const ps = [...document.querySelectorAll('[role="status"]')].find((el) =>
+          (el.textContent ?? "").includes("正在切换运行形态…"),
+        );
+        const sib = ps?.nextElementSibling;
+        const ss = sib ? getComputedStyle(sib) : null;
+        const scroller = document.querySelector(
+          '[class~="pt-[calc(1rem+var(--shell-nav-overlay-inset,0px))]"]',
+        );
+        const scs = scroller ? getComputedStyle(scroller) : null;
+        return {
+          sibClass: typeof sib?.className === "string" ? sib.className : null,
+          sibInset: ss?.getPropertyValue("--shell-nav-overlay-inset").trim() ?? null,
+          scrollerInset: scs?.getPropertyValue("--shell-nav-overlay-inset").trim() ?? null,
+          scrollerPaddingTop: scs?.paddingTop ?? null,
+        };
+      });
+      check(
+        "E8d pending 条归零变量 → 下方会话内容继承 0px，滚动器 padding-top=16（不双让位）",
+        pendConsumed.sibInset === "0px" &&
+          pendConsumed.scrollerInset === "0px" &&
+          pendConsumed.scrollerPaddingTop === `${SCROLLER_BASE_PAD_PX}px`,
+        JSON.stringify(pendConsumed),
+      );
+    }
+    // 收尾：放行挂起的 POST（避免 onError 的 confirm 弹窗残留）；等 pending 条退场。
+    if (releaseMode) releaseMode();
+    await until(
+      async () =>
+        (await page.locator('[role="status"]').filter({ hasText: "正在切换运行形态…" }).count()) ===
+        0,
+      8000,
+    );
+    await context.close();
+  }
+}
+
 const browser = await chromium.launch();
 try {
   // CSS 落盘硬闸（verification.md §CSS 落盘硬闸）：漏 CSS 时 computed style 全假，先中止。
@@ -1217,6 +2258,12 @@ try {
       "text-warning-text",
       "size-4",
       "size-5",
+      "empty:hidden",
+      "touch:min-h-11",
+      "mt-[var(--shell-nav-overlay-inset,0px)]",
+      "pt-[calc(1rem+var(--shell-nav-overlay-inset,0px))]",
+      "pt-[calc(1.5rem+var(--shell-nav-overlay-inset,0px))]",
+      "[&:not(:empty)~*]:[--shell-nav-overlay-inset:0px]",
     ],
   });
   if (!css.pass) {
@@ -1229,6 +2276,7 @@ try {
   await runPartB(browser);
   await runPartC(browser);
   await runPartD(browser);
+  await runPartE(browser);
 } catch (err) {
   allPass = false;
   console.error("探针异常：", err);
