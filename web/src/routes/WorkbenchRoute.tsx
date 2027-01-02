@@ -51,6 +51,7 @@ import {
   type PanelTab,
   type FilePanelRef,
   activeTabRefLeaf,
+  activateGroup,
   collectLeaves,
   dropIntoLeaf,
   ensureTabOpenLeaf,
@@ -779,6 +780,28 @@ function WorkbenchContent({
     },
     [update, layout, followTabRef],
   );
+  // 激活 pane（§6.87 激活 = 获得焦点）：点击/聚焦任一窗格（panel 内容区 / tab 栏）→ 设
+  // activeGroupId，并复用 followTabRef 让侧栏跟随该 pane active tab 的项目 scope。函数式
+  // updater 同步捕获 next（同 onSplitLeaf 范式，不吃闭包旧 layout）；activateGroup 无变化
+  //（已是活动 leaf，含单窗格常点同一 pane / pointerdown+focusin 双触发）→ update 返回原引用、
+  // 零重渲染，followTabRef 仍调用以覆盖「焦点 leaf 未变但 scope 被侧栏改走」——其 atTarget
+  // 守卫在 URL 已匹配时零导航（不写 history）。未知 groupId → activateGroup 原样返回，但
+  // activeTabRefLeaf 仍指向当前活动 leaf——不误跟随（只在 leaf 存在时跟随），故按 groupId
+  // 是否命中树先判。
+  const onActivateGroup = useCallback(
+    (groupId: string) => {
+      let computed: WorkbenchLayoutV3 | null = null;
+      update((prev) => {
+        computed = activateGroup(prev, groupId);
+        return computed;
+      });
+      const next = computed as WorkbenchLayoutV3 | null;
+      // 未知 groupId（不在树）：activateGroup 原样返回且 target 不合法 → 不跟随（防坏 id 导航）。
+      if (!next || !findLeafNode(next.root, groupId)) return;
+      followTabRef(activeTabRefLeaf(next));
+    },
+    [update, followTabRef],
+  );
 
   // 桌面快捷键（spec §10.2）：⌘N/⌘1..9/⌘\/⌘R（⌘F 随批次 d 10m 接线，Esc 交 Radix）。
   const setFilesSearchFocusRequest = useSetAtom(workbenchFilesSearchFocusRequestAtom);
@@ -1051,6 +1074,7 @@ function WorkbenchContent({
       onRemoveTabEverywhere={onRemoveTabEverywhere}
       onResizeSplit={onResizeSplit}
       onSelectTab={onSelectTab}
+      onActivateGroup={onActivateGroup}
       onSetDragPointer={onSetDragPointer}
       onSplitLeaf={onSplitLeaf}
       projectName={ctx.projectKey}

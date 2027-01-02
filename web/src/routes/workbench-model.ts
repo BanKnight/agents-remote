@@ -1774,6 +1774,34 @@ export function setActiveTabInLeaf(
 }
 
 /**
+ * 设活动 leaf（桌面多窗格：点击/聚焦窗格内容区或 tab 栏的 pointerdown/focusin 委托，
+ * redesign-v2 §6.87）。tab chip 点击、⌘1..9 等 tab 激活入口走 setActiveTabInLeaf（同样设
+ * activeGroupId）。未知 leaf / 空树 → 原样；已是 activeGroupId → 原样（引用相等，调用方可据此
+ * 跳过 update）。不动树结构与焦点 tab。
+ */
+export function activateGroup(layout: WorkbenchLayoutV3, leafId: string): WorkbenchLayoutV3 {
+  if (!layout.root || !findLeafNode(layout.root, leafId)) return layout;
+  if (layout.activeGroupId === leafId) return layout;
+  return { ...layout, activeGroupId: leafId };
+}
+
+/**
+ * 渲染/交互层的聚焦 leaf（redesign-v2 §6.87）：activeGroupId 在树中存在则用之；否则若
+ * maximized 指向现存 leaf 则用之（防御存量 layout，读取侧已 stripMaximized）；再否则回落前序
+ * 首 leaf（normalizeLayoutV3 不 clamp activeGroupId，持久化 layout 可带陈旧/空值 → 单窗格
+ * 恒聚焦，tab 视觉表现稳定）。空树 → null。
+ */
+export function focusedGroupId(layout: WorkbenchLayoutV3): string | null {
+  if (layout.activeGroupId !== null && findLeafNode(layout.root, layout.activeGroupId)) {
+    return layout.activeGroupId;
+  }
+  if (layout.maximized !== null && findLeafNode(layout.root, layout.maximized)) {
+    return layout.maximized;
+  }
+  return firstLeaf(layout.root)?.id ?? null;
+}
+
+/**
  * 从 leaf 移除 tab（= 最小化，设计 §7.4）。leaf 清空 → 子树提升。
  * active/maximized 指向被删 leaf → 回退前序首 leaf / null。
  */

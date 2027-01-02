@@ -230,7 +230,7 @@ L3 深层详情（移动端顶部返回式；桌面 = 右栏对应分段）
 - **置顶组 / 已了结组 / 行菜单**：分组逻辑与行形不变（§4.8）；置顶组无项目归属，不挂组头动作。
 - **历史视图**：组头 `clock` → 实例区切为 `HistoryList projectName`；标题行「会话历史 · {{name}}」+ 右侧同款 20×20 箭头按钮（`aria-label` = 返回分组列表）。**跨项目历史入口随 seg4 一并退役**——本项目历史从该项目组头进入；全局历史如需，另立设计。
 - **侧栏不加分组卡（2026-12-07 用户拍板「最贴合苹果」）**：项目列表与各组会话列表（含置顶 / 已了结）**直接铺在侧栏材质上**（`--bg-sidebar`），不包 `ListGroup variant="grouped"` 圆角卡、不加行间分隔线——依据 HIG `sidebars.md`：侧栏以**组小标题 + 组间留白**分组，选中态为**持久胶囊高亮**（`.selrow` = `--fill-selected` + `--radius-tile`），层级靠缩进与 chevron；分组卡（grouped list）属于内容区，侧栏不是内容区。同日二次复看曾按「带父容器」实现分组卡（`--bg-sidebar-card` token + 卡内分隔线/按压规则），经用户确认改回本方案，相关 CSS/token 已全部移除（避免与内容区 grouped 卡混淆）。
-- **侧栏跟随活动 tab 的项目（2027-01-02，`redesign-v2.md §6.86`）**：桌面多窗格下，**tab 激活的全部入口**（tab chip 点击 / ⌘1..9 / 拖入分屏 / 分屏按钮 / ⌘\，以及「开 tab 即激活」的左栏/右栏文件树打开文件、wiki 行、推入态「在工作台打开」）与**关活动 tab**（关 tab ✕ / 关实例；被关的是活动 leaf 的 active tab 或 focus tab 时）后的新活动 tab 都会把 URL scope 切到该 tab 所属项目（session / file / git / skill / wikiread 跟随；render 无项目语义保持当前 scope，打开 render tab 不改 URL、点 render chip 才清 focus）；global 语境（`/projects`、`/projects/session/$id`）激活项目 tab 也切到项目 scope。prune 只移除非聚焦 stale session tab、不改 scope（聚焦 tab 有 `t.sessionId === focusId` 保护）。侧栏选中/内容仍完全由 URL `scope` 驱动（零改动）；**点击内容区/面板不改侧栏**；`leftMode` 仍粘性透传、project scope 下不派生侧栏 UI。
+- **侧栏跟随活动 tab 的项目（2027-01-02，`redesign-v2.md §6.86` + §6.87）**：桌面多窗格下，**激活的全部入口**（tab chip 点击 / ⌘1..9 / 拖入分屏 / 分屏按钮 / ⌘\ / **点击或聚焦任一窗格内容区**（§6.87，激活 = 获得焦点），以及「开 tab 即激活」的左栏/右栏文件树打开文件、wiki 行、推入态「在工作台打开」）与**关活动 tab**（关 tab ✕ / 关实例；被关的是活动 leaf 的 active tab 或 focus tab 时）后的新活动 tab 都会把 URL scope 切到该 tab 所属项目（session / file / git / skill / wikiread 跟随；render 无项目语义保持当前 scope，打开 render tab 不改 URL、点 render chip 才清 focus）；global 语境（`/projects`、`/projects/session/$id`）激活项目 tab 也切到项目 scope。prune 只移除非聚焦 stale session tab、不改 scope（聚焦 tab 有 `t.sessionId === focusId` 保护）。侧栏选中/内容仍完全由 URL `scope` 驱动（零改动）；`leftMode` 仍粘性透传、project scope 下不派生侧栏 UI。
 
 ### 4.10 控件选型：glisse 优先（2026-12-07）
 
@@ -364,6 +364,7 @@ tokens.typography = **HIG 完整阶梯（11 档 + 桌面紧凑档）**。每档�
 - **溢出可视提示**：可滚动方向边缘 **12px 渐隐遮罩**（内容被裁方向出现、滚到头即消失）——让「视野外还有标签」始终可感知，不依赖用户尝试滚动。
 - **尾部控件可达**：滚动到最右时尾部控件（ptabs 的「＋」、tabstrip 的 ＋/分屏/编辑/⋯ 前的最后一个标签）完整可见、无遮挡。
 - 实现注意：滚轮映射须 passive:false 阻止页面纵向联动；渐隐遮罩用 mask-image 实现、不占布局宽。
+- **多窗格焦点态（2027-01-02，`redesign-v2.md §6.87`）**：`.tb.on` 语义不变（各 leaf 内的 active tab）。**聚焦 leaf** 的 `.tb.on` 保持原观感（`--ink-1` / 600 / `--c-primary` 2.5px 下划线）；**未聚焦 leaf**（`[data-pane-active="false"]` 后代）的 `.tb.on` 降级——文字 `color-mix(in srgb, var(--ink-1) 65%, transparent)`（浅色 4.95:1 / 深色 7.43:1，过 4.5:1；不用裸 `--ink-2`，浅色仅 2.77:1）、下划线 `color-mix(in srgb, var(--ink-1) 55%, transparent)`（浅色 3.65:1 / 深色 5.64:1，过 3:1，与聚焦态主色下划线区分）。字重保持 600（spec §7.1 只允许 400/600/700，且换挡会改 tab 宽致布局抖动）。单窗格恒聚焦（`focusedGroupId`：`activeGroupId` 在树中 → 用之；否则回落 `maximized` 有效 leaf；否则前序首 leaf）。
 
 ### 7.3 双主题
 tokens.json：`light.$value` + `$extensions["mode.dark"]`；语义名两态同名。深色基线：纯黑底 / #1C1C1E 卡 / #0A84FF 主蓝 / 语义色（success #30D158、warning #FF9F0A、danger #FF453A、pin #BF5AF2）；浅色：#F2F2F7 底 / #FFF 卡 / #007AFF 主蓝，文字色换深变体保对比（successText #28A745、warningText #E08600）。
@@ -674,6 +675,7 @@ Skill      { id, scope, name, desc, source, version, installed }
 - [ ] 项目 Tab：全局活动纵向列表 + 置顶紫标；项目行摘要；路径不在列表
 - [ ] 项目行长按/右键菜单：打开 / 重命名 / 删除（红）；重命名有活跃实例 → 先影响提醒（关闭全部实例 + 历史保留归属更新）；删除 = 贴底 sheet（关闭全部实例 + 历史一并清除 + ☐ 同时删除磁盘文件默认不勾，按钮文案随勾选升级）；删除后可重新 adopt
 - [ ] 横向标签条（ptabs/tabstrip/chips）：鼠标滚轮映射横向滚动；溢出边缘 12px 渐隐提示（§7.2）
+- [ ] 桌面多窗格焦点态（§7.2 / `redesign-v2.md §6.87`）：点击或聚焦任一窗格内容区（pointerdown / focusin）即激活该窗格（`activeGroupId`）并按该 pane active tab 所属项目跟随侧栏 scope；聚焦/未聚焦 leaf 的 active tab 有视觉区分（未聚焦文字 `ink-1` 65% / 中性墨色下划线 55%，对比度过 4.5:1 / 3:1，字重同为 600）；tab 激活入口祖先判定顺序：pointerdown/focusin 委托 → `activateGroup` → `followTabRef`，重复激活零历史记录；单窗格恒聚焦
 - [ ] 插件：作用域切换生效（注入对应会话）；更新需确认；市场一步触达（市场分组 chips / 搜索态专用结果分组）；更新聚合角标
 - [ ] 文件 Tab：全局作用域；点项目文件夹进工作台
 - [ ] pages 预览（移动/平板安装的 PWA，gate 按触屏**能力**：平板接键盘仍走内嵌）：自下弹起贴边近全屏 sheet，**面板不透明实底**（顶部不透出下方工作台），顶部 chrome **流内行**（不遮挡页面，页面顶部可滚入视野）——左上 40 圆关闭 / 中部地址胶囊 / 右上 ⋯ 菜单，胶囊材质 = `fill-capsule` token + pill 形；底部两端浮动工具条（左 后退/前进 随历史出现 + 右 分享/刷新）；⋯ 菜单卡保留 glisse 玻璃（不被胶囊实底规则扫掉）；无触屏桌面与移动浏览器点行出原生新标签（不做内嵌）

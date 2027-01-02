@@ -1163,6 +1163,17 @@
     border-radius: var(--radius-glyph);
     background: var(--c-primary);
   }
+  /* redesign-v2 §6.87 多窗格焦点态：未聚焦 leaf 的 active tab 降级——文字 ink-1 65%
+     （浅色 4.95:1 / 深色 7.43:1，过 4.5:1；不用裸 --ink-2，浅色仅 2.77:1）、下划线改中性
+     墨色 55%（与聚焦态主色下划线区分，浅色 3.65:1 / 深色 5.64:1，过 3:1）。字重保持 600
+     （与聚焦态一致：spec §7.1 只允许 400/600/700，且换挡会改 tab 宽致布局抖动）。.tb.on
+     语义仍是「leaf 内 active tab」不变。 */
+  [data-pane-active="false"] .tabstrip .tb.on {
+    color: color-mix(in srgb, var(--ink-1) 65%, transparent);
+  }
+  [data-pane-active="false"] .tabstrip .tb.on::after {
+    background: color-mix(in srgb, var(--ink-1) 55%, transparent);
+  }
   .tabstrip .tb .dot {
     width: 6px;
     height: 6px;
@@ -4367,6 +4378,7 @@
   .srow2:focus-visible,
   .footnav button:focus-visible,
   .ghead button:focus-visible,
+  .tabstrip .tb button:focus-visible,
   .seg4 span:focus-visible {
     outline: 2px solid var(--c-primary);
     outline-offset: -2px;

@@ -4651,7 +4651,7 @@ indices / 单独 hidden 不产 unit 不切 turn / 单可见 groupable 不成组 
 
 **用户拍板（AskUserQuestion 四问全选推荐项）**：
 
-1. **激活入口** = tab 激活全部入口（tab chip 点击 / ⌘1..9 / 拖入分屏 / 分屏按钮 / ⌘\）；**点击内容区/面板不改侧栏**（不加 group/panel pointerdown 聚焦）。
+1. **激活入口** = tab 激活全部入口（tab chip 点击 / ⌘1..9 / 拖入分屏 / 分屏按钮 / ⌘\）；~~**点击内容区/面板不改侧栏**（不加 group/panel pointerdown 聚焦）~~〔2027-01-02 修订：本题作废，激活扩为「获得焦点」——点击/聚焦窗格内容区同样激活 pane 并跟随侧栏，见 §6.87〕。
 2. **全局列表语境**（`/projects` 或 `/projects/session/$id`）激活项目会话 tab → **切到项目 scope**（`/projects/<项目>/session/<id>`），与单屏点侧栏会话行一致。
 3. **非会话 tab**：**带项目的都跟随**——file / git / skill / wikiread 切到 tab 所属项目 scope；**render 无项目语义保持当前 scope**（清 focus）。
 4. **关 tab / prune 后**：**跟随新活动 tab 的项目**（**修订旧决策 `d420506e`「关 tab 不改左栏」**）；无剩余 tab 时清 focus 保持当前 scope。
@@ -4669,4 +4669,41 @@ indices / 单独 hidden 不产 unit 不切 turn / 单可见 groupable 不成组 
 
 **保护**：`workbench-model.test.ts` `tabProjectName` 单测；新探针 `scripts/probe-desktop-split-sidebar-scope.mjs`（mock 两项目 proj1/proj2 + 同源 sessions-stream WS 帧）覆盖：分屏同 tabId 双挂点第二窗格 tab → URL+侧栏选中 proj2；global scope 激活会话 tab → 切项目；file tab 跟随 / render 保 scope；关活动 tab 跟随新活动 tab（含无 focus 状态）/ prune 删 stale 非聚焦 tab 不跟随；⌘1/⌘2 聚焦；同项目重复点不重复导航；`/files` 推入预览与侧栏行点击回归。
 
-**旧条目修订指针（2027-01-02 §6.86）**：§6.7b-C（skill tab 关闭「清 focus 保 scope」）、10m2（`openPushInWorkbench` 走 `navigateWorkbench`）、批 13 反馈⑥（`onSplitLeaf` 仅复制语义）、2026-10-11 `view` 维度消歧（`navigateToFile` 全局分支 / 不改左栏）均为旧行为记录，读现状以 §6.86 为准。
+**旧条目修订指针（2027-01-02 §6.86）**：§6.7b-C（skill tab 关闭「清 focus 保 scope」）、10m2（`openPushInWorkbench` 走 `navigateWorkbench`）、批 13 反馈⑥（`onSplitLeaf` 仅复制语义）、2026-10-11 `view` 维度消歧（`navigateToFile` 全局分支 / 不改左栏）均为旧行为记录，读现状以 §6.86 为准；本条目拍板①「点击内容区/面板不改侧栏」已被 §6.87 修订作废。
+
+### §6.87 激活 pane = 获得焦点 + active pane tab 视觉（2027-01-02 用户反馈）
+
+**用户反馈**（接 §6.86 `b72efcb4`）：
+
+> 「我试了一下，点击tab确实可以引起侧边栏的自动切换，但是还不够。例如我通过点击tab下的主体内容，也理应可以引起切换。就好像vscode中，他们是有一个当前激活tab的概念的，在tab上面也有对应的表现，激活的定义应该说更多是获得焦点，而不仅仅是点击tab」
+
+**修订 §6.86 拍板①**：原「点击内容区/面板不改侧栏（不加 group/panel pointerdown 聚焦）」作废——激活语义扩为「获得焦点」：点击/聚焦任一窗格（panel 内容区或 tab 栏）→ 设 `activeGroupId` 并按该 pane active tab 所属项目跟随侧栏 scope。
+
+**激活语义（pointerdown / focusin 事件委托）**：
+
+- `WorkspaceTree` 共享相对根 div 挂 `onPointerDownCapture`（主键 `button === 0`）+ `onFocusCapture`，统一走 `activatePaneFromTarget(target, onActivateGroup)`：`target.closest("[data-pane-group], [data-drop-group]")` 解析 leaf id（panel 扁平层 div 新增 `data-pane-group={p.groupId}`；GroupShell 壳已有 `data-drop-group` = 该 leaf tab 栏）→ `onActivateGroup(id)`。
+- 守卫：`currentTarget.contains(event.target)`（glisse/Radix portal 浮层合成事件按 fiber 树冒泡到宿主祖先，target 在 body——frontend-notes §4）；`target instanceof Element/Node` 先判（非 Node 事件目标直接 return）；`target.closest(".tb")` 跳过（tab chip 走 `onSelectTab`，避免 pointerdown 先激活旧 active tab 再 click 切新 tab 双导航/多余 history）；`target.tagName === "IFRAME"` 跳过——iframe 的 focusin 只来自程序化 `frame.focus()`（真实点击 iframe 内文档不冒泡父文档），不是用户交互信号（如 mcp-app-card `onLoad` 自动聚焦），不激活所在 pane。拖动态 panel `pointer-events-none` 天然无事件；SplitGutter 无 data-* 不命中。
+- `workbench-model.ts` 新增纯函数 `activateGroup(layout, leafId)`（先校验 leaf 在树中；未知 leaf 或已是 activeGroupId → 原样引用返回供早退）与 `focusedGroupId(layout)`（activeGroupId 在树中 → 用之；否则回落 `maximized` 有效 leaf；否则前序首 leaf——`normalizeLayoutV3` 不 clamp activeGroupId、可陈旧/空 → 单窗格恒聚焦）。
+- `WorkbenchRoute.tsx` `onActivateGroup(groupId)`：函数式 updater（同 `onSplitLeaf` 范式，同步捕获 `computed`，不吃闭包旧 layout）：`update((prev) => { computed = activateGroup(prev, groupId); return computed; })` → `next` 无效（未知 groupId 不在树）→ return；否则 `followTabRef(activeTabRefLeaf(next))`（§6.86 统一分发器；已 active 时 `activateGroup` 返回原引用 → 零重渲染，但仍调 `followTabRef` 覆盖「焦点 leaf 未变但 scope 被侧栏改走」，其 atTarget 守卫在 URL 已匹配时零导航不写 history）。
+
+**视觉（tab 条焦点表现）**：
+
+- `.tb.on` 语义不变（leaf 内 active tab；既有探针按 `.tb.on` 定位）。GroupShell 根 div 标 `data-pane-active="true|false"`（`g.id === focusedGroupId(layout)`；`InstanceArea` 用 `useMemo(() => focusedGroupId(layout), [layout])`）。
+- 聚焦 leaf 的 `.tb.on` 保持原观感（`--ink-1` / 600 / `--c-primary` 2.5px 下划线）；未聚焦 leaf（`[data-pane-active="false"] .tabstrip .tb.on`，`@layer components`）降级——文字 `color: color-mix(in srgb, var(--ink-1) 65%, transparent)`（浅色 4.95:1 / 深色 7.43:1，过 4.5:1；**不用裸 `--ink-2`**——浅色仅 2.77:1，不达文字对比度）、`::after` 下划线 `background: color-mix(in srgb, var(--ink-1) 55%, transparent)`（浅色 3.65:1 / 深色 5.64:1，过 3:1，与聚焦态主色下划线区分）。**字重保持 600**（spec §7.1 只允许 400/600/700，且 500→600 换挡会改 tab 宽致布局抖动；初版 `font-weight: 500` 经 design-review 判不合规已改）。无新 token（现有 token + 仓内 color-mix 先例）。
+- 键盘焦点环：`v2-primitives.css` 既有 `:focus-visible` 规则组补 `.tabstrip .tb button:focus-visible`（tab chip 的 button 挂键盘焦点环；鼠标点击不显示 ring）。
+
+**边界**：
+
+- 只桌面多窗格（`WorkspaceTree`）；移动端 `MobileWorkbench` 不变；侧栏仍以 URL `scope` 为单一真相，`activeGroupId` 只作 pane 焦点态 + 侧栏跟随触发器；tab chip 激活仍走 `onSelectTab`。
+- `.tb` 内 focusin 被 `closest(".tb")` 一并跳过：键盘 Tab 聚焦到未激活 pane 的 tab button 不激活 pane（有意为之——tab chip 走 `onSelectTab`，避免 pointerdown + click 双导航；键盘激活 pane 走 Tab 到内容区或 ⌘1..9）。
+- tabstrip chrome 控件（＋/分屏/⋯）点击未激活 pane 会激活该 pane 并切 scope——有 `data-drop-group` 归属，属「聚焦该 pane」合理行为，不排除。
+- 其余程序化 focusin（content-zoom-dialog / glisse-menu / project-tool-panels 等）无用户手势真实发生；只有 iframe 的 onLoad 自动聚焦被特判跳过。接受其余。
+- `data-pane-active` 不加 ARIA（纯视觉焦点态，非交互控件；键盘焦点已有 focus-visible 环）。
+- 打开 render tab 的 pane 点内容 → 按 §6.86 render 语义清 focus 保 scope（`followTabRef(null)` 只清 focus 不导航）。
+
+**保护**：`workbench-model.test.ts` `activateGroup` / `focusedGroupId` 单测（含 maximized fallback：activeGroupId 陈旧 → maximized 有效 leaf；均无效 → 前序首 leaf）；`scripts/probe-desktop-split-sidebar-scope.mjs` H 段（H0 初始焦点 leaf-h1；H1 视觉 computed 硬数据 + WCAG 对比度按运行时 token 算；H2 点第二窗格非交互内容区 → activeGroupId + 侧栏跟随 + 恰 1 次 history 导航 + 视觉互换；H3 focusin 激活；H4 tab chip 单次激活 + 重复点零导航；H5 单窗格 activeGroupId=null 陈旧 layout → fallback 首 leaf 恒聚焦 + 点内容零导航（`addInitScript` history spy 跨全量重载有效，修复初版 reload 后 spy 丢失致 `nav===0` 假绿）；H6 浅色主题下未聚焦 active tab 文字 ≥4.5:1 / 下划线 ≥3:1 / 聚焦文字 ≥4.5:1）。
+
+**review 消化（2027-01-02）**：
+
+- design-reviewer：P1 字重 500 不合 spec §7.1 且致 tab 宽抖动 → 保持 600；P1 裸 `--ink-2`（浅色 2.77:1）与 40% 主色下划线（浅色 1.64:1）对比度不达标 → 改 `ink-1` 65% 文字（4.95:1 / 7.43:1）+ `ink-1` 55% 下划线（3.65:1 / 5.64:1），探针按 WCAG 算对比度并补浅色 H6；P2 tab chip 键盘焦点无 ring → 补 `.tabstrip .tb button:focus-visible`。
+- code-reviewer：P1 `onActivateGroup` 闭包旧 layout + `next === layout` 早退会漏「焦点 leaf 未变但 scope 被侧栏改走」→ 改函数式 updater + 未知 groupId 用 `findLeafNode` 守卫、已 active 也走 `followTabRef`；P2 `focusedGroupId` 缺 maximized fallback → 补 +2 单测；P2 `activateGroup` 先校验 leaf 存在再判 active；P2 iframe 程序化 focus 误激活 → tagName IFRAME 守卫；P3 `focusedGroupId` 每渲染重算 → useMemo；P3 `contains` 前 `target instanceof Node` 守卫；P3 探针硬编码坐标 / 硬编码 hex / reload 后 spy 丢失 → 运行时网格采样非交互点 + 运行时 token 算对比度 + `addInitScript`。

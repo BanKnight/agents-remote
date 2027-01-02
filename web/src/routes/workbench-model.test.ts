@@ -14,6 +14,7 @@ import {
   type WorkbenchLayoutV2,
   type WorkbenchLayoutV3,
   activeTabRefLeaf,
+  activateGroup,
   addTabToLeaf,
   BASE_PANEL_TABS,
   createLeaf,
@@ -23,6 +24,7 @@ import {
   dropIntoLeaf,
   ensureTabOpenLeaf,
   findLeafBySessionId,
+  focusedGroupId,
   findTabRefLeaf,
   inferSessionTypeFromId,
   isFilePushPreview,
@@ -1356,4 +1358,43 @@ test("tabProjectName: 各 kind 取所属项目名（§6.86 侧栏跟随活动 ta
   expect(tabProjectName({ kind: "file", path: "/src/a.ts" })).toBeNull();
   expect(tabProjectName({ kind: "file", path: "proj1" })).toBeNull();
   expect(tabProjectName({ kind: "file", path: "proj1/" })).toBeNull();
+});
+
+// ── activateGroup / focusedGroupId（§6.87 激活 = 获得焦点 + 渲染层聚焦 fallback）──
+
+test("activateGroup: 已是 active → 原样引用；未知 leaf / 空树 → 原样；切换 → 只改 activeGroupId", () => {
+  const l = v3({
+    root: split("s0", "h", [leaf("g1", ["a"]), leaf("g2", ["b"])]),
+    activeGroupId: "g1",
+  });
+  expect(activateGroup(l, "g1")).toBe(l);
+  expect(activateGroup(l, "nope")).toBe(l);
+  const empty = v3();
+  expect(activateGroup(empty, "g1")).toBe(empty);
+  const next = activateGroup(l, "g2");
+  expect(next).not.toBe(l);
+  expect(next.activeGroupId).toBe("g2");
+  expect(next.root).toBe(l.root); // 树结构不变（不动 focus tab）
+  valid(next);
+});
+
+test("activateGroup: activeGroupId=null → 设为给定 leaf（单窗格陈旧 null 首次点击修复）", () => {
+  const l = v3({ root: leaf("g1", ["a"]), activeGroupId: null });
+  const next = activateGroup(l, "g1");
+  expect(next.activeGroupId).toBe("g1");
+  valid(next);
+});
+
+test("focusedGroupId: activeGroupId 有效则用之；陈旧/空 → 回落前序首 leaf；空树 → null", () => {
+  const root = split("s0", "h", [leaf("g1", ["a"]), leaf("g2", ["b"])]);
+  expect(focusedGroupId(v3({ root, activeGroupId: "g2" }))).toBe("g2");
+  expect(focusedGroupId(v3({ root, activeGroupId: null }))).toBe("g1");
+  expect(focusedGroupId(v3({ root, activeGroupId: "stale" }))).toBe("g1");
+  expect(focusedGroupId(v3({ root: leaf("solo", ["a"]), activeGroupId: null }))).toBe("solo");
+  // 存量 maximized 指向现存 leaf（读取侧已 strip，防御性 fallback）：activeGroupId 陈旧时用它。
+  expect(focusedGroupId(v3({ root, activeGroupId: "stale", maximized: "g2" }))).toBe("g2");
+  // maximized 也陈旧 → 回落前序首 leaf。
+  expect(focusedGroupId(v3({ root, activeGroupId: null, maximized: "gone" }))).toBe("g1");
+  expect(focusedGroupId(v3({ root: null, activeGroupId: null }))).toBeNull();
+  expect(focusedGroupId(v3({ root: null, activeGroupId: "stale" }))).toBeNull();
 });

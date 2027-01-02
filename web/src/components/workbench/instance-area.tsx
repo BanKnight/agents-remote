@@ -42,6 +42,7 @@ import {
   type WikireadPanelRef,
   type WorkbenchScope,
   deriveZone,
+  focusedGroupId,
   inferSessionTypeFromId,
   instanceNameMemoAtom,
   mergeProjectsWithCandidates,
@@ -280,6 +281,9 @@ type InstanceAreaProps = {
     deltaFlex: number,
   ) => void;
   onSelectTab: (groupId: string, tabId: string) => void;
+  /** 激活某 leaf（点击/聚焦窗格内容区或 tab 条，redesign-v2 §6.87）：设 activeGroupId + 侧栏
+   * 跟随该 pane 的 active tab 项目 scope（WorkbenchRoute onActivateGroup）。 */
+  onActivateGroup: (groupId: string) => void;
   /** 分屏按钮（§6.10-3，WorkbenchContent：创建终端 ref → dropIntoLeaf right → navigate）。 */
   onSplitLeaf: (groupId: string) => void;
   /** 关闭实例（contextMenu onKillTab 用，WorkbenchContent closeInstance）。 */
@@ -313,6 +317,7 @@ export function InstanceArea({
   onCloseTab,
   onResizeSplit,
   onSelectTab,
+  onActivateGroup,
   onSplitLeaf,
   closeInstance,
   onOpenGitDiff,
@@ -359,8 +364,10 @@ export function InstanceArea({
   // 让 elementFromPoint 命中 overlay 下层 GroupCell 的 data-drop-group（pointer capture 在源卡片）。
   // Phase 3：中栏瘦身纯 group+tab 常驻（tab bar + history/inspection content 移到 ProjectLeftPanel
   // 左栏顶部 middle tab，切左栏主体；中栏不再随 middle tab 变）。
+  const focusedId = useMemo(() => focusedGroupId(layout), [layout]);
   const rightWorkspace = (
     <WorkspaceTree
+      activeGroupId={focusedId}
       activeZone={activeZone}
       closeInstance={closeInstance}
       create={create}
@@ -374,6 +381,7 @@ export function InstanceArea({
       onRemoveTabEverywhere={onRemoveTabEverywhere}
       onResizeSplit={onResizeSplit}
       onSelectTab={onSelectTab}
+      onActivateGroup={onActivateGroup}
       onSplitLeaf={onSplitLeaf}
       onTabContextMenu={onTabContextMenu}
       onTabDragStart={onCardDragStart}
@@ -3359,6 +3367,8 @@ type WorkspaceTreeHandlers = {
     deltaFlex: number,
   ) => void;
   onSelectTab: (leafId: string, tabId: string) => void;
+  /** 激活 leaf（§6.87）：根容器 pointerdown/focusin 委托解析窗格 → 调用方设 activeGroupId。 */
+  onActivateGroup: (leafId: string) => void;
   /** 分屏按钮（§6.10-3，批 13 反馈⑥）：复制当前激活 tab 到右侧新窗格（VSCode 复制语义，
    *  WorkbenchRoute.splitLeafWithActiveTab 实现）。 */
   onSplitLeaf: (leafId: string) => void;
@@ -3367,6 +3377,8 @@ type WorkspaceTreeHandlers = {
 };
 
 type WorkspaceTreeProps = WorkspaceTreeHandlers & {
+  /** 聚焦 leaf（focusedGroupId 结果，§6.87）——GroupShell 据此标 data-pane-active。 */
+  activeGroupId: string | null;
   create: CreateSessionApi | null;
   hasActiveInstances: boolean;
   /** 全局实例 refs 是否已加载（useGlobalInstanceRefs().isLoaded）；false 时 root=null 显骨架
@@ -3424,7 +3436,25 @@ function rectStyle(r: FlatRect, insetTopPx = 0): CSSProperties {
  * 时 React 按相同 key 复用 → DOM 不卸载 → WebSocket 不断、xterm 不 dispose、relay 不重放。
  * root=null → 空态。maximized 时 flattenLayout 已把该 leaf rect 设占满、其他 leaf visible=false（hidden）。
  */
+/**
+ * 从事件 target 解析所属 leaf 并激活（§6.87）：最近的 `[data-pane-group]`（扁平 panel 层）或
+ * `[data-drop-group]`（GroupShell 壳 = 该 leaf 的 tab 栏）。tab chip（`.tb`）跳过——它走
+ * onSelectTab（pointerdown 先激活旧 active tab 再 click 切新 tab 会双导航）。无归属（gutter /
+ * 树根空白）→ 不动作。
+ */
+function activatePaneFromTarget(target: EventTarget | null, onActivateGroup: (id: string) => void) {
+  if (!(target instanceof Element)) return;
+  // iframe 的 focusin 只来自程序化 frame.focus()（真实点击 iframe 内文档不冒泡到父文档）——
+  // 不是用户交互信号（如 mcp-app-card onLoad 自动聚焦），不激活所在 pane。
+  if (target.tagName === "IFRAME") return;
+  if (target.closest(".tb")) return;
+  const el = target.closest<HTMLElement>("[data-pane-group], [data-drop-group]");
+  const groupId = el?.dataset.paneGroup ?? el?.dataset.dropGroup ?? null;
+  if (groupId) onActivateGroup(groupId);
+}
+
 export function WorkspaceTree({
+  activeGroupId,
   root,
   maximized,
   create,
@@ -3454,13 +3484,29 @@ export function WorkspaceTree({
     // 共享 relative 根：所有 group/gutter/panel 的 absolute 百分比定位基准。窗格满铺
     //（2026-09-29 真机反馈：原型 .pane 平面拼接 border-right 分隔，无浮动卡片缝——原 p-1
     // 内衬 + 窗格描边 = VSCode 浮动卡片形制，原型里没有）。
-    <div className="relative h-full min-h-0 w-full">
+    <div
+      className="relative h-full min-h-0 w-full"
+      // §6.87 激活 = 获得焦点：点击/聚焦任一窗格（panel 内容区或 tab 栏）→ 激活该 leaf。
+      // 守卫：currentTarget.contains——glisse/Radix portal 浮层的合成事件按 fiber 树冒泡到
+      // 宿主祖先，target 在 body（frontend-notes §4），不放过会误激活。拖动态 panel
+      // pointer-events-none 无事件；gutter 无 data-* 不命中。
+      onFocusCapture={(event) => {
+        if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
+        activatePaneFromTarget(event.target, handlers.onActivateGroup);
+      }}
+      onPointerDownCapture={(event) => {
+        if (event.button !== 0) return;
+        if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
+        activatePaneFromTarget(event.target, handlers.onActivateGroup);
+      }}
+    >
       {flat.groups.map((g) => (
         <GroupShell
           activeZone={handlers.activeZone}
           closeInstance={handlers.closeInstance}
           create={create}
           dragRef={handlers.draggingRef}
+          focused={g.id === activeGroupId}
           group={g}
           key={g.id}
           onCloseTab={(tabId) => handlers.onCloseLeafTab(g.id, tabId)}
@@ -3510,6 +3556,7 @@ export function WorkspaceTree({
                 }`
               : "hidden"
           }
+          data-pane-group={p.groupId}
           key={p.renderKey}
           style={p.visible ? rectStyle(p.rect, WORKBENCH_TAB_BAR_PX) : undefined}
         >
@@ -3536,6 +3583,8 @@ type GroupShellProps = {
   /** v1.5 批 4：GroupHeader ⋯ 会话菜单「关闭会话」（InstanceArea closeInstance 透传）。 */
   closeInstance: (sessionId: string, type: "agent" | "terminal") => void;
   dragRef: WorkbenchPanelRef | null;
+  /** 是否当前聚焦 leaf（§6.87）：根 div 标 data-pane-active，tab 视觉据此区分焦点态。 */
+  focused: boolean;
   /** flattenLayout 投影出的 group（含 rect / contentRect / isMaximized / tabs）。 */
   group: FlatGroup;
   onCloseTab: (tabId: string) => void;
@@ -3566,6 +3615,7 @@ function GroupShell({
   closeInstance,
   create,
   dragRef,
+  focused,
   group,
   onCloseTab,
   onOpenFile,
@@ -3587,6 +3637,7 @@ function GroupShell({
         isDraggingThis ? "opacity-40" : ""
       }`}
       data-drop-group={group.id}
+      data-pane-active={focused ? "true" : "false"}
       style={rectStyle(group.rect)}
     >
       <GroupHeader

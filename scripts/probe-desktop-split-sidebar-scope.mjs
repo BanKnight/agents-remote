@@ -19,6 +19,14 @@
 //   G. 真实分屏按钮（proj1 会话 tab）：分屏后 activeGroupId 落新窗格、URL 仍指 proj1 会话、
 //      分屏本身零 history 导航（新窗格激活 tab 与 focus 同项目 atTarget）；而后关掉新窗格活动
 //      tab（同 tabId 双挂 → 关的是活动窗格的活动 tab）→ 跟随源窗格剩余 tab。
+//   H. §6.87 激活 = 获得焦点：分屏两窗格（proj1/proj2），H0 初始焦点 leaf-h1（data-pane-active）；
+//      H1 active tab 视觉（聚焦 leaf ink-1/600/主色下划线；未聚焦 leaf 文字降级仍 600、与聚焦态
+//      区分且对比度 ≥4.5:1，下划线区分且 ≥3:1——按 token 运行时算 WCAG，不锁序列化值）；
+//      H2 点第二窗格非交互内容区 → activeGroupId=leaf-h2 + 侧栏 proj2 + 恰 1 次 history 导航 +
+//      焦点视觉互换；H3 内容区 focusin（.focus()）→ 激活 leaf-h1 + 侧栏 proj1；H4 点 leaf-h2
+//      tab chip → 恰 1 次导航（pointerdown 委托跳过 .tb 不双激活），重复点零导航；H5 单窗格
+//      activeGroupId=null 陈旧持久化 → fallback 首 leaf 恒聚焦 + 点内容零导航（addInitScript
+//      history spy 跨全量重载有效）；H6 浅色主题未聚焦 active tab 对比度仍 ≥4.5:1。
 //
 // mock 铁律：overview 与 sessions-stream WS **同源**（§6.85/探针 mock 完备性）；两项目
 // proj1/proj2 各一会话；approvals/stream abort 隔离真实 WS。
@@ -1156,6 +1164,372 @@ async function loadLayout(page, layout, url) {
         new URL(page.url()).pathname === "/projects/proj1/session/agent_hb-1" &&
           sidebarSelected(s, "proj1"),
         "G 关新窗格活动 tab 后 URL/侧栏仍 proj1",
+      );
+    }
+
+    // ── H. §6.87 激活 = 获得焦点：点/聚焦窗格内容区 → 激活该 pane + 侧栏跟随 + active tab
+    //       视觉区分（data-pane-active + computed）──
+    console.log("H. 激活 = 获得焦点（内容区点击/聚焦激活 pane + active tab 视觉）");
+    // history 导航计数：addInitScript 每次文档加载都装（loadLayout 全量重载后仍有效——旧版
+    // 在页内 patch，重载后 spy 丢失导致 nav===0 假绿）。__navCount 为累计值，断言用增量。
+    await ctx.addInitScript(() => {
+      window.__navCount = 0;
+      const origPush = history.pushState;
+      const origReplace = history.replaceState;
+      history.pushState = function (...a) {
+        window.__navCount++;
+        return origPush.apply(this, a);
+      };
+      history.replaceState = function (...a) {
+        window.__navCount++;
+        return origReplace.apply(this, a);
+      };
+    });
+    const navCount = () =>
+      page.evaluate(() => (typeof window.__navCount === "number" ? window.__navCount : -1));
+    const H_LAYOUT = {
+      root: {
+        kind: "split",
+        id: "split-probe-h",
+        direction: "horizontal",
+        children: [
+          {
+            kind: "leaf",
+            id: "leaf-h1",
+            tabs: [{ kind: "session", projectName: "proj1", sessionId: "agent_hb-1" }],
+            activeTabId: "agent_hb-1",
+          },
+          {
+            kind: "leaf",
+            id: "leaf-h2",
+            tabs: [{ kind: "session", projectName: "proj2", sessionId: "agent_hb-2" }],
+            activeTabId: "agent_hb-2",
+          },
+        ],
+        sizes: { "leaf-h1": 1, "leaf-h2": 1 },
+      },
+      activeGroupId: "leaf-h1",
+      maximized: null,
+    };
+    await loadLayout(page, H_LAYOUT, `${WEB_ORIGIN}/projects/proj1/session/agent_hb-1`);
+    await page.waitForTimeout(1000);
+    const readPaneVisual = () =>
+      page.evaluate(() => {
+        const out = {};
+        for (const id of ["leaf-h1", "leaf-h2"]) {
+          const shell = document.querySelector(`[data-drop-group="${id}"]`);
+          const tb = shell?.querySelector(".tb.on");
+          if (!shell || !tb) continue;
+          const cs = getComputedStyle(tb);
+          const after = getComputedStyle(tb, "::after");
+          out[id] = {
+            paneActive: shell.getAttribute("data-pane-active"),
+            color: cs.color,
+            fontWeight: cs.fontWeight,
+            underline: after.backgroundColor,
+          };
+        }
+        return out;
+      });
+    {
+      const v = await readPaneVisual();
+      const h1 = v["leaf-h1"];
+      const h2 = v["leaf-h2"];
+      ok(
+        h1?.paneActive === "true" && h2?.paneActive === "false",
+        `H0 初始焦点 leaf-h1（${JSON.stringify(v)}）`,
+      );
+    }
+    // 视觉期望：从 CSS 侧读 token（--ink-1 / --c-primary）并用 canvas 归一化 + 按 WCAG 算
+    // 对比度（不写死 hex / 不锁引擎序列化形式；本文件同时覆盖深色基线）。背景 = tabstrip
+    // 材质下的页面底色（探针确认过 --bg-tabstrip；对比度按实际像素底算）。
+    const visualExpect = await page.evaluate(() => {
+      const norm = (v) => {
+        const el = document.createElement("span");
+        el.style.color = v;
+        el.style.display = "none";
+        document.body.appendChild(el);
+        const c = getComputedStyle(el).color;
+        el.remove();
+        return c;
+      };
+      const rs = getComputedStyle(document.documentElement);
+      const ink1 = rs.getPropertyValue("--ink-1").trim();
+      const primary = rs.getPropertyValue("--c-primary").trim();
+      const bg = rs.getPropertyValue("--bg-tabstrip").trim();
+      return {
+        ink1: norm(ink1),
+        primary: norm(primary),
+        bg: norm(bg),
+      };
+    });
+    // 归一化任意 computed 颜色 → 解析以算对比度（混合 alpha 的 color-mix 结果按 sRGB 叠加在
+    // 底上近似——computed 的 color(srgb r g b / a) 形式直接读通道；rgb() 亦同）。
+    const parseComputedColor = (c) => {
+      if (typeof c !== "string") return null;
+      const srgb = c.match(/color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\)/);
+      if (srgb) {
+        return {
+          r: Math.round(parseFloat(srgb[1]) * 255),
+          g: Math.round(parseFloat(srgb[2]) * 255),
+          b: Math.round(parseFloat(srgb[3]) * 255),
+          a: srgb[4] !== undefined ? parseFloat(srgb[4]) : 1,
+        };
+      }
+      if (c.startsWith("rgb")) {
+        const m = c.match(/rgba?\(([^)]+)\)/);
+        const p = m
+          ? m[1]
+              .split(/[ ,/]+/)
+              .filter(Boolean)
+              .map(Number)
+          : [];
+        return p.length >= 3 ? { r: p[0], g: p[1], b: p[2], a: p[3] ?? 1 } : null;
+      }
+      return null;
+    };
+    const bgRgb = parseComputedColor(visualExpect.bg);
+    const overBg = (fg, bg = bgRgb) => {
+      if (!fg || !bg) return fg;
+      const a = fg.a ?? 1;
+      return {
+        r: fg.r * a + bg.r * (1 - a),
+        g: fg.g * a + bg.g * (1 - a),
+        b: fg.b * a + bg.b * (1 - a),
+        a: 1,
+      };
+    };
+    const relLum = ({ r, g, b }) => {
+      const f = (v) => {
+        v /= 255;
+        return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      };
+      return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+    };
+    const contrast = (fg, bg = bgRgb) => {
+      const l1 = relLum(overBg(fg, bg));
+      const l2 = relLum(bg);
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    };
+    const ink1Rgb = visualExpect.ink1;
+    const primaryRgb = visualExpect.primary;
+    const bgNormalized = visualExpect.bg;
+    {
+      const v = await readPaneVisual();
+      const h1 = v["leaf-h1"];
+      const h2 = v["leaf-h2"];
+      ok(
+        h1?.color === ink1Rgb && h1?.fontWeight === "600" && h1?.underline === primaryRgb,
+        `H1 聚焦 leaf-h1 active tab 原观感（${JSON.stringify(h1)} / ink1=${ink1Rgb} primary=${primaryRgb}）`,
+      );
+      ok(
+        h2?.fontWeight === "600" && h2?.color !== ink1Rgb && h2?.color !== h1?.color,
+        `H1 未聚焦 leaf-h2 active tab 降级（字重仍 600 防抖、颜色降级可见）（${JSON.stringify(h2)}）`,
+      );
+      const h2TextContrast = contrast(parseComputedColor(h2?.color), bgRgb);
+      ok(
+        h2TextContrast >= 4.5,
+        `H1 未聚焦 active tab 文字对比度 ≥4.5:1（实测 ${h2TextContrast.toFixed(2)} / ${h2?.color} on ${bgNormalized}）`,
+      );
+      const h2UnderContrast = contrast(parseComputedColor(h2?.underline), bgRgb);
+      ok(
+        h2?.underline !== primaryRgb && h2UnderContrast >= 3,
+        `H1 未聚焦 active tab 下划线与聚焦态区分且 ≥3:1（实测 ${h2UnderContrast.toFixed(2)} / ${h2?.underline}）`,
+      );
+    }
+    // H2 点第二窗格内容区（非 tab、非可聚焦）→ 激活 leaf-h2 + 侧栏跟随 proj2。
+    const paneH2 = page.locator('[data-pane-group="leaf-h2"]');
+    ok((await paneH2.count()) === 1, "H2 第二窗格 panel 带 data-pane-group=leaf-h2");
+    const box = await paneH2.boundingBox();
+    ok(box !== null && box.width > 100, `H2 panel rect 可见（${JSON.stringify(box)}）`);
+    // 点 panel 内容区：运行时在 panel rect 内找一个**不落在任何按钮/输入/链接/tab**上的点
+    //（不写死偏移——聊天内容/header 布局会漂移；避开 .tb 与可聚焦件，验证非交互内容区点击）。
+    const clickContentPoint = async (paneSelector) => {
+      const pt = await page.evaluate((sel) => {
+        const panel = document.querySelector(sel);
+        if (!panel) return null;
+        const r = panel.getBoundingClientRect();
+        const interactive =
+          "button, input, textarea, select, a, [contenteditable], .tb, [role='button'], [role='tab'], [role='menuitem']";
+        // 候选点：面板内按网格采样，跳过命中交互元素/不可见区域的点。
+        for (let gy = 0.15; gy <= 0.9; gy += 0.07) {
+          for (let gx = 0.12; gx <= 0.88; gx += 0.08) {
+            const x = r.left + r.width * gx;
+            const y = r.top + r.height * gy;
+            if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) continue;
+            const el = document.elementFromPoint(x, y);
+            if (!el || !panel.contains(el)) continue;
+            if (el.closest(interactive)) continue;
+            if (el.closest("iframe")) continue;
+            return { x, y };
+          }
+        }
+        return null;
+      }, paneSelector);
+      if (!pt) throw new Error(`no non-interactive content point in ${paneSelector}`);
+      return pt;
+    };
+    {
+      const pt = await clickContentPoint('[data-pane-group="leaf-h2"]');
+      const navBefore = await navCount();
+      await page.mouse.click(pt.x, pt.y);
+      await page.waitForTimeout(800);
+      const l = await waitLayout(page, (x) => x.activeGroupId === "leaf-h2");
+      ok(
+        l?.activeGroupId === "leaf-h2",
+        `H2 点 leaf-h2 内容区 → activeGroupId=leaf-h2（${l?.activeGroupId}）`,
+      );
+      ok(
+        await waitUrl(page, () => location.pathname === "/projects/proj2/session/agent_hb-2"),
+        `H2 侧栏 scope 跟随 proj2（${page.url()}）`,
+      );
+      const s = await readSidebar(page);
+      ok(sidebarSelected(s, "proj2") && !sidebarSelected(s, "proj1"), "H2 侧栏选中 proj2");
+      const nav = await navCount();
+      const delta = nav - navBefore;
+      ok(delta === 1, `H2 内容区点击恰 1 次导航（非双激活，delta=${delta}）`);
+      const v = await readPaneVisual();
+      ok(
+        v["leaf-h2"]?.paneActive === "true" &&
+          v["leaf-h1"]?.paneActive === "false" &&
+          v["leaf-h2"]?.color === ink1Rgb &&
+          v["leaf-h1"]?.color !== ink1Rgb,
+        `H2 点击后焦点视觉互换（${JSON.stringify(v)}）`,
+      );
+    }
+    // H3 focusin 激活：在 leaf-h1 内容区聚焦可聚焦元素（composer textarea 等）→ 激活 leaf-h1 + 侧栏跟随 proj1。
+    {
+      const focusable = page.locator(
+        '[data-pane-group="leaf-h1"] textarea, [data-pane-group="leaf-h1"] input',
+      );
+      const count = await focusable.count();
+      ok(count > 0, `H3 leaf-h1 内容区有可聚焦元素（${count}）`);
+      if (count > 0) {
+        await focusable.first().focus();
+        await page.waitForTimeout(800);
+        const l = await waitLayout(page, (x) => x.activeGroupId === "leaf-h1");
+        ok(
+          l?.activeGroupId === "leaf-h1",
+          `H3 focusin → activeGroupId=leaf-h1（${l?.activeGroupId}）`,
+        );
+        ok(
+          await waitUrl(page, () => location.pathname === "/projects/proj1/session/agent_hb-1"),
+          `H3 侧栏 scope 跟随 proj1（${page.url()}）`,
+        );
+      }
+    }
+    // H4 tab chip 激活仍走 onSelectTab（不因 pointerdown 委托双激活/双导航）：在 leaf-h2 点其 tab →
+    // active leaf-h2、URL proj2、只 1 次导航（delta === 1）。
+    {
+      const navBefore = await navCount();
+      await page.locator('[data-drop-group="leaf-h2"] .tb button').first().click();
+      await page.waitForTimeout(700);
+      const l = await waitLayout(page, (x) => x.activeGroupId === "leaf-h2");
+      const nav = await navCount();
+      ok(
+        l?.activeGroupId === "leaf-h2",
+        `H4 点 leaf-h2 tab → activeGroupId=leaf-h2（${l?.activeGroupId}）`,
+      );
+      ok(
+        await waitUrl(page, () => location.pathname === "/projects/proj2/session/agent_hb-2"),
+        "H4 点 leaf-h2 tab 侧栏跟随 proj2",
+      );
+      // H3 聚焦 leaf-h1（proj1）后点 leaf-h2 tab → 只 1 次导航（未双导航）。
+      ok(nav - navBefore === 1, `H4 点 leaf-h2 tab 恰 1 次导航（delta=${nav - navBefore}）`);
+    }
+    // H4b 重复点同一 tab（已在 proj2 / atTarget）→ 零导航。
+    {
+      const navBefore = await navCount();
+      await page.locator('[data-drop-group="leaf-h2"] .tb button').first().click();
+      await page.waitForTimeout(500);
+      const nav = await navCount();
+      ok(
+        nav === navBefore,
+        `H4 已在 focus tab（active leaf h2）重复点零多余导航（delta=${nav - navBefore}）`,
+      );
+    }
+    // H5 单窗格陈旧 activeGroupId=null → 渲染层 fallback 首 leaf 恒聚焦 + 点内容零导航。
+    await loadLayout(
+      page,
+      {
+        root: {
+          kind: "leaf",
+          id: "leaf-solo",
+          tabs: [{ kind: "session", projectName: "proj1", sessionId: "agent_hb-1" }],
+          activeTabId: "agent_hb-1",
+        },
+        activeGroupId: null,
+        maximized: null,
+      },
+      `${WEB_ORIGIN}/projects/proj1/session/agent_hb-1`,
+    );
+    await page.waitForTimeout(900);
+    {
+      const paneActive = await page
+        .locator('[data-drop-group="leaf-solo"]')
+        .getAttribute("data-pane-active");
+      ok(
+        paneActive === "true",
+        `H5 单窗格 activeGroupId=null → fallback 首 leaf 聚焦（${paneActive}）`,
+      );
+      const pt = await clickContentPoint('[data-pane-group="leaf-solo"]');
+      const navBefore = await navCount();
+      ok(navBefore >= 0, `H5 重载后 navCount spy 在位（__navCount=${navBefore}）`);
+      await page.mouse.click(pt.x, pt.y);
+      await page.waitForTimeout(500);
+      const l = await waitLayout(page, (x) => x.activeGroupId === "leaf-solo");
+      const nav = await navCount();
+      ok(
+        l?.activeGroupId === "leaf-solo",
+        `H5 点单窗格内容 → activeGroupId 落值 leaf-solo（${l?.activeGroupId}）`,
+      );
+      ok(nav === navBefore, `H5 点单窗格内容不产生导航（delta=${nav - navBefore}）`);
+    }
+    // H6 浅色主题：未聚焦 active tab 对比度仍达标（v2 token light 覆盖：--ink-1 #1c1c1e）。
+    {
+      // 走真实主题机制：themeAtom 持久化在 localStorage "theme"，重载后 ThemeSync 写 data-theme。
+      await page.evaluate(() => localStorage.setItem("theme", "light"));
+      await loadLayout(page, H_LAYOUT, `${WEB_ORIGIN}/projects/proj1/session/agent_hb-1`);
+      await page.waitForTimeout(1000);
+      const lightExpect = await page.evaluate(() => {
+        const rs = getComputedStyle(document.documentElement);
+        return {
+          theme: document.documentElement.dataset.theme,
+          ink1: rs.getPropertyValue("--ink-1").trim(),
+          bg: rs.getPropertyValue("--bg-tabstrip").trim(),
+        };
+      });
+      ok(lightExpect.theme === "light", `H6 浅色主题生效（${lightExpect.theme}）`);
+      const v = await readPaneVisual();
+      const h2 = v["leaf-h2"];
+      ok(h2?.paneActive === "false", `H6 浅色下初始焦点仍 leaf-h1（${h2?.paneActive}）`);
+      // light theme 的 bg-tabstrip 由 token 给（--bg-tabstrip 浅色覆盖）；canvas 归一用。
+      const lightBgRgb = await page.evaluate((v2) => {
+        const el = document.createElement("span");
+        el.style.color = v2;
+        el.style.display = "none";
+        document.body.appendChild(el);
+        const c = getComputedStyle(el).color;
+        el.remove();
+        return c;
+      }, lightExpect.bg);
+      const bg2 = parseComputedColor(lightBgRgb);
+      const textC = contrast(parseComputedColor(h2?.color), bg2);
+      ok(
+        textC >= 4.5,
+        `H6 浅色未聚焦 active tab 文字对比度 ≥4.5:1（实测 ${textC.toFixed(2)} / ${h2?.color} on ${lightBgRgb}）`,
+      );
+      const underC = contrast(parseComputedColor(h2?.underline), bg2);
+      ok(
+        underC >= 3,
+        `H6 浅色未聚焦 active tab 下划线对比度 ≥3:1（实测 ${underC.toFixed(2)} / ${h2?.underline} on ${lightBgRgb}）`,
+      );
+      // 浅色下聚焦 leaf 的 active tab 文字对比度（ink-1 #1c1c1e on #ececf0，应远高于 4.5）。
+      const h1 = v["leaf-h1"];
+      const focusTextC = contrast(parseComputedColor(h1?.color), bg2);
+      ok(
+        focusTextC >= 4.5,
+        `H6 浅色聚焦 active tab 文字对比度 ≥4.5:1（实测 ${focusTextC.toFixed(2)} / ${h1?.color}）`,
       );
     }
   } catch (err) {
